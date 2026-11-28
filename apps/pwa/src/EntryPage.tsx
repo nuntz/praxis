@@ -291,7 +291,8 @@ export function EntryPage(props: {
  * How much of the column is under the on-screen keyboard. iOS scrolls the page under its keyboard
  * and gives the visual viewport's offsetTop from the page's top, not from the scrolled layout
  * viewport's, so what is shown is placed by pageTop less scrollY. A page pinched in shows less too,
- * with no keyboard: it is left as it is.
+ * with no keyboard: it is left as it is. The composers reckon what is shown apart, from offsetTop,
+ * until one reckoning serves both (#234).
  */
 function underKeyboard(column: Element): number {
   const view = window.visualViewport;

@@ -42,23 +42,22 @@ export function heartbeatScript(counted: string, watched: string | null = null):
   // the keyboard, both measured against the layout viewport, which iOS does not shrink for its
   // keyboard. iOS scrolls the page under the keyboard and gives the visual viewport's offsetTop
   // from the page's top, not the scrolled layout viewport's, so it is taken as pageTop less scrollY.
-  const focused = () => {
+  const placed = () => {
     const active = document.activeElement;
     const typing = active && active.matches("input, textarea, select, [contenteditable]") ? active : null;
     const field = watched ? document.querySelector(watched) : typing;
     if (!field) return undefined;
     const box = field.getBoundingClientRect();
     const view = window.visualViewport;
-    const layoutHeight = document.documentElement.clientHeight;
     const shownTop = view ? view.pageTop - window.scrollY : 0;
     return {
-      name: watched ? watched + (field.contains(active) ? ", focused" : "") : field.getAttribute("aria-label") || field.labels?.[0]?.textContent?.trim() || field.id || field.tagName,
+      name: watched ?? (field.getAttribute("aria-label") || field.labels?.[0]?.textContent?.trim() || field.id || field.tagName),
       watched: Boolean(watched),
-      top: Math.round(box.top),
-      bottom: Math.round(box.bottom),
-      shownTop: Math.round(shownTop),
-      shownBottom: Math.round(view ? shownTop + view.height : layoutHeight),
-      layoutHeight,
+      focused: field.contains(active),
+      box: { top: Math.round(box.top), bottom: Math.round(box.bottom) },
+      // With no visual viewport to read, nothing is said of what is shown.
+      shown: view ? { top: Math.round(shownTop), bottom: Math.round(shownTop + view.height) } : null,
+      layoutHeight: document.documentElement.clientHeight,
     };
   };
   const send = (state) => {
@@ -68,7 +67,7 @@ export function heartbeatScript(counted: string, watched: string | null = null):
       ?.split("/")
       .pop();
     const rows = document.querySelectorAll(${JSON.stringify(counted)}).length;
-    navigator.sendBeacon("${HEARTBEAT}", JSON.stringify({ load, beat, ms: Date.now() - started, rows, build, state, focus: focused() }));
+    navigator.sendBeacon("${HEARTBEAT}", JSON.stringify({ load, beat, ms: Date.now() - started, rows, build, state, placed: placed() }));
     beat += 1;
   };
   send("shown");
@@ -112,35 +111,47 @@ export interface Beat {
   build: string;
   state: "shown" | "hidden" | "left";
   /**
-   * The field with the caret, or the element `--watch` names, if there is one, and what is shown
-   * above the on-screen keyboard.
+   * Where the field with the caret is, or the element `--watch` names, if there is one, against
+   * what is shown above the on-screen keyboard.
    */
-  focus?: {
-    name: string;
-    /** Measured as `--watch` names it, focused or not, rather than as the field with the caret. */
-    watched?: boolean;
-    top: number;
-    bottom: number;
-    shownTop: number;
-    shownBottom: number;
-    /** The layout viewport's height, which the keyboard does not shrink on iOS. */
-    layoutHeight: number;
-  };
+  placed?: Placed;
+}
+
+/** A span down the layout viewport, in CSS pixels from its top. */
+export interface Span {
+  top: number;
+  bottom: number;
+}
+
+/** An element measured against what is shown above the keyboard. */
+export interface Placed {
+  /** The field's label, or the selector `--watch` names. */
+  name: string;
+  /** Measured as `--watch` names it, focused or not, rather than as the field with the caret. */
+  watched: boolean;
+  focused: boolean;
+  box: Span;
+  /** What is shown, or null on a browser with no visual viewport to read it from. */
+  shown: Span | null;
+  /** The layout viewport's height, which the keyboard does not shrink on iOS. */
+  layoutHeight: number;
 }
 
 /** How much less than the layout viewport is shown once an on-screen keyboard is up. */
 const KEYBOARD_AT_LEAST_PX = 120;
 
 /**
- * What a beat says of its focused field: none, or whether all of its box is in what is shown.
+ * What a beat says of where its element is: none, or whether all of its box is in what is shown.
  * A box under the keyboard, or scrolled above what is shown, is covered.
  */
-function focusTold(focus: Beat["focus"]): string {
-  if (!focus) return "no field focused";
-  const covered = focus.top < focus.shownTop || focus.bottom > focus.shownBottom;
-  const keyboard =
-    focus.layoutHeight - (focus.shownBottom - focus.shownTop) >= KEYBOARD_AT_LEAST_PX;
-  return `${focus.watched ? "watch" : "focus"} ${JSON.stringify(focus.name)} ${covered ? "COVERED" : "in view"}, keyboard ${keyboard ? "up" : "down"}`;
+function placedTold(placed: Beat["placed"], watching: boolean): string {
+  if (!placed) return watching ? "nothing watched found" : "no field focused";
+  const what = `${placed.watched ? "watch" : "focus"} ${JSON.stringify(placed.name)}${placed.watched && placed.focused ? " (focused)" : ""}`;
+  const { box, shown } = placed;
+  if (!shown) return `${what} not measured: no visual viewport`;
+  const covered = box.top < shown.top || box.bottom > shown.bottom;
+  const keyboard = placed.layoutHeight - (shown.bottom - shown.top) >= KEYBOARD_AT_LEAST_PX;
+  return `${what} ${covered ? "COVERED" : "in view"}, keyboard ${keyboard ? "up" : "down"}`;
 }
 
 /**
@@ -150,25 +161,30 @@ function focusTold(focus: Beat["focus"]): string {
 export class Pulse {
   private loads = new Map<
     string,
-    { last: Beat; heardAt: number; told: boolean; focusTold: string }
+    { last: Beat; heardAt: number; told: boolean; placedTold: string }
   >();
+
+  /** Whether the loop watches an element by `--watch`, so a beat with none says it was not found. */
+  constructor(private readonly watching = false) {}
 
   /** The lines a beat heard at `now` tells. */
   heard(beat: Beat, now: number): string[] {
     const known = this.loads.get(beat.load);
-    const focus = focusTold(beat.focus);
-    this.loads.set(beat.load, { last: beat, heardAt: now, told: false, focusTold: focus });
+    const told = placedTold(beat.placed, this.watching);
+    this.loads.set(beat.load, { last: beat, heardAt: now, told: false, placedTold: told });
     const at = `load ${beat.load} ${beat.build} beat ${beat.beat} at ${beat.ms}ms`;
     if (!known) return [`${at}: started, ${beat.rows} counted`];
     if (beat.state === "left") return [`${at}: left, ${beat.rows} counted`];
     const lines: string[] = [];
     if (known.last.rows !== beat.rows) lines.push(`${at}: ${beat.rows} counted`);
     // A field's verdict is told as it changes, with the measures it was made from.
-    if (known.focusTold !== focus) {
-      const box = beat.focus
-        ? `: its box ${beat.focus.top}–${beat.focus.bottom}, shown ${beat.focus.shownTop}–${beat.focus.shownBottom}`
-        : "";
-      lines.push(`${at}: ${focus}${box}`);
+    if (known.placedTold !== told) {
+      const { box, shown } = beat.placed ?? {};
+      const measures =
+        box && shown
+          ? `: its box ${box.top}–${box.bottom}, shown ${shown.top}–${shown.bottom}`
+          : "";
+      lines.push(`${at}: ${told}${measures}`);
     }
     return lines;
   }
@@ -266,7 +282,7 @@ const BunWebSocket = WebSocket as unknown as new (
 /** The proxy the phone reaches: replays, the heartbeat, and the rest passed to the stand-in. */
 function serveProxy(options: Options) {
   const upstreamHost = `localhost:${options.workerPort}`;
-  const pulse = new Pulse();
+  const pulse = new Pulse(options.watched !== null);
   const tell = (lines: string[]) => {
     for (const line of lines) console.log(`[phone] ${line}`);
   };
