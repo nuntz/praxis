@@ -7,6 +7,7 @@ import {
   makeContext,
   onPhone,
   openJournal,
+  opensPage,
   test,
 } from "./fixtures.ts";
 
@@ -52,7 +53,7 @@ test("the person finishes a Task from Attention, and it leaves Due and the count
   await expect(due.getByRole("heading", { level: 3 })).toHaveText("Due 2");
   const task = due.getByRole("listitem").filter({ hasText: overdue });
   // Its row leads with Overdue on the date, and tells a screen reader every mark.
-  const row = task.getByRole("button", { name: overdue, exact: true });
+  const row = task.getByRole("button", { name: opensPage(overdue) });
   await expect(row.getByText(/2020, Overdue$/)).toBeVisible();
   await expect(row).toHaveAccessibleDescription(/^Due .+2020, Overdue$/);
   await expect(count(page, testInfo)).toContainText("2 to act on");
@@ -94,8 +95,8 @@ test("opening a Project in Attention shows its page with its Tasks, and one with
     .getByRole("region", { name: "Attention", exact: true })
     .getByRole("region", { name: "Projects", exact: true });
   // Each Project's row, by name, with its count of actionable Tasks, or its flag.
-  const paintingRow = projects.getByRole("button", { name: "Painting", exact: true });
-  const roofRow = projects.getByRole("button", { name: "Roof", exact: true });
+  const paintingRow = projects.getByRole("button", { name: opensPage("Painting") });
+  const roofRow = projects.getByRole("button", { name: opensPage("Roof") });
   await expect(projects.getByRole("listitem")).toHaveText([/^Painting/, /^Roof/]);
   await expect(paintingRow).toContainText("1 actionable");
   await expect(roofRow).toContainText("Needs a next Task");
@@ -109,7 +110,7 @@ test("opening a Project in Attention shows its page with its Tasks, and one with
   await expect(
     itsTasks.getByRole("checkbox", { name: "Buy the paint", exact: true }),
   ).toBeVisible();
-  await expect(itsTasks.getByRole("button", { name: "Sand the door", exact: true })).toContainText(
+  await expect(itsTasks.getByRole("button", { name: opensPage("Sand the door") })).toContainText(
     /Deferred until .+2099/,
   );
   await expect(opened.getByRole("button", { name: /^Finish/ })).toContainText(
@@ -233,7 +234,7 @@ test("a Project in the weeks ahead opens its page over Attention, as its row in 
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await attention.getByRole("button", { name: "The weeks ahead" }).click();
   const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
-  const row = ahead.getByRole("button", { name: "Hedge", exact: true });
+  const row = ahead.getByRole("button", { name: opensPage("Hedge") });
   await expect(row).toContainText("Project");
   await row.click();
 
@@ -263,11 +264,11 @@ test("on a phone the Attention tab, tapped while it is shown, closes every page 
   });
   const row = attention
     .getByRole("region", { name: "Projects", exact: true })
-    .getByRole("button", { name: "Garden", exact: true });
+    .getByRole("button", { name: opensPage("Garden") });
   await row.click();
   await attention
     .getByRole("dialog", { name: "Garden" })
-    .getByRole("button", { name: "Fix the gate", exact: true })
+    .getByRole("button", { name: opensPage("Fix the gate") })
     .click();
   await expect(attention.getByRole("button", { name: "Back to Garden" })).toBeVisible();
 
@@ -295,7 +296,7 @@ test("“From its Entry” on a Task's page opens the Entry in the Journal: on a
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await attention
     .getByRole("region", { name: "Loose", exact: true })
-    .getByRole("button", { name: "Call the plumber", exact: true })
+    .getByRole("button", { name: opensPage("Call the plumber") })
     .click();
   await attention
     .getByRole("dialog", { name: "Call the plumber" })
@@ -331,7 +332,7 @@ test("from a Task's page the person renames it, gives it a Recurrence from its D
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await attention.getByRole("button", { name: "Water the fern", exact: true }).click();
+  await attention.getByRole("button", { name: opensPage("Water the fern") }).click();
   const opened = attention.getByRole("dialog", { name: "Water the fern" });
 
   // The title is changed where it is shown.
@@ -384,7 +385,7 @@ test("from a Task's page the person renames it, gives it a Recurrence from its D
   // Back, the column shows the Task as renamed, and the focus is on its row.
   await page.keyboard.press("Escape");
   await expect(renamed).toHaveCount(0);
-  const row = attention.getByRole("button", { name: "Water the ferns", exact: true });
+  const row = attention.getByRole("button", { name: opensPage("Water the ferns") });
   await expect(row).toBeFocused();
 
   // Left on its Recurrence page, so the accessibility check sees the rules offered.
@@ -411,7 +412,7 @@ test("a yearly Recurrence whose Task's Due Date has moved is shown as its own, n
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await attention.getByRole("button", { name: "Renew the insurance", exact: true }).click();
+  await attention.getByRole("button", { name: opensPage("Renew the insurance") }).click();
   const opened = attention.getByRole("dialog", { name: "Renew the insurance" });
   await opened.getByRole("button", { name: /^Recurrence Every year on / }).click();
   const choices = opened.getByRole("group", { name: "Recurrence" });
@@ -436,7 +437,7 @@ test("a Delegated Task's row names the Person and the day, and its Delegated to 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const delegated = attention.getByRole("region", { name: "Delegated", exact: true });
-  const row = delegated.getByRole("button", { name: "Collect the signatures", exact: true });
+  const row = delegated.getByRole("button", { name: opensPage("Collect the signatures") });
   await expect(row).toContainText(/Tomás Ribeiro, \S/);
   await expect(row).toHaveAccessibleDescription(/^Delegated to Tomás Ribeiro since /);
 
@@ -459,13 +460,13 @@ test("with no network a Task's page shows the Task as Attention holds it, and it
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await attention.getByRole("button", { name: "Shelves", exact: true }).click();
+  await attention.getByRole("button", { name: opensPage("Shelves") }).click();
   const project = attention.getByRole("dialog", { name: "Shelves" });
   const itsTasks = project.getByRole("list", { name: "Tasks in Shelves" });
   await expect(itsTasks.getByRole("listitem")).toHaveCount(1);
 
   await page.context().setOffline(true);
-  await itsTasks.getByRole("button", { name: "Buy the brackets", exact: true }).click();
+  await itsTasks.getByRole("button", { name: opensPage("Buy the brackets") }).click();
   const opened = attention.getByRole("dialog", { name: "Buy the brackets" });
   await expect(opened.getByRole("textbox", { name: "Title" })).toHaveValue("Buy the brackets");
   await expect(opened.getByRole("alert")).toHaveCount(0);
@@ -491,7 +492,7 @@ test("from a Task's page the person sets it waiting and stops it, moves it into 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const loose = attention.getByRole("region", { name: "Loose", exact: true });
-  await loose.getByRole("button", { name: "Book the venue", exact: true }).click();
+  await loose.getByRole("button", { name: opensPage("Book the venue") }).click();
   const venue = attention.getByRole("dialog", { name: "Book the venue" });
 
   // It waits on a Task picked by name, and the wait is stopped from the same line.
@@ -532,10 +533,10 @@ test("from a Task's page the person sets it waiting and stops it, moves it into 
   ).toHaveText([/^Book the venue/]);
   await page.keyboard.press("Escape");
   const projects = attention.getByRole("region", { name: "Projects", exact: true });
-  await expect(projects.getByRole("button", { name: "Book the venue", exact: true })).toBeVisible();
+  await expect(projects.getByRole("button", { name: opensPage("Book the venue") })).toBeVisible();
 
   // Set waiting on that Project, with no Due Date, it leaves Attention, and the column says why.
-  await loose.getByRole("button", { name: "Confirm the headcount", exact: true }).click();
+  await loose.getByRole("button", { name: opensPage("Confirm the headcount") }).click();
   const headcount = attention.getByRole("dialog", { name: "Confirm the headcount" });
   await headcount.getByRole("button", { name: /^Waits on Nothing/ }).click();
   await headcount
@@ -560,7 +561,7 @@ test("from its page a Task is dropped and reopened, and deleted and restored, fr
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  const row = attention.getByRole("button", { name: "Return the books", exact: true });
+  const row = attention.getByRole("button", { name: opensPage("Return the books") });
   const said = attention.getByRole("status").filter({ hasText: "Return the books" });
 
   await row.click();
@@ -601,7 +602,7 @@ test("from its page a Project is renamed, given a Due Date, finished and reopene
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const projects = attention.getByRole("region", { name: "Projects", exact: true });
-  await projects.getByRole("button", { name: "Garden", exact: true }).click();
+  await projects.getByRole("button", { name: opensPage("Garden") }).click();
   const opened = attention.getByRole("dialog", { name: "Garden" });
 
   await accepted(page, "rename_project", async () => {
@@ -615,7 +616,7 @@ test("from its page a Project is renamed, given a Due Date, finished and reopene
   await expect(plan.getByText(/^Due .+2099$/)).toBeVisible();
 
   // Finishing it drops its open Task, as it says beside Finish; reopening leaves that Task dropped.
-  const row = projects.getByRole("button", { name: "Garden plan", exact: true });
+  const row = projects.getByRole("button", { name: opensPage("Garden plan") });
   const said = attention.getByRole("status").filter({ hasText: "Garden plan" });
   await expect(plan.getByRole("button", { name: /^Finish/ })).toContainText(
     "Drops its 1 open Task",
@@ -637,7 +638,7 @@ test("from its page a Project is renamed, given a Due Date, finished and reopene
   await row.click();
   await plan
     .getByRole("list", { name: "Tasks in Garden plan" })
-    .getByRole("button", { name: "Buy the seeds", exact: true })
+    .getByRole("button", { name: opensPage("Buy the seeds") })
     .click();
   const seeds = attention.getByRole("dialog", { name: "Buy the seeds" });
   await expect(seeds.getByText("Dropped", { exact: true })).toBeVisible();
@@ -677,11 +678,11 @@ test("a Due Date picked on a Task's page opened from its Project's page is the T
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await attention.getByRole("button", { name: "Hall", exact: true }).click();
+  await attention.getByRole("button", { name: opensPage("Hall") }).click();
   const project = attention.getByRole("dialog", { name: "Hall" });
   await project
     .getByRole("list", { name: "Tasks in Hall" })
-    .getByRole("button", { name: "Prime the walls", exact: true })
+    .getByRole("button", { name: opensPage("Prime the walls") })
     .click();
   const opened = attention.getByRole("dialog", { name: "Prime the walls" });
 
@@ -744,7 +745,7 @@ test("a Task finished from its row is said with Reopen, which has the focus, and
   await accepted(page, "reopen_task", () => page.keyboard.press("Enter"));
   await expect(rows).toHaveText(titles.map((title) => new RegExp(`^${title}`)));
   await expect(said).toHaveText("Reopened “Fix the gate”.");
-  await expect(loose.getByRole("button", { name: "Fix the gate", exact: true })).toBeFocused();
+  await expect(loose.getByRole("button", { name: opensPage("Fix the gate") })).toBeFocused();
 });
 
 test("a row finished with Attention scrolled leaves it where it was, the line at its top in view with Reopen focused, and Reopen is said there", async ({
@@ -764,7 +765,7 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
 
   // Scrolled down to an errand, the one above it is where the eye is.
   const errand = loose.getByRole("checkbox", { name: "Errand 20", exact: true });
-  const above = loose.getByRole("button", { name: "Errand 19", exact: true });
+  const above = loose.getByRole("button", { name: opensPage("Errand 19") });
   await errand.scrollIntoViewIfNeeded();
   const scrolled = await scroller.evaluate((element) => element.scrollTop);
   expect(scrolled).toBeGreaterThan(0);
@@ -785,7 +786,7 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
 
   await accepted(page, "reopen_task", () => page.keyboard.press("Enter"));
   await expect(said).toHaveText("Reopened “Errand 20”.");
-  await expect(loose.getByRole("button", { name: "Errand 20", exact: true })).toBeFocused();
+  await expect(loose.getByRole("button", { name: opensPage("Errand 20") })).toBeFocused();
   expect((await boxOf(above)).y).toBe(aboveAt);
 });
 
@@ -804,7 +805,7 @@ test("a finish still Unsent is undone by Reopen with nothing sent, and a recurri
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await expect(attention.getByRole("button", { name: cat, exact: true })).toBeVisible();
+  await expect(attention.getByRole("button", { name: opensPage(cat) })).toBeVisible();
   const sent: string[] = [];
   page.on("request", (request) => {
     if (/\/tools\/finish_task$/.test(request.url())) sent.push(request.postDataJSON().id);
@@ -818,7 +819,7 @@ test("a finish still Unsent is undone by Reopen with nothing sent, and a recurri
   await expect(page.getByRole("status").filter({ hasText: /^1 Unsent/ })).toBeVisible();
   await expect(catSaid.getByRole("button", { name: "Reopen" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(attention.getByRole("button", { name: cat, exact: true })).toBeFocused();
+  await expect(attention.getByRole("button", { name: opensPage(cat) })).toBeFocused();
   await expect(catSaid).toHaveText(`Reopened “${cat}”.`);
   await expect(page.getByRole("status").filter({ hasText: /Unsent/ })).toHaveCount(0);
 
@@ -856,13 +857,13 @@ test("a change made elsewhere leaves the focus on the row it was on, once Attent
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  const dentist = attention.getByRole("button", { name: "Book the dentist", exact: true });
+  const dentist = attention.getByRole("button", { name: opensPage("Book the dentist") });
   await dentist.focus();
   await expect(dentist).toBeFocused();
 
   await callContextTool(page, id, "rename_task", { id: drill?.id, title: "Return the ladder" });
   await expect(
-    attention.getByRole("button", { name: "Return the ladder", exact: true }),
+    attention.getByRole("button", { name: opensPage("Return the ladder") }),
   ).toBeVisible();
   await expect(dentist).toBeFocused();
 });
@@ -879,8 +880,8 @@ test("a change made elsewhere that takes away the focused row puts the focus on 
   const loose = attention.getByRole("region", { name: "Loose", exact: true });
   const rows = loose.getByRole("listitem");
   await expect(rows).toHaveText(titles.map((title) => new RegExp(`^${title}`)));
-  // A row's open button, named by its title until #239 names it "Open “<title>”".
-  const open = (title: string) => attention.getByRole("button", { name: title, exact: true });
+  // A row's open button, "Open “<title>”".
+  const open = (title: string) => attention.getByRole("button", { name: opensPage(title) });
   // Nothing is said for it, since the change was not the person's.
   const said = attention.getByRole("status").filter({ hasText: /\S/ });
 
@@ -913,11 +914,11 @@ test("a change made elsewhere that moves the focused row to another section leav
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const due = attention.getByRole("region", { name: /^Due( \d+)?$/ });
-  const row = attention.getByRole("button", { name: "Book the dentist", exact: true });
+  const row = attention.getByRole("button", { name: opensPage("Book the dentist") });
   await row.focus();
 
   await callContextTool(page, id, "set_task_dates", { id: dentist?.id, due_date: today });
-  await expect(due.getByRole("button", { name: "Book the dentist", exact: true })).toBeVisible();
+  await expect(due.getByRole("button", { name: opensPage("Book the dentist") })).toBeVisible();
   await expect(row).toBeFocused();
 });
 
@@ -967,7 +968,7 @@ test("a recurring Task's finish coming in leaves the line to a change said since
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await expect(attention.getByRole("button", { name: cat, exact: true })).toBeVisible();
+  await expect(attention.getByRole("button", { name: opensPage(cat) })).toBeVisible();
   // The column's said line, its first status.
   const said = attention.getByRole("status").first();
 
@@ -980,11 +981,11 @@ test("a recurring Task's finish coming in leaves the line to a change said since
   await watered.asked();
 
   // A change said meanwhile keeps the line once that finish comes in.
-  await attention.getByRole("button", { name: cat, exact: true }).click();
+  await attention.getByRole("button", { name: opensPage(cat) }).click();
   await accepted(page, "drop_task", () => attention.getByRole("button", { name: /^Drop/ }).click());
   await expect(said).toHaveText(`Dropped “${cat}”. Reopen`);
   await watered.release();
-  await expect(attention.getByRole("button", { name: plants, exact: true })).toBeVisible();
+  await expect(attention.getByRole("button", { name: opensPage(plants) })).toBeVisible();
   await expect(said).toHaveText(`Dropped “${cat}”. Reopen`);
 
   // Reopen while a finish is on its way says to wait, and undoes nothing.
@@ -1006,5 +1007,5 @@ test("a recurring Task's finish coming in leaves the line to a change said since
 
   // Once it is in, Reopen reopens it on the server, and the focus is on its row again.
   await accepted(page, "reopen_task", () => said.getByRole("button", { name: "Reopen" }).click());
-  await expect(attention.getByRole("button", { name: letter, exact: true })).toBeFocused();
+  await expect(attention.getByRole("button", { name: opensPage(letter) })).toBeFocused();
 });

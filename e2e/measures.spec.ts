@@ -10,6 +10,7 @@ import {
   makeContext,
   onPhone,
   openJournal,
+  opensPage,
   test,
 } from "./fixtures.ts";
 
@@ -101,7 +102,7 @@ test("on a phone, a Task's control in Attention is a 44px target with its 20px c
     .getByRole("listitem")
     .filter({ hasText: title });
   const control = row.getByRole("checkbox", { name: title, exact: true });
-  const open = row.getByRole("button", { name: title, exact: true });
+  const open = row.getByRole("button", { name: opensPage(title) });
   await expect(open).toBeVisible();
 
   const target = await boxOf(control);
@@ -252,7 +253,7 @@ test("a row's mark in Attention takes at most 40% of the row, a Person's name is
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   /** A row's width, its title's and its mark's, and whether each shows all it holds. */
   const measured = async (title: string) => {
-    const open = attention.getByRole("button", { name: title, exact: true });
+    const open = attention.getByRole("button", { name: opensPage(title) });
     await expect(open).toBeVisible();
     return open.evaluate((button) => {
       const row = button.closest("li");
@@ -301,7 +302,7 @@ test("Delete on a Task's and a Project's page is in ink, as Drop is, and an empt
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const color = (locator: Locator) => locator.evaluate((shown) => getComputedStyle(shown).color);
 
-  await attention.getByRole("button", { name: title, exact: true }).click();
+  await attention.getByRole("button", { name: opensPage(title) }).click();
   const task = attention.getByRole("dialog", { name: title });
   const deleteTask = task.getByRole("button", { name: /^Delete/ });
   await expect(deleteTask).toBeVisible();
@@ -315,7 +316,7 @@ test("Delete on a Task's and a Project's page is in ink, as Drop is, and an empt
   expect(await color(due)).toBe(INK);
   await task.getByRole("button", { name: /^Back/ }).click();
 
-  await attention.getByRole("button", { name: "Workshop", exact: true }).click();
+  await attention.getByRole("button", { name: opensPage("Workshop") }).click();
   const project = attention.getByRole("dialog", { name: "Workshop" });
   const deleteProject = project.getByRole("button", { name: /^Delete/ });
   await expect(deleteProject).toBeVisible();
@@ -352,7 +353,7 @@ test("a row that opens a page takes a tone step while hovered, and its chevron t
     .getByRole("region", { name: "Attention", exact: true })
     .getByRole("listitem")
     .filter({ hasText: title });
-  const open = row.getByRole("button", { name: title, exact: true });
+  const open = row.getByRole("button", { name: opensPage(title) });
   const chevron = open.locator(".attention-row-chevron");
   await expect(row).toHaveCSS("background-color", INSET);
   await expect(chevron).toHaveCSS("color", MUTED);
@@ -552,7 +553,7 @@ test("on a phone, a control focused at a column's top, a page's Back in Attentio
 
   // A Task's page over Attention: its 44px Back stands 2px over each side of the peers' line.
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await attention.getByRole("button", { name: title, exact: true }).click();
+  await attention.getByRole("button", { name: opensPage(title) }).click();
   const back = attention
     .getByRole("dialog", { name: title })
     .getByRole("button", { name: "Back to Attention", exact: true });

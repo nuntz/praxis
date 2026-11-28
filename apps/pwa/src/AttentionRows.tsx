@@ -48,6 +48,16 @@ function taskLead(task: Task, timeZone: string, place: string | undefined): Lead
   return null;
 }
 
+/**
+ * What the part of a row that opens its page is named, "Open “<title>”": apart from its round
+ * control, which keeps the title, so Voice Control and a list of controls tell the two apart. The
+ * mark it leads with follows, since every word it shows is in its name (WCAG 2.5.3); its marks are
+ * its description still.
+ */
+function openName(title: string, lead: Lead | null): string {
+  return lead === null ? `Open “${title}”` : `Open “${title}”, ${lead.text}`;
+}
+
 /** A Task in Attention, finished from its round control and opened by the rest of its row. */
 export function TaskRow(props: {
   task: Task;
@@ -87,6 +97,7 @@ export function TaskRow(props: {
         class="attention-row-open"
         data-open-key={props.openKey}
         aria-haspopup="dialog"
+        aria-label={openName(props.task.title, lead())}
         aria-describedby={marks}
         onClick={() => props.onOpen()}
       >
@@ -102,6 +113,7 @@ export function TaskRow(props: {
             <UserRound size={14} />
           </Show>
         </span>
+        {/* A space the flex row draws nothing of, so the row's words read apart: "Fix it Due today". */}{" "}
         <LeadMark lead={lead()} title={props.task.title} />
         <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
       </button>
@@ -147,11 +159,12 @@ export function ProjectRow(props: {
         class="attention-row-open"
         data-open-key={props.openKey}
         aria-haspopup="dialog"
+        aria-label={openName(props.project.name, lead())}
         aria-describedby={marks}
         onClick={() => props.onOpen()}
       >
         <span class="task-title">{props.project.name}</span>
-        <LeadMark lead={lead()} title={props.project.name} />
+        {/* As a Task's row has it. */} <LeadMark lead={lead()} title={props.project.name} />
         <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
       </button>
       <span id={marks} class="visually-hidden">

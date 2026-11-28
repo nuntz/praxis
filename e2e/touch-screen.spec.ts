@@ -6,6 +6,7 @@ import {
   expect,
   lastShown,
   onPhone,
+  opensPage,
   test,
 } from "./fixtures.ts";
 
@@ -49,7 +50,7 @@ test("on a phone held sideways, the top bar's controls, Close Attention and a pa
 
   // A Task's page over Attention: its Back is 44px, and its header still as high as the Journal's.
   const column = page.getByRole("region", { name: "Attention", exact: true });
-  await column.getByRole("button", { name: title, exact: true }).click();
+  await column.getByRole("button", { name: opensPage(title) }).click();
   const back = column
     .getByRole("dialog", { name: title })
     .getByRole("button", { name: "Back to Attention", exact: true });
@@ -128,7 +129,7 @@ async function fieldsOnTheWay(page: Page, task: string, narrow: boolean) {
       .click();
   await page
     .getByRole("region", { name: "Attention", exact: true })
-    .getByRole("button", { name: task, exact: true })
+    .getByRole("button", { name: opensPage(task) })
     .click();
   const title = page.getByRole("textbox", { name: "Title", exact: true });
   await expect(title).toBeVisible();

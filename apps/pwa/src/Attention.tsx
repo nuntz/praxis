@@ -337,7 +337,10 @@ export function Attention(props: {
       timeZone={props.timeZone}
       place={place}
       openKey={`task-${task.id}`}
-      onOpen={() => open({ kind: "task", id: task.id, held: task }, `task-${task.id}`)}
+      // Why it came up goes with it to its page, which says it among its marks (section 8.3).
+      onOpen={() =>
+        open({ kind: "task", id: task.id, held: task, cameUp: place }, `task-${task.id}`)
+      }
       onTask={() => void read()}
       onFinished={finishedFromRow}
       onProblem={setProblem}

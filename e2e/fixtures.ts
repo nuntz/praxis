@@ -49,6 +49,14 @@ export async function boxOf(locator: Locator) {
   return box;
 }
 
+/**
+ * The name of the part of a Task's or a Project's row in Attention that opens its page, found by
+ * its title: "Open “<title>”", then the mark the row leads with, which changes with its state.
+ */
+export function opensPage(title: string): RegExp {
+  return new RegExp(`^Open “${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}”`);
+}
+
 /** Whether a journey runs on a phone, which shows one column at a time behind three tabs. */
 export function onPhone(testInfo: TestInfo): boolean {
   return testInfo.project.name === "phone";

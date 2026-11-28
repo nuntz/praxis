@@ -2044,6 +2044,12 @@ button.inspector-line {
   }
 }
 
+/* Where its label and its field do not fit on one line, as at 320px, the field goes under it. */
+.inspector-date {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
+
 .inspector-date input {
   margin-left: auto;
   padding: 4px var(--space-2);

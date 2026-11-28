@@ -144,6 +144,10 @@ _Avoid_: Instance, repeat, copy
 What in a Context is open for the person to act on now, set out in a fixed order. It is derived from the Journal by rule and involves no judgment by the Agent, so it never says what has gone quiet.
 _Avoid_: Dashboard, inbox, agenda
 
+**Newly actionable**:
+An open Task that became Actionable in the last seven days because its wait ended, it was taken back, or its Defer Date came. Attention lists it apart, with why and when, until the seven days pass.
+_Avoid_: New, recent, resurfaced
+
 **Run**:
 One piece of work by the Agent, from what started it to the Agent stopping. A Message from the person starts one, and so does the clock.
 _Avoid_: Turn, session, job, invocation

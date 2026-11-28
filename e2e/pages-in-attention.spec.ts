@@ -1,5 +1,13 @@
 import type { Page, TestInfo } from "@playwright/test";
-import { boxOf, callContextTool, contextOfOwn, expect, onPhone, test } from "./fixtures.ts";
+import {
+  boxOf,
+  callContextTool,
+  contextOfOwn,
+  expect,
+  onPhone,
+  opensPage,
+  test,
+} from "./fixtures.ts";
 
 // A Task's or a Project's page pushed inside Attention keeps the frame of the column it covers: its
 // header as high as a peer's, Back at the column's inset, a hairline under the header once the page
@@ -82,20 +90,235 @@ test("a Task's page, a Project's and a Task's opened from it keep the column's h
 
   await attention
     .getByRole("region", { name: "Loose", exact: true })
-    .getByRole("button", { name: loose, exact: true })
+    .getByRole("button", { name: opensPage(loose) })
     .click();
   await holdsTheFrame(page, testInfo, loose, "Back to Attention");
   await attention.getByRole("button", { name: "Back to Attention", exact: true }).click();
 
   await attention
     .getByRole("region", { name: "Projects", exact: true })
-    .getByRole("button", { name: "Garden", exact: true })
+    .getByRole("button", { name: opensPage("Garden") })
     .click();
   await holdsTheFrame(page, testInfo, "Garden", "Back to Attention");
 
   await attention
     .getByRole("dialog", { name: "Garden" })
-    .getByRole("button", { name: held, exact: true })
+    .getByRole("button", { name: opensPage(held) })
     .click();
   await holdsTheFrame(page, testInfo, held, "Back to Garden");
+});
+
+/** A Context of this journey's own holding these Tasks, one Entry's, in a Project named `project`. */
+async function tasksIn(page: Page, testInfo: TestInfo, project: string, titles: string[]) {
+  const { id } = await contextOfOwn(page, testInfo, "Pages");
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: titles.map((title) => ({ title })),
+  });
+  const { record: made } = await callContextTool(page, id, "create_project", { name: project });
+  const tasks = record.tasks as { id: string; title: string }[];
+  for (const task of tasks) {
+    await callContextTool(page, id, "move_task", { id: task.id, project_id: made.id });
+  }
+  return { id, project: made as { id: string }, tasks };
+}
+
+/** Wait for a tool's answer to what `act` does, and for it to have been kept. */
+async function accepted(page: Page, tool: string, act: () => Promise<void>) {
+  const answer = page.waitForResponse(new RegExp(`/tools/${tool}$`));
+  await act();
+  expect((await (await answer).json()).ok).toBe(true);
+}
+
+test("each page over Attention has a heading under Attention's, a row's open button its own name, and a finished Task's page says Finished", async ({
+  page,
+}, testInfo) => {
+  const [dishes, shelf] = ["Wash the dishes", "Fix the shelf"];
+  const { id, tasks } = await tasksIn(page, testInfo, "Kitchen", [dishes, shelf]);
+  await callContextTool(page, id, "finish_task", { id: tasks[1]?.id });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await expect(attention.getByRole("heading", { level: 2, name: "Attention" })).toBeVisible();
+
+  // The round control keeps the name, and the button that opens the page is named for opening.
+  const projects = attention.getByRole("region", { name: "Projects", exact: true });
+  const kitchenRow = projects.getByRole("button", { name: opensPage("Kitchen") });
+  // Its name says every word it shows, the mark it leads with too (WCAG 2.5.3).
+  await expect(kitchenRow).toHaveAccessibleName("Open “Kitchen”, 1 actionable");
+  await expect(kitchenRow).toHaveAccessibleDescription(/^Project, 1 actionable/);
+  await kitchenRow.click();
+  const kitchen = attention.getByRole("dialog", { name: "Kitchen" });
+  await expect(
+    kitchen.getByRole("heading", { level: 3, name: "Kitchen", exact: true }),
+  ).toHaveCount(1);
+  await expect(kitchen.getByRole("heading", { level: 4, name: "Its Tasks" })).toBeVisible();
+  const itsTasks = kitchen.getByRole("list", { name: "Tasks in Kitchen" });
+  await expect(itsTasks.getByRole("checkbox", { name: dishes, exact: true })).toBeVisible();
+  const dishesRow = itsTasks.getByRole("button", { name: opensPage(dishes) });
+  await expect(dishesRow).toBeVisible();
+  await expect(itsTasks.getByRole("button", { name: dishes, exact: true })).toHaveCount(0);
+
+  // A Task's heading is there for a screen reader, its title drawn as the field it is.
+  await dishesRow.click();
+  const washing = attention.getByRole("dialog", { name: dishes });
+  const heading = washing.getByRole("heading", { level: 3, name: dishes, exact: true });
+  await expect(heading).toHaveCount(1);
+  await expect(heading).toHaveClass(/visually-hidden/);
+  await expect(washing.getByRole("textbox", { name: "Title" })).toHaveValue(dishes);
+  await washing.getByRole("button", { name: "Back to Kitchen", exact: true }).click();
+
+  // A finished Task's page says so in words, as a Dropped one's does.
+  await itsTasks.getByRole("button", { name: opensPage(shelf) }).click();
+  const fixing = attention.getByRole("dialog", { name: shelf });
+  await expect(fixing.getByRole("checkbox", { name: shelf, exact: true })).toBeChecked();
+  await expect(fixing.getByText("Finished", { exact: true })).toBeVisible();
+});
+
+test("a page opened from a Newly actionable row says why it came up, as its row does, and one opened from its Project's page does not", async ({
+  page,
+}, testInfo) => {
+  const [paint, primer] = ["Paint the fence", "Buy the primer"];
+  const { id, tasks } = await tasksIn(page, testInfo, "Fence", [paint, primer]);
+  const [painting, buying] = tasks;
+  const on = { kind: "task", id: buying?.id };
+  await callContextTool(page, id, "wait_on", { id: painting?.id, on });
+  await callContextTool(page, id, "stop_waiting", { id: painting?.id, on });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+
+  const newly = attention.getByRole("region", { name: "Newly actionable", exact: true });
+  const row = newly.getByRole("button", { name: opensPage(paint) });
+  const cameUp = await row.getByText(/^Wait ended /).textContent();
+  expect(cameUp).toMatch(/^Wait ended \S/);
+  await row.click();
+  const opened = attention.getByRole("dialog", { name: paint });
+  await expect(opened.getByText(cameUp ?? "", { exact: true })).toBeVisible();
+  await opened.getByRole("button", { name: "Back to Attention", exact: true }).click();
+
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage("Fence") })
+    .click();
+  await attention
+    .getByRole("dialog", { name: "Fence" })
+    .getByRole("button", { name: opensPage(paint) })
+    .click();
+  await expect(opened.getByRole("textbox", { name: "Title" })).toHaveValue(paint);
+  await expect(opened.getByText(/^Wait ended/)).toHaveCount(0);
+});
+
+test("a Task's or a Project's page whose record is deleted elsewhere closes, and says it is in the Trash with Restore", async ({
+  page,
+}, testInfo) => {
+  const lamp = "Mend the lamp";
+  const { id, project, tasks } = await tasksIn(page, testInfo, "Lights", [lamp]);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const projectRow = attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage("Lights") });
+
+  // A Task's page opened from its Project's page goes back to that page, which no longer lists it.
+  await projectRow.click();
+  const lights = attention.getByRole("dialog", { name: "Lights" });
+  await lights.getByRole("button", { name: opensPage(lamp) }).click();
+  const mending = attention.getByRole("dialog", { name: lamp });
+  await expect(mending.getByRole("textbox", { name: "Title" })).toHaveValue(lamp);
+  await callContextTool(page, id, "delete_task", { id: tasks[0]?.id });
+  await expect(lights.getByText("No Tasks yet.")).toBeVisible();
+  await expect(mending).toHaveCount(0);
+  await expect(attention.getByText("No such Task in this Context.")).toHaveCount(0);
+
+  await callContextTool(page, id, "delete_project", { id: project.id });
+  await expect(attention.getByRole("dialog")).toHaveCount(0);
+  const said = attention.getByRole("status").filter({ hasText: "Lights" });
+  await expect(said).toHaveText("Lights is in the Trash. Its Tasks stay, in no Project. Restore");
+  await expect(said.getByRole("button", { name: "Restore" })).toBeFocused();
+  await accepted(page, "restore", () => said.getByRole("button", { name: "Restore" }).click());
+  await expect(projectRow).toBeVisible();
+
+  // A Task's page opened from Attention itself.
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "More errands",
+    tasks: [{ title: "Oil the lock" }],
+  });
+  const lockRow = attention
+    .getByRole("region", { name: "Loose", exact: true })
+    .getByRole("button", { name: opensPage("Oil the lock") });
+  await lockRow.click();
+  const oiling = attention.getByRole("dialog", { name: "Oil the lock" });
+  await expect(oiling.getByRole("textbox", { name: "Title" })).toHaveValue("Oil the lock");
+  await callContextTool(page, id, "delete_task", { id: record.tasks[0].id });
+  await expect(oiling).toHaveCount(0);
+  const lockSaid = attention.getByRole("status").filter({ hasText: "Oil the lock" });
+  await expect(lockSaid).toHaveText("“Oil the lock” is in the Trash. Restore");
+  await accepted(page, "restore", () => lockSaid.getByRole("button", { name: "Restore" }).click());
+  await expect(lockRow).toBeVisible();
+});
+
+test("Back or Escape from a Task's page opened from a Project's page puts the focus on its row there, and Escape in the title first puts the title back", async ({
+  page,
+}, testInfo) => {
+  const bulb = "Change the bulb";
+  const { id, tasks } = await tasksIn(page, testInfo, "Porch", [bulb]);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage("Porch") })
+    .click();
+  const porch = attention.getByRole("dialog", { name: "Porch" });
+  const row = porch.getByRole("button", { name: opensPage(bulb) });
+  const changing = attention.getByRole("dialog", { name: bulb });
+
+  await row.click();
+  await changing.getByRole("button", { name: "Back to Porch", exact: true }).click();
+  await expect(row).toBeFocused();
+
+  // Escape in the title with a change typed puts the title back, and the page stays.
+  await row.click();
+  const title = changing.getByRole("textbox", { name: "Title" });
+  await title.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" twice");
+  await expect(title).toHaveValue(`${bulb} twice`);
+  await page.keyboard.press("Escape");
+  await expect(title).toHaveValue(bulb);
+  await expect(changing).toBeVisible();
+  // A second Escape goes back, to the row on the Project's page.
+  await page.keyboard.press("Escape");
+  await expect(changing).toHaveCount(0);
+  await expect(row).toBeFocused();
+
+  // The row keeps the focus as a change made elsewhere is read into the Project's page.
+  await callContextTool(page, id, "rename_task", { id: tasks[0]?.id, title: "Change the bulbs" });
+  const renamed = porch.getByRole("button", { name: opensPage("Change the bulbs") });
+  await expect(renamed).toBeVisible();
+  await expect(renamed).toBeFocused();
+});
+
+test("on a 320px phone a Task's page keeps its date fields inside their group", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone is this narrow.");
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { id } = await contextOfOwn(page, testInfo, "Narrow");
+  await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: [{ title: "Sweep" }],
+  });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage("Sweep") }).click();
+  const opened = attention.getByRole("dialog", { name: "Sweep" });
+  const due = opened.getByLabel("Due Date", { exact: true });
+  const defer = opened.getByLabel("Defer Date", { exact: true });
+  await expect(defer).toBeVisible();
+  // The page's first group holds its dates.
+  const group = await boxOf(opened.locator(".inspector-group").first());
+  for (const field of [due, defer]) {
+    const box = await boxOf(field);
+    expect(box.x).toBeGreaterThanOrEqual(group.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(group.x + group.width);
+  }
 });

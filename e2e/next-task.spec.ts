@@ -6,6 +6,7 @@ import {
   lastShown,
   makeContext,
   onPhone,
+  opensPage,
   showTab,
   switchTo,
   test,
@@ -32,7 +33,7 @@ async function openProject(page: Page, name: string) {
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await attention
     .getByRole("region", { name: "Projects", exact: true })
-    .getByRole("button", { name, exact: true })
+    .getByRole("button", { name: opensPage(name) })
     .click();
   return attention.getByRole("dialog", { name });
 }
@@ -74,7 +75,7 @@ test("from a Project with no open Task the person writes its next Task, and the 
   const row = page
     .getByRole("region", { name: "Attention", exact: true })
     .getByRole("region", { name: "Projects", exact: true })
-    .getByRole("button", { name: "Roof", exact: true });
+    .getByRole("button", { name: opensPage("Roof") });
   await expect(row).toContainText("1 actionable");
   await expect(row).not.toContainText("Needs a next Task");
 });
@@ -157,7 +158,7 @@ test("the aim lasts one Entry: removing it, switching Context or an Entry that m
   await expect(
     attention
       .getByRole("region", { name: "Projects", exact: true })
-      .getByRole("button", { name: "Garden", exact: true }),
+      .getByRole("button", { name: opensPage("Garden") }),
   ).toContainText("Needs a next Task");
   await expect(attention.getByText(/made but not put in/)).toHaveCount(0);
   expect(moves).toEqual([]);
@@ -216,7 +217,7 @@ test("a Task made but not put in its Project is said at the top of Attention, wi
   await expect(
     attention
       .getByRole("region", { name: "Projects", exact: true })
-      .getByRole("button", { name: "Shed", exact: true }),
+      .getByRole("button", { name: opensPage("Shed") }),
   ).toContainText("1 actionable");
 });
 

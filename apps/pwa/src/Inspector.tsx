@@ -5,6 +5,7 @@ import type {
   Project,
   Task,
   TaskDates,
+  ToolError,
   ToolInput,
   ToolName,
   ToolOutput,
@@ -73,7 +74,8 @@ import { Words } from "./Words.tsx";
 
 /** One page of the panel: a Task's or a Project's own, or a choice made for the one under it. */
 export type Page =
-  | { kind: "task"; id: string; held?: Task }
+  /** `cameUp` is why a Newly actionable Task came up, in its row's words, when opened from there. */
+  | { kind: "task"; id: string; held?: Task; cameUp?: string | undefined }
   | { kind: "project"; id: string; held?: Project }
   | { kind: "recurrence" | "delegate" | "wait" | "place"; task: string }
   | { kind: "move"; project: string };
@@ -168,12 +170,12 @@ export function Inspector(props: {
       if (of.kind === "task") {
         const result = await callTool("get_task", { id: of.id });
         if (!current()) return;
-        if (!result.ok) return setProblem(result.error.message);
+        if (!result.ok) return unread(result.error);
         setTask(result.value);
       } else {
         const result = await callTool("get_project", { id: of.id });
         if (!current()) return;
-        if (!result.ok) return setProblem(result.error.message);
+        if (!result.ok) return unread(result.error);
         setProject(result.value);
       }
     } catch (error) {
@@ -182,6 +184,19 @@ export function Inspector(props: {
       }
     }
   });
+  /**
+   * The page's read was refused. A record deleted elsewhere has its page close and say it is in the
+   * Trash, as a delete made from it does; not while a write from the page is out, whose own answer
+   * says what became of it.
+   */
+  function unread(error: ToolError) {
+    const shown = subject()?.kind === "task" ? shownTask() : shownProject();
+    if (error.code !== "not_found" || shown === null) return setProblem(error.message);
+    if (sending()) return;
+    props.onSaid("title" in shown ? taskInTrash(shown) : projectInTrash(shown));
+    leave();
+  }
+
   // Read on opening a page, and again whenever Attention's view is: a change made here or
   // elsewhere moves both.
   createEffect(
@@ -210,10 +225,17 @@ export function Inspector(props: {
     setPushed(false);
     props.setPages(rest);
     if (rest.length === 0) return props.onClosed();
-    // The focus goes back to the line that opened the choice, or to the page's start.
+    // The focus goes back to what opened the page left: a Task's row on its Project's page, the
+    // line that opened a choice, or else the page's start.
     queueMicrotask(() => {
-      const line = left && panel?.querySelector<HTMLElement>(`[data-page="${left.kind}"]`);
-      (line ?? panel?.querySelector<HTMLElement>(".inspector-back"))?.focus();
+      const opener =
+        left?.kind === "task" || left?.kind === "project"
+          ? `[data-open-key="${left.kind}-${left.id}"]`
+          : `[data-page="${left?.kind}"]`;
+      (
+        panel?.querySelector<HTMLElement>(`.inspector-page ${opener}`) ??
+        panel?.querySelector<HTMLElement>(".inspector-back")
+      )?.focus();
     });
   }
 
@@ -418,10 +440,7 @@ export function Inspector(props: {
     if (!shown) return;
     const written = await write("delete_task", { id: shown.id });
     if (!written) return;
-    props.onSaid({
-      text: `“${shown.title}” is in the Trash.`,
-      undo: { label: "Restore", run: (call) => refusal(call("restore", { id: shown.id })) },
-    });
+    props.onSaid(taskInTrash(shown));
     leave();
   }
 
@@ -475,15 +494,13 @@ export function Inspector(props: {
     if (!shown) return;
     const written = await write("delete_project", { id: shown.id });
     if (!written) return;
-    props.onSaid({
-      text: `${shown.name} is in the Trash. Its Tasks stay, in no Project.`,
-      undo: { label: "Restore", run: (call) => refusal(call("restore", { id: shown.id })) },
-    });
+    props.onSaid(projectInTrash(shown));
     leave();
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || sending()) return;
+    // A field that took the Escape for itself, as a title putting back what was typed, keeps it.
+    if (event.key !== "Escape" || event.defaultPrevented || sending()) return;
     event.preventDefault();
     event.stopPropagation();
     back();
@@ -559,6 +576,7 @@ export function Inspector(props: {
               {(shown) => (
                 <TaskPage
                   task={shown()}
+                  cameUp={page.kind === "task" ? page.cameUp : undefined}
                   timeZone={props.timeZone}
                   projectName={props.projectName}
                   sending={sending()}
@@ -705,6 +723,21 @@ export function Inspector(props: {
   );
 }
 
+/** What a Task sent to the Trash says, deleted from its page or elsewhere while it was shown. */
+function taskInTrash(task: Task): Said {
+  return {
+    text: `“${task.title}” is in the Trash.`,
+    undo: { label: "Restore", run: (call) => refusal(call("restore", { id: task.id })) },
+  };
+}
+
+function projectInTrash(project: Project): Said {
+  return {
+    text: `${project.name} is in the Trash. Its Tasks stay, in no Project.`,
+    undo: { label: "Restore", run: (call) => refusal(call("restore", { id: project.id })) },
+  };
+}
+
 /** A write sent from the status line: null once it is made, or why it was refused. */
 export async function refusal(
   answer: Promise<{ ok: boolean; error?: { message: string } }>,
@@ -742,7 +775,7 @@ function openTasks(project: Project): number {
 
 /**
  * The title, or a Project's name, changed where it is shown: on leaving it or on Enter; Escape
- * puts it back. What is typed is the person's until then: a fresh read of the record shows its
+ * puts it back, and only an Escape with nothing to put back goes back. What is typed is the person's until then: a fresh read of the record shows its
  * title only in a field nothing has been typed in, so a read landing mid-word never takes it back.
  */
 function TitleField(props: {
@@ -789,7 +822,11 @@ function TitleField(props: {
           event.currentTarget.blur();
         } else if (event.key === "Escape") {
           typed = false;
+          // What was typed is put back, and this Escape goes no further: the next one goes back.
+          if (field.value === props.value) return;
+          event.preventDefault();
           field.value = props.value;
+          size();
         }
       }}
       onBlur={() => void commit()}
@@ -889,6 +926,8 @@ function ChoiceButton(props: {
 
 function TaskPage(props: {
   task: Task;
+  /** Why it came up, as its Newly actionable row says, when it was opened from that row. */
+  cameUp: string | undefined;
   timeZone: string;
   projectName: (id: string) => string | undefined;
   sending: boolean;
@@ -953,6 +992,8 @@ function TaskPage(props: {
 
   return (
     <>
+      {/* Under Attention's h2, for a screen reader: the title is drawn as the field it changes in. */}
+      <h3 class="visually-hidden">{props.task.title}</h3>
       <div class="inspector-title-row">
         <label class="inspector-control">
           <input
@@ -966,7 +1007,21 @@ function TaskPage(props: {
         <TitleField value={props.task.title} label="Title" onCommit={props.onRename} />
       </div>
       <p class="inspector-marks">
-        <TaskMarks task={props.task} timeZone={props.timeZone} />
+        <TaskMarks
+          task={props.task}
+          timeZone={props.timeZone}
+          mark={
+            <>
+              {/* A row says Finished by its round control alone; its page says it in words. */}
+              <Show when={props.task.state.is === "finished"}>
+                <span class="task-mark">Finished</span>
+              </Show>
+              <Show when={props.task.state.is === "open" && props.cameUp}>
+                {(why) => <span class="task-mark">{why()}</span>}
+              </Show>
+            </>
+          }
+        />
       </p>
       <Show when={props.task.state.is === "open"}>
         <div class="inspector-group">
@@ -1111,6 +1166,8 @@ function ProjectPage(props: {
     open() === 0 ? undefined : `Drops its ${open()} open ${open() === 1 ? "Task" : "Tasks"}`;
   return (
     <>
+      {/* Under Attention's h2 and over "Its Tasks": the name is drawn as the field it changes in. */}
+      <h3 class="visually-hidden">{props.project.name}</h3>
       <div class="inspector-title-row">
         <span class="inspector-control">
           <Folder size={20} aria-hidden="true" />
@@ -1151,16 +1208,21 @@ function ProjectPage(props: {
       <h4 class="inspector-group-title">Its Tasks</h4>
       <Show when={props.project.tasks.length > 0} fallback={<p class="peer-note">No Tasks yet.</p>}>
         <ul class="task-list inspector-group" aria-label={`Tasks in ${props.project.name}`}>
-          <For each={props.project.tasks}>
-            {(task) => (
-              <TaskRow
-                task={task}
-                timeZone={props.timeZone}
-                openKey={`task-${task.id}`}
-                onOpen={() => props.onOpenTask(task)}
-                onTask={() => props.onChanged()}
-                onProblem={props.onProblem}
-              />
+          {/* By id, so a read of the Project keeps each row's element, and the focus on it. */}
+          <For each={props.project.tasks.map((task) => task.id)}>
+            {(id) => (
+              <Show when={props.project.tasks.find((task) => task.id === id)}>
+                {(task) => (
+                  <TaskRow
+                    task={task()}
+                    timeZone={props.timeZone}
+                    openKey={`task-${id}`}
+                    onOpen={() => props.onOpenTask(task())}
+                    onTask={() => props.onChanged()}
+                    onProblem={props.onProblem}
+                  />
+                )}
+              </Show>
             )}
           </For>
         </ul>
