@@ -38,11 +38,14 @@ Record each run below, replacing the last one: the date, the commit deployed, th
 
 ## The last run
 
-2026-11-28, Safari only: the branch that put the Trash, Versions, Held Changes and Changes in the glossary's words, and drew the Held Change mark in ink (#206 to #209), built at 940d9af.
+2026-11-28, iOS 27, in Safari and from the Home Screen: the shell's second review (#220), built at 96ad545.
 
 | Case | Result |
 |---|---|
-| The screen draws | Pass, through the real-phone loop on the journeys' Worker, its Agent scripted to leave two Held Changes, with an Entry edited twice and an Entry, a Task and a Project in the Trash, counting Attention's rows: each of four loads drew both within half a second, and none went `FROZEN` while shown. |
-| An Entry's words, Adding a Task, A Task's title, A composer's words, A Task's dates | Not run: no page with text fields changed. |
+| The screen draws | Pass, through the real-phone loop with the person's reads replayed, counting Attention's rows: each of four loads drew all 23 within a second, and none went `FROZEN` while shown. |
+| An Entry's words | Pass. |
+| Adding a Task | Fail in Safari: the keyboard covered the field, which was reached only by scrolling down (#231). Pass from the Home Screen. |
+| A Task's title, A composer's words, A Task's dates | Pass. |
+| The keyboard and the screen, A phone held sideways, The status bar, The bounce | Pass. |
 
-Beyond the table, each passed: the Held Change mark on an Entry in ink and underlined, in light and in dark, and its tap bringing the Held Change into view with the focus; each Held Change, in Attention and under the Agent's Message, comparing the words and saying who asked, and a make and a cancel each saying what the tap did; an Entry's Versions comparing the words and saying who changed them; the Trash listing every item, an Entry's Tasks gone with it, a restore and a removal each saying what it did, and the removal made once the Trash was left; and Changes in the glossary's words, an Entry's Tasks grouped under its deletion. A Connection's reads in Changes were not seen: no Connection read anything.
+Beyond the table, each passed: a Task's page in Attention with the Journal's header height, Back at the column's inset, the hairline only once scrolled, and Back's focus outline whole; the page's title field keeping its size; the top bar's controls and Close Attention at 44px held sideways, with no field zooming the page; Attention in between shown open on its button and closed by a tap beside it; the Context list closed by a tap outside it; and the gear opening Settings, with Back returning to where it was opened.
