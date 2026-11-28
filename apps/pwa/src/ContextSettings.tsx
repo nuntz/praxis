@@ -374,8 +374,9 @@ export function ConversationAndSearch(props: {
  * was shown is what was there as the section opened: it is read then, never followed down the live
  * channel, and a Message that comes while the section is open makes a Clear refused, so the person
  * sees it first. Read again on rejoining only while none was read. Null with none read, or once the
- * Conversation is cleared. A Conversation that cannot be opened shows none, and is cleared all the
- * same, which is how it is mended (section 11): up to before any Message (`NONE_READ`).
+ * Conversation is cleared. A Conversation that cannot be opened, or that has no model to open it
+ * with, shows none, and is cleared all the same, which is how one is mended (section 11): up to
+ * before any Message (`NONE_READ`).
  */
 function newestMessage() {
   const callTool = useCallTool();
@@ -385,8 +386,9 @@ function newestMessage() {
     try {
       const page = await callTool("list_messages", {});
       if (!current() || !page.ok) return;
-      // One that cannot be opened shows none, and is cleared whole (section 11).
-      if (page.value.agent === "unavailable") return setAt(NONE_READ);
+      // One that cannot be opened, or that has no model to open it with, shows none, and is cleared
+      // whole (sections 5.8 and 11).
+      if (page.value.agent !== "available") return setAt(NONE_READ);
       const times = page.value.items.flatMap((message: Message) =>
         message.from === "person" ? [message.at] : message.clock ? [message.clock.taken] : [],
       );

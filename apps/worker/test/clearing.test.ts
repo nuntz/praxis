@@ -2,7 +2,15 @@ import type { MessagesPage, PersonMessage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { NOTHING_TO_RAISE } from "../src/agent.ts";
 import { marked } from "./markers.ts";
-import { answering, calling, failing, heldAnswer, scriptModel, UNAVAILABLE } from "./model-fake.ts";
+import {
+  answering,
+  calling,
+  failing,
+  heldAnswer,
+  noModel,
+  scriptModel,
+  UNAVAILABLE,
+} from "./model-fake.ts";
 import { contextWithItsDeployment, hand, newContext, value } from "./seam.ts";
 
 // Clearing a Conversation (section 5.8, ADR 0010): the person drops all of the runtime's record
@@ -227,5 +235,24 @@ describe("clear_conversation", () => {
 
     expect(refused).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect((await messages(context)).items).toHaveLength(2);
+  });
+
+  test("with no model to open it with, the Conversation kept shows no Message, and is cleared whole", async () => {
+    const { deployment, id, context } = await contextWithItsDeployment();
+    await context.callAny(hand, "send_message", { words: marked("Before the key went") });
+    await context.runsEnded();
+    noModel();
+    await deployment.wakeAgain(id);
+    expect(await messages(context)).toMatchObject({ items: [], agent: "no_key" });
+
+    // The screen read no Message, so it clears up to before any; the one sent before is dropped.
+    const cleared = value(
+      await context.call(hand, "clear_conversation", { up_to: "1970-01-01T00:00:00.000Z" }),
+    );
+
+    expect(cleared).toEqual({ conversation: "cleared" });
+    scriptModel(answering(marked("Back")));
+    await deployment.wakeAgain(id);
+    expect((await messages(context)).items).toEqual([]);
   });
 });

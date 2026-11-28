@@ -888,9 +888,12 @@ export function contextObject(
       if (!admitted.ok) return admitted;
       const { key, up_to } = admitted.value.input as ToolInput<"clear_conversation">;
       const sql = this.ctx.storage.sql;
-      // Never opened, it holds nothing to open; once it could not be, it never can by this release.
-      const unopenable =
-        holdsRuntimeTables(sql) && this.hasAgent() && (await this.conversation()) === "unavailable";
+      // A Conversation kept that the screen shows no Message of is dropped whole whatever `up_to`
+      // says: one with no model to open it with, or one this release cannot open, which is how it
+      // is mended. Never opened, it holds nothing to drop.
+      const showsNone =
+        holdsRuntimeTables(sql) &&
+        (!this.hasAgent() || (await this.conversation()) === "unavailable");
       // A Brief or a Review the clock is starting is going too, once it has started.
       await this.#clocking;
       // From here nothing awaits: no Run can start, and no Message come, between what is read and
@@ -913,7 +916,7 @@ export function contextObject(
             [],
           );
         }
-        if (!unopenable && shownAfter(sql, Date.parse(up_to))) {
+        if (!showsNone && shownAfter(sql, Date.parse(up_to))) {
           return refusal(
             "A Message came after the newest one you had seen, so nothing was cleared: look at it, then clear again.",
             [],
