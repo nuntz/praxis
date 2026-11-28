@@ -802,11 +802,18 @@ function TitleField(props: {
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
   };
+  // A title put in the field, not typed, takes its own direction anew: Chrome finds a field's
+  // direction from what is typed in it, and keeps the one it found for what it first held.
+  const show = (value: string) => {
+    field.value = value;
+    field.dir = "";
+    field.dir = "auto";
+  };
   createEffect(
     on(
       () => props.value,
       (value) => {
-        if (!typed) field.value = value;
+        if (!typed) show(value);
         size();
       },
     ),
@@ -816,13 +823,15 @@ function TitleField(props: {
     typed = false;
     await props.onCommit(field.value);
     // Kept or refused, the field shows the title as it now is, unless typed in again meanwhile.
-    if (!typed) field.value = props.value;
+    if (!typed) show(props.value);
     size();
   }
   return (
     <textarea
       ref={field}
       class="inspector-title"
+      // Typed by the person, in its own direction (DESIGN.md).
+      dir="auto"
       rows={1}
       aria-label={props.label}
       onInput={() => {
@@ -838,7 +847,7 @@ function TitleField(props: {
           // What was typed is put back, and this Escape goes no further: the next one goes back.
           if (field.value === props.value) return;
           event.preventDefault();
-          field.value = props.value;
+          show(props.value);
           size();
         }
       }}
@@ -1023,17 +1032,11 @@ function TaskPage(props: {
         <TaskMarks
           task={props.task}
           timeZone={props.timeZone}
-          mark={
-            <>
-              {/* A row says Finished by its round control alone; its page says it in words. */}
-              <Show when={props.task.state.is === "finished"}>
-                <span class="task-mark">Finished</span>
-              </Show>
-              <Show when={props.task.state.is === "open" && props.cameUp}>
-                {(why) => <span class="task-mark">{why()}</span>}
-              </Show>
-            </>
-          }
+          // A row says Finished by its round control alone; its page says it in words.
+          marks={[
+            ...(props.task.state.is === "finished" ? ["Finished"] : []),
+            ...(props.task.state.is === "open" && props.cameUp ? [props.cameUp] : []),
+          ]}
         />
       </p>
       <Show when={props.task.state.is === "open"}>

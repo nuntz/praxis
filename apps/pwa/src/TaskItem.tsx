@@ -1,24 +1,27 @@
-import {
-  type Day,
-  dayIn,
-  type Task,
-  type TaskDates,
-  utcMidnight,
-  waitedOnName,
-} from "@praxis/domain";
+import { type Day, dayIn, type Task, type TaskDates, waitedOnName } from "@praxis/domain";
 import Calendar from "lucide-solid/icons/calendar";
-import { createSignal, type JSX, Show } from "solid-js";
+import { createSignal, For, Index, Show } from "solid-js";
 import { todayIn } from "./days.tsx";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
 
-/** A day as the Device's locale writes it. A day has no time zone of its own. */
-const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
-
-export function formatDay(day: Day): string {
-  return dayFormat.format(utcMidnight(day));
+/**
+ * A Task's title or a Project's name as the person typed it, in its own direction (DESIGN.md), so
+ * one in Arabic reads right to left and ends at its left. Made anew as its words change, since a
+ * browser keeps the direction it found for the words first shown (CODING_STANDARDS.md).
+ */
+export function TitleShown(props: { title: string }) {
+  return (
+    <For each={[props.title]}>
+      {(title) => (
+        <span class="task-title" dir="auto">
+          {title}
+        </span>
+      )}
+    </For>
+  );
 }
 
 /**
@@ -32,8 +35,6 @@ export function TaskItem(props: {
   timeZone: string;
   /** Its id on the page, where it is the place a link to the Task leads. */
   anchor?: string;
-  /** A mark the place showing it adds, such as why it is listed there. */
-  mark?: JSX.Element;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
   onProblem: (message: string) => void;
@@ -60,9 +61,9 @@ export function TaskItem(props: {
           disabled={finishing.sending() || finishing.dropped()}
           onChange={(event) => void finishing.toggle(event.currentTarget)}
         />
-        <span class="task-title">{props.task.title}</span>
+        <TitleShown title={props.task.title} />
       </label>
-      <TaskMarks task={props.task} timeZone={props.timeZone} mark={props.mark} />
+      <TaskMarks task={props.task} timeZone={props.timeZone} />
       {/* A well-known action, so its icon stands alone, named for the Task (section 8.11). */}
       <button
         type="button"
@@ -178,8 +179,11 @@ export function createFinishing(props: {
   };
 }
 
+/** A mark in words, and the tone it is drawn in: Overdue, due today or finished Unsent. */
+export type Mark = { words: string; tone?: "overdue" | "today" | "unsent" };
+
 /**
- * Each state that holds for a Task as its own mark, wherever it is shown: finished Unsent, the mark
+ * Each state that holds for a Task as its own mark, wherever it is shown: finished Unsent, the marks
  * the place adds, Dropped, its Due Date with Overdue, Recurring, Waiting, Delegated and Deferred.
  */
 export function TaskMarks(props: {
@@ -189,49 +193,59 @@ export function TaskMarks(props: {
    * year than today's there, as Attention's rows say it.
    */
   timeZone: string;
-  mark?: JSX.Element;
+  /** What the place showing it adds, such as why it is listed there: "Taken back today". */
+  marks?: string[];
 }) {
-  const open = () => (props.task.state.is === "open" ? props.task.state : null);
-  const since = (at: string) =>
-    shortDay(dayIn(Date.parse(at), props.timeZone), todayIn(props.timeZone));
+  const marks = (): Mark[] => {
+    const task = props.task;
+    const open = task.state.is === "open" ? task.state : null;
+    const today = todayIn(props.timeZone);
+    const day = (of: Day) => shortDay(of, today);
+    const shown: Mark[] = [];
+    if (unsentFinishOf(task.id)) shown.push({ words: "Finished, Unsent", tone: "unsent" });
+    for (const words of props.marks ?? []) shown.push({ words });
+    if (task.state.is === "dropped") shown.push({ words: "Dropped" });
+    if (task.due_date !== null) {
+      shown.push(dueMark(task.due_date, open?.overdue != null, props.timeZone));
+    }
+    if (task.recurrence) shown.push({ words: "Recurring" });
+    if (open?.waiting) {
+      shown.push({
+        words: `Waiting on ${open.waiting.map(({ on }) => waitedOnName(on)).join(", ")}`,
+      });
+    }
+    if (open?.delegated) {
+      const since = day(dayIn(Date.parse(open.delegated.since), props.timeZone));
+      shown.push({ words: `Delegated to ${open.delegated.to.name} since ${since}` });
+    }
+    if (open?.deferred) shown.push({ words: `Deferred until ${day(open.deferred.until)}` });
+    return shown;
+  };
+  return <Marks marks={marks()} />;
+}
+
+/**
+ * Marks, each its own, told apart to a screen reader: each but the last is followed by ", " heard
+ * and not drawn (`.told` in styles.css), so a description reads "Due 26 Nov, Overdue, Recurring"
+ * with nothing trailing, where the marks are drawn apart by their gap.
+ */
+export function Marks(props: { marks: Mark[] }) {
   return (
-    <>
-      <Show when={unsentFinishOf(props.task.id)}>
-        <span class="task-mark unsent-mark">Finished, Unsent</span>
-      </Show>
-      {props.mark}
-      <Show when={props.task.state.is === "dropped"}>
-        <span class="task-mark">Dropped</span>
-      </Show>
-      <Show when={props.task.due_date}>
-        {(due) => (
-          <DueMark due={due()} overdue={open()?.overdue != null} timeZone={props.timeZone} />
-        )}
-      </Show>
-      <Show when={props.task.recurrence}>
-        <span class="task-mark">Recurring</span>
-      </Show>
-      <Show when={open()?.waiting}>
-        {(waiting) => (
-          <span class="task-mark">
-            Waiting on{" "}
-            {waiting()
-              .map(({ on }) => waitedOnName(on))
-              .join(", ")}
-          </span>
-        )}
-      </Show>
-      <Show when={open()?.delegated}>
-        {(delegated) => (
-          <span class="task-mark">
-            Delegated to {delegated().to.name} since {since(delegated().since)}
-          </span>
-        )}
-      </Show>
-      <Show when={open()?.deferred}>
-        {(deferred) => <span class="task-mark">Deferred until {formatDay(deferred().until)}</span>}
-      </Show>
-    </>
+    <Index each={props.marks}>
+      {(mark, index) => (
+        <span
+          class="task-mark"
+          classList={{
+            overdue: mark().tone === "overdue",
+            "due-today": mark().tone === "today",
+            "unsent-mark": mark().tone === "unsent",
+            told: index < props.marks.length - 1,
+          }}
+        >
+          {mark().words}
+        </span>
+      )}
+    </Index>
   );
 }
 
@@ -239,14 +253,17 @@ export function TaskMarks(props: {
  * A Due Date, a Task's or a Project's, with Overdue marked on it, and today's said as today, in
  * the Context's time zone. Both are bold, and only Overdue is in `warn` (section 8.11).
  */
+function dueMark(due: Day, overdue: boolean, timeZone: string): Mark {
+  const today = todayIn(timeZone);
+  if (!overdue && due === today) return { words: "Due today", tone: "today" };
+  return overdue
+    ? { words: `Due ${shortDay(due, today)}, Overdue`, tone: "overdue" }
+    : { words: `Due ${shortDay(due, today)}` };
+}
+
+/** A Due Date as its own mark, where a place draws its marks one by one. */
 export function DueMark(props: { due: Day; overdue: boolean; timeZone: string }) {
-  const today = () => !props.overdue && props.due === todayIn(props.timeZone);
-  return (
-    <span class="task-mark" classList={{ overdue: props.overdue, "due-today": today() }}>
-      Due {today() ? "today" : formatDay(props.due)}
-      <Show when={props.overdue}>, Overdue</Show>
-    </span>
-  );
+  return <Marks marks={[dueMark(props.due, props.overdue, props.timeZone)]} />;
 }
 
 /**

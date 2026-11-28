@@ -452,18 +452,19 @@ test("a Task found says where it stands as Attention does, is finished and reope
   const link = (title: string) => tasks.getByRole("link", { name: new RegExp(`^Task, ${title} `) });
   const made = `Today · ${TIME}`;
 
-  // Each state that holds is a mark after its time, as Attention marks it.
+  // Each state that holds is a mark after its time, as Attention marks it, and its marks are heard
+  // apart by a comma, the dot between them drawn and not heard.
   await expect(link(titles.open)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.open} ${made}$`),
   );
   for (const [title, marks] of [
     [titles.finished, "Finished"],
-    [titles.recurring, "Due Jan 5, 2099 · Recurring"],
+    [titles.recurring, "Due 5 Jan 2099, Recurring"],
     [titles.waiting, `Waiting on ${titles.open}`],
     // Delegated today, its day is said without this year's number, as Attention says it.
-    [titles.delegated, "Delegated to Alice Moreau since \\w+ \\d+"],
-    [titles.deferred, "Deferred until Jan 10, 2099"],
-    [titles.overdue, "Due Jan 10, 2025, Overdue"],
+    [titles.delegated, "Delegated to Alice Moreau since \\d+ \\w+"],
+    [titles.deferred, "Deferred until 10 Jan 2099"],
+    [titles.overdue, "Due 10 Jan 2025, Overdue"],
     [titles.dropped, "Dropped"],
   ] as const) {
     await expect(link(title)).toHaveAccessibleName(

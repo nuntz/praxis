@@ -5,6 +5,7 @@ import {
   expect,
   lastShown,
   makeContext,
+  markDay,
   onPhone,
   openJournal,
   opensPage,
@@ -124,20 +125,6 @@ function after(day: string, days: number): string {
   return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
 }
 
-/** A day as the line at the top of Attention says it, in the Device's locale. */
-function shortDayOn(page: Page, day: string): Promise<string> {
-  return page.evaluate(
-    (day) =>
-      new Intl.DateTimeFormat(undefined, {
-        day: "numeric",
-        month: "short",
-        year: day.slice(0, 4) === new Date().toISOString().slice(0, 4) ? undefined : "numeric",
-        timeZone: "UTC",
-      }).format(new Date(`${day}T00:00:00Z`)),
-    day,
-  );
-}
-
 test("the person opens the weeks ahead from Due and sees what is coming, a Recurrence's Occurrences to come among it", async ({
   page,
 }, testInfo) => {
@@ -202,7 +189,7 @@ test("the person opens the weeks ahead from Due and sees what is coming, a Recur
   await page.context().setOffline(false);
   expect((await (await finished).json()).ok).toBe(true);
   await expect(said).toHaveText(
-    `Finished “${weekly}”. Next due ${await shortDayOn(page, after(today, 9))}.`,
+    `Finished “${weekly}”. Next due ${markDay(after(today, 9), today)}.`,
   );
   await expect(items).toHaveText([
     new RegExp(`^${vet}`),
@@ -831,7 +818,7 @@ test("a finish still Unsent is undone by Reopen with nothing sent, and a recurri
   const answered = page.waitForResponse(/\/tools\/finish_task$/);
   await page.context().setOffline(false);
   expect((await (await answered).json()).ok).toBe(true);
-  const next = await shortDayOn(page, after(today, 7));
+  const next = markDay(after(today, 7), today);
   await expect(plantsSaid).toHaveText(`Finished “${plants}”. Next due ${next}.`);
   await expect(plantsSaid.getByRole("button")).toHaveCount(0);
   await expect(plantsSaid).toBeFocused();
@@ -844,7 +831,7 @@ test("a finish still Unsent is undone by Reopen with nothing sent, and a recurri
     loose.getByRole("checkbox", { name: plants, exact: true }).check(),
   );
   await expect(plantsSaid).toHaveText(
-    `Finished “${plants}”. Next due ${await shortDayOn(page, after(today, 14))}.`,
+    `Finished “${plants}”. Next due ${markDay(after(today, 14), today)}.`,
   );
   await expect(plantsSaid).toBeFocused();
 });

@@ -287,7 +287,7 @@ test("a Person's name in a row's mark in Attention takes at most 40% of the part
   const toLongRow = await measured(ladder);
   expect(toLongRow.titleCut).toBe(false);
   expect(toLongRow.name).toBeLessThanOrEqual(toLongRow.opens * 0.4 + 1);
-  expect(toLongRow.leadText).toMatch(/^Maya( \S+)*…, \S+.*\d$/);
+  expect(toLongRow.leadText).toMatch(/^Maya( \S+)*…, \d{1,2} [A-Z][a-z]{2}$/);
   expect(toLongRow.leadText).not.toMatch(/Fontaine/);
   expect(toLongRow.leadCut).toBe(false);
 

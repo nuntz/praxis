@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import { callContextTool, contextOfOwn, expect, onPhone, test } from "./fixtures.ts";
+import { callContextTool, contextOfOwn, expect, markDay, onPhone, test } from "./fixtures.ts";
 
 // How a row of Attention makes room for its title (section 8.3): the title keeps about 7em, the
 // small signs give way first, and no mark is cut until it says nothing. Measured as rendered, at
@@ -54,18 +54,10 @@ function measured(row: Locator) {
   });
 }
 
-/** Today in the Context, as a row's mark says a day of this year, in the Device's locale. */
+/** Today in the Context, as a row's mark says it: "28 Nov". */
 async function todayShort(page: Page, id: string): Promise<string> {
   const { today } = await callContextTool(page, id, "get_settings", {});
-  return page.evaluate(
-    (day) =>
-      new Intl.DateTimeFormat(undefined, {
-        day: "numeric",
-        month: "short",
-        timeZone: "UTC",
-      }).format(new Date(`${day}T00:00:00Z`)),
-    today as string,
-  );
+  return markDay(today, today);
 }
 
 test("a Task Overdue since last year, Recurring, Waiting and Delegated keeps about 7em for its title: its signs give way, and Overdue is never cut", async ({

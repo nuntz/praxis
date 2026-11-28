@@ -1588,6 +1588,14 @@ button.jump-to-latest {
   color: var(--warn);
 }
 
+/*
+ * A Task's marks are drawn apart by their gap and heard apart by a comma, which is not drawn: "Due
+ * 26 Nov, Overdue, Recurring", with nothing after the last (Marks in TaskItem.tsx).
+ */
+.task-mark.told::after {
+  content: "" / ", ";
+}
+
 /* A Task's dates: the calendar alone, at the end of its row. */
 button.task-dates-toggle {
   width: 36px;
@@ -1761,7 +1769,19 @@ button.task-dates-toggle[aria-expanded="true"] {
   color: var(--muted);
 }
 
-button.attention-row-open {
+/* An Occurrence to come has its title where a Task's starts, after the control it does not have. */
+.future-occurrence .attention-row-control {
+  min-width: 20px;
+}
+
+/*
+ * The part of a row that opens its page, or in the weeks ahead, where a Task's row opens none, the
+ * same line drawn without a chevron. Each title takes its own direction, so one in Arabic is set
+ * from its right (text-align: start).
+ */
+.attention-row-open {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   gap: var(--space-2);
   min-width: 0;
@@ -1771,7 +1791,7 @@ button.attention-row-open {
   background: none;
   color: var(--ink);
   font: var(--type-body);
-  text-align: left;
+  text-align: start;
 }
 
 /* The title keeps about 7em whatever its marks, which give way to it (makeRoom in AttentionRows.tsx). */
@@ -3262,6 +3282,11 @@ button.chip.set .chip-end {
   content: none;
 }
 
+/* Between a Task's marks the dot is drawn and not heard, since the comma after each is heard. */
+.search-hit-meta > .task-mark.told + .task-mark::before {
+  content: " · " / "";
+}
+
 /* A Task found: its round control, then the link to it in the Journal, which never finishes it. */
 .search-task .search-hit-body {
   flex-direction: row;
@@ -4257,7 +4282,7 @@ a.entry-mark.held-mark {
 
   /* Attention's rows, touch targets of 48px. */
   .task.attention-row,
-  button.attention-row-open {
+  .attention-row-open {
     min-height: 48px;
   }
 

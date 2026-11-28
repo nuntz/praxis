@@ -57,6 +57,17 @@ export function opensPage(title: string): RegExp {
   return new RegExp(`^Open “${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}”`);
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * A day as a Task's or a Project's mark says it whatever the Device's locale (section 8.3): "28
+ * Nov", with its year, "28 Nov 2027", only when it is not in the year of `today`.
+ */
+export function markDay(day: string, today: string): string {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  return `${date} ${MONTHS[month - 1]}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${year}`}`;
+}
+
 /** Whether a journey runs on a phone, which shows one column at a time behind three tabs. */
 export function onPhone(testInfo: TestInfo): boolean {
   return testInfo.project.name === "phone";

@@ -17,12 +17,20 @@ import {
 } from "solid-js";
 import { todayIn } from "./days.tsx";
 import { shortDay } from "./short-day.ts";
-import { createFinishing, DueMark, type OnFinished, TaskMarks } from "./TaskItem.tsx";
+import {
+  createFinishing,
+  DueMark,
+  Marks,
+  type OnFinished,
+  TaskMarks,
+  TitleShown,
+} from "./TaskItem.tsx";
 
 /**
  * A row of Attention (section 8.3): one line for its title, two when it is long, the one mark that
  * matters most at its end, and the rest as small signs. Every mark is in its description, for a
- * screen reader. The row opens the record's page, where everything it has can be changed.
+ * screen reader. The row opens the record's page, where everything it has can be changed, except
+ * in the weeks ahead, which draws its Tasks with these rows and opens none of their pages.
  */
 
 /** Why and when a Task came up, as its row says it: "Wait ended" and "24 Nov", or "today". */
@@ -99,9 +107,13 @@ export function TaskRow(props: {
   timeZone: string;
   /** Why the place shows it, said first after Overdue and due today: "Wait ended" "24 Nov". */
   place?: CameUpSaid | undefined;
-  /** Its id on the page, so the focus can come back to it once its page is closed. */
+  /**
+   * Its id on the page, so the focus can come back to it: on the part that opens its page, or on
+   * its round control in a row with none.
+   */
   openKey: string;
-  onOpen: () => void;
+  /** Opens its page. A row with none, as the weeks ahead draws a Task, has no chevron either. */
+  onOpen?: (() => void) | undefined;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
   onProblem: (message: string) => void;
@@ -117,11 +129,29 @@ export function TaskRow(props: {
   const open = () => (props.task.state.is === "open" ? props.task.state : null);
   // How many words of a Delegated mark's Person's name it shows, all of them when undefined.
   const [kept, keep] = createSignal<number>();
-  let button!: HTMLButtonElement;
+  let body!: HTMLElement;
   makesRoom(
-    () => button,
+    () => body,
     () => [props.task, props.place],
     keep,
+  );
+  const shown = () => (
+    <>
+      <TitleShown title={props.task.title} />
+      <span class="attention-row-signs" aria-hidden="true">
+        <Show when={props.task.recurrence}>
+          <Repeat size={14} />
+        </Show>
+        <Show when={open()?.waiting && lead()?.says !== "waiting"}>
+          <Hourglass size={14} />
+        </Show>
+        <Show when={open()?.delegated && lead()?.says !== "delegated"}>
+          <UserRound size={14} />
+        </Show>
+      </span>
+      {/* A space the flex row draws nothing of, so the row's words read apart: "Fix it Due today". */}{" "}
+      <LeadMark lead={lead()} kept={kept()} />
+    </>
   );
 
   return (
@@ -130,40 +160,71 @@ export function TaskRow(props: {
         <input
           type="checkbox"
           aria-label={props.task.title}
+          data-open-key={props.onOpen ? undefined : props.openKey}
+          aria-describedby={props.onOpen ? undefined : marks}
           checked={finishing.shownFinished()}
           disabled={finishing.sending() || finishing.dropped()}
           onChange={(event) => void finishing.toggle(event.currentTarget)}
         />
       </label>
-      <button
-        ref={button}
-        type="button"
-        class="attention-row-open"
-        data-open-key={props.openKey}
-        aria-haspopup="dialog"
-        aria-label={openName(props.task.title, lead(), kept())}
-        aria-describedby={marks}
-        onClick={() => props.onOpen()}
+      <Show
+        when={props.onOpen}
+        fallback={
+          // Its round control is named with the title and described by its marks, so a screen
+          // reader is told them once.
+          <span ref={body} class="attention-row-open" aria-hidden="true">
+            {shown()}
+          </span>
+        }
       >
-        <span class="task-title">{props.task.title}</span>
-        <span class="attention-row-signs" aria-hidden="true">
-          <Show when={props.task.recurrence}>
-            <Repeat size={14} />
-          </Show>
-          <Show when={open()?.waiting && lead()?.says !== "waiting"}>
-            <Hourglass size={14} />
-          </Show>
-          <Show when={open()?.delegated && lead()?.says !== "delegated"}>
-            <UserRound size={14} />
-          </Show>
-        </span>
-        {/* A space the flex row draws nothing of, so the row's words read apart: "Fix it Due today". */}{" "}
-        <LeadMark lead={lead()} kept={kept()} />
-        <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
-      </button>
+        {(onOpen) => (
+          <button
+            ref={(button) => {
+              body = button;
+            }}
+            type="button"
+            class="attention-row-open"
+            data-open-key={props.openKey}
+            aria-haspopup="dialog"
+            aria-label={openName(props.task.title, lead(), kept())}
+            aria-describedby={marks}
+            onClick={() => onOpen()()}
+          >
+            {shown()}
+            <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
+          </button>
+        )}
+      </Show>
       <span id={marks} class="visually-hidden">
-        <Show when={props.place}>{(place) => <span>{place().join(" ")}, </span>}</Show>
-        <TaskMarks task={props.task} timeZone={props.timeZone} />
+        <TaskMarks
+          task={props.task}
+          timeZone={props.timeZone}
+          marks={props.place ? [props.place.join(" ")] : []}
+        />
+      </span>
+    </li>
+  );
+}
+
+/**
+ * An Occurrence of a Recurrence still to come, in the weeks ahead, as a Task's row there is drawn:
+ * it does not exist yet, so there is nothing to finish, open or link to, and it says so.
+ */
+export function OccurrenceRow(props: { title: string; marks: string[] }) {
+  let body!: HTMLElement;
+  makesRoom(
+    () => body,
+    () => [props.title, props.marks],
+  );
+  return (
+    <li class="task attention-row future-occurrence">
+      <span class="attention-row-control" />
+      <span ref={body} class="attention-row-open">
+        <TitleShown title={props.title} />{" "}
+        <LeadMark lead={{ parts: ["Not made yet"] }} kept={undefined} />
+      </span>
+      <span class="visually-hidden">
+        <Marks marks={["Not made yet", ...props.marks].map((words) => ({ words }))} />
       </span>
     </li>
   );
@@ -213,7 +274,7 @@ export function ProjectRow(props: {
         aria-describedby={marks}
         onClick={() => props.onOpen()}
       >
-        <span class="task-title">{props.project.name}</span>
+        <TitleShown title={props.project.name} />
         {/* As a Task's row has it. */} <LeadMark lead={lead()} kept={undefined} />
         <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
       </button>
@@ -352,10 +413,12 @@ function makeRoom() {
  */
 function* roomFor(button: HTMLElement): Generator<() => void, void, void> {
   const title = button.querySelector<HTMLElement>(".task-title");
-  const chevron = button.querySelector(".attention-row-chevron");
-  if (!title || !chevron || !button.isConnected) return;
   const signs = button.querySelector<HTMLElement>(".attention-row-signs");
   const lead = button.querySelector<HTMLElement>(".attention-row-lead");
+  // What ends the row: its chevron, or in a row that opens no page its mark, else its signs. One
+  // left out ends nowhere, and the signs are left out before the mark.
+  const chevron = button.querySelector(".attention-row-chevron") ?? lead ?? signs;
+  if (!title || !chevron || !button.isConnected) return;
   const words = lead?.dataset.person?.split(" ");
   const keep = keepers.get(button);
   const name = words && keep ? lead?.querySelector<HTMLElement>(".attention-row-name") : null;
