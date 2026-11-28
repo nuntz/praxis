@@ -12,9 +12,11 @@ import type { ServerWebSocket } from "bun";
  * phone reaches. The proxy answers the reads given to it with the test's own records, made up for
  * it and never copied from production (docs/phone-pages.md), so the screen draws full, and adds a
  * script to the page that reports every 250 ms how many of the counted elements are drawn. A page
- * that stops reporting while shown has frozen.
+ * that stops reporting while shown has frozen. Each beat also says whether the field with the caret,
+ * or the element `--watch` names, is in view above the on-screen keyboard or covered by it.
  *
  *   bun scripts/phone-loop.ts [--commit REV] [--patch FILE] [--replay DIR] [--port 8787]
+ *     [--count SELECTOR] [--watch SELECTOR]
  *
  * One run serves one build: to bisect, stop it and run it again on the next commit.
  */
@@ -30,11 +32,34 @@ export const FROZEN_AFTER_MS = 2000;
  * names itself, beats at once and every 250 ms, and says when it is hidden or left, since a phone
  * stops a hidden page's timers and a page closed sends nothing more.
  */
-export function heartbeatScript(counted: string): string {
+export function heartbeatScript(counted: string, watched: string | null = null): string {
   return `(() => {
   const load = Math.random().toString(36).slice(2, 8);
   const started = Date.now();
   let beat = 0;
+  const watched = ${JSON.stringify(watched)};
+  // The element watched, or else the field with the caret, and what of the page is shown above
+  // the keyboard, both measured against the layout viewport, which iOS does not shrink for its
+  // keyboard. iOS scrolls the page under the keyboard and gives the visual viewport's offsetTop
+  // from the page's top, not the scrolled layout viewport's, so it is taken as pageTop less scrollY.
+  const placed = () => {
+    const active = document.activeElement;
+    const typing = active && active.matches("input, textarea, select, [contenteditable]") ? active : null;
+    const field = watched ? document.querySelector(watched) : typing;
+    if (!field) return undefined;
+    const box = field.getBoundingClientRect();
+    const view = window.visualViewport;
+    const shownTop = view ? view.pageTop - window.scrollY : 0;
+    return {
+      name: watched ?? (field.getAttribute("aria-label") || field.labels?.[0]?.textContent?.trim() || field.id || field.tagName),
+      watched: Boolean(watched),
+      focused: field.contains(active),
+      box: { top: Math.round(box.top), bottom: Math.round(box.bottom) },
+      // With no visual viewport to read, nothing is said of what is shown.
+      shown: view ? { top: Math.round(shownTop), bottom: Math.round(shownTop + view.height) } : null,
+      layoutHeight: document.documentElement.clientHeight,
+    };
+  };
   const send = (state) => {
     const build = [...document.scripts]
       .map((script) => script.src)
@@ -42,7 +67,7 @@ export function heartbeatScript(counted: string): string {
       ?.split("/")
       .pop();
     const rows = document.querySelectorAll(${JSON.stringify(counted)}).length;
-    navigator.sendBeacon("${HEARTBEAT}", JSON.stringify({ load, beat, ms: Date.now() - started, rows, build, state }));
+    navigator.sendBeacon("${HEARTBEAT}", JSON.stringify({ load, beat, ms: Date.now() - started, rows, build, state, placed: placed() }));
     beat += 1;
   };
   send("shown");
@@ -85,6 +110,48 @@ export interface Beat {
   rows: number;
   build: string;
   state: "shown" | "hidden" | "left";
+  /**
+   * Where the field with the caret is, or the element `--watch` names, if there is one, against
+   * what is shown above the on-screen keyboard.
+   */
+  placed?: Placed;
+}
+
+/** A span down the layout viewport, in CSS pixels from its top. */
+export interface Span {
+  top: number;
+  bottom: number;
+}
+
+/** An element measured against what is shown above the keyboard. */
+export interface Placed {
+  /** The field's label, or the selector `--watch` names. */
+  name: string;
+  /** Measured as `--watch` names it, focused or not, rather than as the field with the caret. */
+  watched: boolean;
+  focused: boolean;
+  box: Span;
+  /** What is shown, or null on a browser with no visual viewport to read it from. */
+  shown: Span | null;
+  /** The layout viewport's height, which the keyboard does not shrink on iOS. */
+  layoutHeight: number;
+}
+
+/** How much less than the layout viewport is shown once an on-screen keyboard is up. */
+const KEYBOARD_AT_LEAST_PX = 120;
+
+/**
+ * What a beat says of where its element is: none, or whether all of its box is in what is shown.
+ * A box under the keyboard, or scrolled above what is shown, is covered.
+ */
+function placedTold(placed: Beat["placed"], watching: boolean): string {
+  if (!placed) return watching ? "nothing watched found" : "no field focused";
+  const what = `${placed.watched ? "watch" : "focus"} ${JSON.stringify(placed.name)}${placed.watched && placed.focused ? " (focused)" : ""}`;
+  const { box, shown } = placed;
+  if (!shown) return `${what} not measured: no visual viewport`;
+  const covered = box.top < shown.top || box.bottom > shown.bottom;
+  const keyboard = placed.layoutHeight - (shown.bottom - shown.top) >= KEYBOARD_AT_LEAST_PX;
+  return `${what} ${covered ? "COVERED" : "in view"}, keyboard ${keyboard ? "up" : "down"}`;
 }
 
 /**
@@ -92,17 +159,34 @@ export interface Beat {
  * change in what it counts, and its verdict once it stops: left, hidden, or frozen while shown.
  */
 export class Pulse {
-  private loads = new Map<string, { last: Beat; heardAt: number; told: boolean }>();
+  private loads = new Map<
+    string,
+    { last: Beat; heardAt: number; told: boolean; placedTold: string }
+  >();
+
+  /** Whether the loop watches an element by `--watch`, so a beat with none says it was not found. */
+  constructor(private readonly watching = false) {}
 
   /** The lines a beat heard at `now` tells. */
   heard(beat: Beat, now: number): string[] {
     const known = this.loads.get(beat.load);
-    this.loads.set(beat.load, { last: beat, heardAt: now, told: false });
+    const told = placedTold(beat.placed, this.watching);
+    this.loads.set(beat.load, { last: beat, heardAt: now, told: false, placedTold: told });
     const at = `load ${beat.load} ${beat.build} beat ${beat.beat} at ${beat.ms}ms`;
     if (!known) return [`${at}: started, ${beat.rows} counted`];
     if (beat.state === "left") return [`${at}: left, ${beat.rows} counted`];
-    if (known.last.rows !== beat.rows) return [`${at}: ${beat.rows} counted`];
-    return [];
+    const lines: string[] = [];
+    if (known.last.rows !== beat.rows) lines.push(`${at}: ${beat.rows} counted`);
+    // A field's verdict is told as it changes, with the measures it was made from.
+    if (known.placedTold !== told) {
+      const { box, shown } = beat.placed ?? {};
+      const measures =
+        box && shown
+          ? `: its box ${box.top}–${box.bottom}, shown ${shown.top}–${shown.bottom}`
+          : "";
+      lines.push(`${at}: ${told}${measures}`);
+    }
+    return lines;
   }
 
   /**
@@ -135,6 +219,8 @@ interface Options {
   /** Where the stand-in for Access listens; the Worker takes the next port up. */
   workerPort: number;
   counted: string;
+  /** The element whose place above the keyboard is told, focused or not; else the focused field. */
+  watched: string | null;
   /** The local Deployment's storage, kept from run to run so each build reads the same. */
   store: string;
 }
@@ -196,7 +282,7 @@ const BunWebSocket = WebSocket as unknown as new (
 /** The proxy the phone reaches: replays, the heartbeat, and the rest passed to the stand-in. */
 function serveProxy(options: Options) {
   const upstreamHost = `localhost:${options.workerPort}`;
-  const pulse = new Pulse();
+  const pulse = new Pulse(options.watched !== null);
   const tell = (lines: string[]) => {
     for (const line of lines) console.log(`[phone] ${line}`);
   };
@@ -220,7 +306,7 @@ function serveProxy(options: Options) {
     async fetch(request, server) {
       const url = new URL(request.url);
       if (url.pathname === `${HEARTBEAT}.js`) {
-        return new Response(heartbeatScript(options.counted), {
+        return new Response(heartbeatScript(options.counted, options.watched), {
           headers: { "content-type": "text/javascript", "cache-control": "no-store" },
         });
       }
@@ -309,6 +395,7 @@ if (import.meta.main) {
       port: { type: "string", default: "8787" },
       "worker-port": { type: "string", default: "8830" },
       count: { type: "string", default: ".attention-list li" },
+      watch: { type: "string" },
       store: { type: "string", default: join(repo, ".wrangler/phone-loop") },
     },
   });
@@ -320,6 +407,7 @@ if (import.meta.main) {
     port: Number(values.port),
     workerPort: Number(values["worker-port"]),
     counted: values.count,
+    watched: values.watch ?? null,
     store: resolve(values.store),
   };
   const checkout = checkoutFor(options);

@@ -46,6 +46,45 @@ export function EntryPage(props: {
   let field!: HTMLTextAreaElement;
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
+  let page!: HTMLElement;
+
+  // iOS does not shrink the page for its keyboard: the page ends where the keyboard begins, so its
+  // last rows, the field that adds a Task among them, scroll above it rather than under it. The
+  // page shrinking can win the race with iOS's own scroll to the field with the caret, which then
+  // sits below the page's end: the field that adds a Task is brought back above it. The words are
+  // not, since iOS keeps their caret in view in the page itself.
+  let fitted = 0;
+  const fit = () => {
+    const under = underKeyboard(props.column);
+    if (under === fitted) return;
+    fitted = under;
+    page.style.bottom = `${under}px`;
+    if (document.activeElement === taskField) taskField.scrollIntoView({ block: "nearest" });
+  };
+  // While the keyboard comes up, iOS's measures of the page disagree for a moment, and once they
+  // settle it says nothing more: each change is measured again on every frame for a while after.
+  const SETTLE_MS = 600;
+  let settling = 0;
+  let settleUntil = 0;
+  const fitAboveKeyboard = () => {
+    fit();
+    settleUntil = performance.now() + SETTLE_MS;
+    if (settling) return;
+    const again = () => {
+      fit();
+      settling = performance.now() < settleUntil ? requestAnimationFrame(again) : 0;
+    };
+    settling = requestAnimationFrame(again);
+  };
+  window.visualViewport?.addEventListener("resize", fitAboveKeyboard);
+  window.visualViewport?.addEventListener("scroll", fitAboveKeyboard);
+  window.addEventListener("scroll", fitAboveKeyboard);
+  onCleanup(() => {
+    cancelAnimationFrame(settling);
+    window.visualViewport?.removeEventListener("resize", fitAboveKeyboard);
+    window.visualViewport?.removeEventListener("scroll", fitAboveKeyboard);
+    window.removeEventListener("scroll", fitAboveKeyboard);
+  });
 
   const grow = () => {
     field.style.height = "auto";
@@ -58,6 +97,7 @@ export function EntryPage(props: {
   );
   onMount(() => {
     for (const child of under) child.inert = true;
+    fitAboveKeyboard();
     grow();
     if (props.start === "task") taskField.focus();
     else {
@@ -141,6 +181,7 @@ export function EntryPage(props: {
   return (
     <Portal mount={props.column}>
       <section
+        ref={page}
         class="entry-page"
         role="dialog"
         aria-label={`The Entry of ${props.when}`}
@@ -268,4 +309,18 @@ export function EntryPage(props: {
       </section>
     </Portal>
   );
+}
+
+/**
+ * How much of the column is under the on-screen keyboard. iOS scrolls the page under its keyboard
+ * and gives the visual viewport's offsetTop from the page's top, not from the scrolled layout
+ * viewport's, so what is shown is placed by pageTop less scrollY. A page pinched in shows less too,
+ * with no keyboard: it is left as it is. The composers reckon what is shown apart, from offsetTop,
+ * until one reckoning serves both (#234).
+ */
+function underKeyboard(column: Element): number {
+  const view = window.visualViewport;
+  if (!view || view.scale > 1) return 0;
+  const shownBottom = view.pageTop - window.scrollY + view.height;
+  return Math.max(0, Math.round(column.getBoundingClientRect().bottom - shownBottom));
 }
