@@ -24,7 +24,7 @@ import {
   Show,
 } from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
-import { ProjectRow, TaskRow } from "./AttentionRows.tsx";
+import { type CameUpSaid, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
@@ -158,8 +158,8 @@ export function Attention(props: {
     return heading ? (document.getElementById(heading) ?? undefined) : undefined;
   }
 
-  /** Why and when a Task came up, said first on its row. */
-  function cameUpSaid(came: CameUp): string {
+  /** Why and when a Task came up, said first on its row: "today" on the day itself. */
+  function cameUpSaid(came: CameUp): CameUpSaid {
     const today = todayIn(props.timeZone);
     const on =
       came.because === "defer_date_came" ? came.on : dayIn(Date.parse(came.at), props.timeZone);
@@ -169,7 +169,7 @@ export function Attention(props: {
         : came.because === "taken_back"
           ? "Taken back"
           : "Wait ended";
-    return `${why} ${shortDay(on, today)}`;
+    return [why, on === today ? "today" : shortDay(on, today)];
   }
 
   // What the status line says stays until another change replaces it, so its Reopen or Restore
@@ -331,7 +331,7 @@ export function Attention(props: {
     }
   }
 
-  const taskRow = (task: Task, place?: string) => (
+  const taskRow = (task: Task, place?: CameUpSaid) => (
     <TaskRow
       task={task}
       timeZone={props.timeZone}
@@ -339,7 +339,7 @@ export function Attention(props: {
       openKey={`task-${task.id}`}
       // Why it came up goes with it to its page, which says it among its marks (section 8.3).
       onOpen={() =>
-        open({ kind: "task", id: task.id, held: task, cameUp: place }, `task-${task.id}`)
+        open({ kind: "task", id: task.id, held: task, cameUp: place?.join(" ") }, `task-${task.id}`)
       }
       onTask={() => void read()}
       onFinished={finishedFromRow}

@@ -735,7 +735,9 @@ export function App() {
                         <TabButton tab="attention" shown={tab()} onShow={showTab}>
                           <Inbox size={20} aria-hidden="true" />
                           Attention
-                          <AttentionCount count={count()} />
+                          <span class="tab-badge">
+                            <AttentionCount count={count()} />
+                          </span>
                         </TabButton>
                         <TabButton tab="journal" shown={tab()} onShow={showTab}>
                           <BookOpen size={20} aria-hidden="true" />

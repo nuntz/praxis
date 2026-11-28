@@ -1774,10 +1774,11 @@ button.attention-row-open {
   text-align: left;
 }
 
+/* The title keeps about 7em whatever its marks, which give way to it (makeRoom in AttentionRows.tsx). */
 .attention-row .attention-row-open > .task-title {
   display: -webkit-box;
   flex: 1;
-  min-width: 0;
+  min-width: 7em;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1791,27 +1792,42 @@ button.attention-row-open {
   color: var(--muted);
 }
 
-.attention-row-signs:empty {
+.attention-row-signs:empty,
+.attention-row-signs[hidden] {
   display: none;
 }
 
 /*
- * The person's words lead: a mark takes at most 40% of the row, and narrower where the title would
- * be cut short of its two lines (giveWay in AttentionRows.tsx), cut with an ellipsis, never
- * shortened to part of what it says. Overdue and Due today are never cut.
+ * The person's words lead, and no mark is cut until it says nothing (makeRoom in
+ * AttentionRows.tsx). A mark is one line at its own width; short of room it takes a second line, or
+ * one shown whole or not at all is left out. A Delegated mark instead keeps its day and cuts its
+ * Person's name after a whole word, to at most 40%; its ellipsis here is only a last resort.
  *
- * Its 40% is of the content box of the button that opens the row: the row less its padding, its
+ * That 40% is of the content box of the button that opens the row: the row less its padding, its
  * round control, the gap and the button's own padding, so a little under 40% of the whole row and
- * never more. Not of a size container's width (cqi): iOS Safari locks up for good when
- * giveWay lays a mark out again and again inside a size container, row after row.
+ * never more. Not of a size container's width (cqi): iOS Safari locks up for good when a mark is
+ * laid out again and again inside a size container, row after row (#187).
  */
 .attention-row-lead {
   flex-shrink: 0;
-  max-width: 40%;
   overflow: hidden;
   color: var(--muted);
   font: var(--type-meta);
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * A second line, at the row's end, the mark as narrow as its wider part: it breaks only between
+ * its two parts, each kept to one line, and a Delegated mark's day goes under its Person's name.
+ */
+.attention-row-lead.wraps {
+  width: min-content;
+  text-align: end;
+  white-space: normal;
+}
+
+.attention-row-part {
   white-space: nowrap;
 }
 
@@ -1820,11 +1836,6 @@ button.attention-row-open {
 .attention-row-lead.due-today,
 .attention-row-lead.flag {
   font-weight: 700;
-}
-
-.attention-row-lead.overdue,
-.attention-row-lead.due-today {
-  max-width: none;
 }
 
 .attention-row-lead.overdue {
@@ -4627,10 +4638,28 @@ a.entry-mark.held-mark {
     letter-spacing: var(--tracking-caption);
   }
 
-  .tabs .badge {
+  /*
+   * The count starts at the icon's shoulder, and one too wide for the rest of its tab, as 1,000
+   * is at 320px, moves back over the icon rather than past the tab's end: the space before it
+   * gives way, the count never does.
+   */
+  .tabs .tab-badge {
     position: absolute;
     top: 4px;
-    left: calc(50% + 6px);
+    right: 0;
+    left: 0;
+    display: flex;
+    pointer-events: none;
+  }
+
+  .tabs .tab-badge::before {
+    content: "";
+    flex: 0 1 calc(50% + 6px);
+    min-width: 0;
+  }
+
+  .tabs .badge {
+    flex-shrink: 0;
     min-width: 18px;
     height: 18px;
     padding: 0 5px;
