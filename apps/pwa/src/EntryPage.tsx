@@ -4,6 +4,7 @@ import ChevronLeft from "lucide-solid/icons/chevron-left";
 import Plus from "lucide-solid/icons/plus";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
+import { shownAboveKeyboardNow } from "./above-keyboard.ts";
 import { TaskItem } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool } from "./tools.ts";
 
@@ -311,16 +312,8 @@ export function EntryPage(props: {
   );
 }
 
-/**
- * How much of the column is under the on-screen keyboard. iOS scrolls the page under its keyboard
- * and gives the visual viewport's offsetTop from the page's top, not from the scrolled layout
- * viewport's, so what is shown is placed by pageTop less scrollY. A page pinched in shows less too,
- * with no keyboard: it is left as it is. The composers reckon what is shown apart, from offsetTop,
- * until one reckoning serves both (#234).
- */
+/** How much of the column is under the on-screen keyboard: none of it while the page is pinched in. */
 function underKeyboard(column: Element): number {
-  const view = window.visualViewport;
-  if (!view || view.scale > 1) return 0;
-  const shownBottom = view.pageTop - window.scrollY + view.height;
-  return Math.max(0, Math.round(column.getBoundingClientRect().bottom - shownBottom));
+  const under = column.getBoundingClientRect().bottom - shownAboveKeyboardNow(column).bottom;
+  return Math.max(0, Math.round(under));
 }

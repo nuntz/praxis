@@ -1,4 +1,5 @@
 import { createEffect, onCleanup, onMount } from "solid-js";
+import { shownAboveKeyboardNow } from "./above-keyboard.ts";
 
 /** The most of its column's height, as shown, a composer takes as its words grow (section 8.2). */
 const CEILING = 0.4;
@@ -25,7 +26,9 @@ export function growWithWords(field: HTMLTextAreaElement, sizedBy: () => unknown
     const needed = field.scrollHeight;
     if (needed > least) {
       const line = Number.parseFloat(getComputedStyle(field).lineHeight);
-      const room = shownHeight(column) * CEILING - around;
+      // Above a phone's keyboard only, so the composer never covers the column.
+      const shown = shownAboveKeyboardNow(column);
+      const room = (shown.bottom - shown.top) * CEILING - around;
       // Whole lines only, so the field at its ceiling never shows half of one.
       const most = least + Math.max(0, Math.floor((room - least) / line) * line);
       field.style.height = `${Math.min(needed, most)}px`;
@@ -51,16 +54,4 @@ export function growWithWords(field: HTMLTextAreaElement, sizedBy: () => unknown
     window.visualViewport?.removeEventListener("resize", fit);
     window.visualViewport?.removeEventListener("scroll", fit);
   });
-}
-
-/**
- * How much of the column is shown: on a phone with the on-screen keyboard up, only what is above
- * the keyboard, so the composer never covers the column.
- */
-function shownHeight(column: Element): number {
-  const box = column.getBoundingClientRect();
-  const view = window.visualViewport;
-  const top = Math.max(box.top, view?.offsetTop ?? 0);
-  const bottom = Math.min(box.bottom, view ? view.offsetTop + view.height : window.innerHeight);
-  return Math.max(0, bottom - top);
 }

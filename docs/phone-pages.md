@@ -41,12 +41,11 @@ Record each run below, replacing the last one: the date, the commit deployed, th
 
 ## The last run
 
-2026-11-28, iOS 27, in Safari and from the Home Screen: the fix of #231, its page built as `index-BhFh1xhR.js`, with made-up records only (two Entries, one of 30 lines, and 20 Tasks due that day).
+2026-11-28, iOS 27, in Safari only: the fix of #234, its page built as `index-DP1OyKlC.js`, with made-up records only (four Entries, one of 32 lines, and 20 Tasks due that day). It was not run from the Home Screen, nor The status bar, which only the Home Screen has: the person took Safari's run as enough for #234.
 
 | Case | Result |
 |---|---|
-| The screen draws | Pass, through the real-phone loop, counting Attention's rows: each load drew all of them, 28 to 30, within a second, and none went `FROZEN` while shown. |
-| An Entry's words | Pass. |
-| Adding a Task | Pass in Safari and from the Home Screen, watched as the whole row, `.entry-page-add`. Opened by its Edit, one swipe to the page's end brought the row above the keyboard (its box 282–338 of 0–384 shown in Safari, 287–343 of 0–416 from the Home Screen). Tapped with the keyboard down, it stayed in view as the keyboard came up. Opened by its Add a Task three times in each, it was in view each time; where the page fitted itself before iOS scrolled, the row's bottom 11px, its padding, stayed under the keyboard (339–395 of 0–384, 371–427 of 0–416) with the field above it, which the person saw in view. |
-| A Task's title, A composer's words, A Task's dates | Pass, on the build before the page measured again as the keyboard settled. |
-| The keyboard and the screen, A phone held sideways, The status bar, The bounce | Pass, on that same build. |
+| The screen draws | Pass, through the real-phone loop, counting Attention's rows: the load drew all 41 within 508 ms and never went `FROZEN` while shown. |
+| A composer's words | Pass in the Journal. The loop read the composer `in view, keyboard up` each time the keyboard settled (its field 229–281 of 0–384 shown), and one beat `COVERED` while the keyboard was still coming up. The Agent's composer was not checked: the loop's Deployment had no key for the model, so there was no Agent. |
+| The keyboard and the screen | Pass. |
+| An Entry's words, Adding a Task, A Task's title, A Task's dates, A phone held sideways, The bounce | Pass, as the person saw them; Adding a Task was not watched by the loop. |

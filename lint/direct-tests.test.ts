@@ -45,6 +45,7 @@ const directTests: Record<string, { namedAt: NamedAt[]; files: Record<string, st
       "typing-pause.test.ts": "how search waits for a pause in typing",
       "short-day.test.ts": "how a day is said short",
       "change-words.test.ts": "how Changes says what happened",
+      "above-keyboard.test.ts": "what of a column is shown above a phone's keyboard",
     },
   },
 };
