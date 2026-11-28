@@ -54,6 +54,7 @@ import { MoveRecord } from "./Move.tsx";
 import { aimComposer } from "./next-task.ts";
 import { online } from "./online.ts";
 import { ChoicePicker, personsOffered, referencesOffered, waitTargetsOffered } from "./Pickers.tsx";
+import { followPages } from "./place.ts";
 import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { createFinishing, DueMark, TaskMarks } from "./TaskItem.tsx";
@@ -253,6 +254,18 @@ export function Inspector(props: {
   // A switch of Context or time zone disposes the panel with its pages still open: the tab's tap
   // must not then close the pages of an Attention that has gone.
   onCleanup(() => props.giveToList(() => {}));
+
+  // Each page is an entry in the browser's history, so going back through it, by the browser's
+  // Back or an iPhone's edge swipe, closes the top page as its Back does, and a page closed any
+  // other way, the panel disposed with them too, takes the browser back over its entry (section
+  // 8.3). While a write is out the pages stay, as Back does nothing then.
+  const pagesShown = followPages((to) => {
+    if (sending()) return false;
+    for (let over = props.pages.length - to; over > 0; over--) back();
+    return true;
+  });
+  createEffect(() => pagesShown(props.pages.length));
+  onCleanup(() => pagesShown(0));
 
   /** Leave the page of what has left Attention, or the panel when it was the first. */
   function leave() {
