@@ -18,7 +18,7 @@ import {
 // scale on a tab's badge, the Tracking Rule, the hairlines asked for with more contrast, the
 // 16px a field under a finger takes so the page never zooms, Attention's rows, their marks, their
 // grounds and what a page draws in which colour, and an Entry's hairline, corners, head and
-// toolbar (#186). And the focus outline drawn whole at a column's edges and the screen's (#224).
+// toolbar (#186). And the focus outline drawn whole at a column's edges and the screen's.
 
 /** Ink, the focus outline's colour, in light. */
 const INK = "rgb(26, 29, 35)";
