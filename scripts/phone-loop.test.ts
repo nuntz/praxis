@@ -67,3 +67,93 @@ test("a load shown that stops beating is frozen, told once; one hidden or left i
   ]);
   expect(pulse.verdicts(FROZEN_AFTER_MS * 2)).toEqual([]);
 });
+
+/** The focused field, as the heartbeat measures it: its box, and what is shown above the keyboard. */
+const focused = (over: Partial<NonNullable<Beat["focus"]>>): NonNullable<Beat["focus"]> => ({
+  name: "New Task for this Entry",
+  top: 500,
+  bottom: 544,
+  shownTop: 0,
+  shownBottom: 800,
+  layoutHeight: 800,
+  ...over,
+});
+
+test("the focused field is told as in view, then as covered once the keyboard hides it", () => {
+  const pulse = new Pulse();
+  pulse.heard(beat({}), 0);
+  expect(pulse.heard(beat({ beat: 1, ms: 250, focus: focused({}) }), 250)).toEqual([
+    'load l1 index-a.js beat 1 at 250ms: focus "New Task for this Entry" in view, keyboard down: its box 500–544, shown 0–800',
+  ]);
+  // The keyboard comes up over the field: what is shown ends above it.
+  expect(
+    pulse.heard(beat({ beat: 2, ms: 500, focus: focused({ shownBottom: 420 }) }), 500),
+  ).toEqual([
+    'load l1 index-a.js beat 2 at 500ms: focus "New Task for this Entry" COVERED, keyboard up: its box 500–544, shown 0–420',
+  ]);
+  // Told again only when the verdict changes, not as the numbers move under the same one.
+  expect(
+    pulse.heard(beat({ beat: 3, ms: 750, focus: focused({ shownBottom: 330 }) }), 750),
+  ).toEqual([]);
+  expect(pulse.heard(beat({ beat: 4, ms: 1000 }), 1000)).toEqual([
+    "load l1 index-a.js beat 4 at 1000ms: no field focused",
+  ]);
+});
+
+test("a field scrolled above what is shown is covered too, and one inside it in view", () => {
+  const pulse = new Pulse();
+  pulse.heard(beat({}), 0);
+  expect(
+    pulse.heard(
+      beat({
+        beat: 1,
+        ms: 250,
+        focus: focused({ top: 20, bottom: 64, shownTop: 100, shownBottom: 520 }),
+      }),
+      250,
+    ),
+  ).toEqual([
+    'load l1 index-a.js beat 1 at 250ms: focus "New Task for this Entry" COVERED, keyboard up: its box 20–64, shown 100–520',
+  ]);
+  expect(
+    pulse.heard(
+      beat({
+        beat: 2,
+        ms: 500,
+        focus: focused({ top: 400, bottom: 444, shownTop: 100, shownBottom: 520 }),
+      }),
+      500,
+    ),
+  ).toEqual([
+    'load l1 index-a.js beat 2 at 500ms: focus "New Task for this Entry" in view, keyboard up: its box 400–444, shown 100–520',
+  ]);
+});
+
+test("an element watched is told by its selector, focused or not", () => {
+  const pulse = new Pulse();
+  pulse.heard(beat({}), 0);
+  const watched = { name: ".entry-page-add", watched: true };
+  expect(
+    pulse.heard(beat({ beat: 1, ms: 250, focus: focused({ ...watched, shownBottom: 384 }) }), 250),
+  ).toEqual([
+    'load l1 index-a.js beat 1 at 250ms: watch ".entry-page-add" COVERED, keyboard up: its box 500–544, shown 0–384',
+  ]);
+  expect(
+    pulse.heard(
+      beat({
+        beat: 2,
+        ms: 500,
+        focus: focused({
+          ...watched,
+          name: ".entry-page-add, focused",
+          top: 282,
+          bottom: 338,
+          shownBottom: 384,
+        }),
+      }),
+      500,
+    ),
+  ).toEqual([
+    'load l1 index-a.js beat 2 at 500ms: watch ".entry-page-add, focused" in view, keyboard up: its box 282–338, shown 0–384',
+  ]);
+});

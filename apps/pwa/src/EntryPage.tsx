@@ -46,6 +46,21 @@ export function EntryPage(props: {
   let field!: HTMLTextAreaElement;
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
+  let page!: HTMLElement;
+
+  // iOS does not shrink the page for its keyboard: the page ends where the keyboard begins, so its
+  // last rows, the field that adds a Task among them, scroll above it rather than under it.
+  const fitAboveKeyboard = () => {
+    page.style.bottom = `${underKeyboard(props.column)}px`;
+  };
+  window.visualViewport?.addEventListener("resize", fitAboveKeyboard);
+  window.visualViewport?.addEventListener("scroll", fitAboveKeyboard);
+  window.addEventListener("scroll", fitAboveKeyboard);
+  onCleanup(() => {
+    window.visualViewport?.removeEventListener("resize", fitAboveKeyboard);
+    window.visualViewport?.removeEventListener("scroll", fitAboveKeyboard);
+    window.removeEventListener("scroll", fitAboveKeyboard);
+  });
 
   const grow = () => {
     field.style.height = "auto";
@@ -58,6 +73,7 @@ export function EntryPage(props: {
   );
   onMount(() => {
     for (const child of under) child.inert = true;
+    fitAboveKeyboard();
     grow();
     if (props.start === "task") taskField.focus();
     else {
@@ -141,6 +157,7 @@ export function EntryPage(props: {
   return (
     <Portal mount={props.column}>
       <section
+        ref={page}
         class="entry-page"
         role="dialog"
         aria-label={`The Entry of ${props.when}`}
@@ -268,4 +285,17 @@ export function EntryPage(props: {
       </section>
     </Portal>
   );
+}
+
+/**
+ * How much of the column is under the on-screen keyboard. iOS scrolls the page under its keyboard
+ * and gives the visual viewport's offsetTop from the page's top, not from the scrolled layout
+ * viewport's, so what is shown is placed by pageTop less scrollY. A page pinched in shows less too,
+ * with no keyboard: it is left as it is.
+ */
+function underKeyboard(column: Element): number {
+  const view = window.visualViewport;
+  if (!view || view.scale > 1) return 0;
+  const shownBottom = view.pageTop - window.scrollY + view.height;
+  return Math.max(0, Math.round(column.getBoundingClientRect().bottom - shownBottom));
 }
