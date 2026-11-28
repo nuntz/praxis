@@ -826,7 +826,7 @@ Glossary: Device.
   - light and dark, following the Device, with no switch;
   - one accent colour per Context, from a fixed set of six, Blue, Rust, Teal, Plum, Moss and Slate, shown in the top bar, the Context switcher and both composers, so the person sees where they are about to write. There is no theme beyond it;
   - the interface in English, with no translation layer. An Entry can be in any language. Dates and numbers follow the Device's locale;
-  - WCAG 2.2 AA, in light and in dark. Everything is reachable by keyboard.
+  - WCAG 2.2 AA, in light and in dark. Everything is reachable by keyboard. One criterion is set aside on purpose: 2.1.4 asks that single-letter shortcuts can be turned off or remapped, and the main screen's `/`, `r`, `m` and `a` cannot. They serve one person, who chose them and does not use speech input, which is what that criterion guards against (#220).
 - **The main screen's keys.** Outside a field, with no `Ctrl`, `Meta` or `Alt` held, and unless something on the screen took the key first:
 
   | Key | Desktop | In between | Phone, with a keyboard |
