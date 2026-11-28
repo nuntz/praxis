@@ -49,14 +49,38 @@ export function EntryPage(props: {
   let page!: HTMLElement;
 
   // iOS does not shrink the page for its keyboard: the page ends where the keyboard begins, so its
-  // last rows, the field that adds a Task among them, scroll above it rather than under it.
+  // last rows, the field that adds a Task among them, scroll above it rather than under it. The
+  // page shrinking can win the race with iOS's own scroll to the field with the caret, which then
+  // sits below the page's end: the field that adds a Task is brought back above it. The words are
+  // not, since iOS keeps their caret in view in the page itself.
+  let fitted = 0;
+  const fit = () => {
+    const under = underKeyboard(props.column);
+    if (under === fitted) return;
+    fitted = under;
+    page.style.bottom = `${under}px`;
+    if (document.activeElement === taskField) taskField.scrollIntoView({ block: "nearest" });
+  };
+  // While the keyboard comes up, iOS's measures of the page disagree for a moment, and once they
+  // settle it says nothing more: each change is measured again on every frame for a while after.
+  const SETTLE_MS = 600;
+  let settling = 0;
+  let settleUntil = 0;
   const fitAboveKeyboard = () => {
-    page.style.bottom = `${underKeyboard(props.column)}px`;
+    fit();
+    settleUntil = performance.now() + SETTLE_MS;
+    if (settling) return;
+    const again = () => {
+      fit();
+      settling = performance.now() < settleUntil ? requestAnimationFrame(again) : 0;
+    };
+    settling = requestAnimationFrame(again);
   };
   window.visualViewport?.addEventListener("resize", fitAboveKeyboard);
   window.visualViewport?.addEventListener("scroll", fitAboveKeyboard);
   window.addEventListener("scroll", fitAboveKeyboard);
   onCleanup(() => {
+    cancelAnimationFrame(settling);
     window.visualViewport?.removeEventListener("resize", fitAboveKeyboard);
     window.visualViewport?.removeEventListener("scroll", fitAboveKeyboard);
     window.removeEventListener("scroll", fitAboveKeyboard);

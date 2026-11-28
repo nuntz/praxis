@@ -3755,9 +3755,14 @@ button.entry-page-discard {
   font-weight: 600;
 }
 
-/* The field that adds a Task, a row like the Tasks above it with a dashed control. */
+/*
+ * The field that adds a Task, a row like the Tasks above it with a dashed control. Scrolled into
+ * view by its page with the caret in it, it keeps a gap below; iOS's own scroll to the caret, after
+ * that, can still leave the row's padding under an iPhone's keyboard, with the field above it.
+ */
 .task.entry-page-add {
   flex-wrap: nowrap;
+  scroll-margin-bottom: var(--space-3);
   gap: var(--space-3);
   padding: 6px 6px 6px var(--space-3);
   background: var(--surface);
