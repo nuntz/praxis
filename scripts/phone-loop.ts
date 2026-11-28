@@ -9,9 +9,10 @@ import type { ServerWebSocket } from "bun";
  * A build of Praxis served to a real phone, with a heartbeat that says whether its screen drew and
  * whether it froze (docs/phone-pages.md). It builds a commit, or the checkout as it is, runs it
  * behind the stand-in for Access as `bun run dev` does, and puts a proxy in front on a port the
- * phone reaches. The proxy answers the reads given to it with what production answered, so the
- * screen draws the person's own data, and adds a script to the page that reports every 250 ms how
- * many of the counted elements are drawn. A page that stops reporting while shown has frozen.
+ * phone reaches. The proxy answers the reads given to it with the test's own records, made up for
+ * it and never copied from production (docs/phone-pages.md), so the screen draws full, and adds a
+ * script to the page that reports every 250 ms how many of the counted elements are drawn. A page
+ * that stops reporting while shown has frozen.
  *
  *   bun scripts/phone-loop.ts [--commit REV] [--patch FILE] [--replay DIR] [--port 8787]
  *
