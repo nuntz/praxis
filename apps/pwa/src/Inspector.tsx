@@ -46,6 +46,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { TaskRow } from "./AttentionRows.tsx";
 import { todayIn } from "./days.tsx";
+import { createScrolledAway } from "./design/Peer.tsx";
 import { recordAnchor } from "./Journal.tsx";
 import { latestRead } from "./latest-read.ts";
 import { MoveRecord } from "./Move.tsx";
@@ -536,7 +537,7 @@ export function Inspector(props: {
       </header>
       <Show when={top()} keyed>
         {(page) => (
-          <div class="inspector-page" classList={{ entering: untrack(pushed) }}>
+          <PageBody entering={untrack(pushed)}>
             <Show when={problem()}>
               {(message) => (
                 <p class="problem" role="alert">
@@ -687,7 +688,7 @@ export function Inspector(props: {
                 />
               )}
             </Show>
-          </div>
+          </PageBody>
         )}
       </Show>
     </div>
@@ -700,6 +701,25 @@ export async function refusal(
 ): Promise<string | null> {
   const result = await answer;
   return result.ok ? null : (result.error?.message ?? "Praxis refused it.");
+}
+
+/**
+ * What a page holds, scrolling under its header as a column's body does: cut there with the
+ * column's edge once scrolled away from its top, and none at the top. Each page pushed or gone back
+ * to is a body of its own, so it starts at its top with no edge.
+ */
+function PageBody(props: { entering: boolean; children: JSX.Element }) {
+  const [scrolled, watch] = createScrolledAway();
+  return (
+    <div
+      ref={watch}
+      class="inspector-page"
+      classList={{ entering: props.entering }}
+      data-scrolled={scrolled() ? "" : undefined}
+    >
+      {props.children}
+    </div>
+  );
 }
 
 function openState(task: Task) {

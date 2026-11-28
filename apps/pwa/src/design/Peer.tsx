@@ -1,4 +1,4 @@
-import { createSignal, type JSX, onCleanup } from "solid-js";
+import { type Accessor, createSignal, type JSX, onCleanup } from "solid-js";
 
 /** The three peers, which are also a phone's three tabs. */
 export type PeerId = "attention" | "journal" | "conversation";
@@ -65,22 +65,34 @@ export function PeerBody(props: {
   ref?: (element: HTMLDivElement) => void;
   children?: JSX.Element;
 }) {
-  const [scrolled, setScrolled] = createSignal(false);
+  const [scrolled, watch] = createScrolledAway();
   return (
     <div
       class={props.class ? `peer-body ${props.class}` : "peer-body"}
       data-scrolled={scrolled() ? "" : undefined}
       ref={(element) => {
         props.ref?.(element);
-        const heard = () => setScrolled(element.scrollTop > 0);
-        element.addEventListener("scroll", heard, { passive: true });
-        // Shown again, or changed in size, it may be at another place with no scroll heard.
-        const observer = new ResizeObserver(heard);
-        observer.observe(element);
-        onCleanup(() => observer.disconnect());
+        watch(element);
       }}
     >
       {props.children}
     </div>
   );
+}
+
+/**
+ * Whether what scrolls is away from its top, for the hairline at its top edge: a peer's body, and
+ * a page pushed over Attention, which keeps the column's edge. Its second is the scroller's `ref`.
+ */
+export function createScrolledAway(): [Accessor<boolean>, (element: HTMLElement) => void] {
+  const [scrolled, setScrolled] = createSignal(false);
+  const watch = (element: HTMLElement) => {
+    const heard = () => setScrolled(element.scrollTop > 0);
+    element.addEventListener("scroll", heard, { passive: true });
+    // Shown again, or changed in size, it may be at another place with no scroll heard.
+    const observer = new ResizeObserver(heard);
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  };
+  return [scrolled, watch];
 }

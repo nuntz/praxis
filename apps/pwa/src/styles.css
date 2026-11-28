@@ -1114,7 +1114,9 @@ button.accent-swatch[aria-pressed="true"] {
   flex: 0 0 420px;
 }
 
-.peer-header {
+/* A page pushed inside Attention keeps the header of the column it covers. */
+.peer-header,
+.inspector-head {
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -1826,20 +1828,13 @@ button.attention-row-open {
   background: var(--surface);
 }
 
-.inspector-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 56px;
-  padding: var(--space-3) var(--space-3) 0;
-}
-
 button.inspector-back {
   gap: 2px;
   min-width: 0;
   max-width: 60%;
   min-height: 36px;
-  padding: 0 var(--space-2) 0 2px;
+  /* Its chevron's box starts at the header's inset, where a peer's title does. */
+  padding: 0 var(--space-2) 0 0;
   background: none;
   color: var(--ink);
   font: var(--type-button);
@@ -1853,7 +1848,6 @@ button.inspector-back > span {
 
 .inspector-head-title {
   margin: 0 0 0 auto;
-  padding-right: var(--space-2);
   font: var(--type-label);
   letter-spacing: var(--tracking-label);
 }
@@ -1866,8 +1860,15 @@ button.inspector-back > span {
   align-content: start;
   gap: var(--space-3);
   min-height: 0;
-  padding: var(--space-2) var(--space-5) var(--space-5);
+  /* As a peer's body: its hairline's 1px comes out of the space above what it holds. */
+  padding: calc(var(--space-1) - 1px) var(--space-5) var(--space-5);
+  border-top: 1px solid transparent;
   overflow-y: auto;
+}
+
+/* Scrolled away from its top, the page is cut under its header with an edge, as a column is. */
+.inspector-page[data-scrolled] {
+  border-top-color: var(--rule);
 }
 
 /* A page pushed comes in from the side, as it goes deeper; one gone back to is simply there. */
@@ -4283,7 +4284,8 @@ a.entry-mark.held-mark {
     display: flex;
   }
 
-  .peer-header {
+  .peer-header,
+  .inspector-head {
     padding: var(--space-1) var(--space-4) var(--space-3);
   }
 
@@ -4617,12 +4619,41 @@ a.entry-mark.held-mark {
     background: radial-gradient(var(--ink) 0 4px, transparent 5px);
   }
 
-  .inspector-head {
-    padding: var(--space-2) var(--space-2) 0;
+  /*
+   * A page over Attention sits on the ground, as the column it covers does here: its boxes take
+   * surface, as Attention's rows do, what sits on them inset, and a line hovered steps to inset.
+   */
+  .inspector {
+    background: var(--ground);
+  }
+
+  .inspector-group {
+    background: var(--surface);
+  }
+
+  .inspector-group .inspector-date input {
+    background: var(--inset);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .inspector-group > button.inspector-line:hover:not(:disabled),
+    .inspector-group > .task.attention-row:has(> button.attention-row-open:hover) {
+      background: var(--inset);
+    }
+  }
+
+  /*
+   * Back is a 44px target on the peers' 40px line, its 2px over each side of it taken out of the
+   * header's padding, so the header stays as high as the column's. #225 carries the phone's 44px
+   * to any coarse pointer.
+   */
+  button.inspector-back {
+    min-height: 44px;
+    margin-block: -2px;
   }
 
   .inspector-page {
-    padding: var(--space-2) var(--space-4) var(--space-5);
+    padding: 0 var(--space-4) var(--space-5);
   }
 
   .inspector-line,
