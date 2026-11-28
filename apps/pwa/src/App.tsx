@@ -54,7 +54,7 @@ import { contextCopy, copyFetchedAt, fetchIfMissing, keepCopyFresh } from "./off
 import { online } from "./online.ts";
 import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
-import { SettingsBar, SettingsScreen } from "./Settings.tsx";
+import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { readStored, store } from "./stored.ts";
 import {
@@ -202,9 +202,13 @@ export function App() {
     attentionButton.focus();
   }
 
-  /** Escape puts Attention away only where it is a layer: elsewhere its button is not shown. */
+  /**
+   * Escape, from Attention or anywhere in the top bar, puts Attention away only where it is a layer:
+   * elsewhere its button is not shown. An Escape taken first, as the switcher's putting its list
+   * away, is spent.
+   */
   function putAttentionAway(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !layered()) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !layered()) return;
     closeAttention();
   }
 
@@ -361,9 +365,13 @@ export function App() {
     window.addEventListener("keydown", onKey);
     onCleanup(() => window.removeEventListener("keydown", onKey));
   });
-  // Back on the main screen, the person is where they opened Settings from.
+  // Opened from the gear, Settings puts the focus on the heading of what it shows, once drawn; back
+  // on the main screen, the person is where they opened Settings from (section 8.6).
+  let fromGear = false;
   createEffect(
     on(inSettings, (shown, was) => {
+      if (shown && fromGear) focusOpenedSettings();
+      fromGear = false;
       if (was && !shown) gear?.focus();
     }),
   );
@@ -524,7 +532,9 @@ export function App() {
       data-tab={tab()}
       data-attention={attentionOpen() ? "open" : "shut"}
     >
-      <header class="top-bar">
+      {/* Escape from any control in the bar closes Attention in between (section 8.1). */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the bar is no control of its own: it hears the Escape of the controls in it, each of which the keyboard reaches directly. */}
+      <header class="top-bar" onKeyDown={putAttentionAway}>
         <Show when={current() && !inSettings()}>
           <SkipLinks
             targets={keyTargets}
@@ -565,7 +575,6 @@ export function App() {
             aria-keyshortcuts="a"
             title="Attention (a)"
             onClick={() => (attentionOpen() ? closeAttention() : openAttention())}
-            onKeyDown={putAttentionAway}
           >
             Attention
             <AttentionCount count={count()} />
@@ -595,8 +604,10 @@ export function App() {
             type="button"
             class="icon-button"
             aria-label="Settings"
+            title="Settings"
             onClick={() => {
               setAttentionOpen(false);
+              fromGear = true;
               openSettings();
             }}
           >

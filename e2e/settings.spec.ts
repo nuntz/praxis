@@ -60,6 +60,28 @@ test("the gear opens Settings at its address: General on a desktop, the list of 
   }
 });
 
+test("the gear's tooltip says Settings, and Enter on it puts the focus on the heading shown: General's on a desktop, the list's on a phone", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Gear focus");
+  await page.goto("/");
+  await expect(gear(page)).toHaveAttribute("title", "Settings");
+
+  await gear(page).focus();
+  await page.keyboard.press("Enter");
+
+  await expect(page).toHaveURL("/settings");
+  if (onPhone(testInfo)) {
+    await expect(
+      page.getByRole("banner").getByRole("heading", { name: "Settings", exact: true }),
+    ).toBeFocused();
+  } else {
+    await expect(
+      section(page, "General").getByRole("heading", { name: "General", exact: true }),
+    ).toBeFocused();
+  }
+});
+
 test("each section opens at its own address and survives a reload, and an unknown one shows General", async ({
   page,
 }, testInfo) => {

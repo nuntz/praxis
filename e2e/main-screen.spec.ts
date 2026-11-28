@@ -244,6 +244,30 @@ test("in between, the top bar stays live while Attention is open: Settings and t
   await expect(open).toHaveAttribute("aria-expanded", "false");
 });
 
+test("in between, Escape with the focus anywhere in the top bar closes Attention and returns the focus to its button", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  await contextOfOwn(page, testInfo, "Escape from the bar");
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto("/");
+  const bar = page.getByRole("banner");
+  const open = bar.getByRole("button", { name: /^Attention/ });
+
+  for (const from of [
+    bar.getByRole("button", { name: /^Context: / }),
+    bar.getByRole("button", { name: "Settings", exact: true }),
+  ]) {
+    await open.click();
+    await expect(column(page, "Attention")).toBeVisible();
+    await from.focus();
+    await page.keyboard.press("Escape");
+    await expect(column(page, "Attention")).toBeHidden();
+    await expect(open).toHaveAttribute("aria-expanded", "false");
+    await expect(open).toBeFocused();
+  }
+});
+
 test("at 720px the Conversation is as wide as the Journal, and Record lies wholly inside the Journal", async ({
   page,
 }, testInfo) => {

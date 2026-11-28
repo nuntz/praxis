@@ -11,6 +11,9 @@ export const ShownSection = createContext<{
   heading: (heading: HTMLHeadingElement) => void;
 }>();
 
+/** The id of a section's heading, which Settings opened from the gear focuses (section 8.6). */
+export const sectionHeadingId = (section: Section) => `${section}-heading`;
+
 /**
  * A section of Settings as the screen shows it (section 8.6): a region named by its heading, the
  * section's name, which takes the focus as it opens, then the one note of a sentence or two that
@@ -19,7 +22,7 @@ export const ShownSection = createContext<{
 export function SettingsSection(props: { note?: JSX.Element; children?: JSX.Element }) {
   const shown = useContext(ShownSection);
   if (!shown) throw new Error("A section shown outside Settings");
-  const headingId = `${shown.section}-heading`;
+  const headingId = sectionHeadingId(shown.section);
   return (
     <section id={shown.section} class="settings" aria-labelledby={headingId}>
       <h2 ref={shown.heading} id={headingId} class="column-heading" tabIndex={-1}>

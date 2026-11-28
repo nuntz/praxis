@@ -253,4 +253,13 @@ test("an edited Entry and a Standing Entry show their marks with nothing hovered
   await expect(entry(edited).getByText("Standing", { exact: true })).toHaveCount(0);
   await expect(entry(standing).getByText("Standing", { exact: true })).toBeVisible();
   await expect(entry(standing).getByRole("button", { name: "Edited", exact: true })).toHaveCount(0);
+
+  // On a phone the Edited mark, a button, is a 44px target both ways.
+  if (onPhone(testInfo)) {
+    const box = await entry(edited)
+      .getByRole("button", { name: "Edited", exact: true })
+      .boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+  }
 });

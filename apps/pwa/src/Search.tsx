@@ -388,6 +388,7 @@ export function createSearch(props: {
           type="button"
           class="icon-button search-open"
           aria-label="Open the search"
+          title="Open the search"
           onClick={enter}
         >
           <SearchIcon size={20} aria-hidden="true" />

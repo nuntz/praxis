@@ -111,6 +111,23 @@ test("the Context list closes when the focus leaves it, on a press outside it an
   await expect(switcher(page)).toHaveAttribute("aria-expanded", "false");
 });
 
+test("the switcher names its list as what it controls only while the list is in the page", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const list = page.getByRole("banner").getByRole("list", { name: "Contexts" });
+  await expect(switcher(page)).not.toHaveAttribute("aria-controls");
+
+  await switcher(page).click();
+  await expect(list).toBeVisible();
+  await expect(switcher(page)).toHaveAttribute("aria-controls", "context-list");
+  await expect(list).toHaveAttribute("id", "context-list");
+
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(switcher(page)).not.toHaveAttribute("aria-controls");
+});
+
 /** A Context's row in Settings, found by its name as its title shows it. */
 const contextRow = (contexts: Locator, name: string) =>
   contexts

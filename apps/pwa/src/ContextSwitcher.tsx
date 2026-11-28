@@ -73,7 +73,8 @@ export function ContextSwitcher(props: {
         type="button"
         class={`context accent-${props.current.accent}`}
         aria-expanded={open()}
-        aria-controls="context-list"
+        // It names its list only while the list is in the page: what it controls must be there.
+        aria-controls={open() ? "context-list" : undefined}
         onClick={() => {
           if (!open()) props.onOpen();
           setOpen((was) => !was);
