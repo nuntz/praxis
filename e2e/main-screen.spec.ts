@@ -21,6 +21,9 @@ const BLUE = { light: "rgb(43, 85, 196)", dark: "rgb(157, 182, 255)" };
 const GROUND = { light: "rgb(236, 238, 242)", dark: "rgb(15, 17, 20)" };
 /** What sits inside a panel, and the current tab. */
 const INSET = { light: "rgb(244, 245, 248)" };
+/** Words, and words that step back, as a resting phone tab does. */
+const INK = { light: "rgb(26, 29, 35)" };
+const MUTED = { light: "rgb(89, 96, 112)" };
 
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
@@ -89,6 +92,9 @@ test("in between, the Journal and the Conversation stand side by side and Attent
   const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
   const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
   await expect(open).toHaveAttribute("aria-expanded", "false");
+  // At rest it is muted at 600, as a resting phone tab is.
+  await expect(open).toHaveCSS("color", MUTED.light);
+  await expect(open).toHaveCSS("font-weight", "600");
   await open.focus();
   await page.keyboard.press("Enter");
   await expect(open).toHaveAttribute("aria-expanded", "true");
@@ -140,10 +146,39 @@ test("in between, the Journal and the Conversation stand side by side and Attent
   await expect(composer).not.toBeFocused();
   await expect(journal.getByTestId("composer")).toHaveAttribute("data-folded");
 
-  // Open, the button sits on inset, and the journey ends on the layer for the accessibility check.
+  // Open, the button sits on inset in ink at 700, as the current phone tab does, and the journey
+  // ends on the layer for the accessibility check.
   await open.click();
   await expect(open).toHaveCSS("background-color", INSET.light);
+  await expect(open).toHaveCSS("color", INK.light);
+  await expect(open).toHaveCSS("font-weight", "700");
   await expect(heading).toBeFocused();
+});
+
+test("in between, a press on the Conversation closes Attention and gives the focus back to its button", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  await contextOfOwn(page, testInfo, "Pressed out");
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto("/");
+  const conversation = column(page, "Conversation");
+  await expect(conversation).toBeVisible();
+
+  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
+  await open.click();
+  await expect(column(page, "Attention").getByRole("heading", { name: "Attention" })).toBeFocused();
+  const layer = await column(page, "Attention").boundingBox();
+  const beside = await conversation.boundingBox();
+  if (!layer || !beside) throw new Error("Attention and the Conversation are shown");
+  expect(beside.x).toBeGreaterThan(layer.x + layer.width);
+
+  // The press lands on what was inert, which takes no focus: the focus goes back to the button, so
+  // the next Tab goes on from there and not from the page's top.
+  await page.mouse.click(beside.x + beside.width / 2, beside.y + beside.height / 2);
+  await expect(column(page, "Attention")).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(conversation.getByRole("textbox")).not.toBeFocused();
 });
 
 test.describe("on a touch screen in between", () => {
@@ -207,6 +242,30 @@ test("in between, the top bar stays live while Attention is open: Settings and t
   await expect(column(page, "Journal")).toBeVisible();
   await expect(column(page, "Attention")).toBeHidden();
   await expect(open).toHaveAttribute("aria-expanded", "false");
+});
+
+test("in between, Escape with the focus anywhere in the top bar closes Attention and returns the focus to its button", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  await contextOfOwn(page, testInfo, "Escape from the bar");
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto("/");
+  const bar = page.getByRole("banner");
+  const open = bar.getByRole("button", { name: /^Attention/ });
+
+  for (const from of [
+    bar.getByRole("button", { name: /^Context: / }),
+    bar.getByRole("button", { name: "Settings", exact: true }),
+  ]) {
+    await open.click();
+    await expect(column(page, "Attention")).toBeVisible();
+    await from.focus();
+    await page.keyboard.press("Escape");
+    await expect(column(page, "Attention")).toBeHidden();
+    await expect(open).toHaveAttribute("aria-expanded", "false");
+    await expect(open).toBeFocused();
+  }
 });
 
 test("at 720px the Conversation is as wide as the Journal, and Record lies wholly inside the Journal", async ({

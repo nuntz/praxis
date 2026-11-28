@@ -895,7 +895,7 @@
       },
       {
         "name": "The 44px Rule",
-        "body": "On a phone every touch target is at least 44px: buttons, icon buttons, the switcher, a Task's label, a Task's dates. A desktop's controls are 40px, or 36px for a row's own icon button.",
+        "body": "It follows the finger. On a touch screen, at any width, every touch target is at least 44px, and on a phone too: buttons, icon buttons, the switcher, an Entry's Edited mark, a Task's label, a Task's dates. The layout still changes by width. With a mouse or a trackpad alone, a desktop's controls are 40px, or 36px for a row's own icon button.",
         "section": "layout"
       },
       {

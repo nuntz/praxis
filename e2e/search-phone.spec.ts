@@ -102,6 +102,8 @@ test("on a phone, search is a screen of its own whose back arrow returns to the 
   await expect(open).toBeVisible();
   await expect(field).toBeHidden();
   expect(await heightOf(open)).toBeGreaterThanOrEqual(44);
+  // An icon standing alone has a tooltip as well as its name (section 8.11).
+  await expect(open).toHaveAttribute("title", "Open the search");
   const [openBox, headingBox] = [await open.boundingBox(), await heading.boundingBox()];
   if (!openBox || !headingBox) throw new Error("Both are shown");
   expect(

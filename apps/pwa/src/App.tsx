@@ -54,7 +54,7 @@ import { contextCopy, copyFetchedAt, fetchIfMissing, keepCopyFresh } from "./off
 import { online } from "./online.ts";
 import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
-import { SettingsBar, SettingsScreen } from "./Settings.tsx";
+import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { readStored, store } from "./stored.ts";
 import {
@@ -174,7 +174,9 @@ export function App() {
   // In between, Attention open is a layer: the Journal and the Conversation under it are inert, so
   // Tab, a pointer and a screen reader reach only Attention and the top bar. A press outside it
   // closes it, and they stay inert until that press is done: on a touch screen the press's mouse
-  // events and its click are aimed once the finger lifts, and would land on what is under it.
+  // events and its click are aimed once the finger lifts, and would land on what is under it. Once
+  // it is done the focus goes back to Attention's button, since the press landed on what was inert
+  // and the focus fell to the page, from where the next Tab would start at the top.
   const layered = () => attentionOpen() && inBetween();
   const [pressedOut, setPressedOut] = createSignal(false);
   const underLayer = () => layered() || pressedOut();
@@ -200,9 +202,13 @@ export function App() {
     attentionButton.focus();
   }
 
-  /** Escape puts Attention away only where it is a layer: elsewhere its button is not shown. */
+  /**
+   * Escape, from Attention or anywhere in the top bar, puts Attention away only where it is a layer:
+   * elsewhere its button is not shown. An Escape taken first, as the switcher's putting its list
+   * away, is spent.
+   */
   function putAttentionAway(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !layered()) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !layered()) return;
     closeAttention();
   }
 
@@ -213,7 +219,12 @@ export function App() {
       if (target?.closest("#attention, .top-bar")) return;
       setPressedOut(true);
       setAttentionOpen(false);
-      afterPress(() => setPressedOut(false));
+      afterPress(() => {
+        setPressedOut(false);
+        // Only from the page: a press that did give something the focus leaves it there.
+        const fell = document.activeElement;
+        if (fell === null || fell === document.body) attentionButton.focus();
+      });
     };
     document.addEventListener("pointerdown", outside, true);
     onCleanup(() => document.removeEventListener("pointerdown", outside, true));
@@ -354,9 +365,13 @@ export function App() {
     window.addEventListener("keydown", onKey);
     onCleanup(() => window.removeEventListener("keydown", onKey));
   });
-  // Back on the main screen, the person is where they opened Settings from.
+  // Opened from the gear, Settings puts the focus on the heading of what it shows, once drawn; back
+  // on the main screen, the person is where they opened Settings from (section 8.6).
+  let fromGear = false;
   createEffect(
     on(inSettings, (shown, was) => {
+      if (shown && fromGear) focusOpenedSettings();
+      fromGear = false;
       if (was && !shown) gear?.focus();
     }),
   );
@@ -517,7 +532,9 @@ export function App() {
       data-tab={tab()}
       data-attention={attentionOpen() ? "open" : "shut"}
     >
-      <header class="top-bar">
+      {/* Escape from any control in the bar closes Attention in between (section 8.1). */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the bar is no control of its own: it hears the Escape of the controls in it, each of which the keyboard reaches directly. */}
+      <header class="top-bar" onKeyDown={putAttentionAway}>
         <Show when={current() && !inSettings()}>
           <SkipLinks
             targets={keyTargets}
@@ -543,6 +560,7 @@ export function App() {
               contexts={contexts() ?? []}
               callGoing={conversationCallGoing()}
               onOpen={() => setAttentionOpen(false)}
+              attentionOpen={attentionOpen()}
               onSwitch={switchTo}
             />
           )}
@@ -557,7 +575,6 @@ export function App() {
             aria-keyshortcuts="a"
             title="Attention (a)"
             onClick={() => (attentionOpen() ? closeAttention() : openAttention())}
-            onKeyDown={putAttentionAway}
           >
             Attention
             <AttentionCount count={count()} />
@@ -587,8 +604,10 @@ export function App() {
             type="button"
             class="icon-button"
             aria-label="Settings"
+            title="Settings"
             onClick={() => {
               setAttentionOpen(false);
+              fromGear = true;
               openSettings();
             }}
           >

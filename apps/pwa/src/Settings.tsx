@@ -38,7 +38,7 @@ import {
   type Section,
   sectionAddress,
 } from "./place.ts";
-import { SettingsSection, ShownSection } from "./SettingsSection.tsx";
+import { SettingsSection, ShownSection, sectionHeadingId } from "./SettingsSection.tsx";
 import { SpendSettings, spendListed } from "./Spend.tsx";
 import { Standing, standingListed } from "./Standing.tsx";
 import { Trash, trashListed } from "./Trash.tsx";
@@ -206,6 +206,17 @@ const SHOWN: Record<Section, SectionShown> = {
   },
 };
 
+/** Settings' title in the top bar, the heading of the phone's list of sections. */
+const SETTINGS_TITLE = "settings-title";
+
+/**
+ * Put the focus on the heading of what Settings shows as it is opened from the gear (section 8.6):
+ * General's on a desktop, the list of sections' on a phone, so the next Tab starts there.
+ */
+export function focusOpenedSettings() {
+  document.getElementById(onPhone() ? SETTINGS_TITLE : sectionHeadingId("general"))?.focus();
+}
+
 /**
  * Settings' end of the top bar: the way back to the main screen, and on a phone in a section, the
  * way back to the list of sections. Escape returns to the main screen too.
@@ -245,8 +256,10 @@ export function SettingsBar(props: { section: Section | null; contextName: strin
         </Show>
       </Show>
       <h1
+        id={SETTINGS_TITLE}
         class="settings-title"
         classList={{ "visually-hidden": onPhone() && props.section !== null }}
+        tabIndex={-1}
       >
         Settings
       </h1>
@@ -271,7 +284,8 @@ export function SettingsScreen(props: SettingsProps) {
   });
 
   // Opening a section puts the focus on its heading; on a phone, going back to the list puts it on
-  // the row of the section left (section 8.6). Settings opened afresh leaves the focus alone.
+  // the row of the section left (section 8.6). Settings opened afresh leaves the focus alone here:
+  // from the gear, `focusOpenedSettings` takes it, and an address opened or reloaded keeps the page's.
   const links: Partial<Record<Section, HTMLAnchorElement>> = {};
   let heading: HTMLHeadingElement | undefined;
   createEffect(
@@ -356,7 +370,11 @@ export function SettingsScreen(props: SettingsProps) {
                 section,
                 name: SHOWN[section].name,
                 heading: (drawn) => {
+                  // A section drawn again once its settings are read replaces the heading that
+                  // held the focus: the new one takes it, so it is not left to the page.
+                  const held = heading?.isConnected && document.activeElement === heading;
                   heading = drawn;
+                  if (held) queueMicrotask(() => drawn.focus());
                 },
               }}
             >

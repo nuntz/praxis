@@ -164,6 +164,26 @@ async function inTheTrash(page: Page, id: string): Promise<string[]> {
   return items.map((item: { record: { id: string } }) => item.record.id);
 }
 
+test("the Trash's box, its note and Empty the Trash stand space-2 apart", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Spacing");
+  await trashed(page, id, `Spaced ${tag}`);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const box = await trash.getByRole("list", { name: "In the Trash" }).boundingBox();
+  const note = await trash.getByText(/^Praxis cannot reach a file you downloaded/).boundingBox();
+  const empty = await trash
+    .getByRole("button", { name: "Empty the Trash", exact: true })
+    .boundingBox();
+  if (!box || !note || !empty) throw new Error("All three are shown");
+  // DESIGN.md, Spacing: controls stand `space-2`, 8px, from their neighbours.
+  expect(Math.round(note.y - (box.y + box.height))).toBe(8);
+  expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
+});
+
 test("Restore by keyboard says what came back where it stood, and the focus goes to it", async ({
   page,
 }, testInfo) => {

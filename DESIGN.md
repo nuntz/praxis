@@ -341,7 +341,7 @@ The Journal and the Conversation keep time order, oldest first, and open at thei
 
 **The Newest Beside the Composer Rule.** Where the person types is the bottom of the column, and the newest is just above it. Never invert a column or put a composer at the top.
 
-**The 44px Rule.** On a phone every touch target is at least 44px: buttons, icon buttons, the switcher, a Task's label, a Task's dates, a standing Notice's link (its target grown round its text, which stays where it is). A desktop's controls are 40px, or 36px for a row's own icon button.
+**The 44px Rule.** It follows the finger. On a touch screen, at any width, every touch target is at least 44px, and on a phone too: buttons, icon buttons, the switcher, an Entry's Edited mark, a Task's label, a Task's dates, a standing Notice's link (its target grown round its text, which stays where it is). A phone held sideways is wider than 720px, so it takes the in-between layout with these targets: the layout still changes by width. With a mouse or a trackpad alone, a desktop's controls are 40px, or 36px for a row's own icon button.
 
 ## Elevation & Depth
 
@@ -400,7 +400,7 @@ The controls are **soft and certain**: round and gentle in form, with one solid 
 
 ### Navigation
 - **Top bar:** on `ground`, 52px high (60px on a phone): the mark and wordmark, then the Context switcher, then (between 720px and 1199px) the Attention button with its count, and Settings as an icon button at the far end. On a phone it shows the mark alone, still named "Praxis", and the switcher takes the width, its name cut with an ellipsis; Settings never shrinks from its 44px circle. Search belongs to the Journal: a field in its header, or a button on a phone.
-- **Attention button:** a `surface` pill in `ink`. While Attention is open it sits on `inset` in `ink` at 700, as the current phone tab does, and says so with `aria-expanded` too.
+- **Attention button:** a `surface` pill in `muted` at 600, as a resting phone tab is. While Attention is open it sits on `inset` in `ink` at 700, as the current phone tab does, and says so with `aria-expanded` too.
 - **Context switcher:** a pill of the current Context's solid accent with its name at 600. It opens a `surface` list where each Context is its swatch beside its name, and the current one sits on `inset` at 600.
 - **Phone tabs:** a `surface` pill below the content, 16px in from each side, holding Attention (inbox), the Journal (book-open) and the Agent (message-circle). Each tab is 56px high with its icon over its `caption` name, and its count or unread dot at the icon's shoulder. The current tab sits on `inset` in `ink` at 700. The others are `muted`.
 - **Settings:** on a desktop, a `surface` sidebar of sections in two groups, the Context's under its accent dot and the Deployment's, with the section shown on `inset` in `ink` at 700, its icon too: a selected state never takes the accent. A section's notes keep to 65 characters a line. On a phone, the same groups as rows with an icon, a `muted` value and a chevron.

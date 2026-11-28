@@ -7,6 +7,7 @@ import {
   enterSearch,
   entryAction,
   expect,
+  onPhone,
   openJournal,
   showTab,
   test,
@@ -519,4 +520,17 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await expect(search).toHaveValue("");
   await expect(journal.getByRole("checkbox", { name: titles.open, exact: true })).not.toBeChecked();
   expect((await call("get_task", { id: open })).state.is).toBe("open");
+});
+
+test("at 720px a placeholder too long for the field ends in an ellipsis rather than being cut mid-word", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The width in between is set on the desktop's Device.");
+  await contextOfOwn(page, testInfo, "A Context named past the field");
+  await page.setViewportSize({ width: 720, height: 800 });
+  await page.goto("/");
+  const field = page.getByRole("searchbox", { name: "Search this Context" });
+
+  await expect(field).toBeVisible();
+  await expect(field).toHaveCSS("text-overflow", "ellipsis");
 });

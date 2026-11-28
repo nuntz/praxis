@@ -42,6 +42,13 @@ export const test = base.extend<{ accessible: undefined }>({
 
 export { expect };
 
+/** Where something shown is on the screen, and how large: a journey that measures it fails if not. */
+export async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("What is measured is shown");
+  return box;
+}
+
 /** Whether a journey runs on a phone, which shows one column at a time behind three tabs. */
 export function onPhone(testInfo: TestInfo): boolean {
   return testInfo.project.name === "phone";
