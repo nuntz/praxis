@@ -1,23 +1,28 @@
 import type { ContextListing } from "@praxis/domain";
 import ChevronDown from "lucide-solid/icons/chevron-down";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 
 /**
  * The Context switcher, in the top bar at every width (section 8.1). It names the current Context
  * in its accent and lists the others not retired. Switching changes what is shown and where new
  * records go; there is no combined view. While a Call goes on, its list says switching ends it.
+ * Its list closes when it is left: the focus gone from it and its button, a press outside them, or
+ * Attention opened, which it would cover in between. The focus stays where it went.
  */
 export function ContextSwitcher(props: {
   current: ContextListing;
   contexts: ContextListing[];
   /** As the list opens: in between, Attention is closed first (section 8.1). */
   onOpen: () => void;
+  /** Attention is open, so the list is put away (section 8.1). */
+  attentionOpen: boolean;
   onSwitch: (id: string) => void;
   /** A Call goes on in the current Context, which switching ends (section 6). */
   callGoing: boolean;
 }) {
   const [open, setOpen] = createSignal(false);
   let toggle!: HTMLButtonElement;
+  let switcher!: HTMLDivElement;
   const shown = () => props.contexts.filter((context) => !context.retired);
 
   /**
@@ -31,6 +36,30 @@ export function ContextSwitcher(props: {
     toggle.focus();
   }
 
+  /**
+   * Put the list away as the focus leaves for somewhere outside it and its button. A focus that
+   * goes nowhere is left to the press outside: Safari gives a pressed button no focus, so a press
+   * on a Context in the list takes it from the button to nothing.
+   */
+  function leave(event: FocusEvent) {
+    const to = event.relatedTarget;
+    if (to instanceof Node && !switcher.contains(to)) setOpen(false);
+  }
+
+  createEffect(() => {
+    if (!open()) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && switcher.contains(event.target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    onCleanup(() => document.removeEventListener("pointerdown", outside, true));
+  });
+
+  createEffect(() => {
+    if (props.attentionOpen) setOpen(false);
+  });
+
   function pick(id: string) {
     setOpen(false);
     toggle.focus();
@@ -38,7 +67,7 @@ export function ContextSwitcher(props: {
   }
 
   return (
-    <div class="switcher">
+    <div ref={switcher} class="switcher" onFocusOut={leave}>
       <button
         ref={toggle}
         type="button"

@@ -368,9 +368,11 @@ button.quiet {
   flex-grow: 1;
 }
 
+/* At rest it is muted at 600, as a resting phone tab is, so being open shows in more than its fill. */
 .attention-toggle {
   background: var(--surface);
-  color: var(--ink);
+  color: var(--muted);
+  font-weight: 600;
 }
 
 /* Open, it sits as the current phone tab does: on inset, in ink at 700 (section 8.11). */

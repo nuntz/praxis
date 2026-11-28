@@ -174,7 +174,9 @@ export function App() {
   // In between, Attention open is a layer: the Journal and the Conversation under it are inert, so
   // Tab, a pointer and a screen reader reach only Attention and the top bar. A press outside it
   // closes it, and they stay inert until that press is done: on a touch screen the press's mouse
-  // events and its click are aimed once the finger lifts, and would land on what is under it.
+  // events and its click are aimed once the finger lifts, and would land on what is under it. Once
+  // it is done the focus goes back to Attention's button, since the press landed on what was inert
+  // and the focus fell to the page, from where the next Tab would start at the top.
   const layered = () => attentionOpen() && inBetween();
   const [pressedOut, setPressedOut] = createSignal(false);
   const underLayer = () => layered() || pressedOut();
@@ -213,7 +215,12 @@ export function App() {
       if (target?.closest("#attention, .top-bar")) return;
       setPressedOut(true);
       setAttentionOpen(false);
-      afterPress(() => setPressedOut(false));
+      afterPress(() => {
+        setPressedOut(false);
+        // Only from the page: a press that did give something the focus leaves it there.
+        const fell = document.activeElement;
+        if (fell === null || fell === document.body) attentionButton.focus();
+      });
     };
     document.addEventListener("pointerdown", outside, true);
     onCleanup(() => document.removeEventListener("pointerdown", outside, true));
@@ -543,6 +550,7 @@ export function App() {
               contexts={contexts() ?? []}
               callGoing={conversationCallGoing()}
               onOpen={() => setAttentionOpen(false)}
+              attentionOpen={attentionOpen()}
               onSwitch={switchTo}
             />
           )}
