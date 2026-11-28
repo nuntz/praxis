@@ -29,6 +29,10 @@ Run it whenever a page with text fields changes: an Entry's page (`apps/pwa/src/
 | A Task's title | In Attention, open a Task's page. Tap its title and type until it wraps past the fold. | The caret stays in view above the keyboard, and the page does not zoom. Back is in reach. |
 | A composer's words | In the Journal, tap the composer and type new lines until it stops growing, then a few more. Do the same in the Agent's tab. | It grows a line at a time and stops before it covers the column above the keyboard; the newest Entry or Message stays just above it. The caret stays in view as each line is added, and Record or Send is in reach beside the words. Once recorded or sent, it folds back. |
 | A Task's dates | On the same page, tap its Due Date. | The picker opens and the page does not zoom. Once a day is picked, the page shows it. |
+| The keyboard and the screen | In the Journal, tap the composer, type a line, then close the keyboard. | While it is open, the composer and its Record are above the keyboard. Once it closes, the top bar and the Journal's header are back where they were, and the tabs too, with nothing left scrolled. |
+| A phone held sideways | Turn the phone on its side, tap the Journal's composer and type a few lines. | The caret and Record stay in view above the keyboard, and the page does not zoom. Turned upright again, the screen is as it was, with the words still in the composer. |
+| The status bar | From the Home Screen, open Praxis in light, then in dark. | The status bar is on the screen's ground in each, its text readable, and nothing of the top bar is under it. |
+| The bounce | Drag down and up on the top bar, then on the tabs, then in a column. | The screen does not move under the top bar or the tabs; a column bounces at its ends on its own. |
 
 Record each run below, replacing the last one: the date, the commit deployed, the iOS version, and each case's result. File a failure as a ticket.
 
