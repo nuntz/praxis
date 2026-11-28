@@ -29,7 +29,7 @@ import {
   setTaskProject,
   taskEffect,
 } from "../task-rows.ts";
-import { releaseWaitsOn } from "../wait-rows.ts";
+import { ownProjectRefusal, releaseWaitsOn, waitsOn } from "../wait-rows.ts";
 
 export const NO_SUCH_PROJECT = "No such Project in this Context.";
 const NO_SUCH_TASK = "No such Task in this Context.";
@@ -51,8 +51,12 @@ export const projectTools: Pick<
     const task = readTask(sql, input.id, today);
     if (!task) return failure("not_found", NO_SUCH_TASK);
     const to = input.project_id;
-    if (to !== null && !readProject(sql, to, today)) return failure("not_found", NO_SUCH_PROJECT);
+    const project = to === null ? null : readProject(sql, to, today);
+    if (to !== null && !project) return failure("not_found", NO_SUCH_PROJECT);
     if (task.project === to) return success(written(task, []));
+    if (project && waitsOn(task, { kind: "project", id: project.id })) {
+      return ownProjectRefusal(project);
+    }
     // Membership is the Task's own, so only the Task changes: a Project reads its Tasks.
     setTaskProject(sql, task.id, to);
     const moved = readTask(sql, task.id, today) as Task;
