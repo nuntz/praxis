@@ -1,5 +1,6 @@
 import type { Locator } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   contextOfOwn,
   enterSearch,
@@ -31,12 +32,6 @@ const GROUND = "rgb(236, 238, 242)";
 const SURFACE = "rgb(255, 255, 255)";
 /** Inset, in light: what sits inside a panel. */
 const INSET = "rgb(244, 245, 248)";
-
-async function boxOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("What is measured is shown");
-  return box;
-}
 
 test("on a phone, the top bar shows the mark alone, still named Praxis, and Settings stays a 44px circle beside a long Context name", async ({
   page,
@@ -507,8 +502,14 @@ async function outlineCut(control: Locator): Promise<number> {
       left: box.left - reach,
     };
     const edges = [{ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth }];
+    // A box placed absolutely is held by its nearest positioned ancestor, and one fixed by the
+    // window: a box between them and it does not cut it, as a column's body does not cut the page
+    // laid over the whole column.
+    let placed = style.position;
     for (let at = element.parentElement; at; at = at.parentElement) {
       const held = getComputedStyle(at);
+      if (placed === "fixed" || (placed === "absolute" && held.position === "static")) continue;
+      placed = held.position;
       if (held.overflowX === "visible" && held.overflowY === "visible") continue;
       // What it holds is cut at its padding's edge, inside its border.
       const { top, left } = at.getBoundingClientRect();
@@ -529,11 +530,13 @@ async function outlineCut(control: Locator): Promise<number> {
   });
 }
 
-test("on a phone, a control focused at a column's top and a focused skip link show their whole outline", async ({
+test("on a phone, a control focused at a column's top, a page's Back in Attention and a focused skip link show their whole outline", async ({
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "Only a phone's columns and top bar run to the screen's edges.");
-  await contextOfOwn(page, testInfo, "Outlines at the top");
+  const { id } = await contextOfOwn(page, testInfo, "Outlines at the top");
+  const title = "Oil the hinges";
+  await callContextTool(page, id, "record_entry", { words: "Errands", tasks: [{ title }] });
   await page.goto("/");
 
   // The skip link, drawn over the whole top bar, at the screen's top edge.
@@ -546,6 +549,17 @@ test("on a phone, a control focused at a column's top and a focused skip link sh
     .getByRole("button", { name: "The weeks ahead" });
   await ahead.focus();
   expect(await outlineCut(ahead)).toBe(0);
+
+  // A Task's page over Attention: its 44px Back stands 2px over each side of the peers' line.
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: title, exact: true }).click();
+  const back = attention
+    .getByRole("dialog", { name: title })
+    .getByRole("button", { name: "Back to Attention", exact: true });
+  await page.keyboard.press("Shift");
+  await back.focus();
+  expect(await outlineCut(back)).toBe(0);
+  await back.click();
 
   const { journal } = await openJournal(page, testInfo);
   const search = journal.getByRole("button", { name: "Open the search" });

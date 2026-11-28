@@ -1,4 +1,5 @@
 import { type JSX, onCleanup, Show } from "solid-js";
+import { CONTEXT_LIST } from "./ContextSwitcher.tsx";
 
 /**
  * The main screen's ways past what stands before the composers (section 8.11): skip links as its
@@ -34,7 +35,7 @@ function typedInto(target: EventTarget | null): boolean {
 }
 
 /** An open menu or list of choices: one is in the page only while it is open. */
-const POPUPS = '[role="menu"], [role="listbox"], #context-list';
+const POPUPS = `[role="menu"], [role="listbox"], #${CONTEXT_LIST}`;
 
 /**
  * Whether a key goes to an open menu or list the focus is in, as an Entry's More menu or the
@@ -56,10 +57,11 @@ export function screenKey(event: KeyboardEvent): boolean {
 
 /**
  * The letter a key is, as the main screen reads it: with no Shift held, in lower case, so Caps Lock
- * on leaves `r`, `m` and `a` as they are. With Shift held it is the letter it says, which none is.
+ * on leaves `r`, `m` and `a` as they are. With Shift held it is none of them, whatever it types:
+ * with Caps Lock on, Shift gives the lower-case letter.
  */
-function letterOf(event: KeyboardEvent): string {
-  return event.shiftKey ? event.key : event.key.toLowerCase();
+function letterOf(event: KeyboardEvent): string | null {
+  return event.shiftKey ? null : event.key.toLowerCase();
 }
 
 /**
@@ -85,7 +87,8 @@ export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
       m: targets.toConversationComposer,
       a: targets.toAttention,
     };
-    const to = keys[letterOf(event) as ScreenKey];
+    const letter = letterOf(event);
+    const to = letter === null ? undefined : keys[letter as ScreenKey];
     if (to?.()) {
       event.preventDefault();
       held = event.code;

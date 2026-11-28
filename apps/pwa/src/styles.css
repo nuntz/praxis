@@ -854,14 +854,6 @@ button.accent-swatch[aria-pressed="true"] {
     0 0 0 4px var(--ink);
 }
 
-/* A touch target, at least 44px on a phone and on a touch screen at any width (the 44px Rule). */
-@media (width < 720px), (any-pointer: coarse) {
-  button.accent-swatch {
-    width: 44px;
-    min-height: 44px;
-  }
-}
-
 /* Deleting a retired Context: under its row, across the full width. */
 .delete-context {
   display: flex;
@@ -1166,11 +1158,10 @@ button.accent-swatch[aria-pressed="true"] {
   text-align: center;
 }
 
-.peer-body {
-  display: flex;
+/* What a column holds scrolls under its header, and so does a page pushed inside Attention. */
+.peer-body,
+.inspector-page {
   flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
   gap: var(--space-3);
   min-height: 0;
   /*
@@ -1188,8 +1179,15 @@ button.accent-swatch[aria-pressed="true"] {
  * Scrolled away from its top, what the column holds is cut under its header, or under what stands
  * under the header, such as the search's chips: the cut has an edge, the width of the column.
  */
-.peer-body[data-scrolled] {
+.peer-body[data-scrolled],
+.inspector-page[data-scrolled] {
   border-top-color: var(--rule);
+}
+
+.peer-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .peer-foot {
@@ -1865,24 +1863,11 @@ button.inspector-back > span {
   letter-spacing: var(--tracking-label);
 }
 
+/* A grid, so the page scrolls and nothing on it is squeezed to fit; it scrolls as a peer's body. */
 .inspector-page {
-  /* A grid, so the page scrolls and nothing on it is squeezed to fit. */
   display: grid;
-  flex: 1;
   grid-auto-rows: max-content;
   align-content: start;
-  gap: var(--space-3);
-  min-height: 0;
-  /* As a peer's body: its hairline, and the focus outline's reach inside it. */
-  padding: var(--space-1) var(--space-5) var(--space-5);
-  border-top: 1px solid transparent;
-  overflow-y: auto;
-  scroll-padding-block: var(--space-1);
-}
-
-/* Scrolled away from its top, the page is cut under its header with an edge, as a column is. */
-.inspector-page[data-scrolled] {
-  border-top-color: var(--rule);
 }
 
 /* A page pushed comes in from the side, as it goes deeper; one gone back to is simply there. */
@@ -4102,12 +4087,25 @@ a.entry-mark.held-mark {
  * A field a finger types in is 16px at least at any width, on any Device with a touch screen, an
  * iPad with a trackpad too, or iOS zooms the page into it as it takes the caret and leaves it zoomed
  * (section 8.11): a phone held sideways is wider than 720px. One rule for every field, so one added
- * later is held too. The Words are edited at their 17px (the Words Lead Rule), above it.
+ * later is held too. It is a floor, never a ceiling, but no CSS takes the larger of 16px and the
+ * size a field's own rule gives it, so each field drawn larger is named here and left at its size:
+ * the Words, edited at their 17px (the Words Lead Rule), and a page's title, at the column title's
+ * 20px. The field that adds a Task is 17px on a phone and 15px wider: it takes its 16px here, as
+ * its own, and the phone's 17px, later in the file, takes the place of that.
  */
 @media (any-pointer: coarse) {
-  :is(input, textarea, select):not(.entry-page-words, .entry-editor textarea) {
+  :is(input, textarea, select):not(
+    .entry-page-words,
+    .entry-editor textarea,
+    .inspector-title,
+    .task.entry-page-add input
+  ) {
     /* biome-ignore lint/complexity/noImportantStyles: a floor no field's own rule may go under, however specific it is written. */
     font-size: 16px !important;
+  }
+
+  .task.entry-page-add input {
+    font-size: 16px;
   }
 }
 
@@ -4118,18 +4116,40 @@ a.entry-mark.held-mark {
  */
 @media (width < 720px), (any-pointer: coarse) {
   /*
-   * A Task's control is reached through its label, except in Attention's rows, where the control
-   * itself is the 44px (below).
+   * Each named as specifically as its own height is. A Task's control is reached through its label,
+   * except in Attention's rows, where the control itself is the 44px (below).
    */
   .context,
   .icon-button,
   button,
   button.quiet,
-  .task label {
+  button.accent-swatch,
+  button.search-tick,
+  button.search-clear,
+  button.task-dates-toggle,
+  button.inspector-back,
+  button.jump-to-latest,
+  button.entry-page-save,
+  button.entry-page-add-button,
+  .task label,
+  .settings-back,
+  .settings :is(input, select),
+  .choice-field,
+  .link-picker [role="option"],
+  .search-hit-body,
+  .search-task-link,
+  .run-calls summary,
+  .change-rule summary {
     min-height: 44px;
   }
 
-  .icon-button {
+  /* The round ones, 44px across too. */
+  .icon-button,
+  button.accent-swatch,
+  button.search-tick,
+  button.search-clear,
+  button.task-dates-toggle,
+  button.send-button {
     width: 44px;
   }
 
@@ -4138,42 +4158,18 @@ a.entry-mark.held-mark {
     min-width: 44px;
   }
 
-  button.search-tick,
-  button.search-clear,
-  button.task-dates-toggle {
-    width: 44px;
-    min-height: 44px;
-  }
-
-  button.send-button {
-    width: 44px;
-  }
-
   /*
    * A page's Back in Attention, on the peers' 40px line, its 2px over each side of it taken out of
-   * the header's padding, so the header stays as high as the column's.
+   * the header's padding, so the header stays as high as the column's. Its outline is drawn on its
+   * edge: 2px off, it would reach past the column's top, which cuts it, on a phone.
    */
   button.inspector-back {
-    min-height: 44px;
     margin-block: -2px;
+    outline-offset: 0;
   }
 
   .composer:where([data-folded]) textarea {
     height: 44px;
-  }
-
-  .settings-back,
-  .settings :is(input, select),
-  .choice-field,
-  .link-picker [role="option"],
-  .search-hit-body,
-  .search-task-link,
-  .run-calls summary,
-  .change-rule summary,
-  button.jump-to-latest,
-  button.entry-page-save,
-  button.entry-page-add-button {
-    min-height: 44px;
   }
 
   .link-picker [role="option"] {
@@ -4634,8 +4630,7 @@ a.entry-mark.held-mark {
   }
 
   .task.entry-page-add input {
-    /* biome-ignore lint/complexity/noImportantStyles: above the touch screen's 16px floor, itself important. */
-    font-size: 17px !important;
+    font-size: 17px;
   }
 
   /*

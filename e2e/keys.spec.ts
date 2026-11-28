@@ -268,7 +268,7 @@ test("on a desktop r held is let go on the keyup of its key, Shift or not, and a
   await expect(entry).toHaveValue("rr");
 });
 
-test("on a desktop r, m and a work with Caps Lock on, and not with Shift held", async ({
+test("on a desktop r, m and a work with Caps Lock on, and not with Shift held, Caps Lock on or off", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "A phone's keys switch tabs first, in a journey of their own.");
@@ -278,15 +278,21 @@ test("on a desktop r, m and a work with Caps Lock on, and not with Shift held", 
   const heading = column(page, "Journal").getByRole("heading", { name: "Journal" });
   // Caps Lock cannot be turned on in the browser the journeys drive: a key pressed with it on is
   // sent as the browser sends it, an upper-case letter with no Shift.
-  const withCapsLock = (key: string) =>
-    page.evaluate((key) => {
-      const init = { key, code: `Key${key}`, bubbles: true, cancelable: true };
-      const event = new KeyboardEvent("keydown", { ...init, modifierCapsLock: true });
-      (document.activeElement ?? document.body).dispatchEvent(event);
-    }, key);
+  // Shift held with Caps Lock on sends the lower-case letter.
+  const withCapsLock = (key: string, shiftKey = false) =>
+    page.evaluate(
+      ({ key, shiftKey }) => {
+        const init = { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true };
+        const event = new KeyboardEvent("keydown", { ...init, shiftKey, modifierCapsLock: true });
+        (document.activeElement ?? document.body).dispatchEvent(event);
+      },
+      { key, shiftKey },
+    );
 
   await heading.click();
   await page.keyboard.press("Shift+R");
+  await expect(entry).not.toBeFocused();
+  await withCapsLock("r", true);
   await expect(entry).not.toBeFocused();
   await withCapsLock("R");
   await expect(entry).toBeFocused();

@@ -2,6 +2,9 @@ import type { ContextListing } from "@praxis/domain";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 
+/** The id of the Context list, which is in the page only while it is open. */
+export const CONTEXT_LIST = "context-list";
+
 /**
  * The Context switcher, in the top bar at every width (section 8.1). It names the current Context
  * in its accent and lists the others not retired. Switching changes what is shown and where new
@@ -74,7 +77,7 @@ export function ContextSwitcher(props: {
         class={`context accent-${props.current.accent}`}
         aria-expanded={open()}
         // It names its list only while the list is in the page: what it controls must be there.
-        aria-controls={open() ? "context-list" : undefined}
+        aria-controls={open() ? CONTEXT_LIST : undefined}
         onClick={() => {
           if (!open()) props.onOpen();
           setOpen((was) => !was);
@@ -86,7 +89,7 @@ export function ContextSwitcher(props: {
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       <Show when={open()}>
-        <ul id="context-list" class="context-list" aria-label="Contexts">
+        <ul id={CONTEXT_LIST} class="context-list" aria-label="Contexts">
           <Show when={props.callGoing}>
             {/* Not a choice: each choice is described by it. */}
             <li id="switch-ends-call" class="switch-ends-call" aria-hidden="true">

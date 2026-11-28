@@ -1,5 +1,5 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
-import { callContextTool, contextOfOwn, expect, onPhone, test } from "./fixtures.ts";
+import type { Page, TestInfo } from "@playwright/test";
+import { boxOf, callContextTool, contextOfOwn, expect, onPhone, test } from "./fixtures.ts";
 
 // A Task's or a Project's page pushed inside Attention keeps the frame of the column it covers: its
 // header as high as a peer's, Back at the column's inset, a hairline under the header once the page
@@ -13,12 +13,6 @@ const NONE = "rgba(0, 0, 0, 0)";
 const GROUND = "rgb(236, 238, 242)";
 /** Surface, in light: a box on the ground. */
 const SURFACE = "rgb(255, 255, 255)";
-
-async function boxOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("What is measured is shown");
-  return box;
-}
 
 /**
  * The page shown over Attention holds the column's frame: a header as high as a peer's, Back at the
