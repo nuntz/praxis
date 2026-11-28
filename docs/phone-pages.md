@@ -6,7 +6,7 @@ What only a real phone shows, which no journey can: iOS Safari's own layout and 
 
 `scripts/phone-loop.ts` serves a build to a real phone and says, from the phone itself, whether the screen drew and whether it froze. Reach for it when a bug shows only on an iPhone, and before merging a change to `apps/pwa/src/styles.css` or a phone layout. In #187 Attention drew nothing on an iPhone while every journey passed, and Playwright's WebKit never froze on the same build and data. This loop found the commit, then the rule, in about 20 minutes.
 
-1. **Capture the reads to replay** (optional, for a bug that needs the person's own data): ask the Praxis connector the tools the screen reads, such as `view_attention` and `list_entries`, and save each answer whole as `<tool>.json` in a folder outside the repo. They hold the person's records: never commit them.
+1. **Make the test's records** (optional, for a screen that needs to be full): write made-up Entries, Tasks and Projects into a local Deployment through its tools, and save each read the screen makes, such as `view_attention` and `list_entries`, whole as `<tool>.json` in a folder outside the repo. A test build holds only records made for the test, never a copy of production's: production holds the person's own records, and a copy outlives the test outside the Deployment that guards them. For a bug that shows only with the person's own data, ask them to bring its shape, and build records of that shape.
 2. **Serve a build:** `bun scripts/phone-loop.ts --replay <folder>`, with `--commit <rev>` to build a commit in a worktree of its own, and `--patch <file>` to try one change on top of it. It listens on 127.0.0.1:8787 (`--port`), and replays each `<tool>.json` as that tool's first read in every Context. The phone needs an HTTPS address of this machine that reaches that port, such as a tailnet-only serve onto it: HTTPS, as the screen needs a secure context.
 3. **Open it on the phone** in a fresh tab, closing the last one first, and leave it about ten seconds.
 4. **Read the verdict** in the loop's output. Each load says when it started, how many of the counted elements it drew (Attention's rows by default; `--count <selector>`), and `FROZEN, or closed unsaid` once a page shown stops beating for two seconds. A freeze falls silent within a beat or two of the page drawing, while the person still looks at it.
@@ -23,7 +23,7 @@ Run it whenever a page with text fields changes: an Entry's page (`apps/pwa/src/
 
 | Case | Do | Passes when |
 |---|---|---|
-| The screen draws | Through the real-phone loop with the person's reads replayed, open Praxis, then tap Journal and Agent. | The loop counts Attention's rows within a second and never says `FROZEN`; each tab answers its tap. |
+| The screen draws | Through the real-phone loop with the test's records replayed, enough to fill Attention, open Praxis, then tap Journal and Agent. | The loop counts Attention's rows within a second and never says `FROZEN`; each tab answers its tap. |
 | An Entry's words | In the Journal, open an Entry's page by its Edit. Tap the end of its words and type new lines until they run past the fold, below where the keyboard begins. | The caret stays in view above the keyboard as each line is added. Save in the page's header is in reach: on screen, or brought back by scrolling up with the keyboard still open. The page does not zoom when the field is tapped. |
 | Adding a Task | On the same page, tap the field that adds a Task and type a title. | The field is in view above the keyboard, the page does not zoom, and its Add is in reach. |
 | A Task's title | In Attention, open a Task's page. Tap its title and type until it wraps past the fold. | The caret stays in view above the keyboard, and the page does not zoom. Back is in reach. |
@@ -42,7 +42,7 @@ Record each run below, replacing the last one: the date, the commit deployed, th
 
 | Case | Result |
 |---|---|
-| The screen draws | Pass, through the real-phone loop with the person's reads replayed, counting Attention's rows: each of four loads drew all 23 within a second, and none went `FROZEN` while shown. |
+| The screen draws | Pass, through the real-phone loop, counting Attention's rows: each of four loads drew all 23 within a second, and none went `FROZEN` while shown. Its reads were copied from production, which step 1 has ruled out since; each copy was deleted after the run. |
 | An Entry's words | Pass. |
 | Adding a Task | Fail in Safari: the keyboard covered the field, which was reached only by scrolling down (#231). Pass from the Home Screen. |
 | A Task's title, A composer's words, A Task's dates | Pass. |
