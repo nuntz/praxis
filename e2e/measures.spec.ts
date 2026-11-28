@@ -17,7 +17,7 @@ import {
 // scale on a tab's badge, the Tracking Rule, the hairlines asked for with more contrast, the
 // 16px a field under a finger takes so the page never zooms, Attention's rows, their marks, their
 // grounds and what a page draws in which colour, and an Entry's hairline, corners, head and
-// toolbar (#186).
+// toolbar (#186). And the focus outline drawn whole at a column's edges and the screen's (#224).
 
 /** Ink, the focus outline's colour, in light. */
 const INK = "rgb(26, 29, 35)";
@@ -486,4 +486,113 @@ test("inline code in an Entry's words takes the small radius of the scale", asyn
   const code = journal.getByTestId("entry").getByRole("code");
   await expect(code).toBeVisible();
   await expect(code).toHaveCSS("border-top-left-radius", "10px");
+});
+
+/**
+ * How much of a focused control's outline is cut, on its most cut side, in whole pixels: by any
+ * box round it that clips or scrolls what it holds, or by the window's edge. The outline is drawn
+ * first, so a control that draws none fails here rather than measuring nothing.
+ */
+async function outlineCut(control: Locator): Promise<number> {
+  await expect(control).toBeFocused();
+  return control.evaluate((element) => {
+    const style = getComputedStyle(element);
+    if (style.outlineStyle === "none") throw new Error("The control draws its outline");
+    const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+    const box = element.getBoundingClientRect();
+    const outline = {
+      top: box.top - reach,
+      right: box.right + reach,
+      bottom: box.bottom + reach,
+      left: box.left - reach,
+    };
+    const edges = [{ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth }];
+    for (let at = element.parentElement; at; at = at.parentElement) {
+      const held = getComputedStyle(at);
+      if (held.overflowX === "visible" && held.overflowY === "visible") continue;
+      // What it holds is cut at its padding's edge, inside its border.
+      const { top, left } = at.getBoundingClientRect();
+      const inside = { top: top + at.clientTop, left: left + at.clientLeft };
+      edges.push({
+        ...inside,
+        bottom: inside.top + at.clientHeight,
+        right: inside.left + at.clientWidth,
+      });
+    }
+    const cuts = edges.flatMap((edge) => [
+      edge.top - outline.top,
+      outline.right - edge.right,
+      outline.bottom - edge.bottom,
+      edge.left - outline.left,
+    ]);
+    return Math.max(0, Math.round(Math.max(...cuts)));
+  });
+}
+
+test("on a phone, a control focused at a column's top and a focused skip link show their whole outline", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone's columns and top bar run to the screen's edges.");
+  await contextOfOwn(page, testInfo, "Outlines at the top");
+  await page.goto("/");
+
+  // The skip link, drawn over the whole top bar, at the screen's top edge.
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to the Journal's composer" });
+  expect(await outlineCut(skip)).toBe(0);
+
+  const ahead = page
+    .getByRole("region", { name: "Attention", exact: true })
+    .getByRole("button", { name: "The weeks ahead" });
+  await ahead.focus();
+  expect(await outlineCut(ahead)).toBe(0);
+
+  const { journal } = await openJournal(page, testInfo);
+  const search = journal.getByRole("button", { name: "Open the search" });
+  // A key pressed after the tap on the tab, so the focus is drawn as it is from the keyboard.
+  await page.keyboard.press("Shift");
+  await search.focus();
+  expect(await outlineCut(search)).toBe(0);
+});
+
+test("a Journal control focused flush with the column's top or bottom edge shows its whole outline", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Outlines at the edges");
+  const title = "Sweep the yard";
+  // Enough either side of it that the column scrolls it to either edge.
+  for (let at = 0; at < 12; at++) {
+    await callContextTool(page, id, "record_entry", { words: `Before the chores, ${at}` });
+  }
+  await callContextTool(page, id, "record_entry", { words: "Chores", tasks: [{ title }] });
+  for (let at = 0; at < 12; at++) {
+    await callContextTool(page, id, "record_entry", { words: `After the chores, ${at}` });
+  }
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const task = journal.getByRole("checkbox", { name: title, exact: true });
+  await expect(task).toBeAttached();
+
+  // Scrolled so it sits flush with the column's bottom edge, and then with its top.
+  for (const edge of ["bottom", "top"] as const) {
+    await task.blur();
+    const flush = await task.evaluate((control, edge) => {
+      const column = control.closest(".peer-body");
+      if (!column) throw new Error("The control is in a column");
+      const away = () => {
+        const at = control.getBoundingClientRect();
+        const shown = column.getBoundingClientRect();
+        return edge === "bottom"
+          ? at.bottom - (shown.top + column.clientTop + column.clientHeight)
+          : at.top - (shown.top + column.clientTop);
+      };
+      column.scrollTop += away();
+      return Math.round(away());
+    }, edge);
+    expect(flush, `scrolled flush with its ${edge}`).toBe(0);
+    // A key pressed first, so the focus is drawn as it is from the keyboard.
+    await page.keyboard.press("Shift");
+    await task.focus();
+    expect(await outlineCut(task), `flush with its ${edge}`).toBe(0);
+  }
 });

@@ -33,26 +33,49 @@ function typedInto(target: EventTarget | null): boolean {
   return target.isContentEditable || field !== null;
 }
 
+/** An open menu or list of choices: one is in the page only while it is open. */
+const POPUPS = '[role="menu"], [role="listbox"], #context-list';
+
 /**
- * Whether a key pressed is the main screen's to answer, as `/`, `r`, `m` and `a` are: outside a
- * field, with no `Ctrl`, `Meta` or `Alt` held, and not taken first by something on the screen.
+ * Whether a key goes to an open menu or list the focus is in, as an Entry's More menu or the
+ * Context list, which a letter does not leave.
  */
-export function screenKey(event: KeyboardEvent): boolean {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return false;
-  return !typedInto(event.target);
+function inPopup(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(POPUPS) !== null;
 }
 
 /**
- * Follow `r`, `m` and `a` on the document while `live()` holds: each only outside a field, with no
- * `Ctrl`, `Meta` or `Alt` held, and when nothing took it first. A key that reaches what it leads to
- * is taken, so it is not typed into the composer it gave the caret.
+ * Whether a key pressed is the main screen's to answer, as `/`, `r`, `m` and `a` are: outside a
+ * field or an open menu, with no `Ctrl`, `Meta` or `Alt` held, and not taken first by something on
+ * the screen.
+ */
+export function screenKey(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return false;
+  return !typedInto(event.target) && !inPopup(event.target);
+}
+
+/**
+ * The letter a key is, as the main screen reads it: with no Shift held, in lower case, so Caps Lock
+ * on leaves `r`, `m` and `a` as they are. With Shift held it is the letter it says, which none is.
+ */
+function letterOf(event: KeyboardEvent): string {
+  return event.shiftKey ? event.key : event.key.toLowerCase();
+}
+
+/**
+ * Follow `r`, `m` and `a` on the document while `live()` holds: each only outside a field or an
+ * open menu, with no `Ctrl`, `Meta` or `Alt` held, and when nothing took it first. Caps Lock on
+ * changes none of them. A key that reaches what it leads to is taken, so it is not typed into the
+ * composer it gave the caret.
  */
 export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
-  // A key that led somewhere, while it is held: its repeats reach the composer it gave the caret,
-  // and are taken too, so holding `r` a moment long types nothing there.
+  // The physical key that led somewhere, while it is held: its repeats reach the composer it gave
+  // the caret, and are taken too, so holding `r` a moment long types nothing there. Known by its
+  // place on the keyboard, not by what it types, which Shift pressed before its keyup changes; and
+  // let go as the window loses the focus, since its keyup then goes elsewhere.
   let held: string | null = null;
   const onKey = (event: KeyboardEvent) => {
-    if (event.repeat && event.key === held) {
+    if (event.repeat && event.code === held) {
       event.preventDefault();
       return;
     }
@@ -62,20 +85,25 @@ export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
       m: targets.toConversationComposer,
       a: targets.toAttention,
     };
-    const to = keys[event.key as ScreenKey];
+    const to = keys[letterOf(event) as ScreenKey];
     if (to?.()) {
       event.preventDefault();
-      held = event.key;
+      held = event.code;
     }
   };
   const onRelease = (event: KeyboardEvent) => {
-    if (event.key === held) held = null;
+    if (event.code === held) held = null;
+  };
+  const letGo = () => {
+    held = null;
   };
   document.addEventListener("keydown", onKey);
   document.addEventListener("keyup", onRelease);
+  window.addEventListener("blur", letGo);
   onCleanup(() => {
     document.removeEventListener("keydown", onKey);
     document.removeEventListener("keyup", onRelease);
+    window.removeEventListener("blur", letGo);
   });
 }
 

@@ -231,3 +231,116 @@ test("on a desktop a works over a Task's page, r works from a Task's round contr
   await page.keyboard.press("a");
   await expect(back).toBeFocused();
 });
+
+test("on a desktop r held is let go on the keyup of its key, Shift or not, and as the window loses the focus", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone's keys switch tabs first, in a journey of their own.");
+  await page.goto("/");
+  const { entry } = composers(page);
+  await expect(entry).toBeVisible();
+  const heading = column(page, "Journal").getByRole("heading", { name: "Journal" });
+
+  // Shift pressed before `r` is let go makes its keyup an `R`: the same key, let go all the same,
+  // so later a held `r` in the composer types every repeat.
+  await heading.click();
+  await page.keyboard.down("r");
+  await expect(entry).toBeFocused();
+  await page.keyboard.down("Shift");
+  await page.keyboard.up("KeyR");
+  await page.keyboard.up("Shift");
+  await page.keyboard.down("r");
+  await page.keyboard.down("r");
+  await page.keyboard.down("r");
+  await page.keyboard.up("r");
+  await expect(entry).toHaveValue("rrr");
+  await entry.fill("");
+
+  // Held as the window loses the focus, its keyup goes elsewhere: back in the composer, its
+  // repeats are typed.
+  await heading.click();
+  await page.keyboard.down("r");
+  await expect(entry).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.keyboard.down("r");
+  await page.keyboard.down("r");
+  await page.keyboard.up("r");
+  await expect(entry).toHaveValue("rr");
+});
+
+test("on a desktop r, m and a work with Caps Lock on, and not with Shift held", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone's keys switch tabs first, in a journey of their own.");
+  await page.goto("/");
+  const { entry, message } = composers(page);
+  await expect(entry).toBeVisible();
+  const heading = column(page, "Journal").getByRole("heading", { name: "Journal" });
+  // Caps Lock cannot be turned on in the browser the journeys drive: a key pressed with it on is
+  // sent as the browser sends it, an upper-case letter with no Shift.
+  const withCapsLock = (key: string) =>
+    page.evaluate((key) => {
+      const init = { key, code: `Key${key}`, bubbles: true, cancelable: true };
+      const event = new KeyboardEvent("keydown", { ...init, modifierCapsLock: true });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+    }, key);
+
+  await heading.click();
+  await page.keyboard.press("Shift+R");
+  await expect(entry).not.toBeFocused();
+  await withCapsLock("R");
+  await expect(entry).toBeFocused();
+  await expect(entry).toHaveValue("");
+
+  await heading.click();
+  await withCapsLock("M");
+  await expect(message).toBeFocused();
+
+  await heading.click();
+  await withCapsLock("A");
+  await expect(column(page, "Attention").getByRole("heading", { name: "Attention" })).toBeFocused();
+});
+
+test("on a desktop r, a and / go to an Entry's open menu and to the Context list, not to the screen", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone's keys switch tabs first, in a journey of their own.");
+  const { id } = await contextOfOwn(page, testInfo, "Keys in a menu");
+  await callContextTool(page, id, "record_entry", { words: "Letters in a menu" });
+  await page.goto("/");
+  const { entry: composer } = composers(page);
+  await expect(composer).toBeVisible();
+  const entry = column(page, "Journal")
+    .getByTestId("entry")
+    .filter({ hasText: "Letters in a menu" });
+  const field = page.getByRole("searchbox", { name: "Search this Context" });
+
+  // In an Entry's More menu, the focus stays on its choice.
+  await entry.hover();
+  await entry.getByRole("button", { name: /^More: / }).click();
+  const choice = entry.getByRole("menu").getByRole("menuitem").first();
+  await expect(choice).toBeFocused();
+  for (const key of ["r", "a", "/"]) {
+    await page.keyboard.press(key);
+    await expect(choice).toBeFocused();
+  }
+  await expect(composer).not.toBeFocused();
+  await expect(field).not.toBeFocused();
+  await page.keyboard.press("Escape");
+
+  // In the Context list too.
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: /^Context: / })
+    .click();
+  const context = page
+    .getByRole("banner")
+    .getByRole("list", { name: "Contexts" })
+    .getByRole("button")
+    .first();
+  await context.focus();
+  for (const key of ["r", "a", "/"]) {
+    await page.keyboard.press(key);
+    await expect(context).toBeFocused();
+  }
+});

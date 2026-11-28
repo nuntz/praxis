@@ -96,6 +96,13 @@ a {
   pointer-events: auto;
 }
 
+/* On a phone the bar runs to the screen's edges: the link is kept 4px in, so its outline is whole. */
+@media (width < 720px) {
+  .skip-links {
+    inset: var(--space-1);
+  }
+}
+
 .skip-links a:not(:focus) {
   width: 1px;
   height: 1px;
@@ -1165,10 +1172,15 @@ button.accent-swatch[aria-pressed="true"] {
   align-items: flex-start;
   gap: var(--space-3);
   min-height: 0;
-  /* Its hairline's 1px comes out of the space above what it holds, so nothing moves as it shows. */
-  padding: calc(var(--space-1) - 1px) var(--space-5) var(--space-5);
+  /*
+   * Its hairline is drawn whether it shows or not, so nothing moves as it shows. Inside it, 4px above
+   * what it holds, and as much kept clear at either edge when the focus scrolls a control into view,
+   * are the reach of the focus outline, which is cut at the edge of what scrolls.
+   */
+  padding: var(--space-1) var(--space-5) var(--space-5);
   border-top: 1px solid transparent;
   overflow-y: auto;
+  scroll-padding-block: var(--space-1);
 }
 
 /*
@@ -1860,10 +1872,11 @@ button.inspector-back > span {
   align-content: start;
   gap: var(--space-3);
   min-height: 0;
-  /* As a peer's body: its hairline's 1px comes out of the space above what it holds. */
-  padding: calc(var(--space-1) - 1px) var(--space-5) var(--space-5);
+  /* As a peer's body: its hairline, and the focus outline's reach inside it. */
+  padding: var(--space-1) var(--space-5) var(--space-5);
   border-top: 1px solid transparent;
   overflow-y: auto;
+  scroll-padding-block: var(--space-1);
 }
 
 /* Scrolled away from its top, the page is cut under its header with an edge, as a column is. */
@@ -4302,7 +4315,7 @@ a.entry-mark.held-mark {
 
   .peer-header,
   .inspector-head {
-    padding: var(--space-1) var(--space-4) var(--space-3);
+    padding: var(--space-1) var(--space-4) var(--space-2);
   }
 
   .peer-title {
@@ -4310,10 +4323,11 @@ a.entry-mark.held-mark {
     letter-spacing: var(--tracking-screen-title);
   }
 
+  /* The 4px over what it holds is the focus outline's reach, as wider; the header gave it up. */
   .peer-body {
     align-items: stretch;
     gap: var(--space-3);
-    padding: 0 var(--space-4) var(--space-3);
+    padding: var(--space-1) var(--space-4) var(--space-3);
   }
 
   /*
@@ -4338,9 +4352,10 @@ a.entry-mark.held-mark {
     display: none;
   }
 
+  /* 4px in from the column's top, which clips it, so its focus outline is whole. */
   button.search-open {
     position: absolute;
-    top: 0;
+    top: var(--space-1);
     right: var(--space-2);
     background: none;
     color: var(--ink);
@@ -4669,7 +4684,7 @@ a.entry-mark.held-mark {
   }
 
   .inspector-page {
-    padding: 0 var(--space-4) var(--space-5);
+    padding: var(--space-1) var(--space-4) var(--space-5);
   }
 
   .inspector-line,

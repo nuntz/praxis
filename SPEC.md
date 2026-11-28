@@ -826,8 +826,8 @@ Glossary: Device.
   - light and dark, following the Device, with no switch;
   - one accent colour per Context, from a fixed set of six, Blue, Rust, Teal, Plum, Moss and Slate, shown in the top bar, the Context switcher and both composers, so the person sees where they are about to write. There is no theme beyond it;
   - the interface in English, with no translation layer. An Entry can be in any language. Dates and numbers follow the Device's locale;
-  - WCAG 2.2 AA, in light and in dark. Everything is reachable by keyboard. One criterion is set aside on purpose: 2.1.4 asks that single-letter shortcuts can be turned off or remapped, and the main screen's `/`, `r`, `m` and `a` cannot. They serve one person, who chose them and does not use speech input, which is what that criterion guards against (#220).
-- **The main screen's keys.** Outside a field, with no `Ctrl`, `Meta` or `Alt` held, and unless something on the screen took the key first:
+  - WCAG 2.2 AA, in light and in dark. Everything is reachable by keyboard. A focused control's outline is drawn whole: neither a column's edge, scrolled or not, nor the screen's edge cuts it. One criterion is set aside on purpose: 2.1.4 asks that single-letter shortcuts can be turned off or remapped, and the main screen's `/`, `r`, `m` and `a` cannot. They serve one person, who chose them and does not use speech input, which is what that criterion guards against (#220).
+- **The main screen's keys.** Outside a field and an open menu or list, as an Entry's More menu or the Context list, with no `Ctrl`, `Meta` or `Alt` held, and unless something on the screen took the key first:
 
   | Key | Desktop | In between | Phone, with a keyboard |
   |---|---|---|---|
@@ -836,9 +836,9 @@ Glossary: Device.
   | `m` | Gives the Conversation's composer the caret. | The same, with Attention shut first. | Shows the Agent tab, then gives its composer the caret. |
   | `a` | Focuses Attention's heading. | Opens Attention, as its button does. | Shows the Attention tab, then focuses its heading. |
 
-  Each target declares its key with `aria-keyshortcuts`. At rest, a composer shows its key as a key cap at the end of its label, as the search field shows `/`, only where there is hover, so never on a phone; with words, or focused, it shows none. The Attention button in between names `a` in its tooltip.
+  Each target declares its key with `aria-keyshortcuts`. At rest, a composer shows its key as a key cap at the end of its label, as the search field shows `/`, only where there is hover, so never on a phone; with words, or focused, it shows none. The Attention button in between names `a` in its tooltip. A letter is the same with Caps Lock on, and with Shift held is none of these. A key held gives its target once and its repeats are not typed there, until that key is let go, Shift pressed in the meantime or not, or the window loses the focus.
 - **Read out.** An answer to the person's own Message is read out once it is whole, never while it is written, and not in a Call, where it is spoken. A Brief or a Review is not read out: its badge and its Notification tell of it.
-- **Skip links.** The first Tab stops of the main screen are three links, hidden until focused and then shown at the top left on `surface` with the focus ring, over the whole top bar, so no control in it is left half under the link: "Skip to the Journal's composer", "Skip to the Conversation's composer" and "Skip to Attention". They lead where `r`, `m` and `a` do. In between, the third reads "Open Attention" and opens it. The Conversation's shows only while its composer does, which offline, at the spend cap and in a Call it does not.
+- **Skip links.** The first Tab stops of the main screen are three links, hidden until focused and then shown at the top left on `surface` with the focus ring, over the whole top bar, so no control in it is left half under the link, and on a phone, where the bar runs to the screen's edges, 4px inside it, so the ring shows on every side: "Skip to the Journal's composer", "Skip to the Conversation's composer" and "Skip to Attention". They lead where `r`, `m` and `a` do. In between, the third reads "Open Attention" and opens it. The Conversation's shows only while its composer does, which offline, at the spend cap and in a Call it does not.
 
 ## 9. Architecture
 
