@@ -151,26 +151,32 @@ test("on a touch screen every field shown is at least 16px, so none zooms the pa
   // The same screen with a mouse alone, where no field is held to 16px: each field's own size.
   if (!baseURL) throw new Error("The journeys are run against the Worker's address");
   const mouse = await browser.newContext({ baseURL });
-  const desk = await mouse.newPage();
-  await lastShown(desk, id);
+  // Closed however the journey ends, so a failure leaves no screen at work on the Deployment.
+  try {
+    const desk = await mouse.newPage();
+    await lastShown(desk, id);
 
-  // Held sideways, in between, and upright.
-  for (const viewport of [SIDEWAYS, { width: 412, height: 839 }]) {
-    await page.setViewportSize(viewport);
-    await desk.setViewportSize(viewport);
-    const narrow = viewport.width < 720;
-    const touched = await fieldsOnTheWay(page, task, narrow);
-    const own = await fieldsOnTheWay(desk, task, narrow);
-    const at = `${viewport.width}px wide`;
-    // The page's title keeps its 20px, the column title's.
-    expect(touched.title, at).toBe("20px");
-    expect(own.title, at).toBe("20px");
-    for (const shown of ["columns", "page"] as const) {
-      expect(Object.keys(touched[shown]), at).toEqual(Object.keys(own[shown]));
-      for (const [field, size] of Object.entries(own[shown])) {
-        expect(touched[shown][field], `${field}, ${at}`).toBeGreaterThanOrEqual(Math.max(16, size));
+    // Held sideways, in between, and upright.
+    for (const viewport of [SIDEWAYS, { width: 412, height: 839 }]) {
+      await page.setViewportSize(viewport);
+      await desk.setViewportSize(viewport);
+      const narrow = viewport.width < 720;
+      const touched = await fieldsOnTheWay(page, task, narrow);
+      const own = await fieldsOnTheWay(desk, task, narrow);
+      const at = `${viewport.width}px wide`;
+      // The page's title keeps its 20px, the column title's.
+      expect(touched.title, at).toBe("20px");
+      expect(own.title, at).toBe("20px");
+      for (const shown of ["columns", "page"] as const) {
+        expect(Object.keys(touched[shown]), at).toEqual(Object.keys(own[shown]));
+        for (const [field, size] of Object.entries(own[shown])) {
+          expect(touched[shown][field], `${field}, ${at}`).toBeGreaterThanOrEqual(
+            Math.max(16, size),
+          );
+        }
       }
     }
+  } finally {
+    await mouse.close();
   }
-  await mouse.close();
 });

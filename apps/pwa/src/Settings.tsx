@@ -370,7 +370,11 @@ export function SettingsScreen(props: SettingsProps) {
                 section,
                 name: SHOWN[section].name,
                 heading: (drawn) => {
+                  // A section drawn again once its settings are read replaces the heading that
+                  // held the focus: the new one takes it, so it is not left to the page.
+                  const held = heading?.isConnected && document.activeElement === heading;
                   heading = drawn;
+                  if (held) queueMicrotask(() => drawn.focus());
                 },
               }}
             >

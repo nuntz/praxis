@@ -90,6 +90,15 @@ test("the Context list closes when the focus leaves it, on a press outside it an
   await expect(list).toBeHidden();
   await expect(attention).toBeFocused();
 
+  // Opened by a press that left the focus on the page, as Safari leaves it, then the focus moved
+  // on to the Attention button: it never was in the switcher, and arriving outside it puts the
+  // list away all the same.
+  await switcher(page).click();
+  await expect(list).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await attention.focus();
+  await expect(list).toBeHidden();
+
   // A press outside it, on the Journal's heading.
   await switcher(page).click();
   await expect(list).toBeVisible();

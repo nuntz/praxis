@@ -82,6 +82,37 @@ test("the gear's tooltip says Settings, and Enter on it puts the focus on the he
   }
 });
 
+test("on a desktop, the gear pressed before the Context's settings are read leaves the focus on General's heading once they are", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    onPhone(testInfo),
+    "on a phone the gear focuses the list's heading, which waits for no read",
+  );
+  await contextOfOwn(page, testInfo, "Gear before read");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(/\/tools\/get_settings$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/");
+
+  await gear(page).focus();
+  await page.keyboard.press("Enter");
+  const heading = section(page, "General").getByRole("heading", { name: "General", exact: true });
+  await expect(heading).toBeFocused();
+
+  answer();
+  // Read: General's settings are drawn in place of the section that said it needs them.
+  await expect(
+    section(page, "General").getByRole("combobox", { name: "This Context", exact: true }),
+  ).toBeVisible();
+  await expect(heading).toBeFocused();
+});
+
 test("each section opens at its own address and survives a reload, and an unknown one shows General", async ({
   page,
 }, testInfo) => {

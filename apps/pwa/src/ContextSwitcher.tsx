@@ -40,23 +40,23 @@ export function ContextSwitcher(props: {
   }
 
   /**
-   * Put the list away as the focus leaves for somewhere outside it and its button. A focus that
-   * goes nowhere is left to the press outside: Safari gives a pressed button no focus, so a press
-   * on a Context in the list takes it from the button to nothing.
+   * Put the list away on a press, or a focus, that lands outside it and its button. A focus is
+   * watched where it arrives, not as it leaves the switcher: Safari gives a pressed button no
+   * focus, so a list opened by a press may never have held it, and a press on a Context in the
+   * list takes it from the button to nothing, which is no leaving.
    */
-  function leave(event: FocusEvent) {
-    const to = event.relatedTarget;
-    if (to instanceof Node && !switcher.contains(to)) setOpen(false);
-  }
-
   createEffect(() => {
     if (!open()) return;
-    const outside = (event: PointerEvent) => {
+    const outside = (event: Event) => {
       if (event.target instanceof Node && switcher.contains(event.target)) return;
       setOpen(false);
     };
     document.addEventListener("pointerdown", outside, true);
-    onCleanup(() => document.removeEventListener("pointerdown", outside, true));
+    document.addEventListener("focusin", outside, true);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    });
   });
 
   createEffect(() => {
@@ -70,7 +70,7 @@ export function ContextSwitcher(props: {
   }
 
   return (
-    <div ref={switcher} class="switcher" onFocusOut={leave}>
+    <div ref={switcher} class="switcher">
       <button
         ref={toggle}
         type="button"
