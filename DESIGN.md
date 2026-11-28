@@ -341,7 +341,7 @@ The Journal and the Conversation keep time order, oldest first, and open at thei
 
 **The Newest Beside the Composer Rule.** Where the person types is the bottom of the column, and the newest is just above it. Never invert a column or put a composer at the top.
 
-**The 44px Rule.** On a phone every touch target is at least 44px: buttons, icon buttons, the switcher, a Task's label, a Task's dates, a standing Notice's link (its target grown round its text, which stays where it is). A desktop's controls are 40px, or 36px for a row's own icon button.
+**The 44px Rule.** It follows the finger. On a touch screen, at any width, every touch target is at least 44px, and on a phone too: buttons, icon buttons, the switcher, an Entry's Edited mark, a Task's label, a Task's dates, a standing Notice's link (its target grown round its text, which stays where it is). A phone held sideways is wider than 720px, so it takes the in-between layout with these targets: the layout still changes by width. With a mouse or a trackpad alone, a desktop's controls are 40px, or 36px for a row's own icon button.
 
 ## Elevation & Depth
 

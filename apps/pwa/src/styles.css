@@ -854,7 +854,8 @@ button.accent-swatch[aria-pressed="true"] {
     0 0 0 4px var(--ink);
 }
 
-@media (width < 720px) {
+/* A touch target, at least 44px on a phone and on a touch screen at any width (the 44px Rule). */
+@media (width < 720px), (any-pointer: coarse) {
   button.accent-swatch {
     width: 44px;
     min-height: 44px;
@@ -4100,20 +4101,156 @@ a.entry-mark.held-mark {
 /*
  * A field a finger types in is 16px at least at any width, on any Device with a touch screen, an
  * iPad with a trackpad too, or iOS zooms the page into it as it takes the caret and leaves it zoomed
- * (section 8.11): a phone held sideways is wider than 720px. Before the phone's rules, so a phone's
- * 17px fields stay 17px.
+ * (section 8.11): a phone held sideways is wider than 720px. One rule for every field, so one added
+ * later is held too. The Words are edited at their 17px (the Words Lead Rule), above it.
  */
 @media (any-pointer: coarse) {
-  .task-date input,
-  .chip-range input,
-  .inspector .inspector-date input,
-  .choice-field,
-  .move-record select,
-  .journal-search .search-field input,
-  .task.entry-page-add input,
+  :is(input, textarea, select):not(.entry-page-words, .entry-editor textarea) {
+    /* biome-ignore lint/complexity/noImportantStyles: a floor no field's own rule may go under, however specific it is written. */
+    font-size: 16px !important;
+  }
+}
+
+/*
+ * The 44px Rule follows the finger: on a touch screen every touch target is at least 44px at any
+ * width, a phone held sideways too, and so is every one on a phone. The layout still changes by
+ * width, below; these are only the targets' sizes, so each is the phone's at any width.
+ */
+@media (width < 720px), (any-pointer: coarse) {
+  /*
+   * A Task's control is reached through its label, except in Attention's rows, where the control
+   * itself is the 44px (below).
+   */
+  .context,
+  .icon-button,
+  button,
+  button.quiet,
+  .task label {
+    min-height: 44px;
+  }
+
+  .icon-button {
+    width: 44px;
+  }
+
+  /* The Edited mark, a quiet button of one word, is a 44px target both ways. */
+  button.quiet.entry-mark {
+    min-width: 44px;
+  }
+
+  button.search-tick,
+  button.search-clear,
+  button.task-dates-toggle {
+    width: 44px;
+    min-height: 44px;
+  }
+
+  button.send-button {
+    width: 44px;
+  }
+
+  /*
+   * A page's Back in Attention, on the peers' 40px line, its 2px over each side of it taken out of
+   * the header's padding, so the header stays as high as the column's.
+   */
+  button.inspector-back {
+    min-height: 44px;
+    margin-block: -2px;
+  }
+
+  .composer:where([data-folded]) textarea {
+    height: 44px;
+  }
+
+  .settings-back,
   .settings :is(input, select),
-  .first-context :is(input, select) {
-    font-size: 16px;
+  .choice-field,
+  .link-picker [role="option"],
+  .search-hit-body,
+  .search-task-link,
+  .run-calls summary,
+  .change-rule summary,
+  button.jump-to-latest,
+  button.entry-page-save,
+  button.entry-page-add-button {
+    min-height: 44px;
+  }
+
+  .link-picker [role="option"] {
+    padding-block: 12px;
+  }
+
+  /* A chip, as its tick is. */
+  button.chip {
+    height: 44px;
+    padding: 0 var(--space-3);
+  }
+
+  /*
+   * A standing Notice's link, grown round its 23px line by margins that take back what it adds, so
+   * its text stays where it was.
+   */
+  .standing-notice .settings-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: calc(var(--space-1) - 10.5px) 0 -10.5px;
+  }
+
+  /* "From its Entry", grown round its 18px line the same way. */
+  .inspector-origin-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: -13px 0;
+  }
+
+  /* Attention's rows, touch targets of 48px. */
+  .task.attention-row,
+  button.attention-row-open {
+    min-height: 48px;
+  }
+
+  /*
+   * A Task's control in Attention is a 44px target, its 20px circle drawn at the centre, where it
+   * sat before, and the row's open button begins where it ends. The checkbox itself is the 44px,
+   * not only its label: a phone's browser moves a tap on a bare label to the nearest control, the
+   * open button.
+   */
+  .task.attention-row {
+    gap: 0;
+    padding-left: 0;
+  }
+
+  .attention-row-control {
+    justify-content: center;
+    width: 44px;
+  }
+
+  .attention-row-control input[type="checkbox"],
+  .attention-row-control input[type="checkbox"]:checked {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: none;
+    /* Its ring 2px off the circle drawn inside it, not off the whole target. */
+    outline-offset: -10px;
+  }
+
+  .attention-row-control input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
+    inset: 12px;
+    box-sizing: border-box;
+    border: 2px solid var(--muted);
+    border-radius: 50%;
+  }
+
+  .attention-row-control input[type="checkbox"]:checked::after {
+    border-color: var(--ink);
+    background: radial-gradient(var(--ink) 0 4px, transparent 5px);
   }
 }
 
@@ -4140,33 +4277,6 @@ a.entry-mark.held-mark {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  /*
-   * A touch target is at least 44px on a phone. A Task's control is reached through its label,
-   * except in Attention's rows, where the control itself is the 44px (below).
-   */
-  .context,
-  .icon-button,
-  button,
-  button.quiet,
-  .task label {
-    min-height: 44px;
-  }
-
-  .icon-button {
-    width: 44px;
-  }
-
-  /* The Edited mark, a quiet button of one word, is a 44px target both ways. */
-  /* #225 sizes it the same under any-pointer: coarse, at any width: keep one rule of the two. */
-  button.quiet.entry-mark {
-    min-width: 44px;
-  }
-
-  button.search-tick {
-    width: 44px;
-    min-height: 44px;
   }
 
   .problem,
@@ -4202,7 +4312,6 @@ a.entry-mark.held-mark {
   }
 
   .settings-back {
-    min-height: 44px;
     padding: 0 var(--space-2) 0 0;
     background: none;
   }
@@ -4282,10 +4391,6 @@ a.entry-mark.held-mark {
     padding-inline: 0;
   }
 
-  .settings :is(input, select) {
-    min-height: 44px;
-  }
-
   /* The top bar's title is hidden in a section on a phone, so the section's heading takes its size. */
   .settings-shown > .settings > .column-heading {
     font: var(--type-screen-title);
@@ -4361,10 +4466,6 @@ a.entry-mark.held-mark {
     color: var(--ink);
   }
 
-  .composer:where([data-folded]) textarea {
-    height: 44px;
-  }
-
   .journal-search.shown {
     padding-top: 14px;
   }
@@ -4393,21 +4494,6 @@ a.entry-mark.held-mark {
     margin-inline: var(--space-4);
   }
 
-  /* Its clear button, a picker's field and each picker's choice, the composer's too, are 44px. */
-  button.search-clear {
-    width: 44px;
-    min-height: 44px;
-  }
-
-  .choice-field {
-    min-height: 44px;
-  }
-
-  .link-picker [role="option"] {
-    min-height: 44px;
-    padding-block: 12px;
-  }
-
   /* A set chip's words are cut past 60% of the row, so the chips after it still show. */
   .chip-holder {
     position: static;
@@ -4423,17 +4509,6 @@ a.entry-mark.held-mark {
     top: 100%;
     right: var(--space-4);
     left: var(--space-4);
-  }
-
-  /* A chip, a hit and a Task found's link are each a touch target of 44px, as its tick is. */
-  button.chip {
-    height: 44px;
-    padding: 0 var(--space-3);
-  }
-
-  .search-hit-body,
-  .search-task-link {
-    min-height: 44px;
   }
 
   /*
@@ -4519,12 +4594,6 @@ a.entry-mark.held-mark {
     letter-spacing: var(--tracking-caption);
   }
 
-  /* On a phone a Run's fold, and a rule's Effects folded, are opened with a thumb. */
-  .run-calls summary,
-  .change-rule summary {
-    min-height: 44px;
-  }
-
   /* The Call's phone at the Agent icon's other shoulder, so it is never taken for the unread dot. */
   .tabs .call-mark {
     position: absolute;
@@ -4555,99 +4624,18 @@ a.entry-mark.held-mark {
     font-weight: 700;
   }
 
-  /*
-   * A standing Notice's link, a touch target of 44px, grown round its 23px line by margins that
-   * take back what it adds, so its text stays where it was.
-   */
-  .standing-notice .settings-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin: calc(var(--space-1) - 10.5px) 0 -10.5px;
-  }
-
-  /*
-   * "From its Entry", a touch target of 44px, grown round its 18px line by margins that take back
-   * what it adds, so its text stays where it was.
-   */
-  .inspector-origin-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin: -13px 0;
-  }
-
-  /* The pill back to the newest, a touch target of 44px. */
-  button.jump-to-latest {
-    min-height: 44px;
-  }
-
-  /* A Task's dates, a touch target of 44px. */
-  button.task-dates-toggle {
-    width: 44px;
-    min-height: 44px;
-  }
-
-  /* An Entry's page: its padding at a phone's gutter, and fields that do not zoom. */
+  /* An Entry's page: its padding at a phone's gutter, and its fields at the Words' 17px. */
   .entry-page-body {
     padding: var(--space-2) var(--space-4) var(--space-5);
   }
 
-  .entry-page-words,
-  .task.entry-page-add input {
+  .entry-page-words {
     font-size: 17px;
   }
 
-  button.entry-page-save,
-  button.entry-page-add-button {
-    min-height: 44px;
-  }
-
-  /* Attention's rows and a record's page, touch targets of 48px, and fields that do not zoom. */
-  .task.attention-row,
-  button.attention-row-open {
-    min-height: 48px;
-  }
-
-  /*
-   * A Task's control is a 44px target, its 20px circle drawn at the centre, where it sat before,
-   * and the row's open button begins where it ends. The checkbox itself is the 44px, not only its
-   * label: a phone's browser moves a tap on a bare label to the nearest control, the open button.
-   */
-  .task.attention-row {
-    gap: 0;
-    padding-left: 0;
-  }
-
-  .attention-row-control {
-    justify-content: center;
-    width: 44px;
-  }
-
-  .attention-row-control input[type="checkbox"],
-  .attention-row-control input[type="checkbox"]:checked {
-    position: relative;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    background: none;
-    /* Its ring 2px off the circle drawn inside it, not off the whole target. */
-    outline-offset: -10px;
-  }
-
-  .attention-row-control input[type="checkbox"]::after {
-    content: "";
-    position: absolute;
-    /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
-    inset: 12px;
-    box-sizing: border-box;
-    border: 2px solid var(--muted);
-    border-radius: 50%;
-  }
-
-  .attention-row-control input[type="checkbox"]:checked::after {
-    border-color: var(--ink);
-    background: radial-gradient(var(--ink) 0 4px, transparent 5px);
+  .task.entry-page-add input {
+    /* biome-ignore lint/complexity/noImportantStyles: above the touch screen's 16px floor, itself important. */
+    font-size: 17px !important;
   }
 
   /*
@@ -4673,16 +4661,6 @@ a.entry-mark.held-mark {
     }
   }
 
-  /*
-   * Back is a 44px target on the peers' 40px line, its 2px over each side of it taken out of the
-   * header's padding, so the header stays as high as the column's. #225 carries the phone's 44px
-   * to any coarse pointer.
-   */
-  button.inspector-back {
-    min-height: 44px;
-    margin-block: -2px;
-  }
-
   .inspector-page {
     padding: var(--space-1) var(--space-4) var(--space-5);
   }
@@ -4697,10 +4675,6 @@ a.entry-mark.held-mark {
   .inspector .inspector-date input,
   .inspector .choice-field {
     font-size: 16px;
-  }
-
-  button.send-button {
-    width: 44px;
   }
 
   .call-unavailable {
