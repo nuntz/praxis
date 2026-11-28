@@ -1707,6 +1707,33 @@ button.task-dates-toggle[aria-expanded="true"] {
   outline: none;
 }
 
+/*
+ * What a change said, between the column's header and its list, which scrolls under it, so it is
+ * in view wherever the list is scrolled; the list's edge, once scrolled, is drawn under it (section
+ * 8.3). It is always there, and keeps a line as high as a 40px target (44px under a finger) and the
+ * 2px its focus outline reaches, said or not, so what it says moves no row. Its own outline, while
+ * it has the focus with no way back to offer, is drawn inside its edge, which the column cuts.
+ */
+.attention-said {
+  --said-target: 40px;
+  flex-shrink: 0;
+  min-height: calc(var(--said-target) + 4px);
+  margin: 0;
+  padding: calc((var(--said-target) - 18px) / 2 + 2px) var(--space-5);
+  color: var(--muted);
+  font: var(--type-meta);
+  line-height: 18px;
+  outline-offset: -2px;
+}
+
+/* Reopen's target fills the line and runs a little past its word, which stays where it would be. */
+.attention-said button {
+  min-height: var(--said-target);
+  margin: calc((18px - var(--said-target)) / 2) calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  vertical-align: top;
+}
+
 .task-list:has(> .attention-row) {
   gap: 2px;
 }
@@ -4163,6 +4190,11 @@ a.entry-mark.held-mark {
     min-width: 44px;
   }
 
+  /* Attention's said line keeps a 44px target's line, its Reopen that target. */
+  .attention-said {
+    --said-target: 44px;
+  }
+
   /*
    * A page's Back in Attention, on the peers' 40px line, its 2px over each side of it taken out of
    * the header's padding, so the header stays as high as the column's. Its outline is drawn on its
@@ -4434,6 +4466,11 @@ a.entry-mark.held-mark {
     align-items: stretch;
     gap: var(--space-3);
     padding: var(--space-1) var(--space-4) var(--space-3);
+  }
+
+  /* Attention's said line, its words at the gutter. */
+  .attention-said {
+    padding-inline: var(--space-4);
   }
 
   /*

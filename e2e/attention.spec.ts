@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   expect,
   lastShown,
@@ -569,7 +570,9 @@ test("from its page a Task is dropped and reopened, and deleted and restored, fr
   await expect(row).toHaveCount(0);
   await accepted(page, "reopen_task", () => said.getByRole("button", { name: "Reopen" }).click());
   await expect(row).toBeVisible();
-  await expect(said).toHaveCount(0);
+  // The Reopen is said, and the focus is on the row it brought back.
+  await expect(said).toHaveText("Reopened “Return the books”.");
+  await expect(row).toBeFocused();
 
   await row.click();
   await accepted(page, "delete_task", () =>
@@ -620,12 +623,15 @@ test("from its page a Project is renamed, given a Due Date, finished and reopene
   await accepted(page, "finish_project", () =>
     plan.getByRole("button", { name: /^Finish/ }).click(),
   );
-  await expect(said).toHaveText("Finished Garden plan. Its 1 open Task was dropped. Reopen");
+  await expect(said).toHaveText(
+    "Finished Garden plan. Its 1 open Task was dropped, and stays dropped if Garden plan is reopened. Reopen",
+  );
   await expect(row).toHaveCount(0);
   await accepted(page, "reopen_project", () =>
     said.getByRole("button", { name: "Reopen" }).click(),
   );
   await expect(row).toContainText("Needs a next Task");
+  await expect(said).toHaveText("Reopened Garden plan.");
 
   // Its Task stayed dropped; from the Task's own page it is reopened, and the Project has it again.
   await row.click();
@@ -643,7 +649,9 @@ test("from its page a Project is renamed, given a Due Date, finished and reopene
 
   await row.click();
   await accepted(page, "drop_project", () => plan.getByRole("button", { name: /^Drop/ }).click());
-  await expect(said).toHaveText("Dropped Garden plan. Its 1 open Task was dropped. Reopen");
+  await expect(said).toHaveText(
+    "Dropped Garden plan. Its 1 open Task was dropped, and stays dropped if Garden plan is reopened. Reopen",
+  );
   await accepted(page, "reopen_project", () =>
     said.getByRole("button", { name: "Reopen" }).click(),
   );
@@ -735,8 +743,50 @@ test("a Task finished from its row is said with Reopen, which has the focus, and
 
   await accepted(page, "reopen_task", () => page.keyboard.press("Enter"));
   await expect(rows).toHaveText(titles.map((title) => new RegExp(`^${title}`)));
-  await expect(said).toHaveCount(0);
+  await expect(said).toHaveText("Reopened “Fix the gate”.");
   await expect(loose.getByRole("button", { name: "Fix the gate", exact: true })).toBeFocused();
+});
+
+test("a row finished with Attention scrolled leaves it where it was, the line at its top in view with Reopen focused, and Reopen is said there", async ({
+  page,
+}, testInfo) => {
+  const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  await contextWith(page, testInfo, titles);
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  const scroller = attention.locator(".attention-body");
+  // The column's one status line is its first, there and empty before anything is said.
+  const said = attention.getByRole("status").first();
+  await expect(said).toHaveText("");
+  await expect(loose.getByRole("listitem")).toHaveCount(titles.length);
+
+  // Scrolled down to an errand, the one above it is where the eye is.
+  const errand = loose.getByRole("checkbox", { name: "Errand 20", exact: true });
+  const above = loose.getByRole("button", { name: "Errand 19", exact: true });
+  await errand.scrollIntoViewIfNeeded();
+  const scrolled = await scroller.evaluate((element) => element.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  const aboveAt = (await boxOf(above)).y;
+
+  await accepted(page, "finish_task", () => errand.check());
+  await expect(said).toHaveText("Finished “Errand 20”. Reopen");
+  const reopen = said.getByRole("button", { name: "Reopen" });
+  await expect(reopen).toBeFocused();
+  // Nothing scrolled and nothing moved: the line was there all along, over the list it scrolls.
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBe(scrolled);
+  expect((await boxOf(above)).y).toBe(aboveAt);
+  await expect(said).toBeInViewport();
+  const line = await boxOf(said);
+  expect(line.y + line.height).toBeCloseTo((await boxOf(scroller)).y, 0);
+  // Reopen is a 40px target with a mouse, 44px under a finger.
+  expect((await boxOf(reopen)).height).toBeGreaterThanOrEqual(onPhone(testInfo) ? 44 : 40);
+
+  await accepted(page, "reopen_task", () => page.keyboard.press("Enter"));
+  await expect(said).toHaveText("Reopened “Errand 20”.");
+  await expect(loose.getByRole("button", { name: "Errand 20", exact: true })).toBeFocused();
+  expect((await boxOf(above)).y).toBe(aboveAt);
 });
 
 test("a finish still Unsent is undone by Reopen with nothing sent, and a recurring Task's finish, once in, is said with its next Due Date and no Reopen", async ({
@@ -769,7 +819,7 @@ test("a finish still Unsent is undone by Reopen with nothing sent, and a recurri
   await expect(catSaid.getByRole("button", { name: "Reopen" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(attention.getByRole("button", { name: cat, exact: true })).toBeFocused();
-  await expect(catSaid).toHaveCount(0);
+  await expect(catSaid).toHaveText(`Reopened “${cat}”.`);
   await expect(page.getByRole("status").filter({ hasText: /Unsent/ })).toHaveCount(0);
 
   // A recurring Task finished Unsent is offered Reopen until its finish is in.
@@ -918,7 +968,8 @@ test("a recurring Task's finish coming in leaves the line to a change said since
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await expect(attention.getByRole("button", { name: cat, exact: true })).toBeVisible();
-  const said = attention.locator(".moved");
+  // The column's said line, its first status.
+  const said = attention.getByRole("status").first();
 
   // Finished Unsent, its finish held on the way once the network is back.
   await page.context().setOffline(true);

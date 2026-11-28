@@ -88,6 +88,8 @@ export type Said = {
   undo?: { label: string; run: (callTool: CallTool) => Promise<string | null> };
   /** The row an undo brings back, by its `data-open-key`, which the focus then goes to. */
   returnsTo?: string;
+  /** What the line says once the undo is done: a Reopen is said, until another change. */
+  undone?: string;
 };
 
 const CHOICE_TITLES = {
@@ -404,6 +406,8 @@ export function Inspector(props: {
     if (!written) return;
     props.onSaid({
       text: `Dropped “${written.title}”.`,
+      undone: `Reopened “${written.title}”.`,
+      returnsTo: `task-${written.id}`,
       undo: { label: "Reopen", run: (call) => refusal(call("reopen_task", { id: written.id })) },
     });
     leave();
@@ -444,10 +448,16 @@ export function Inspector(props: {
     const open = openTasks(shown);
     const written = await writeProject(end, { id: shown.id });
     if (!written) return;
+    // Reopening a Project leaves the Tasks dropped with it dropped (section 3.6): Reopen says so.
     const dropped =
-      open === 0 ? "" : ` Its ${open} open ${open === 1 ? "Task was" : "Tasks were"} dropped.`;
+      open === 0
+        ? ""
+        : open === 1
+          ? ` Its 1 open Task was dropped, and stays dropped if ${written.name} is reopened.`
+          : ` Its ${open} open Tasks were dropped, and stay dropped if ${written.name} is reopened.`;
     props.onSaid({
       text: `${end === "finish_project" ? "Finished" : "Dropped"} ${written.name}.${dropped}`,
+      undone: `Reopened ${written.name}.`,
       undo: { label: "Reopen", run: (call) => refusal(call("reopen_project", { id: written.id })) },
     });
     leave();
