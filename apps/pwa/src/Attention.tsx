@@ -13,7 +13,16 @@ import Hand from "lucide-solid/icons/hand";
 import List from "lucide-solid/icons/list";
 import Sparkles from "lucide-solid/icons/sparkles";
 import UserRound from "lucide-solid/icons/user-round";
-import { createEffect, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import {
+  createComputed,
+  createEffect,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
 import { ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
@@ -91,6 +100,60 @@ export function Attention(props: {
     if (list) list.inert = pages().length > 0;
   });
 
+  // Where a read put the focus once it took away the row the focus was on: the person did not put
+  // it there, so a change they make meanwhile takes it from there as from a focus lost.
+  let refocused: Element | null = null;
+  /** The focus is not where the person put it: lost with what it was on, or put by a read. */
+  function focusLost() {
+    const at = document.activeElement;
+    return at === document.body || at === list || (at !== null && at === refocused);
+  }
+
+  /**
+   * A read that takes away the row the focus is on, as a change made elsewhere does, gives the
+   * focus to that row drawn afresh in another section, else to the row now in its place, else to
+   * the one before it, else to Attention's heading (WCAG 2.4.3). Nothing is said, since the change
+   * was not the person's. The rows are taken as they stood before the read is drawn, run ahead of
+   * the screen's own effects, and the focus moved once it is drawn.
+   */
+  createComputed(
+    on(
+      answered,
+      () => {
+        const at = document.activeElement;
+        const row = at && list?.contains(at) ? at.closest(".attention-row") : null;
+        const from = row?.querySelector<HTMLElement>("[data-open-key]")?.dataset.openKey;
+        if (!list || !row || from === undefined) return;
+        const keys = [...list.querySelectorAll<HTMLElement>(".attention-row [data-open-key]")].map(
+          (open) => open.dataset.openKey,
+        );
+        const index = keys.indexOf(from);
+        queueMicrotask(() => {
+          if (row.isConnected || !focusLost()) return;
+          const shown = (key: string | undefined) =>
+            list?.querySelector<HTMLElement>(`[data-open-key="${key}"]`) ?? undefined;
+          const to =
+            shown(from) ??
+            keys
+              .slice(index + 1)
+              .map(shown)
+              .find(Boolean) ??
+            keys.slice(0, index).reverse().map(shown).find(Boolean) ??
+            columnHeading();
+          to?.focus();
+          refocused = to ?? null;
+        });
+      },
+      { defer: true },
+    ),
+  );
+
+  /** The heading of the column Attention is shown in. */
+  function columnHeading() {
+    const heading = list?.closest("[aria-labelledby]")?.getAttribute("aria-labelledby");
+    return heading ? (document.getElementById(heading) ?? undefined) : undefined;
+  }
+
   /** Why and when a Task came up, said first on its row. */
   function cameUpSaid(came: CameUp): string {
     const today = todayIn(props.timeZone);
@@ -127,8 +190,7 @@ export function Attention(props: {
     queueMicrotask(focusRow);
     void read().then(() => {
       // Only where the focus was lost with the row drawn afresh: the person may have moved on.
-      const at = document.activeElement;
-      if (at === document.body || at === list) focusRow();
+      if (focusLost()) focusRow();
     });
   }
 
@@ -174,8 +236,7 @@ export function Attention(props: {
     sayFinish(finish);
     // A control that left with the focus on it leaves the focus on the page: a control gone while
     // the focus is elsewhere says nothing of whether the person moved on.
-    const at = document.activeElement;
-    if (at === control || at === document.body || at === list) queueMicrotask(focusSaid);
+    if (document.activeElement === control || focusLost()) queueMicrotask(focusSaid);
   }
 
   // The finish the status line says, so that one sent later can say what it became.
@@ -255,8 +316,7 @@ export function Attention(props: {
       if (said() === shown) setSaid(null);
       await read();
       // The line had the focus, and it is gone: the row it brought back has it, or the column.
-      const at = document.activeElement;
-      if (at !== document.body && at !== list) return;
+      if (!focusLost()) return;
       const row =
         shown.returnsTo && list?.querySelector<HTMLElement>(`[data-open-key="${shown.returnsTo}"]`);
       (row || list)?.focus();

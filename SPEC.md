@@ -658,6 +658,7 @@ The column is composed by the screen from four sources, in this order:
 - A Task moves to another Context only with its Entry, from the Journal (section 3.9), so its page offers no move.
 - Each of these needs the network and says so, as every write but recording an Entry and finishing a Task does (section 8.8). With no network a page shows its Task or Project as Attention holds it, and a Task's round control finishes it as anywhere else.
 - While a change made from a page is on its way, the page stays where it is: nothing on it goes back or opens until the answer is in.
+- **A change made elsewhere**, in another tab, on another Device or by the Agent, leaves the focus on the row it is on while the row stays, moved to another section too. Once a read takes away the row the focus is on, the focus goes to the row now in its place, else the one before it, else Attention's heading. Nothing is said for it: the change was not the person's.
 
 ### 8.4 The Journal
 

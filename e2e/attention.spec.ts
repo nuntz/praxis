@@ -817,6 +817,60 @@ test("a change made elsewhere leaves the focus on the row it was on, once Attent
   await expect(dentist).toBeFocused();
 });
 
+test("a change made elsewhere that takes away the focused row puts the focus on the next row, else the one before, else Attention's heading, and says nothing", async ({
+  page,
+}, testInfo) => {
+  const titles = ["Wash the car", "Fix the gate", "Mow the lawn"];
+  const { id, tasks } = await contextWith(page, testInfo, titles);
+  const [car, gate, lawn] = tasks;
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  const rows = loose.getByRole("listitem");
+  await expect(rows).toHaveText(titles.map((title) => new RegExp(`^${title}`)));
+  // A row's open button, named by its title until #239 names it "Open “<title>”".
+  const open = (title: string) => attention.getByRole("button", { name: title, exact: true });
+  // Nothing is said for it, since the change was not the person's.
+  const said = attention.getByRole("status").filter({ hasText: /\S/ });
+
+  await open("Fix the gate").focus();
+  await callContextTool(page, id, "finish_task", { id: gate?.id });
+  await expect(rows).toHaveText([/^Wash the car/, /^Mow the lawn/]);
+  await expect(open("Mow the lawn")).toBeFocused();
+  await expect(said).toHaveCount(0);
+
+  // The last row has no next one: the one before it takes the focus.
+  await callContextTool(page, id, "drop_task", { id: lawn?.id });
+  await expect(rows).toHaveText([/^Wash the car/]);
+  await expect(open("Wash the car")).toBeFocused();
+  await expect(said).toHaveCount(0);
+
+  // With no row left, Attention's heading has it.
+  await callContextTool(page, id, "finish_task", { id: car?.id });
+  await expect(attention.getByText("Nothing is open to act on.", { exact: true })).toBeVisible();
+  await expect(attention.getByRole("heading", { name: "Attention", level: 2 })).toBeFocused();
+  await expect(said).toHaveCount(0);
+});
+
+test("a change made elsewhere that moves the focused row to another section leaves the focus on it", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks } = await contextWith(page, testInfo, ["Book the dentist", "Return the drill"]);
+  const [dentist] = tasks;
+  const { today } = await callContextTool(page, id, "get_settings", {});
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const due = attention.getByRole("region", { name: /^Due( \d+)?$/ });
+  const row = attention.getByRole("button", { name: "Book the dentist", exact: true });
+  await row.focus();
+
+  await callContextTool(page, id, "set_task_dates", { id: dentist?.id, due_date: today });
+  await expect(due.getByRole("button", { name: "Book the dentist", exact: true })).toBeVisible();
+  await expect(row).toBeFocused();
+});
+
 /**
  * Hold the answer to the finish of one Task, so a journey changes what the screen shows while it is
  * out; every other finish is answered as ever.
