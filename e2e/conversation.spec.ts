@@ -362,7 +362,7 @@ test("with several Messages waiting, each answer shows under the one it answers,
     await composer.fill(`Say: ${words}`);
     await conversation.getByRole("button", { name: "Send", exact: true }).click();
     await expect(list.getByTestId("message")).toHaveCount(at + 1);
-    // Sent once the composer is empty again. #267 keeps what is typed while one sends.
+    // The words sent leave the composer once their Message is accepted, so the next is typed then.
     await expect(composer).toHaveValue("");
   }
   // The Agent is at work under the first, where its answer will appear.

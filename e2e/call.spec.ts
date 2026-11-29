@@ -575,6 +575,29 @@ test("a click on Call that gave the Call button the focus hands it to Mute", asy
   await expect(controls.getByRole("button", { name: "Mute", exact: true })).toBeFocused();
 });
 
+test("the composer's draft comes back with it once the Call ends, and nothing of it was sent", async ({
+  page,
+}, testInfo) => {
+  await fakeVoice(page);
+  const { tag, name, conversation } = await inContext(page, testInfo, "Draft");
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
+  });
+  const draft = `Say: Ask about the ferry ${tag}`;
+  await composer.fill(draft);
+
+  const controls = await startCall(page, conversation, name);
+  await expect(composer).toHaveCount(0);
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await controls.getByRole("button", { name: "End Call", exact: true }).click();
+  await ended;
+  await expect(composer).toHaveValue(draft);
+  await expect(
+    conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
+  ).toHaveCount(0);
+});
+
 test("while a Call is set up, the Call button says it is starting, at full strength, and ignores a press", async ({
   page,
 }, testInfo) => {

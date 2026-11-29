@@ -232,4 +232,16 @@ test("a Message refused at the cap is said once, by the cap's Notice in the comp
       .getByTestId("standing-notice")
       .filter({ has: page.getByTestId("standing-notice-words").filter({ hasText: capReached }) }),
   ).toBeVisible();
+
+  // The cap raised elsewhere is read as the screen comes back into view, and the composer comes
+  // back with the words refused, to be sent again by the person, never by itself.
+  capped = false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await showTab(page, testInfo, "Agent");
+  await expect(
+    conversation.getByRole("textbox", { name: `Message the Agent in Refused ${tag}`, exact: true }),
+  ).toHaveValue(`Say: Over the cap ${tag}`);
+  await expect(
+    conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
+  ).toHaveCount(0);
 });

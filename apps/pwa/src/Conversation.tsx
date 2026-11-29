@@ -1,5 +1,6 @@
 import type {
   AgentMessage,
+  Anchor,
   CallEnd,
   ClockFold,
   Message,
@@ -8,7 +9,7 @@ import type {
   RunFailure,
   ToolError,
 } from "@praxis/domain";
-import { runTranscriptName } from "@praxis/domain";
+import { followEdit, runTranscriptName } from "@praxis/domain";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import MicIcon from "lucide-solid/icons/mic";
@@ -328,6 +329,60 @@ export function Conversation(props: {
     } catch (error) {
       setProblem(unreachableMessage(error));
       return false;
+    }
+  }
+
+  // The composer's draft, held here and not by the composer, so it comes back as the composer does
+  // after the network, a Call or the cap. It is held in memory only, never stored, and never sent
+  // by itself (section 8.8).
+  const [draft, setDraft] = createSignal("");
+  const [sending, setSending] = createSignal(false);
+  // The words on their way as a Message, followed through what is typed meanwhile, so that once it
+  // is accepted only they leave the draft: none, once the person typed into them.
+  let sent: Anchor | null = null;
+
+  /** The draft changed by the person: the words on their way follow the edit. */
+  function changeDraft(after: string) {
+    if (sent) sent = followEdit(draft(), after, [sent])[0] ?? null;
+    setDraft(after);
+  }
+
+  /**
+   * Take the words of a Message accepted out of the draft. The composer, if shown and typed in
+   * meanwhile, keeps its caret by what it was typing, not at the end the field's new words put it.
+   */
+  function takeOut(span: Anchor) {
+    const { words, cut } = withoutSent(draft(), span);
+    const field = document.getElementById(CONVERSATION_COMPOSER);
+    const typing = field instanceof HTMLTextAreaElement && field === document.activeElement;
+    const [start, end] = typing ? [field.selectionStart, field.selectionEnd] : [0, 0];
+    setDraft(words);
+    if (typing) field.setSelectionRange(pastCut(start, cut), pastCut(end, cut));
+  }
+
+  /** Send the draft as a Message. It stays editable while on its way, and keeps what is typed. */
+  async function send() {
+    const words = draft();
+    if (sending() || words.trim() === "") return;
+    setSending(true);
+    sent = { start: 0, end: words.length };
+    try {
+      const result = await callTool("send_message", { words });
+      if (!result.ok) {
+        // Refused at the cap, the draft waits whole for the composer's return as the cap is raised.
+        if (!refusedAtCap(result.error)) setProblem(result.error.message);
+        return;
+      }
+      if (sent) takeOut(sent);
+      setProblem(null);
+      setCallEnded(null);
+      placeAnswered(result.value.message);
+      column.toNewest();
+    } catch (error) {
+      setProblem(unreachableMessage(error));
+    } finally {
+      sent = null;
+      setSending(false);
     }
   }
 
@@ -701,16 +756,13 @@ export function Conversation(props: {
         <Show when={foot() === "composer" && !call()}>
           <MessageComposer
             contextName={props.contextName}
+            words={draft()}
+            sending={sending()}
+            onWords={changeDraft}
+            onSend={() => void send()}
             onLeave={(heldFocus) => {
               noticeHeldFocus = heldFocus && foot() !== "composer";
             }}
-            onSent={(message) => {
-              setProblem(null);
-              setCallEnded(null);
-              placeAnswered(message);
-              column.toNewest();
-            }}
-            onProblem={setProblem}
           />
         </Show>
       </div>
@@ -1173,21 +1225,52 @@ function SaveTranscript(props: { contextId: string; run: string }) {
   );
 }
 
-/** The Conversation's composer, which sends a Message to the Agent and nothing else (ADR 0022). */
+/**
+ * The draft once a Message sent from it is accepted: the words sent taken out, wherever the person
+ * typed meanwhile, with the space that parted them from what was typed before or after them.
+ */
+function withoutSent(draft: string, sent: Anchor): { words: string; cut: Anchor } {
+  const before = draft.slice(0, sent.start);
+  const after = draft.slice(sent.end);
+  const cut =
+    before.trim() === ""
+      ? { start: 0, end: draft.length - after.trimStart().length }
+      : after.trim() === ""
+        ? { start: before.trimEnd().length, end: draft.length }
+        : sent;
+  return { words: draft.slice(0, cut.start) + draft.slice(cut.end), cut };
+}
+
+/** Where a place in the draft is once a stretch of it is cut out: one inside it goes to its start. */
+function pastCut(at: number, cut: Anchor): number {
+  if (at <= cut.start) return at;
+  return at >= cut.end ? at - (cut.end - cut.start) : cut.start;
+}
+
+/**
+ * How long after an input method's composition ends a Return is still its own: desktop Safari ends
+ * the composition before the keydown of the Return that confirmed it.
+ */
+const JUST_COMPOSED = 100;
+
+/**
+ * The Conversation's composer, which sends a Message to the Agent and nothing else (ADR 0022). Its
+ * words are the Conversation's draft, which outlives it.
+ */
 function MessageComposer(props: {
   contextName: string | undefined;
-  onSent: (message: PersonMessage) => void;
-  onProblem: (message: string) => void;
+  words: string;
+  /** A Message is on its way: Send is off, and the words can still be changed. */
+  sending: boolean;
+  onWords: (words: string) => void;
+  onSend: () => void;
   /** It goes, given way to a Notice or a Call: whether the focus was in it as it went. */
   onLeave: (heldFocus: boolean) => void;
 }) {
-  const callTool = useCallTool();
-  const [words, setWords] = createSignal("");
-  const [sending, setSending] = createSignal(false);
-  const canSend = () => !sending() && words().trim() !== "";
+  const canSend = () => !props.sending && props.words.trim() !== "";
   // At rest, with nothing written and the focus elsewhere, it folds to one line (section 8.2).
   const [focused, setFocused] = createSignal(false);
-  const folded = () => !focused() && words() === "";
+  const folded = () => !focused() && props.words === "";
   // The field's name, which its label shortens to "To the Agent in <Context>" on the screen.
   const named = () =>
     props.contextName ? `Message the Agent in ${props.contextName}` : "Message the Agent";
@@ -1195,25 +1278,18 @@ function MessageComposer(props: {
   onCleanup(() => setComposerShown(false));
   // Read as it goes, before it is taken off the screen, while the focus is still where it was.
   let form!: HTMLFormElement;
+  let field!: HTMLTextAreaElement;
   onCleanup(() => props.onLeave(focusIn(form)));
-
-  async function send() {
-    if (!canSend()) return;
-    setSending(true);
-    try {
-      const result = await callTool("send_message", { words: words() });
-      if (!result.ok) {
-        // #267 keeps the words typed here when the cap's Notice takes the composer's place.
-        if (!refusedAtCap(result.error)) props.onProblem(result.error.message);
-        return;
-      }
-      setWords("");
-      props.onSent(result.value.message);
-    } catch (error) {
-      props.onProblem(unreachableMessage(error));
-    } finally {
-      setSending(false);
-    }
+  // When the last composition ended, on the events' clock, until the next keydown.
+  let composedAt = Number.NEGATIVE_INFINITY;
+  /**
+   * Whether a keydown is an input method's: while it composes, as `isComposing` says, or `keyCode`
+   * 229 where that is not set, and the first in the moment after the composition ends.
+   */
+  function composing(event: KeyboardEvent): boolean {
+    const justEnded = event.timeStamp - composedAt < JUST_COMPOSED;
+    composedAt = Number.NEGATIVE_INFINITY;
+    return event.isComposing || event.keyCode === 229 || justEnded;
   }
 
   return (
@@ -1229,7 +1305,11 @@ function MessageComposer(props: {
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          void send();
+          // Send is off while its Message is on its way, which would leave the focus on the page:
+          // where the pointer hovers it goes back to the words, ready for the next Message, as
+          // Enter keeps it. On a touch screen it does not, so the keyboard closes (section 8.2).
+          if (pointerHovers()) field.focus();
+          props.onSend();
         }}
       >
         {/* Colour never carries the Context alone: the composer names it, as the Journal's does. */}
@@ -1241,7 +1321,10 @@ function MessageComposer(props: {
         </label>
         <div class="composer-row">
           <textarea
-            ref={(element) => growWithWords(element, words)}
+            ref={(element) => {
+              field = element;
+              growWithWords(element, () => props.words);
+            }}
             id={CONVERSATION_COMPOSER}
             aria-label={named()}
             rows={2}
@@ -1249,18 +1332,19 @@ function MessageComposer(props: {
             // Where there is hover Enter sends; on a touch screen Return starts a line and Send
             // sends, so a Message typed on a phone can hold several (section 8.1).
             enterkeyhint={pointerHovers() ? "send" : "enter"}
-            value={words()}
-            onInput={(event) => setWords(event.currentTarget.value)}
+            // biome-ignore lint/plugin: the draft, not a record read again: it changes only as the person types and as a Message sent from it is taken out, the caret kept.
+            value={props.words}
+            onInput={(event) => props.onWords(event.currentTarget.value)}
+            onCompositionEnd={(event) => {
+              composedAt = event.timeStamp;
+            }}
             onKeyDown={(event) => {
-              // Not while an input method composes, where Return picks what is being composed.
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.isComposing &&
-                pointerHovers()
-              ) {
+              // Not an input method's Return, which confirms what is being composed. Asked of
+              // every keydown, so only the first after a composition is passed over.
+              const composed = composing(event);
+              if (event.key === "Enter" && !event.shiftKey && !composed && pointerHovers()) {
                 event.preventDefault();
-                void send();
+                props.onSend();
               }
             }}
           />
@@ -1271,7 +1355,7 @@ function MessageComposer(props: {
             aria-label="Send"
             title="Send"
             disabled={!canSend()}
-            data-nothing-to-send={words().trim() === "" ? "" : undefined}
+            data-nothing-to-send={props.words.trim() === "" ? "" : undefined}
           >
             <ArrowUp size={20} aria-hidden="true" />
           </button>
