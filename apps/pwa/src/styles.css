@@ -1724,16 +1724,47 @@ button.task-dates-toggle[aria-expanded="true"] {
  * own outline, while it has the focus with no way back to offer, is drawn inside its edge, which
  * the column cuts.
  */
-.attention-said {
+/*
+ * Attention's said line takes no room in the column: its place is a line of no height between the
+ * header and the list, and the line is drawn over the list's top from there, on the column's ground
+ * with a `rule` hairline (the Flat Rule), only while it says something. So nothing moves as it
+ * shows, and nothing is kept empty at rest. Its place is outside what scrolls, so it stays in view.
+ */
+.peer.attention {
   --said-target: 40px;
+}
+
+.attention-said-place {
+  position: relative;
+  z-index: 2;
   flex-shrink: 0;
-  min-height: calc(var(--said-target) + 4px + 18px);
+  height: 0;
+}
+
+.attention-said {
+  position: absolute;
+  inset: 0 0 auto;
   margin: 0;
-  padding: calc((var(--said-target) - 18px) / 2 + 2px) var(--space-5);
   color: var(--muted);
   font: var(--type-meta);
   line-height: 18px;
   outline-offset: -2px;
+}
+
+.attention-said[data-said] {
+  padding: calc((var(--said-target) - 18px) / 2 + 2px) var(--space-5);
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+/* While the line says something, as much room above the list as it is tall (Attention.tsx). */
+.peer-body.attention-body {
+  padding-top: calc(var(--space-1) + var(--said-room, 0px));
+}
+
+/* A control the focus moves to is scrolled clear of the line drawn over the list's top. */
+.peer.attention:has(.attention-said[data-said]) .attention-body {
+  scroll-padding-top: calc(var(--said-target) + 4px + 2 * 18px);
 }
 
 /* Reopen's target fills the line and runs a little past its word, which stays where it would be. */
@@ -4240,7 +4271,7 @@ a.entry-mark.held-mark {
   }
 
   /* Attention's said line keeps a 44px target's line, its Reopen that target. */
-  .attention-said {
+  .peer.attention {
     --said-target: 44px;
   }
 
@@ -4518,7 +4549,7 @@ a.entry-mark.held-mark {
   }
 
   /* Attention's said line, its words at the gutter. */
-  .attention-said {
+  .attention-said[data-said] {
     padding-inline: var(--space-4);
   }
 

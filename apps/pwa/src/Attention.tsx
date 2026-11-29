@@ -105,6 +105,26 @@ export function Attention(props: {
     if (line) line.inert = covered;
   });
 
+  // What scrolls under the line. While the line says something, the list has as much room above
+  // its first section as the line is tall, and is scrolled down by as much at once, so no row moves
+  // as the line shows, changes or goes, and what it covers at the list's top is reached by
+  // scrolling up (section 8.3). One read of the line's height and one write a change: no loop.
+  let scroller: HTMLDivElement | undefined;
+  let room = 0;
+  createEffect(
+    on(said, () => {
+      if (!line || !scroller || !list) return;
+      const height = line.offsetHeight;
+      const grown = height - room;
+      if (grown === 0) return;
+      room = height;
+      // Room to scroll by the line's height, however short the list.
+      list.style.minHeight = height > 0 ? `${scroller.clientHeight}px` : "";
+      scroller.style.setProperty("--said-room", `${height}px`);
+      scroller.scrollTop += grown;
+    }),
+  );
+
   // Where a read put the focus once it took away the row the focus was on: the person did not put
   // it there, so a change they make meanwhile takes it from there as from a focus lost.
   let refocused: Element | null = null;
@@ -380,30 +400,44 @@ export function Attention(props: {
     <>
       {/*
        * What a change said, at the column's top over its list, so in view wherever the list is
-       * scrolled. The line is always there, empty at rest and keeping its room, so that its words
-       * are announced as they change and what it says never moves the rows (section 8.3). It is
-       * drawn afresh for each change, so the same words said again are announced again.
+       * scrolled. The line is always there, so that its words are announced as they change; it
+       * takes no room, empty at rest, and is drawn over the list's top while it says something, so
+       * what it says never moves the rows (section 8.3). It is drawn afresh for each change, so the
+       * same words said again are announced again.
        */}
-      <p ref={line} class="attention-said" role="status" tabIndex={-1}>
-        <Show when={said()} keyed>
-          {(shown) => (
-            <>
-              {shown.text}
-              <Show when={shown.undo}>
-                {(how) => (
-                  <>
-                    {" "}
-                    <button type="button" class="quiet" onClick={() => void undo(shown)}>
-                      {how().label}
-                    </button>
-                  </>
-                )}
-              </Show>
-            </>
-          )}
-        </Show>
-      </p>
-      <PeerBody class="attention-body">
+      <div class="attention-said-place">
+        <p
+          ref={line}
+          class="attention-said"
+          role="status"
+          tabIndex={-1}
+          data-said={said() ? "" : undefined}
+        >
+          <Show when={said()} keyed>
+            {(shown) => (
+              <>
+                {shown.text}
+                <Show when={shown.undo}>
+                  {(how) => (
+                    <>
+                      {" "}
+                      <button type="button" class="quiet" onClick={() => void undo(shown)}>
+                        {how().label}
+                      </button>
+                    </>
+                  )}
+                </Show>
+              </>
+            )}
+          </Show>
+        </p>
+      </div>
+      <PeerBody
+        class="attention-body"
+        ref={(element) => {
+          scroller = element;
+        }}
+      >
         <div ref={list} class="attention-list" tabIndex={-1}>
           {/* What this Device sent and the server did not accept comes first (section 8.3). */}
           <RefusedWrites context={contextId} />

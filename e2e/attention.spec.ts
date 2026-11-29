@@ -185,6 +185,13 @@ test("the person opens the weeks ahead from Due and sees what is coming, a Recur
   ]);
   await expect(ahead.getByRole("checkbox", { name: weekly, exact: true })).not.toBeChecked();
 
+  // The line covers Due's heading at the list's top; scrolled up, the heading comes out from under
+  // it, and its The weeks ahead with it.
+  await attention.locator(".attention-body").evaluate((element) => element.scrollTo(0, 0));
+  await expect(open).toBeInViewport();
+  expect((await boxOf(open)).y).toBeGreaterThanOrEqual(
+    (await boxOf(said)).y + (await boxOf(said)).height,
+  );
   await open.click();
   await expect(ahead).toHaveCount(0);
   // Left open, so the accessibility check at the end sees it.
@@ -784,12 +791,11 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   await expect(said).toHaveText("Finished “Errand 20”. Reopen");
   const reopen = said.getByRole("button", { name: "Reopen" });
   await expect(reopen).toBeFocused();
-  // Nothing scrolled and nothing moved: the line was there all along, over the list it scrolls.
-  expect(await scroller.evaluate((element) => element.scrollTop)).toBe(scrolled);
+  // Nothing moved: the line is drawn over the list's top, which made as much room above itself.
   expect((await boxOf(above)).y).toBe(aboveAt);
   await expect(said).toBeInViewport();
   const line = await boxOf(said);
-  expect(line.y + line.height).toBeCloseTo((await boxOf(scroller)).y, 0);
+  expect(line.y).toBeCloseTo((await boxOf(scroller)).y, 0);
   // Reopen is a 40px target with a mouse, 44px under a finger.
   expect((await boxOf(reopen)).height).toBeGreaterThanOrEqual(onPhone(testInfo) ? 44 : 40);
 
@@ -816,7 +822,7 @@ function linesOf(said: Locator) {
   });
 }
 
-test("on a 320px phone the longest said lines, a finish and a Project's end with its Tasks dropped, take their two lines and move no row", async ({
+test("on a 320px phone the said line takes no room at rest, and the longest said lines, a finish and a Project's end with its Tasks dropped, take their two lines over the list and move no row", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -842,6 +848,11 @@ test("on a 320px phone the longest said lines, a finish and a Project's end with
   await expect(attention.locator("li.attention-row").first()).toContainText(gas);
   const said = attention.getByRole("status").first();
   await expect(said).toHaveText("");
+  // At rest nothing is kept empty for it: the list starts right under the column's header.
+  expect((await boxOf(said)).height).toBe(0);
+  const header = await boxOf(attention.getByRole("heading", { name: "Attention", exact: true }));
+  const list = await boxOf(attention.locator(".attention-body"));
+  expect(list.y).toBeLessThanOrEqual(header.y + header.height + 24);
   const topAt = await boxOf(top);
 
   await accepted(page, "finish_task", () =>
