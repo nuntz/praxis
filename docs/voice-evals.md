@@ -32,3 +32,7 @@ Before the cases, set Auto-Lock to 30 seconds (Settings, Display & Brightness), 
 | The person's lock ends it | In a Call, press the side button. | The Call ends, and once Praxis is opened again the foot says it ended when Praxis was left. |
 
 Record the date, the commit deployed, the iOS version, the Auto-Lock setting, whether Low Power Mode was on and each result, and file a failure as a ticket.
+
+### The last run
+
+2026-11-29, iOS 27, commit cd978ac (#263), from the Home Screen; the Auto-Lock setting and Low Power Mode were not noted. The screen stays awake: pass. The person's lock ends it: pass. A Call ended with no network, the phone set to airplane mode during it and then back: pass, recorded `left` at its own end, about 15 seconds, and counted to it, never `no_sign_of_life`.

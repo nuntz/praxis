@@ -41,11 +41,10 @@ Record each run below, replacing the last one: the date, the commit deployed, th
 
 ## The last run
 
-2026-11-28, iOS 27, in Safari only: the fix of #234, its page built as `index-DP1OyKlC.js`, with made-up records only (four Entries, one of 32 lines, and 20 Tasks due that day). It was not run from the Home Screen, nor The status bar, which only the Home Screen has: the person took Safari's run as enough for #234.
+2026-11-29, iOS 27, in Safari and from the Home Screen: the Conversation after its second review (#263), commit cd978ac, its page built as `index-B5Z0ugL0.js`, with made-up records only (three Entries and three Tasks), the Agent on its own key and Calls on the voice key. The table's cases above were not run one by one: the run checked what #263 changed in the Conversation, and the person found each as it should be.
 
 | Case | Result |
 |---|---|
-| The screen draws | Pass, through the real-phone loop, counting Attention's rows: the load drew all 41 within 508 ms and never went `FROZEN` while shown. |
-| A composer's words | Pass in the Journal. The loop read the composer `in view, keyboard up` each time the keyboard settled (its field 229–281 of 0–384 shown), and one beat `COVERED` while the keyboard was still coming up. The Agent's composer was not checked: the loop's Deployment had no key for the model, so there was no Agent. |
-| The keyboard and the screen | Pass. |
-| An Entry's words, Adding a Task, A Task's title, A Task's dates, A phone held sideways, The bounce | Pass, as the person saw them; Adding a Task was not watched by the loop. |
+| The screen draws | Pass, through the real-phone loop counting Messages: no load froze. Its two silences were the phone taken off the network, after which the same load went on beating. |
+| A composer's words | Pass in the Agent's tab. The loop read the composer `in view, keyboard up` each time the keyboard settled (its field 187–239 of 0–416 shown), and one beat `COVERED` while it moved, the next with no field focused. |
+| The Conversation (#263) | Pass: a table wrapping and drawn cut, a long answer from its top as it streams, a Run's fold in words with 44px links, Messages sent in quick succession each answered under its own, words typed during a send and a draft across the network and a Call kept, and with VoiceOver the answers, "Agent working" and a Call's start and end said. |
