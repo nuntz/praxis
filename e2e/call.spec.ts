@@ -95,8 +95,8 @@ test("the person speaks in a Call, the Agent records it as their Entry and its a
   const voice = await fakeVoice(page);
   const { tag, id, name, conversation } = await inContext(page, testInfo, "Call");
   const controls = await startCall(page, conversation, name);
-  // Started by a tap, the focus stays where the tap left it: only the keyboard's moves to Mute.
-  await expect(controls.getByRole("button", { name: "Mute", exact: true })).not.toBeFocused();
+  // Wherever the press left the focus, it is never lost to the page as the Call button goes.
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   // The header says so, with the time so far, and the Call button is gone from it.
   const header = conversation.getByRole("status").filter({ hasText: `On a Call in ${name}` });
   await expect(header).toBeVisible();
@@ -564,6 +564,15 @@ test("from the keyboard, starting a Call gives Mute the focus and ending it give
   await page.keyboard.press("Enter");
   expect((await (await ended).json()).value.call).toMatchObject({ ended: "hung_up" });
   await expect(callButton(conversation, name)).toBeFocused();
+});
+
+test("a click on Call that gave the Call button the focus hands it to Mute", async ({
+  page,
+}, testInfo) => {
+  await fakeVoice(page);
+  const { name, conversation } = await inContext(page, testInfo, "Clicked");
+  const controls = await startCall(page, conversation, name);
+  await expect(controls.getByRole("button", { name: "Mute", exact: true })).toBeFocused();
 });
 
 test("while a Call is set up, the Call button says it is starting", async ({ page }, testInfo) => {

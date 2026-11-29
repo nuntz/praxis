@@ -16,7 +16,16 @@ import ChevronRight from "lucide-solid/icons/chevron-right";
 import MicIcon from "lucide-solid/icons/mic";
 import MicOffIcon from "lucide-solid/icons/mic-off";
 import PhoneIcon from "lucide-solid/icons/phone";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { DeviceCall } from "./call.ts";
 import { partIntoDays } from "./days.tsx";
@@ -25,6 +34,7 @@ import { download } from "./Export.tsx";
 import { followNewest } from "./follow-newest.tsx";
 import { growWithWords } from "./grow-with-words.ts";
 import { HeldChangeItem, useHeldChanges } from "./HeldChanges.tsx";
+import { focusIn, focusInOrLost } from "./hand-focus.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
@@ -116,7 +126,7 @@ export function Conversation(props: {
   const [announcement, setAnnouncement] = createSignal("");
   const [toAnnounce, setToAnnounce] = createSignal<string | null>(null);
   function announce(words: string) {
-    // Once only: its item is drawn again whenever the newest page is read afresh.
+    // Once only, should its item be drawn again. #266 says this through the screen's one region.
     setToAnnounce(null);
     // Emptied first, so an answer worded as the last one is read out too.
     setAnnouncement("");
@@ -162,11 +172,16 @@ export function Conversation(props: {
       setVoice(result.value.voice);
       const page = result.value.items.toReversed();
       if (cursor === undefined) {
-        // The newest page, read afresh: what the live channel brought meanwhile is kept once.
-        setMessages((shown) => [
-          ...page,
-          ...shown.filter((message) => !page.some((read) => read.id === message.id)),
-        ]);
+        // The newest page, read afresh, reconciled by id into what is shown, so each Message still
+        // there keeps its item: the focus stays in it, and an open fold stays open. Earlier pages
+        // shown stay above it, and what the live channel brought meanwhile is kept once, after it.
+        const read = (message: Message) => page.some((each) => each.id === message.id);
+        const first = messages.findIndex(read);
+        const above = first === -1 ? [] : messages.slice(0, first).filter((each) => !read(each));
+        const after = messages.slice(Math.max(first, 0)).filter((each) => !read(each));
+        setMessages(reconcile([...above, ...page, ...after], { key: "id" }));
+        // Earlier Messages kept above go on from where they were read to.
+        if (above.length === 0) setEarlierCursor(result.value.next_cursor);
       } else {
         // An earlier page goes above, keeping what is in view where it was.
         column.keepPlace(() =>
@@ -175,8 +190,8 @@ export function Conversation(props: {
             ...shown,
           ]),
         );
+        setEarlierCursor(result.value.next_cursor);
       }
-      setEarlierCursor(result.value.next_cursor);
     } catch (error) {
       setProblem(unreachableMessage(error));
     }
@@ -297,22 +312,24 @@ export function Conversation(props: {
     messages.findLast((message) => message.from === "person"),
   );
 
-  /** Try the failed Run under the person's Message again. */
-  async function retry(message: PersonMessage): Promise<void> {
+  /** Try the failed Run under the person's Message again: whether it was. */
+  async function retry(message: PersonMessage): Promise<boolean> {
     // Read before the call: the Message is the one shown, which the live channel may change
     // while the call is out, as when the Run tried again fails before its answer arrives.
     const failed = message.notice?.run;
-    if (failed === undefined) return;
+    if (failed === undefined) return false;
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
         setProblem(refusedAtCap(result.error) ? null : result.error.message);
-        return;
+        return false;
       }
       setProblem(null);
       placeAnswered(result.value.message, failed);
+      return true;
     } catch (error) {
       setProblem(unreachableMessage(error));
+      return false;
     }
   }
 
@@ -331,6 +348,33 @@ export function Conversation(props: {
     if (there !== "available") return there;
     return capReached() ? "cap_reached" : "composer";
   };
+
+  // A Notice that takes the composer's place takes the focus the composer held, and the composer
+  // takes it back as it returns, so the next Tab goes on from where the person was (section 8.5):
+  // only while the focus is still in the foot, or lost with what held it there.
+  let footArea: HTMLDivElement | undefined;
+  let footNotice: HTMLElement | undefined;
+  const holdNotice = (element: HTMLElement) => {
+    footNotice = element;
+  };
+  let noticeHeldFocus = false;
+  createEffect(
+    on(
+      foot,
+      (now) => {
+        if (!noticeHeldFocus) return;
+        if (!focusInOrLost(footArea)) {
+          noticeHeldFocus = false;
+        } else if (now !== "composer") {
+          footNotice?.focus({ preventScroll: true });
+        } else if (!call()) {
+          noticeHeldFocus = false;
+          focusComposer();
+        }
+      },
+      { defer: true },
+    ),
+  );
 
   /**
    * What the Call button in the header shows (section 8.5): nothing without the voice key or an
@@ -354,8 +398,9 @@ export function Conversation(props: {
    */
   async function startCall(): Promise<void> {
     if (calling() || call()) return;
-    // Started from the keyboard, the Call's Mute takes the focus once its controls show.
-    const fromKeyboard = callButton?.matches(":focus-visible") ?? false;
+    // A start that gave the Call button the focus, by the keyboard, a click or a tap, hands it to
+    // the Call's Mute once its controls show; a Safari tap, which gives it none, leaves it be.
+    const held = focusIn(callButton);
     setCalling(true);
     setCallEnded(null);
     setProblem(null);
@@ -412,9 +457,9 @@ export function Conversation(props: {
         void readNotices();
       } else {
         // Read before the Call's controls take the button's place: the focus may have moved on.
-        const stillOnButton = document.activeElement === callButton;
+        const handOn = held && focusInOrLost(callButton);
         setCall(started);
-        if (fromKeyboard && stillOnButton) muteButton?.focus();
+        if (handOn) muteButton?.focus();
       }
     } catch (error) {
       setProblem(unreachableMessage(error));
@@ -581,7 +626,12 @@ export function Conversation(props: {
           {announcement()}
         </p>
       </PeerBody>
-      <div class="peer-foot">
+      <div
+        class="peer-foot"
+        ref={(element) => {
+          footArea = element;
+        }}
+      >
         <column.JumpToLatest />
         {/* With no network the notice below says what a call that could not be made would. */}
         <Show when={foot() !== "offline" && problem()}>
@@ -592,32 +642,32 @@ export function Conversation(props: {
           )}
         </Show>
         <Show when={foot() === "no_key"}>
-          <p class="notice" role="status">
+          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration gives no key for its model. The
             Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "model_has_no_price"}>
-          <p class="notice" role="status">
+          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration names a model Praxis ships no
             price for. The Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "unavailable"}>
-          <p class="notice" role="status">
+          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
             This Conversation cannot be opened under this release of Praxis, so the Agent answers
             nothing here. Nothing in the Journal is touched, and it works as ever. Clearing the
             Conversation in this Context's settings starts it afresh.
           </p>
         </Show>
         <Show when={foot() === "offline"}>
-          <p class="notice" role="status">
+          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
             No network: the Conversation needs one. The Agent can be reached again once this Device
             is back online.
           </p>
         </Show>
         <Show when={foot() === "cap_reached"}>
-          <div class="cap-reached">
+          <div class="cap-reached" tabIndex={-1} ref={holdNotice}>
             <CapNotice />
             <CapLink />
           </div>
@@ -653,6 +703,9 @@ export function Conversation(props: {
         <Show when={foot() === "composer" && !call()}>
           <MessageComposer
             contextName={props.contextName}
+            onLeave={(heldFocus) => {
+              noticeHeldFocus = heldFocus && foot() !== "composer";
+            }}
             onSent={(message) => {
               setProblem(null);
               setCallEnded(null);
@@ -840,6 +893,11 @@ function CallControls(props: {
   );
 }
 
+/** Put the focus in the Conversation's composer, with no scroll. */
+function focusComposer(): void {
+  document.getElementById(CONVERSATION_COMPOSER)?.focus({ preventScroll: true });
+}
+
 /**
  * Whether a call was refused for the spend cap. If so the spend and the Notices are read, so the
  * cap's Notice takes the composer's place and shows in Attention at once, and it alone says so:
@@ -891,7 +949,8 @@ function PersonMessageItem(props: {
   contextId: string;
   message: PersonMessage;
   canRetry: boolean;
-  onRetry: (message: PersonMessage) => Promise<void>;
+  /** Try its failed Run again: whether it was. */
+  onRetry: (message: PersonMessage) => Promise<boolean>;
 }) {
   const [retrying, setRetrying] = createSignal(false);
   return (
@@ -920,10 +979,15 @@ function PersonMessageItem(props: {
                 type="button"
                 class="quiet"
                 disabled={retrying()}
-                onClick={async () => {
+                onClick={async (event) => {
+                  // Tried again, it takes its Notice away, and the focus it held goes to the
+                  // composer (section 8.5).
+                  const button = event.currentTarget;
+                  const held = focusIn(button);
                   setRetrying(true);
                   try {
-                    await props.onRetry(props.message);
+                    const tried = await props.onRetry(props.message);
+                    if (tried && held && focusInOrLost(button)) focusComposer();
                   } finally {
                     setRetrying(false);
                   }
@@ -1191,6 +1255,8 @@ function MessageComposer(props: {
   contextName: string | undefined;
   onSent: (message: PersonMessage) => void;
   onProblem: (message: string) => void;
+  /** It goes, given way to a Notice or a Call: whether the focus was in it as it went. */
+  onLeave: (heldFocus: boolean) => void;
 }) {
   const callTool = useCallTool();
   const [words, setWords] = createSignal("");
@@ -1204,6 +1270,9 @@ function MessageComposer(props: {
     props.contextName ? `Message the Agent in ${props.contextName}` : "Message the Agent";
   setComposerShown(true);
   onCleanup(() => setComposerShown(false));
+  // Read as it goes, before it is taken off the screen, while the focus is still where it was.
+  let form!: HTMLFormElement;
+  onCleanup(() => props.onLeave(focusIn(form)));
 
   async function send() {
     if (!canSend()) return;
@@ -1227,6 +1296,7 @@ function MessageComposer(props: {
   return (
     <div class="composer-area">
       <form
+        ref={form}
         class="composer"
         data-folded={folded() ? "" : undefined}
         onFocusIn={() => setFocused(true)}
