@@ -50,6 +50,17 @@ export async function boxOf(locator: Locator) {
 }
 
 /**
+ * The words of what is drawn on top at a point, as the person sees it there: what sticks or is
+ * drawn over a scroller is checked by what shows at the edge it covers, not by its box alone.
+ */
+export function drawnAt(page: Page, x: number, y: number): Promise<string> {
+  return page.evaluate(([atX, atY]) => document.elementFromPoint(atX, atY)?.textContent ?? "", [
+    x,
+    y,
+  ] as const);
+}
+
+/**
  * The name of the part of a Task's or a Project's row in Attention that opens its page, found by
  * its title: "Open “<title>”", then the mark the row leads with, which changes with its state.
  */

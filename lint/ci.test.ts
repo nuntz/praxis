@@ -38,17 +38,24 @@ function jobIn(workflow: string, job: string): string {
   return next === -1 ? rest : rest.slice(0, next);
 }
 
+/** A job's steps, each from its `- ` to the next one's. */
+function stepsOf(job: string): string[] {
+  return job.split(/^ {6}- /m).slice(1);
+}
+
 /**
  * The checks the workflow's jobs run, in order, leaving out their setup: the check job's, which
  * the deploy waits for, then the journeys', which run beside it. The deploy job checks nothing of
- * the code.
+ * the code, and nor does a step run only once its job has failed, which reports what failed.
  */
 function workflowChecks(workflow: string): string[] {
   const jobs = [...workflow.matchAll(/^ {2}([a-z][\w-]*):$/gm)]
     .map((match) => match[1] ?? "")
     .filter((job) => job !== "deploy");
   return jobs
-    .flatMap((job) => [...jobIn(workflow, job).matchAll(/^\s*(?:- )?run: (.+)$/gm)])
+    .flatMap((job) => stepsOf(jobIn(workflow, job)))
+    .filter((step) => !/^\s*if: .*\bfailure\(\)/m.test(step))
+    .flatMap((step) => [...step.matchAll(/^\s*(?:- )?run: (.+)$/gm)])
     .map((match) => (match[1] ?? "").trim())
     .filter((command) => !SETUP.some((setup) => setup.test(command)))
     .map(checkOf);
@@ -83,7 +90,7 @@ describe("the CI guard", () => {
     );
   });
 
-  test("fails a check in one and not the other, whatever its flags, and leaves the setup and the deploy out", () => {
+  test("fails a check in one and not the other, whatever its flags, and leaves the setup, the deploy and what reports a failure out", () => {
     const local = localChecks(
       JSON.stringify({
         scripts: { ci: "biome ci --colors=off . && bun run typecheck && bun run test:pwa" },
@@ -104,6 +111,10 @@ describe("the CI guard", () => {
         "  journeys:",
         "    steps:",
         "      - run: bun run test:e2e",
+        "      - name: Report",
+        "        if: failure() && github.event_name == 'push'",
+        "        run: |",
+        "          bun scripts/journey-failures.ts --retried test-results",
         "",
         "  deploy:",
         "    steps:",

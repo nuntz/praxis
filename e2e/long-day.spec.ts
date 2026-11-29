@@ -3,6 +3,7 @@ import {
   boxOf,
   callContextTool,
   contextOfOwn,
+  drawnAt,
   expect,
   onPhone,
   openJournal,
@@ -43,14 +44,6 @@ async function scrollTo(page: Page, scroller: Locator, top: number) {
     box.scrollTop = to;
   }, top);
   await page.evaluate(() => new Promise(requestAnimationFrame));
-}
-
-/** The words of what is drawn on top at a point, as the person sees it there. */
-function drawnAt(page: Page, x: number, y: number): Promise<string> {
-  return page.evaluate(([atX, atY]) => document.elementFromPoint(atX, atY)?.textContent ?? "", [
-    x,
-    y,
-  ] as const);
 }
 
 test("a long day's caption stays at the top of the Journal while its day is in view, and the next day's takes its place", async ({
