@@ -310,6 +310,24 @@ describe("end_call", () => {
     expect(voiceSessions()[0]?.endedByObject).toBe(false);
   });
 
+  test("reported late, as by a Device back online after the object ended it for want of a sign of life, answers with the record as the object made it", async () => {
+    const context = newContext();
+    const call = await started(context);
+    context.advance(45_000);
+    await context.fireAlarm();
+    const made = await alive(context, call.id);
+    context.advance(20_000);
+
+    const late = await ended(context, {
+      call: call.id,
+      ended: "left",
+      provider_end: { reason: "close_requested" },
+    });
+
+    expect(late).toEqual(made);
+    expect(late).toMatchObject({ ended: "no_sign_of_life", seconds: 45 });
+  });
+
   test("a Call this Context never set up is not found", async () => {
     const result = await newContext().callAny(hand, "end_call", {
       call: "no-such-call",

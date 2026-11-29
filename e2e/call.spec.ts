@@ -475,6 +475,38 @@ test("leaving Praxis ends the Call at the provider", async ({ page }, testInfo) 
   ).toBeVisible();
 });
 
+test("a Call ended with no network keeps its end until the network is back, and is recorded as left, for its own time", async ({
+  page,
+}, testInfo) => {
+  const voice = await fakeVoice(page);
+  const { name, conversation } = await inContext(page, testInfo, "Offline");
+  await startCall(page, conversation, name);
+  let unsent = 0;
+  page.on("requestfailed", (request) => {
+    if (request.url().endsWith("/tools/end_call")) unsent += 1;
+  });
+
+  // The network gone is leaving Praxis: the Device ends the Call, and its end cannot be sent.
+  await page.context().setOffline(true);
+  await expect(
+    conversation.getByRole("status").filter({ hasText: "ended when Praxis was left" }),
+  ).toBeVisible();
+  await expect(conversation.getByRole("region", { name: `Call in ${name}` })).toHaveCount(0);
+  await expect.poll(() => unsent).toBeGreaterThan(0);
+
+  // Back online, the end kept is sent: the object records it as the Device saw it, not as a
+  // Device gone silent, and counts the Call only until then.
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await page.context().setOffline(false);
+  const record = (await (await ended).json()).value.call;
+  expect(record).toMatchObject({ ended: "left", end_heard_by: "device" });
+  expect(record.seconds).toBeLessThan(45);
+  await expect(
+    conversation.getByRole("status").filter({ hasText: "ended when Praxis was left" }),
+  ).toBeVisible();
+  expect(await voice.faults()).toEqual([]);
+});
+
 test("when a Run fails in a Call, the voice says so and the usual Notice sits under the Message", async ({
   page,
 }, testInfo) => {

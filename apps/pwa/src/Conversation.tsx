@@ -8,6 +8,7 @@ import type {
   PersonMessage,
   RunCall,
   RunFailure,
+  ToolError,
 } from "@praxis/domain";
 import { runTranscriptName } from "@praxis/domain";
 import ArrowUp from "lucide-solid/icons/arrow-up";
@@ -282,8 +283,7 @@ export function Conversation(props: {
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
-        readSpendIfCapped(result.error);
-        setProblem(result.error.message);
+        setProblem(refusedAtCap(result.error) ? null : result.error.message);
         return;
       }
       setProblem(null);
@@ -342,8 +342,8 @@ export function Conversation(props: {
           try {
             const result = await callTool("send_message", { words, spoken: true });
             if (!result.ok) {
-              readSpendIfCapped(result.error);
-              setProblem(result.error.message);
+              // The voice says why under its handover; on the screen, the cap's Notice alone does.
+              if (!refusedAtCap(result.error)) setProblem(result.error.message);
               return { refused: result.error.message };
             }
             placeAnswered(result.value.message);
@@ -367,15 +367,25 @@ export function Conversation(props: {
           void readSpend();
           void readNotices();
         },
+        // Its end reported once the network was back: its Notice, while it still shows, says why
+        // from its record, which the object may have made meanwhile, and the Call is counted.
+        recorded: (record) => {
+          if (record.ended !== null && callEnded() !== null && !call() && !calling()) {
+            setCallEnded(callEndedWords(record.ended, record.provider_reason));
+          }
+          void readSpend();
+          void readNotices();
+        },
       });
-      if (typeof started !== "string" && switched) {
+      if (started instanceof DeviceCall && switched) {
         // Switched away while it was being set up: it ended with the Context it was started in.
         void started.switchedAway();
       } else if (typeof started === "string") {
         setProblem(started);
-        // Refused at the cap, whose Notice then takes the composer's place, or for the voice key,
-        // whose standing Notice the Deployment now holds.
-        void readSpend();
+      } else if (!(started instanceof DeviceCall)) {
+        // Refused at the cap, whose Notice alone says so, or for the voice key, whose standing
+        // Notice the Deployment now holds.
+        if (!refusedAtCap(started)) setProblem(started.message);
         void readNotices();
       } else {
         // Read before the Call's controls take the button's place: the focus may have moved on.
@@ -598,7 +608,8 @@ export function Conversation(props: {
             </p>
           )}
         </Show>
-        {/* A Call going keeps its controls, offline or at the cap too, so it can always be ended. */}
+        {/* A Call going keeps its controls at the cap too, so it can always be ended. With no
+            network it has ended (section 6). */}
         <Show when={call()}>
           {(going) => (
             <CallControls
@@ -809,10 +820,15 @@ function CallControls(props: {
 }
 
 /**
- * A call refused for the spend cap: read the spend, so the cap's Notice takes the composer's place.
+ * Whether a call was refused for the spend cap. If so the spend and the Notices are read, so the
+ * cap's Notice takes the composer's place and shows in Attention at once, and it alone says so:
+ * the refusal's own words go in no problem line (section 8.5).
  */
-function readSpendIfCapped(error: { in_the_way?: { kind: string }[] }): void {
-  if (error.in_the_way?.some((thing) => thing.kind === "spend_cap")) void readSpend();
+function refusedAtCap(error: ToolError): boolean {
+  if (!error.in_the_way?.some((thing) => thing.kind === "spend_cap")) return false;
+  void readSpend();
+  void readNotices();
+  return true;
 }
 
 /** Why a Run failed, as the Notice under the person's Message says it. */
@@ -1154,8 +1170,9 @@ function MessageComposer(props: {
     try {
       const result = await callTool("send_message", { words: words() });
       if (!result.ok) {
-        readSpendIfCapped(result.error);
-        return props.onProblem(result.error.message);
+        // #267 keeps the words typed here when the cap's Notice takes the composer's place.
+        if (!refusedAtCap(result.error)) props.onProblem(result.error.message);
+        return;
       }
       setWords("");
       props.onSent(result.value.message);
