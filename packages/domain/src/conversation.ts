@@ -189,10 +189,12 @@ export const conversationTools = {
   end_call: {
     kind: "write",
     description:
-      "Report that a Call has ended, how, and what the Device heard of the provider ending its session: the reason it gave, which may be none, or null when the Device heard nothing, and the object then ends the session at the provider itself. Reporting one already ended changes nothing.",
+      "Report that a Call has ended, how, when the Device ended it, and what the Device heard of the provider ending its session: the reason it gave, which may be none, or null when the Device heard nothing, and the object then ends the session at the provider itself. The Call is counted until it ended, as the object's clock allows: never before it started, nor after the report came. Reported once the network is back, after the object ended it for want of a sign of life, it is recorded as the Device ended it and counted until then; reporting one already ended otherwise changes nothing.",
     input: writeInput({
       call: z.string().min(1),
       ended: z.enum(CALL_ENDS_REPORTED),
+      // Absent from an earlier release's screen: the report's own arrival.
+      ended_at: z.iso.datetime().optional(),
       provider_end: z
         .strictObject({
           reason: z

@@ -28,7 +28,7 @@ test("an answer being written grows a piece at a time, and a table scrolled side
   // The Agent's Message is held on the live channel, and the journey says its answer as written.
   const held: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {

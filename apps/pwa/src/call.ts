@@ -400,6 +400,8 @@ export class DeviceCall {
     ended: Extract<DeviceCallEnd, "hung_up" | "switched" | "left" | "silence">,
   ): Promise<void> {
     if (this.#ended || this.#ending) return;
+    // Ended now, however long the provider takes to say so.
+    const at = Date.now();
     let heard: (end: ProviderEnd) => void = () => {};
     const heardEnd = new Promise<ProviderEnd>((resolve) => {
       const timer = setTimeout(() => resolve(null), END_WAIT);
@@ -411,7 +413,7 @@ export class DeviceCall {
     this.#ending = heard;
     if (this.#channel.readyState === "open") this.#send({ type: "session.close" });
     else heard(null);
-    await this.#finish(ended, await heardEnd);
+    await this.#finish(ended, await heardEnd, undefined, at);
   }
 
   /**
@@ -433,9 +435,14 @@ export class DeviceCall {
    * End the Call on this Device, once: stop listening, let go of the microphone and the connection,
    * and report the end to the object, which ends the session itself when the Device did not hear it
    * end, then or, with no network, once it is back; unless the object ended it, and its record is
-   * given.
+   * given. The report says when it ended here, `at`, so a Call reported late is counted until then.
    */
-  async #finish(ended: DeviceCallEnd, heard: ProviderEnd, given?: CallRecord): Promise<void> {
+  async #finish(
+    ended: DeviceCallEnd,
+    heard: ProviderEnd,
+    given?: CallRecord,
+    at = Date.now(),
+  ): Promise<void> {
     if (this.#ended) return;
     this.#ended = true;
     clearInterval(this.#signOfLife);
@@ -451,10 +458,14 @@ export class DeviceCall {
       this.#hooks.ended({ ended, reason: heard?.reason ?? null, record: given });
       return;
     }
+    const endedAt = new Date(at).toISOString();
     const report = () =>
-      this.#callTool("end_call", { call: this.id, ended, provider_end: heard }).then((result) =>
-        result.ok ? result.value.call : null,
-      );
+      this.#callTool("end_call", {
+        call: this.id,
+        ended,
+        ended_at: endedAt,
+        provider_end: heard,
+      }).then((result) => (result.ok ? result.value.call : null));
     let reached = true;
     const record = await report().catch(() => {
       reached = false;
@@ -463,8 +474,8 @@ export class DeviceCall {
     this.#hooks.ended({ ended, reason: heard?.reason ?? null, record });
     if (reached) return;
     // Not reached, as when the network is gone: the Call has ended here all the same, and its end
-    // is kept and sent once the network is back, answered as it stands should the object have
-    // ended it meanwhile for want of a sign of life.
+    // is kept and sent once the network is back, so it is recorded as it ended here and counted
+    // until then, even should the object have ended it meanwhile for want of a sign of life.
     const late = await reportedOnceReached(report);
     if (late !== null) this.#hooks.recorded(late);
   }

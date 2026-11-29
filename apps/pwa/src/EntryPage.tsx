@@ -10,6 +10,14 @@ import { TaskItem } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool } from "./tools.ts";
 
 /**
+ * Whether the person is in an Entry's page, the focus in it: what is under it is out of reach,
+ * the page all there is, so what the Conversation says out of sight waits for them to leave it.
+ */
+const [inPage, setInPage] = createSignal(false);
+
+export { inPage as inEntryPage };
+
+/**
  * An Entry's page, over the whole Journal column (section 8.4): its words as typed, with no toolbar
  * and no preview, saved from the page's header; its Tasks, with a field that adds one at once and
  * leaves the words alone. The change to the words is made against the version the page opened on,
@@ -107,6 +115,7 @@ export function EntryPage(props: {
   });
   onCleanup(() => {
     for (const child of under) child.inert = false;
+    setInPage(false);
   });
 
   /**
@@ -230,6 +239,10 @@ export function EntryPage(props: {
         class="entry-page"
         role="dialog"
         aria-labelledby={`entry-page-when-${props.entry.id}`}
+        onFocusIn={() => setInPage(true)}
+        onFocusOut={(event) => {
+          if (!page.contains(event.relatedTarget as Node | null)) setInPage(false);
+        }}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.preventDefault();

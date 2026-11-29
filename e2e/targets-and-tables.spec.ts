@@ -11,7 +11,7 @@ import {
   test,
 } from "./fixtures.ts";
 
-// What the Conversation's second review found too small for a finger or cut on a phone (#270): a
+// What the Conversation's second review found too small for a finger or cut on a phone: a
 // Run's fold's links and the cap's link are 44px targets on a touch screen (DESIGN.md, the 44px
 // Rule), Jump to latest is 40px with a mouse, a table's body cells wrap so a phone shows it whole,
 // and where a table or a code block is still cut, the edge is drawn in `edge`, 3:1 or more.
@@ -126,9 +126,12 @@ test("on a touch screen, the Conversation's Raise the cap in settings is a 44px 
     expect(placed.centre).toBeCloseTo(placed.expected, 0);
     expect(placed.foot).toBeCloseTo(placed.footExpected, 0);
   }
-  // Held sideways, the empty column above the Notice scrolls with nothing in it to focus: the
-  // screen is checked as the phone holds it upright.
-  await page.setViewportSize(testInfo.project.use.viewport ?? { width: 412, height: 839 });
+  // Held sideways, the empty column above the Notice scrolls with nothing in it to focus: it takes
+  // the focus itself, so the keyboard scrolls it, and the screen is checked as the journey left it.
+  await expect(conversation.getByRole("group", { name: "Messages", exact: true })).toHaveAttribute(
+    "tabindex",
+    "0",
+  );
 });
 
 test("Jump to latest is 40px high with a mouse, and 44px on a touch screen", async ({

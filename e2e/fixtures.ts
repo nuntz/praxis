@@ -521,7 +521,7 @@ export async function installedApp(page: Page) {
 export async function holdAgentMessages(page: Page) {
   const held: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {

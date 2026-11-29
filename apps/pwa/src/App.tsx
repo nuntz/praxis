@@ -36,9 +36,10 @@ import { Peer, type PeerId } from "./design/Peer.tsx";
 import { Said } from "./design/Said.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { receiveShared, wantComposer } from "./draft.ts";
+import { inEntryPage } from "./EntryPage.tsx";
 import { RestoreExport } from "./Export.tsx";
 import { CurrentHeldChanges, followHeldChanges } from "./HeldChanges.tsx";
-import { Journal } from "./Journal.tsx";
+import { Journal, recordAnchor } from "./Journal.tsx";
 import {
   CONVERSATION_COMPOSER,
   followScreenKeys,
@@ -153,8 +154,9 @@ export function App() {
   let attentionHeading: HTMLHeadingElement | undefined;
   // Attention's way back to its list, every page over it closed.
   let attentionToList: (() => void) | undefined;
-  // The Journal's way to bring an Entry into view, reading earlier ones until it is shown.
-  let journalToEntry: ((id: string) => void) | undefined;
+  // The Journal's way to bring a record into view, once it is read, reading earlier Entries until
+  // an Entry is shown.
+  let journalToEntry: ((entry: string | null, anchor: string) => void) | undefined;
   // Attention's way to open a Project's page, and the Journal's to search for a Person.
   let attentionToProject: ((id: string) => void) | undefined;
   let journalToPerson: ((person: { id: string; name: string }) => void) | undefined;
@@ -166,7 +168,7 @@ export function App() {
   function toJournalEntry(id: string) {
     setTab("journal");
     setAttentionOpen(false);
-    journalToEntry?.(id);
+    journalToEntry?.(id, recordAnchor("entry", id));
   }
 
   /**
@@ -287,12 +289,7 @@ export function App() {
     setTab("journal");
     setAttentionOpen(false);
     if (shown.in === "person") return journalToPerson?.(shown);
-    const anchor = shown.anchor;
-    requestAnimationFrame(() => {
-      const record = document.getElementById(anchor);
-      record?.scrollIntoView({ block: "center" });
-      record?.focus();
-    });
+    journalToEntry?.(shown.entry, shown.anchor);
   }
 
   /**
@@ -783,8 +780,9 @@ export function App() {
         }}
       </Show>
       {/* What the Conversation says, at the screen's level, so it is heard wherever the person is:
-          on another tab, under Attention in between, or in Settings (section 8.11). */}
-      <Said words={conversationSaid()} />
+          on another tab, under Attention in between, or in Settings (section 8.11); and, from an
+          Entry's page, which leaves nothing else in reach, once they leave it. */}
+      <Said words={conversationSaid()} held={inEntryPage()} />
     </div>
   );
 }

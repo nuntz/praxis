@@ -52,11 +52,10 @@ function happened(tool: string, effect: Effect, count: number): string {
       if (tool === "cancel_held_change") return "cancelled";
     }
   } else if (RECORDS.has(effect.kind)) {
-    if (effect.what === "deleted") {
-      if (sendsToTrash(tool)) return `sent to the Trash${byRule}`;
-      if (tool === "remove_for_good" || tool === "empty_trash") {
-        return `removed for good${byRule}: ${count === 1 ? "its" : "their"} words are gone`;
-      }
+    const deleted = deletion(tool, effect);
+    if (deleted === "to_trash") return `sent to the Trash${byRule}`;
+    if (deleted === "for_good") {
+      return `removed for good${byRule}: ${count === 1 ? "its" : "their"} words are gone`;
     }
     if (effect.what === "made" && tool === "restore") return `restored from the Trash${byRule}`;
     if (effect.what === "changed" && effect.kind === "entry" && tool === "restore_entry_version") {
@@ -177,14 +176,20 @@ const READ: Record<ReadToolName, string> = {
   list_messages: "Read the Conversation",
 };
 
-/** Each answer other than ok, said as what happened to the request. */
-const ANSWERED: Record<ErrorCode, string> = {
-  not_found: "what it asked for is not there",
-  invalid_input: "the request was malformed",
-  not_offered: "that tool is not offered to it",
-  held: "the change waits for your tap",
-  stale: "it asked of a Version no longer current",
-  refused: "the request was refused",
+/**
+ * Each answer other than ok, said as what happened to the request, as Changes says a Connection's
+ * read was answered, and short, as a Run's fold says it after its tool: "Searched · not found".
+ */
+const ANSWERED: Record<ErrorCode, { whole: string; short: string }> = {
+  not_found: { whole: "what it asked for is not there", short: "not found" },
+  invalid_input: { whole: "the request was malformed", short: "malformed" },
+  not_offered: { whole: "that tool is not offered to it", short: "not offered" },
+  held: { whole: "the change waits for your tap", short: "waits for your tap" },
+  stale: {
+    whole: "it asked of a Version no longer current",
+    short: "of a Version no longer current",
+  },
+  refused: { whole: "the request was refused", short: "refused" },
 };
 
 /**
@@ -199,7 +204,7 @@ export function readWords(call: ConnectionCall): string {
   const answered =
     call.result === "ok"
       ? `${call.records} ${call.records === 1 ? "record" : "records"}`
-      : ANSWERED[call.result];
+      : ANSWERED[call.result].whole;
   return `${did}: ${answered}`;
 }
 
@@ -266,16 +271,9 @@ export function toolWords(tool: string): string {
   return "Called a tool Praxis does not have";
 }
 
-/** Each answer other than ok, as a Run's fold says it after its tool: "Searched · not found". */
-const ANSWERED_SHORT: Record<ErrorCode | "running", string> = {
-  not_found: "not found",
-  invalid_input: "malformed",
-  not_offered: "not offered",
-  held: "waits for your tap",
-  stale: "of a Version no longer current",
-  refused: "refused",
-  running: "still running",
-};
+/** A call's answer as a Run's fold says it after its tool, one still running included. */
+const answeredShort = (code: ErrorCode | "running") =>
+  code === "running" ? "still running" : ANSWERED[code].short;
 
 /**
  * How the calls of one line of a Run's fold were answered, each answer other than ok said once:
@@ -289,29 +287,35 @@ export function answeredWords(results: (ErrorCode | "ok" | "running")[]): string
   }
   if (counts.size === 0) return null;
   const said = [...counts].map(([code, count]) => ({ code, count }));
-  if (results.length === 1) return said.map(({ code }) => ANSWERED_SHORT[code]).join(", ");
-  return said.map(({ code, count }) => `${count} ${ANSWERED_SHORT[code]}`).join(", ");
+  if (results.length === 1) return said.map(({ code }) => answeredShort(code)).join(", ");
+  return said.map(({ code, count }) => `${count} ${answeredShort(code)}`).join(", ");
 }
 
 /**
- * What happened to what an Effect names, as a Run's fold leads its line with it: "Recorded",
- * "Changed", "Deleted", in `happened`'s words for the tool of its call, "by a rule" where a rule
- * made it.
+ * What happened to what an Effect names, as a Run's fold leads its line with it: "Recorded" for an
+ * Entry made, "Added" for a Task, a Project or a Person made, "Changed", "Deleted" for one sent to
+ * the Trash and "Removed for good" from it, else in `happened`'s words for the tool of its call;
+ * "by a rule" where a rule made it.
  */
 export function changeHeading(tool: string, effect: Effect): string {
   const byRule = effect.by === "rule" ? " by a rule" : "";
-  if (RECORDS.has(effect.kind) && effect.what === "deleted") {
-    if (sendsToTrash(tool)) return `Deleted${byRule}`;
-    if (tool === "remove_for_good" || tool === "empty_trash") return `Removed for good${byRule}`;
-  }
-  if (effect.kind === "entry" && effect.what === "made" && tool === "record_entry") {
-    return `Recorded${byRule}`;
+  const deleted = deletion(tool, effect);
+  if (deleted === "to_trash") return `Deleted${byRule}`;
+  if (deleted === "for_good") return `Removed for good${byRule}`;
+  if (RECORDS.has(effect.kind) && effect.what === "made" && tool !== "restore") {
+    return `${effect.kind === "entry" ? "Recorded" : "Added"}${byRule}`;
   }
   const words = happened(tool, effect, 1);
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Whether a record deleted with this tool went to the Trash, where its Restore is. */
-export function sendsToTrash(tool: string): boolean {
-  return tool.startsWith("delete_") || tool === "make_held_change";
+/**
+ * Where a record an Effect names went, deleted with this tool: to the Trash, where its Restore is,
+ * as any delete sends one, or out of it for good; null for any other change.
+ */
+export function deletion(tool: string, effect: Effect): "to_trash" | "for_good" | null {
+  if (!RECORDS.has(effect.kind) || effect.what !== "deleted") return null;
+  if (tool.startsWith("delete_") || tool === "make_held_change") return "to_trash";
+  if (tool === "remove_for_good" || tool === "empty_trash") return "for_good";
+  return null;
 }

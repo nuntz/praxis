@@ -122,7 +122,7 @@ test("the Journal opens at its newest Entry, stays there as Entries arrive, and 
   await expect(cut).not.toHaveCSS("border-top-color", RULE);
 });
 
-test("Jump to latest counts only the Entries that arrived and are still there", async ({
+test("Jump to latest counts only the Entries that arrived below and are still there", async ({
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
@@ -131,9 +131,12 @@ test("Jump to latest counts only the Entries that arrived and are still there", 
     time_zone: "UTC",
     accent: "teal",
   });
+  // A minute apart, the last some minutes ago, so an Entry can be made between two of them.
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   for (let at = 1; at <= 10; at++) {
     await callContextTool(page, context.id, "record_entry", {
       words: tall(`Entry ${at} ${tag}`, 3),
+      made_at: minutesAgo(20 - at),
     });
   }
   await lastShown(page, context.id);
@@ -149,6 +152,15 @@ test("Jump to latest counts only the Entries that arrived and are still there", 
   const first = await arrive(`Arrived first ${tag}`);
   const second = await arrive(`Arrived second ${tag}`);
   const pill = journal.getByRole("button", { name: /^\d+ new · Jump to latest$/ });
+  await expect(pill).toHaveAccessibleName("2 new · Jump to latest");
+
+  // One made earlier, placed among the older Entries by its time, is not what Jump to latest
+  // shows, and is not counted.
+  await callContextTool(page, context.id, "record_entry", {
+    words: `Made between ${tag}`,
+    made_at: minutesAgo(14.5),
+  });
+  await expect(entries.filter({ hasText: `Made between ${tag}` })).toHaveCount(1);
   await expect(pill).toHaveAccessibleName("2 new · Jump to latest");
 
   // One of them deleted elsewhere, the pill counts only the one still there.
@@ -567,7 +579,7 @@ test("a long answer being written stays at its top as it grows, and once whole i
   // Agent's whole Message is held until it lets it through.
   let toScreen: ((message: string) => void) | undefined;
   const held: string[] = [];
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {

@@ -114,7 +114,7 @@ export class Live {
           .then(() =>
             isFirst && message.kind === "changes"
               ? this.#opened(message.cursor)
-              : this.#heard(message),
+              : this.#heard(message, opening),
           )
           // What could not be handled is caught up on once the channel opens again.
           .catch(() => this.#drop(opening));
@@ -122,6 +122,17 @@ export class Live {
       closed: () => this.#drop(opening),
     });
     return opening;
+  }
+
+  /**
+   * Be done with a channel that missed something it cannot catch up on by itself, and open another
+   * at once: it is given what it needs as it opens, as the answer being written, whole so far.
+   */
+  #reopen(opening: Opening): void {
+    if (opening.ended) return;
+    opening.ended = true;
+    opening.handle?.close();
+    if (!this.#closed) this.#channel = this.#open();
   }
 
   /** Be done with a channel, closed by either end, and open another after a pause. */
@@ -171,12 +182,16 @@ export class Live {
     }
   }
 
-  async #heard(message: LiveMessage): Promise<void> {
+  async #heard(message: LiveMessage, opening: Opening): Promise<void> {
     if (message.kind === "answer") {
       // Each piece goes on from the answer so far, or starts it afresh `from` 0, as a channel
-      // opened part-way is first given it whole. One past its end cannot be placed: none is sent.
-      if (message.from > this.#answer.length) return;
-      this.#answer = this.#answer.slice(0, message.from) + message.words;
+      // opened part-way is first given it whole; a Worker of the release before gives no `from`,
+      // and the whole answer so far each time. One past its end cannot be placed, as what came
+      // between was missed: the channel is opened afresh, and gives the whole of it, and the
+      // pieces the one done with carried after it are as far past.
+      const from = typeof message.from === "number" ? message.from : 0;
+      if (from > this.#answer.length) return this.#reopen(opening);
+      this.#answer = this.#answer.slice(0, from) + message.words;
       for (const listener of this.#listeners) listener.answer?.(this.#answer);
       return;
     }

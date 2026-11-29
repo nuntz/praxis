@@ -40,7 +40,7 @@ test("reading the newest Messages again keeps a Run's fold open and its focus wh
   const { tag, open } = await conversationOfOwn(page, testInfo, "Rejoined");
   // The live channel as it goes, so the journey can drop it.
   let channel: WebSocketRoute | undefined;
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     socket.connectToServer();
     channel = socket;
   });

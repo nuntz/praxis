@@ -2,6 +2,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   type MessagesPage,
   SIGN_OF_LIFE_EVERY,
+  SIGN_OF_LIFE_LAPSE,
   SILENCE_ENDS_CALL,
   SPOKEN_PART,
   type Spend,
@@ -500,6 +501,39 @@ test("a Call ended with no network keeps its end until the network is back, and 
   const record = (await (await ended).json()).value.call;
   expect(record).toMatchObject({ ended: "left", end_heard_by: "device" });
   expect(record.seconds).toBeLessThan(45);
+  await endSaid(page, conversation, "ended when Praxis was left");
+  expect(await voice.faults()).toEqual([]);
+});
+
+test("a Call ended with no network for longer than the object waits for a sign of life is recorded as left once the network is back, for its own time", async ({
+  page,
+}, testInfo) => {
+  // The object's alarm goes by its own clock, which the journey cannot move on: it waits for it,
+  // on top of its time, which runs from when it held the Call.
+  testInfo.setTimeout(testInfo.timeout + SIGN_OF_LIFE_LAPSE + 30_000);
+  const voice = await fakeVoice(page);
+  const { id, name, conversation } = await inContext(page, testInfo, "Long gone");
+  const setUp = page.waitForResponse(/\/tools\/start_call$/);
+  await startCall(page, conversation, name);
+  const call: string = (await (await setUp).json()).value.call.id;
+
+  await page.context().setOffline(true);
+  await endSaid(page, conversation, "ended when Praxis was left");
+  // Heard from no more, the object ends the Call by its alarm, as a Device gone silent, counted to
+  // then. Read once, as a sign of life would keep a Call going.
+  await new Promise((later) => setTimeout(later, SIGN_OF_LIFE_LAPSE + 15_000));
+  const byAlarm = (await callContextTool(page, id, "note_call_alive", { call })).call;
+  expect(byAlarm).toMatchObject({ ended: "no_sign_of_life" });
+  expect(byAlarm.seconds).toBeGreaterThanOrEqual(45);
+
+  // Back online, the end kept is sent: the record says the Call ended when Praxis was left, then,
+  // and counts it until then.
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await page.context().setOffline(false);
+  const record = (await (await ended).json()).value.call;
+  expect(record).toMatchObject({ id: call, ended: "left" });
+  expect(record.seconds).toBeLessThan(15);
+  expect(record.cost).toBeLessThan(byAlarm.cost);
   await endSaid(page, conversation, "ended when Praxis was left");
   expect(await voice.faults()).toEqual([]);
 });

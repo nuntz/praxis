@@ -26,9 +26,10 @@ function topIn(scroller: HTMLElement, element: HTMLElement): number {
  * arrives. Scrolled away, it keeps the person's place and counts what arrived below, for a pill
  * above the composer that takes them back. The person's own send always brings it into view, and
  * older items added above keep what is in view where it was. Items are told apart by their ids, so
- * one patched in place is not counted as arriving, one placed among those already shown, as an
- * answer under the Message it answers is, is counted as one placed after them is, and one that
- * arrived and then went, as an Entry deleted elsewhere does, is no longer counted. What arrives
+ * one patched in place is not counted as arriving, and one that arrived and then went, as an Entry
+ * deleted elsewhere does, is no longer counted. What arrives below the newest seen is counted, and
+ * where asked, so is what is placed among those seen, as an answer under the Message it answers
+ * is in the Conversation. What arrives
  * taller than the column is followed only until its top is beside the column's top, so it is read
  * from its start, and a fold the person opens or closes leaves the column where it was.
  */
@@ -51,6 +52,13 @@ export function followNewest(options: {
    * where the newest is written, with no scroll.
    */
   handOnTo?: () => HTMLElement | null;
+  /**
+   * Whether what is placed among the items seen counts as arriving, as an answer placed under the
+   * Message it answers does in the Conversation. Else only what lands below the newest seen does,
+   * as in the Journal, where an Entry placed among older ones by its time is not what Jump to
+   * latest shows.
+   */
+  countPlacedAmong?: boolean;
 }) {
   const anchored = options.anchored ?? (() => true);
   let scroller: HTMLElement | undefined;
@@ -138,20 +146,22 @@ export function followNewest(options: {
   const observer = new ResizeObserver(resized);
   onCleanup(() => observer.disconnect());
 
-  // What arrived after the oldest seen counts for the pill while it is there, wherever it was
-  // placed; what was added above all of it, as earlier pages are, does not. A column that held
-  // nothing opens at its newest.
+  // What arrived after the newest seen counts for the pill while it is there, or where asked,
+  // after the oldest seen, wherever it was placed; what was added above all of it, as earlier pages
+  // are, does not. A column that held nothing opens at its newest.
   let seen = new Set<string>();
   createEffect(
     on(
       () => options.items().map((item) => item.id),
       (ids) => {
         const opening = seen.size === 0;
-        const oldestSeen = Math.max(
-          0,
-          ids.findIndex((id) => seen.has(id)),
-        );
-        const added = ids.slice(oldestSeen).filter((id) => !seen.has(id) && id !== reading?.id);
+        const from = options.countPlacedAmong
+          ? Math.max(
+              0,
+              ids.findIndex((id) => seen.has(id)),
+            )
+          : ids.findLastIndex((id) => seen.has(id)) + 1;
+        const added = ids.slice(from).filter((id) => !seen.has(id) && id !== reading?.id);
         seen = new Set(ids);
         const still = [...arrived()].filter((id) => seen.has(id));
         if (still.length < arrived().size) setArrived(new Set(still));

@@ -1,6 +1,6 @@
 import type { Effect, RunCall } from "@praxis/domain";
 import { createSignal, Index, Show } from "solid-js";
-import { answeredWords, changeHeading, sendsToTrash, toolWords } from "./change-words.ts";
+import { answeredWords, changeHeading, deletion, toolWords } from "./change-words.ts";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { sectionAddress } from "./place.ts";
@@ -12,7 +12,7 @@ import { useCallTool } from "./tools.ts";
  * deleted in the Trash, where its Restore is (ADR 0005: one way back, by ordinary means).
  */
 export type RecordShown =
-  | { in: "journal"; anchor: string }
+  | { in: "journal"; entry: string | null; anchor: string }
   | { in: "project"; id: string }
   | { in: "person"; id: string; name: string }
   | { in: "trash"; id: string };
@@ -151,10 +151,11 @@ function recordShown(tool: string, effect: Effect): RecordShown | null {
   const { kind, id } = effect;
   if (kind !== "entry" && kind !== "task" && kind !== "project" && kind !== "person") return null;
   // Removed for good, it has no place left to show it.
-  if (effect.what === "deleted") return sendsToTrash(tool) ? { in: "trash", id } : null;
+  if (effect.what === "deleted")
+    return deletion(tool, effect) === "to_trash" ? { in: "trash", id } : null;
   if (kind === "project") return { in: "project", id };
   if (kind === "person") return { in: "person", id, name: effect.summary };
-  return { in: "journal", anchor: recordAnchor(kind, id) };
+  return { in: "journal", entry: kind === "entry" ? id : null, anchor: recordAnchor(kind, id) };
 }
 
 /** A link's own address: the Trash's section, or the column the record is shown in. */

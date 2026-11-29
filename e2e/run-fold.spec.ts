@@ -87,6 +87,8 @@ test("a Run's fold leads to a Task it deleted in the Trash and to the page of a 
   await expect(tools.getByRole("list", { name: "Changes" }).first()).toHaveText(
     `Deleted: ${title}`,
   );
+  // A change reads as what happened to the record, never as the tool's verb.
+  await expect(tools.getByRole("list", { name: "Changes" }).last()).toHaveText(`Added: ${name}`);
   // Drawn with no bullets, each list says it is one, or Safari and VoiceOver stop calling it so.
   // Chromium keeps the role either way, so the journey holds the attribute that keeps it there.
   await expect(tools).toHaveAttribute("role", "list");
@@ -141,6 +143,16 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
     { tool: "create_person", result: "ok", effects: person.effects as Effect[] },
   ]);
   await lastShown(page, context.id);
+  // The Journal is read only once a link to its Entry is followed, as under load: the Entry is
+  // brought into view once it is read.
+  let readJournal = () => {};
+  const journalHeld = new Promise<void>((go) => {
+    readJournal = go;
+  });
+  await page.route(/\/tools\/list_entries$/, async (route) => {
+    await journalHeld;
+    await route.continue();
+  });
   await page.goto("/");
 
   const answer = await openFold(page, testInfo, "5 tools used");
@@ -158,6 +170,7 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
 
   // A changed Entry opens in the Journal.
   await edits.getByRole("link", { name: `Tyres ${tag}`, exact: true }).click();
+  readJournal();
   const journal = page.getByRole("region", { name: "Journal" });
   await expect(journal.getByTestId("entry").filter({ hasText: `Tyres ${tag}` })).toBeFocused();
 
@@ -170,6 +183,7 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
   await expect(deletion.getByRole("link", { name: `Wipers ${tag}`, exact: true })).toBeFocused();
 
   // A Person made, who has no page of their own, leads to the search narrowed to them.
+  await expect(tools.locator(":scope > li").nth(4)).toContainText(`Added: ${ana}`);
   await tools.getByRole("link", { name: ana, exact: true }).click();
   await expect(
     journal

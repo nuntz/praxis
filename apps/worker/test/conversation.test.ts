@@ -378,6 +378,33 @@ describe("send_message on the live channel", () => {
     joining.close();
   });
 
+  test("a channel opened by a screen of the release before, which asks for no pieces, is given the answer so far whole at every piece, as that screen draws it", async () => {
+    const whole = "One two three four five six seven eight";
+    scriptModel(answering(whole), { wordsPerSecond: 20 });
+    const context = newContext();
+    const earlier = await context.listen("https://praxis.test/live");
+    await earlier.next();
+
+    await context.callAny(hand, "send_message", { words: "Count" });
+    const written: LiveMessage[] = [];
+    for (;;) {
+      const message = await earlier.next();
+      if (message.kind === "message" && message.message.from === "agent") break;
+      if (message.kind === "answer") written.push(message);
+    }
+
+    expect(written.length).toBeGreaterThan(1);
+    let before = "";
+    for (const piece of written) {
+      expect(piece).not.toHaveProperty("from");
+      const words = piece.kind === "answer" ? piece.words : "";
+      expect(words.startsWith(before)).toBe(true);
+      expect(whole.startsWith(words)).toBe(true);
+      before = words;
+    }
+    earlier.close();
+  });
+
   test("a channel opened once the Run has ended is given no answer being written", async () => {
     const context = newContext();
     await context.callAny(hand, "send_message", { words: "Hello" });

@@ -1,12 +1,15 @@
 import type { Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { Spend } from "@praxis/domain";
 import {
+  callContextTool,
+  entryAction,
   expect,
   heard,
   holdAgentMessages,
   lastShown,
   makeContext,
   onPhone,
+  openJournal,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -26,6 +29,7 @@ async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) 
   await lastShown(page, context.id);
   return {
     tag,
+    id: context.id,
     open: async () => {
       await page.goto("/");
       await showTab(page, testInfo, "Agent");
@@ -126,13 +130,48 @@ test("an answer is said while the Conversation is behind another tab, or under A
   await expect(heard(page, `The Agent answered: Out of sight ${tag}.`)).toBeVisible();
 });
 
+test("an answer that comes while the person is in an Entry's page is said once they leave it", async ({
+  page,
+}, testInfo) => {
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Paged");
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: `Paint the shed ${tag}`,
+  });
+  const agent = await holdAgentMessages(page);
+  const { send } = await open();
+  await send(`Say: Under the page ${tag}.`);
+  await expect.poll(agent.held).toBe(1);
+  await expect(heard(page, "Agent working")).toBeVisible();
+
+  const { journal } = await openJournal(page, testInfo);
+  await (await entryAction(journal.locator(`[id="entry-${record.id}"]`), "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await expect(
+    opened.getByRole("textbox", { name: "The Entry's words", exact: true }),
+  ).toBeFocused();
+  agent.release();
+  // The answer is shown, behind its tab on a phone, and not said while the page is all the person
+  // can reach.
+  await expect(
+    page.locator("#conversation .from-agent").filter({ hasText: `Under the page ${tag}.` }),
+  ).toHaveCount(1);
+  await drawn(page);
+  await expect(heard(page, "Agent working")).toBeVisible();
+  await expect(heard(page, /^The Agent answered: /)).toHaveCount(0);
+
+  // Left, the page says what came meanwhile.
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+  await expect(heard(page, `The Agent answered: Under the page ${tag}.`)).toBeVisible();
+});
+
 test("an answer and a failed Run are each said once, and not again when the newest Messages are read afresh", async ({
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Once");
   // The live channel as it goes, so the journey can drop it.
   let channel: WebSocketRoute | undefined;
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     socket.connectToServer();
     channel = socket;
   });

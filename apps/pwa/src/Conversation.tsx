@@ -33,7 +33,7 @@ import { download } from "./Export.tsx";
 import { followNewest } from "./follow-newest.tsx";
 import { growWithWords } from "./grow-with-words.ts";
 import { HeldChangeItem, useHeldChanges } from "./HeldChanges.tsx";
-import { focusIn, focusInOrLost } from "./hand-focus.ts";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
@@ -153,6 +153,8 @@ export function Conversation(props: {
     arrivalsSaid: (count) =>
       count === 1 ? "1 new Message." : `${count.toLocaleString()} new Messages.`,
     handOnTo: () => document.getElementById(CONVERSATION_COMPOSER),
+    // An answer placed under the Message it answers, above the newest, has arrived too.
+    countPlacedAmong: true,
   });
   // The ids of the Agent's Messages that arrived on the live channel, each read from its top once
   // shown, unlike those read with a page, as the Conversation opens at its end (section 8.1).
@@ -351,7 +353,7 @@ export function Conversation(props: {
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
-        setProblem(refusedAtCap(result.error) ? null : result.error.message);
+        setProblem(readSpendAndNoticesIfRefusedAtCap(result.error) ? null : result.error.message);
         return false;
       }
       setProblem(null);
@@ -401,7 +403,7 @@ export function Conversation(props: {
       const result = await callTool("send_message", { words });
       if (!result.ok) {
         // Refused at the cap, the draft waits whole for the composer's return as the cap is raised.
-        if (!refusedAtCap(result.error)) setProblem(result.error.message);
+        if (!readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(result.error.message);
         return;
       }
       if (sent) takeOut(sent);
@@ -513,7 +515,8 @@ export function Conversation(props: {
             const result = await callTool("send_message", { words, spoken: true });
             if (!result.ok) {
               // The voice says why under its handover; on the screen, the cap's Notice alone does.
-              if (!refusedAtCap(result.error)) setProblem(result.error.message);
+              if (!readSpendAndNoticesIfRefusedAtCap(result.error))
+                setProblem(result.error.message);
               return { refused: result.error.message };
             }
             placeAnswered(result.value.message);
@@ -531,7 +534,7 @@ export function Conversation(props: {
           const fromControls = callControls?.contains(document.activeElement) ?? false;
           setCall(null);
           setMuted(false);
-          if (fromControls) callButton?.focus();
+          if (fromControls) callButton?.focus({ preventScroll: true });
           const why = callEndedWords(record?.ended ?? ended, record?.provider_reason ?? reason);
           setCallEnded(why);
           if (why !== null) say(why);
@@ -560,13 +563,13 @@ export function Conversation(props: {
       } else if (!(started instanceof DeviceCall)) {
         // Refused at the cap, whose Notice alone says so, or for the voice key, whose standing
         // Notice the Deployment now holds.
-        if (!refusedAtCap(started)) setProblem(started.message);
+        if (!readSpendAndNoticesIfRefusedAtCap(started)) setProblem(started.message);
         void readNotices();
       } else {
         // Read before the Call's controls take the button's place: the focus may have moved on.
         const handOn = held && focusInOrLost(callButton);
         setCall(started);
-        if (handOn) muteButton?.focus();
+        if (handOn) muteButton?.focus({ preventScroll: true });
         say(onACall(props.contextName));
       }
     } catch (error) {
@@ -658,7 +661,7 @@ export function Conversation(props: {
           />
         )}
       </Show>
-      <PeerBody ref={column.scroller}>
+      <PeerBody ref={column.scroller} reachedAs="Messages">
         <Show when={online() && earlierCursor()}>
           {(cursor) => (
             <button type="button" class="quiet" onClick={() => loadPage(cursor())}>
@@ -704,18 +707,19 @@ export function Conversation(props: {
                     />
                   }
                 >
-                  {(said) => (
+                  {(answer) => (
                     <AgentMessageItem
                       contextId={props.contextId}
-                      message={said()}
-                      announce={toAnnounce() === said().id}
+                      message={answer()}
+                      announce={toAnnounce() === answer().id}
                       onAnnounce={announce}
                       onSay={say}
                       timeZone={props.timeZone}
                       onShowRecord={props.onShowRecord}
                       onShown={shown}
                       onArrived={(element) => {
-                        if (arrivedLive.delete(said().id)) column.readFromTop(element, said().id);
+                        if (arrivedLive.delete(answer().id))
+                          column.readFromTop(element, answer().id);
                       }}
                       onFold={column.keepStill}
                     />
@@ -1019,7 +1023,7 @@ function focusComposer(): void {
  * cap's Notice takes the composer's place and shows in Attention at once, and it alone says so:
  * the refusal's own words go in no problem line (section 8.5).
  */
-function refusedAtCap(error: ToolError): boolean {
+function readSpendAndNoticesIfRefusedAtCap(error: ToolError): boolean {
   if (!error.in_the_way?.some((thing) => thing.kind === "spend_cap")) return false;
   void readSpend();
   void readNotices();
@@ -1099,12 +1103,14 @@ function PersonMessageItem(props: {
                 onClick={async (event) => {
                   // Tried again, it takes its Notice away, and the focus it held goes to the
                   // composer (section 8.5).
-                  const button = event.currentTarget;
-                  const held = focusIn(button);
                   setRetrying(true);
                   try {
-                    const tried = await props.onRetry(props.message);
-                    if (tried && held && focusInOrLost(button)) focusComposer();
+                    await handFocus(
+                      event.currentTarget,
+                      () => props.onRetry(props.message),
+                      document.getElementById(CONVERSATION_COMPOSER),
+                      { preventScroll: true },
+                    );
                   } finally {
                     setRetrying(false);
                   }

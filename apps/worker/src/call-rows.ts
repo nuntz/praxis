@@ -86,6 +86,36 @@ export function endCall(
   return true;
 }
 
+/**
+ * Record a Call the object ended for want of a sign of life as the Device reports it ended, with no
+ * network then, at `at`, no later than the object's own end, and count it until then. False for
+ * any other Call, ended otherwise or going, and nothing changes.
+ */
+export function endCallUnheard(
+  sql: SqlStorage,
+  id: string,
+  end: { at: number; ended: CallEnd; heard: ProviderEnd },
+): boolean {
+  const call = callById(sql, id);
+  if (call?.ended !== "no_sign_of_life" || call.ended_at === null) return false;
+  const at = Math.min(end.at, call.ended_at);
+  sql.exec(
+    `UPDATE calls SET ended_at = ?, ended = ?, cost = ? WHERE id = ? AND ended = 'no_sign_of_life'`,
+    at,
+    end.ended,
+    callCost(callSeconds(call.at, at)),
+    id,
+  );
+  if (end.heard !== null) {
+    sql.exec(
+      `UPDATE calls SET provider_reason = ?, end_heard_by = 'device' WHERE id = ?`,
+      end.heard.reason,
+      id,
+    );
+  }
+  return true;
+}
+
 /** Keep what the object heard of the provider ending a Call's session on its side channel. */
 export function keepEndHeardByObject(sql: SqlStorage, id: string, heard: ProviderEnd): void {
   if (heard === null) return;

@@ -58,27 +58,58 @@ export function Peer(props: {
 /**
  * What a peer holds, scrolling under its header and whatever stands under it, such as the search's
  * chips. Scrolled away from its top, what it holds is cut at its top edge, which then has a hairline;
- * at the top it has none.
+ * at the top it has none. Given `reachedAs`, while it scrolls with nothing in it to focus, as an
+ * empty Conversation does on a phone held sideways, it takes the focus itself, by that name, so
+ * the keyboard scrolls it too.
  */
 export function PeerBody(props: {
   class?: string;
   ref?: (element: HTMLDivElement) => void;
+  reachedAs?: string;
   children?: JSX.Element;
 }) {
   const [scrolled, watch] = createScrolledAway();
+  const [unreached, setUnreached] = createSignal(false);
+  const reach = (element: HTMLElement, name: string | undefined) => {
+    if (name === undefined) return;
+    let frame = 0;
+    const check = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() =>
+        setUnreached(
+          element.scrollHeight > element.clientHeight && element.querySelector(FOCUSABLE) === null,
+        ),
+      );
+    };
+    const sized = new ResizeObserver(check);
+    sized.observe(element);
+    const changed = new MutationObserver(check);
+    changed.observe(element, { childList: true, subtree: true });
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      sized.disconnect();
+      changed.disconnect();
+    });
+  };
   return (
     <div
       class={props.class ? `peer-body ${props.class}` : "peer-body"}
       data-scrolled={scrolled() ? "" : undefined}
+      {...(unreached() ? { role: "group", "aria-label": props.reachedAs, tabIndex: 0 } : {})}
       ref={(element) => {
         props.ref?.(element);
         watch(element);
+        reach(element, props.reachedAs);
       }}
     >
       {props.children}
     </div>
   );
 }
+
+/** What the keyboard reaches by Tab in a peer's body. */
+const FOCUSABLE =
+  "a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select, summary, [tabindex]:not([tabindex='-1'])";
 
 /**
  * Whether what scrolls is away from its top, for the hairline at its top edge: a peer's body, and

@@ -322,6 +322,39 @@ describe("the screen's live channel", () => {
     live.close();
   });
 
+  test("an answer's piece that does not go on from the answer so far opens the channel afresh at once, and the whole answer it is given there is shown", async () => {
+    const channels = fakeChannels();
+    const log = fakeChangeLog({ c0: page("c0", []) });
+    const pauses = fakePauses();
+    const live = new Live({ open: channels.open, listChanges: log.listChanges, wait: pauses.wait });
+    const answers: string[] = [];
+    live.listen({ answer: (words) => void answers.push(words) });
+    const answer = (words: string, from: number) =>
+      JSON.stringify({ kind: "answer", words, from } satisfies LiveMessage);
+
+    channels.latest().message(message("c0"));
+    channels.latest().message(answer("Hello", 0));
+    // A piece placed past the five characters the screen has: what came between was missed.
+    channels.latest().message(answer(" again", 11));
+    channels.latest().message(answer(" and more", 17));
+    await settle();
+
+    expect(answers).toEqual(["Hello"]);
+    expect(channels.opened).toHaveLength(2);
+    expect(channels.opened[0]?.closedByScreen).toBe(true);
+    expect(pauses.pending).toHaveLength(0);
+    channels.latest().message(message("c0"));
+    channels.latest().message(answer("Hello world again and more", 0));
+    channels.latest().message(answer(", done", 26));
+    await settle();
+    expect(answers).toEqual([
+      "Hello",
+      "Hello world again and more",
+      "Hello world again and more, done",
+    ]);
+    live.close();
+  });
+
   test("closed, it opens no channel again", async () => {
     const channels = fakeChannels();
     const pauses = fakePauses();
