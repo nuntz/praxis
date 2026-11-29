@@ -145,8 +145,18 @@ export function Conversation(props: {
   let callButton: HTMLButtonElement | undefined;
   let callControls: HTMLElement | undefined;
   // The Messages open at their newest, beside the composer (section 8.1). With no network none
-  // is shown, and the column is back where it was once one is.
-  const column = followNewest({ items: () => messages, anchored: online });
+  // is shown, and the column is back where it was once one is. Jump to latest says how many
+  // arrived and hands the focus it held to the composer, as the Journal's does.
+  const column = followNewest({
+    items: () => messages,
+    anchored: online,
+    arrivalsSaid: (count) =>
+      count === 1 ? "1 new Message." : `${count.toLocaleString()} new Messages.`,
+    handOnTo: () => document.getElementById(CONVERSATION_COMPOSER),
+  });
+  // The ids of the Agent's Messages that arrived on the live channel, each read from its top once
+  // shown, unlike those read with a page, as the Conversation opens at its end (section 8.1).
+  const arrivedLive = new Set<string>();
   // Parted into days in the Context's zone, each caption inside the list so the column sees it
   // change size.
   const { DayStart } = partIntoDays(() => props.timeZone);
@@ -238,6 +248,7 @@ export function Conversation(props: {
     if (at !== -1) return setMessages(at, reconcile(message, { key: "id" }));
     // Read out once shown, unless a Brief or a Review, or in a Call, where the voice speaks it.
     if (message.from === "agent" && message.clock === null && !call()) setToAnnounce(message.id);
+    if (message.from === "agent") arrivedLive.add(message.id);
     const replacing = message.from === "agent" ? message.clock : null;
     const answered = message.from === "agent" ? message.answers : null;
     setMessages((shown) => {
@@ -703,12 +714,16 @@ export function Conversation(props: {
                       timeZone={props.timeZone}
                       onShowRecord={props.onShowRecord}
                       onShown={shown}
+                      onArrived={(element) => {
+                        if (arrivedLive.delete(said().id)) column.readFromTop(element, said().id);
+                      }}
+                      onFold={column.keepStill}
                     />
                   )}
                 </Show>
                 {/* Under the Message it answers, on its day, where it will stand once written. */}
                 <Show when={writingUnder() === message.id && writing()}>
-                  {(words) => <AnswerBeingWritten words={words()} />}
+                  {(words) => <AnswerBeingWritten words={words()} ref={column.readFromTop} />}
                 </Show>
                 {/* Sent, and nothing of its answer yet: where the answer will appear, the Agent is at work. */}
                 <Show when={workingUnder() === message.id}>
@@ -722,7 +737,7 @@ export function Conversation(props: {
             {(words) => (
               <>
                 <DayStart at={madeAt(messages.length)} before={madeAt(messages.length - 1)} />
-                <AnswerBeingWritten words={words()} />
+                <AnswerBeingWritten words={words()} ref={column.readFromTop} />
               </>
             )}
           </Show>
@@ -1021,10 +1036,13 @@ const FAILED: Record<RunFailure, string> = {
     "The model's provider refused Praxis's request, so the Agent did not answer. Your Message is kept.",
 };
 
-/** The Agent's answer as it is being written, all of it so far, an image not loaded. */
-function AnswerBeingWritten(props: { words: string }) {
+/**
+ * The Agent's answer as it is being written, all of it so far, an image not loaded: its item, as
+ * `ref`, is read from its top as it grows (section 8.1).
+ */
+function AnswerBeingWritten(props: { words: string; ref: (element: HTMLLIElement) => void }) {
   return (
-    <li class="message from-agent writing" aria-busy="true">
+    <li ref={props.ref} class="message from-agent writing" aria-busy="true">
       <span class="message-from">Agent</span>
       <WordsBeingWritten words={props.words} />
     </li>
@@ -1183,6 +1201,10 @@ function AgentMessageItem(props: {
   /** A new answer, to be read out once shown (section 8.11). */
   announce: boolean;
   onAnnounce: (words: string) => void;
+  /** Its item is shown, to be read from its top if it arrived on the live channel (section 8.1). */
+  onArrived: (item: HTMLLIElement) => void;
+  /** Its fold is about to open or close, which keeps the column where it is. */
+  onFold: () => void;
   /** Say words through the screen's one region, as its fold does of a record gone. */
   onSay: (words: string) => void;
 }) {
@@ -1197,6 +1219,7 @@ function AgentMessageItem(props: {
       .flatMap((effect) => heldChanges.find(effect.id) ?? []);
   let item!: HTMLLIElement;
   onMount(() => {
+    props.onArrived(item);
     // Read out as rendered, so a screen reader hears the words and not their Markdown.
     if (props.announce) {
       const shown = item.querySelector(":scope > .words");
@@ -1226,7 +1249,8 @@ function AgentMessageItem(props: {
       {/* Opened, it shows the Run's calls, and once it has ended, what it cost. */}
       <Show when={run().calls.length > 0 || run().cost !== null}>
         <details class="run-calls">
-          <summary>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is the fold's own button; its click, from a pointer, a tap, Return or Space, comes before the fold opens or closes. */}
+          <summary onClick={() => props.onFold()}>
             <ChevronRight size={14} aria-hidden="true" />
             {toolsUsed(run().calls)}
             <Show when={run().ended === null}> so far</Show>

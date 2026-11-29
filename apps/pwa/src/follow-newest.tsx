@@ -9,14 +9,28 @@ const NEAR_THE_END = 40;
 /** A count as the Device's locale writes it. */
 const countFormat = new Intl.NumberFormat();
 
+/** Where an element's top is in its scroller: the `scrollTop` that puts it at the column's top. */
+function topIn(scroller: HTMLElement, element: HTMLElement): number {
+  const padding = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+  const top =
+    element.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top -
+    scroller.clientTop +
+    scroller.scrollTop;
+  return Math.max(0, top - padding);
+}
+
 /**
  * One column behaviour for the Journal and the Conversation (section 8.1): each keeps time order,
  * oldest first, and opens at its newest, beside its composer. At its newest it stays there as more
  * arrives. Scrolled away, it keeps the person's place and counts what arrived below, for a pill
  * above the composer that takes them back. The person's own send always brings it into view, and
  * older items added above keep what is in view where it was. Items are told apart by their ids, so
- * one patched in place is not counted as arriving, and one that arrived and then went, as an Entry
- * deleted elsewhere does, is no longer counted.
+ * one patched in place is not counted as arriving, one placed among those already shown, as an
+ * answer under the Message it answers is, is counted as one placed after them is, and one that
+ * arrived and then went, as an Entry deleted elsewhere does, is no longer counted. What arrives
+ * taller than the column is followed only until its top is beside the column's top, so it is read
+ * from its start, and a fold the person opens or closes leaves the column where it was.
  */
 export function followNewest(options: {
   /** What the column shows, oldest first. */
@@ -40,6 +54,7 @@ export function followNewest(options: {
 }) {
   const anchored = options.anchored ?? (() => true);
   let scroller: HTMLElement | undefined;
+  let content: HTMLElement | undefined;
   const [atNewest, setAtNewest] = createSignal(true);
   // The ids of what arrived below while the column was scrolled away, and is still there.
   const [arrived, setArrived] = createSignal<ReadonlySet<string>>(new Set());
@@ -47,13 +62,38 @@ export function followNewest(options: {
   // as a phone's tab is, loses its place.
   let left = 0;
   let shownHeight = 0;
+  // What arrived at the newest to be read from its top, as an answer is, and its id once whole.
+  let reading: { element: HTMLElement; id: string | null } | null = null;
+  // A fold opened or closed by the person: until the frame after, the column stays where it is.
+  let holdStill = false;
 
+  /**
+   * At the newest the column follows its end, but not past the top of what arrived to be read from
+   * its top: one taller than the column stops there, beside the column's top, and the column is
+   * then left there as if the person had scrolled to it, so what arrives after it is counted.
+   */
   function toEnd() {
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    if (!scroller) return;
+    const end = scroller.scrollHeight - scroller.clientHeight;
+    const top = reading?.element.isConnected ? topIn(scroller, reading.element) : null;
+    if (top === null || top >= end) {
+      // Whole and in view to its end, it is read, and the column follows its end again.
+      if (reading?.id) reading = null;
+      scroller.scrollTop = scroller.scrollHeight;
+      return;
+    }
+    scroller.scrollTop = top;
+    left = scroller.scrollTop;
+    setAtNewest(false);
   }
 
-  /** The person's own send, or the pill: the newest comes into view. */
+  /**
+   * The person's own send, or the pill: the newest comes into view. An answer to what was sent may
+   * have come before the send was answered: while it is the last thing shown, it is still read
+   * from its top.
+   */
   function toNewest() {
+    if (content?.lastElementChild !== reading?.element) reading = null;
     setAtNewest(true);
     setArrived(new Set<string>());
     toEnd();
@@ -70,6 +110,9 @@ export function followNewest(options: {
     const up = scroller.scrollTop < left;
     left = scroller.scrollTop;
     const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= NEAR_THE_END;
+    // Left at an answer's top, the person scrolled on from it, up or to the end: what they read is
+    // theirs, and the column follows its end from there.
+    if ((near && !atNewest()) || up) reading = null;
     if (near) {
       setAtNewest(true);
       setArrived(new Set<string>());
@@ -82,26 +125,33 @@ export function followNewest(options: {
     const wasHidden = shownHeight === 0;
     shownHeight = scroller.clientHeight;
     if (shownHeight === 0 || !anchored()) return;
-    if (atNewest()) toEnd();
+    if (holdStill) {
+      // Nothing moves for a fold, and the column is at its newest only while its end is in view.
+      left = scroller.scrollTop;
+      setAtNewest(
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= NEAR_THE_END,
+      );
+    } else if (atNewest()) toEnd();
     else if (wasHidden) scroller.scrollTop = left;
   }
 
   const observer = new ResizeObserver(resized);
   onCleanup(() => observer.disconnect());
 
-  // What arrived after the newest seen counts for the pill while it is there; what was added
-  // above, as earlier pages are, does not. A column that held nothing opens at its newest.
+  // What arrived after the oldest seen counts for the pill while it is there, wherever it was
+  // placed; what was added above all of it, as earlier pages are, does not. A column that held
+  // nothing opens at its newest.
   let seen = new Set<string>();
   createEffect(
     on(
       () => options.items().map((item) => item.id),
       (ids) => {
         const opening = seen.size === 0;
-        let lastSeen = -1;
-        ids.forEach((id, at) => {
-          if (seen.has(id)) lastSeen = at;
-        });
-        const added = ids.slice(lastSeen + 1).filter((id) => !seen.has(id));
+        const oldestSeen = Math.max(
+          0,
+          ids.findIndex((id) => seen.has(id)),
+        );
+        const added = ids.slice(oldestSeen).filter((id) => !seen.has(id) && id !== reading?.id);
         seen = new Set(ids);
         const still = [...arrived()].filter((id) => seen.has(id));
         if (still.length < arrived().size) setArrived(new Set(still));
@@ -158,15 +208,46 @@ export function followNewest(options: {
     },
     /** What the column holds, as its `ref`, so a change in its size is seen. */
     content(element: HTMLElement) {
+      content = element;
       observer.observe(element);
     },
     toNewest,
+    /**
+     * What arrived to be read from its top, as an answer is as it is written, and once whole, with
+     * its id: at the newest the column follows it only until its top is beside the column's top.
+     * The whole answer taking the place of the one being written, where the column was left at its
+     * top, is in view, so it holds the column there and is not counted as arriving.
+     */
+    readFromTop(element: HTMLElement, id: string | null = null) {
+      if (atNewest()) {
+        reading = { element, id };
+        return toEnd();
+      }
+      // Whole, in the place of the one being written, which the column was left at the top of.
+      if (id === null || reading?.id !== null || reading.element.isConnected) return;
+      reading = { element, id };
+      if (arrived().has(id)) setArrived(new Set([...arrived()].filter((each) => each !== id)));
+    },
+    /**
+     * The person opens or closes a fold in the column: what is in view stays where it is as the
+     * column changes size for it, rather than following its end.
+     */
+    keepStill() {
+      holdStill = true;
+      // The size it takes is seen in the next frame, after that frame's animation callbacks.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          holdStill = false;
+        }),
+      );
+    },
     /**
      * Something older is brought into view, as a hit opened from search is: the column lets go of
      * its newest, which would scroll it back as the column changes size, and takes hold again only
      * as it does when the person scrolls there.
      */
     letGo() {
+      reading = null;
       setAtNewest(false);
       if (scroller) left = scroller.scrollTop;
     },

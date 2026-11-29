@@ -1,8 +1,10 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { MessagesPage, RunCall } from "@praxis/domain";
 import {
   callContextTool,
   entryAction,
   expect,
+  holdAgentMessages,
   lastShown,
   makeContext,
   onPhone,
@@ -383,8 +385,9 @@ test("the Conversation opens at its newest Message, keeps its place scrolled up,
   await expect(messages.filter({ hasText: mine })).toBeInViewport();
   await expect(pill).toHaveCount(0);
 
-  // As its words grow, the newest Message stays just above the composer, which folds back to its
-  // one line once they are sent by its button.
+  // As its words grow, the newest Message stays just above the composer. Sent by its button, the
+  // composer keeps the focus where the pointer hovers, at its two lines, and folds back to its one
+  // line once the focus goes; on a touch screen it folds back at once (section 8.2).
   const frame = field.locator("xpath=ancestor::form");
   await field.click();
   const opened = await topOf(frame);
@@ -395,6 +398,11 @@ test("the Conversation opens at its newest Message, keeps its place scrolled up,
   expect(await bottomOf(messages.last())).toBeLessThanOrEqual(await topOf(frame));
   await send.click();
   await expect(field).toHaveValue("");
+  if (!onPhone(testInfo)) {
+    await expect(field).toBeFocused();
+    await expect(frame).not.toHaveAttribute("data-folded");
+    await field.blur();
+  }
   await expect(frame).toHaveAttribute("data-folded");
   await expect(messages.filter({ hasText: "Growing line 1" })).toBeInViewport();
 });
@@ -438,4 +446,214 @@ test("words that grow the composer in the frame after it opens leave the Convers
     .poll(() => body.evaluate((it) => it.scrollHeight - it.scrollTop - it.clientHeight))
     .toBeLessThanOrEqual(1);
   await expect(messages.last()).toBeInViewport();
+});
+
+/** The Conversation of a Context of its own, opened at its newest with this many answered Messages. */
+async function talkedIn(page: Page, name: string, tag: string, answered: number) {
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "plum" });
+  for (let at = 1; at <= answered; at++) {
+    await callContextTool(page, context.id, "send_message", {
+      words: `Say: ${tall(`Answer ${at} ${tag}`, 6)}`,
+    });
+  }
+  await lastShown(page, context.id);
+  return context;
+}
+
+/** The Conversation shown, its Messages, its column, its composer and its Send. */
+async function openConversation(page: Page, testInfo: TestInfo, name: string) {
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  const list = conversation.getByRole("list", { name: "Messages" });
+  return {
+    conversation,
+    list,
+    messages: list.getByTestId("message"),
+    body: conversation.locator(".peer-body"),
+    field: conversation.getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true }),
+    send: conversation.getByRole("button", { name: "Send", exact: true }),
+  };
+}
+
+test("opening and closing a Run's fold keeps the Conversation where it is", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Folded ${tag}`;
+  await talkedIn(page, name, tag, 3);
+  // The newest answer's Run made 40 calls, given through the server's answer: a fold far taller
+  // than the column once open.
+  const calls: RunCall[] = Array.from({ length: 40 }, (_, at) => ({
+    tool: at % 2 === 0 ? "search" : "list_tasks",
+    result: "ok",
+    effects: [],
+  }));
+  await page.route(/\/tools\/list_messages$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    const items = value.items.map((message, at) =>
+      at === 0 && message.from === "agent"
+        ? { ...message, run: { ...message.run, calls } }
+        : message,
+    );
+    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
+  });
+  await page.goto("/");
+  const { messages } = await openConversation(page, testInfo, name);
+  await expect(messages).toHaveCount(6);
+  const fold = messages.last().getByRole("group");
+  const summary = fold.getByText("2 tools used", { exact: true });
+  await expect(summary).toBeInViewport();
+
+  // Opened at the newest, the fold grows below its summary, which stays where it was, and its
+  // tools are read from their top.
+  const before = await topOf(summary);
+  await summary.click();
+  const tools = fold.getByRole("list", { name: "Tools used", exact: true });
+  await expect(tools).toBeVisible();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await topOf(summary)).toBe(before);
+  await expect(tools.getByRole("listitem").first()).toBeInViewport();
+
+  // Closed again from the keyboard, it stays where it was too.
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(tools).toBeHidden();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await topOf(summary)).toBe(before);
+});
+
+test("an answer taller than the column arrives with its top in view, and the Conversation still opens at its end", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Long ${tag}`;
+  await talkedIn(page, name, tag, 2);
+  await page.goto("/");
+  const { list, messages, body, field, send } = await openConversation(page, testInfo, name);
+  await expect(messages).toHaveCount(4);
+
+  // Sent at the newest, its answer is far taller than the column: it shows from its first line.
+  await field.fill(`Say: ${tall(`Long answer ${tag}`, 120)}`);
+  await send.click();
+  const answer = list.locator(".from-agent").filter({ hasText: `Line 120 of Long answer ${tag}` });
+  await expect(answer.getByTestId("words")).toHaveCount(1);
+  const first = answer.getByText(`Long answer ${tag}`, { exact: true });
+  const last = answer.getByText(`Line 120 of Long answer ${tag}`, { exact: true });
+  await expect(first).toBeInViewport();
+  await expect(last).not.toBeInViewport();
+  const columnTop = await topOf(body);
+  await expect.poll(() => topOf(answer)).toBeGreaterThanOrEqual(columnTop);
+  expect(await topOf(answer)).toBeLessThan(columnTop + 40);
+
+  // Opened again, the Conversation is at its end, the answer's last line beside the composer.
+  await page.reload();
+  const shown = await openConversation(page, testInfo, name);
+  await expect(shown.messages).toHaveCount(6);
+  await expect(
+    shown.list.getByText(`Line 120 of Long answer ${tag}`, { exact: true }),
+  ).toBeInViewport();
+});
+
+test("a long answer being written stays at its top as it grows, and once whole is not counted as new", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Written ${tag}`;
+  await talkedIn(page, name, tag, 2);
+  // The live channel as it goes: the journey writes the answer itself, a piece at a time, and the
+  // Agent's whole Message is held until it lets it through.
+  let toScreen: ((message: string) => void) | undefined;
+  const held: string[] = [];
+  await page.routeWebSocket(/\/live$/, (socket) => {
+    const server = socket.connectToServer();
+    toScreen = (message) => socket.send(message);
+    server.onMessage((message) => {
+      const heard = JSON.parse(String(message));
+      if (heard.kind === "answer") return;
+      if (heard.kind === "message" && heard.message.from === "agent") held.push(String(message));
+      else socket.send(message);
+    });
+  });
+  await page.goto("/");
+  const { conversation, list, messages, body, field, send } = await openConversation(
+    page,
+    testInfo,
+    name,
+  );
+  await expect(messages).toHaveCount(4);
+  const words = `Long answer ${tag}`;
+  await field.fill(`Say: ${tall(words, 120)}`);
+  await send.click();
+  await expect.poll(() => held.length).toBe(1);
+
+  // Written a piece at a time, it is followed in until its top is beside the column's top, and
+  // stays there as it grows.
+  const writing = list.locator(".writing");
+  const first = list.getByText(words, { exact: true }).last();
+  for (const lines of [4, 30, 60, 90, 120]) {
+    toScreen?.(JSON.stringify({ kind: "answer", words: tall(words, lines), from: 0 }));
+    await expect(writing.getByText(`Line ${lines} of ${words}`, { exact: true })).toHaveCount(1);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await expect(first).toBeInViewport();
+  }
+  const columnTop = await topOf(body);
+  expect(await topOf(writing)).toBeLessThan(columnTop + 40);
+
+  // Whole, it takes the place of what was written, where it was, and is not counted as new.
+  for (const message of held.splice(0)) toScreen?.(message);
+  await expect(writing).toHaveCount(0);
+  const answer = list.locator(".from-agent").filter({ hasText: `Line 120 of ${words}` });
+  await expect(answer.getByTestId("words")).toHaveCount(1);
+  await expect(answer.getByText(words, { exact: true })).toBeInViewport();
+  await expect(answer.getByText(`Line 120 of ${words}`, { exact: true })).not.toBeInViewport();
+  await expect(conversation.getByRole("button", { name: /Jump to latest$/ })).toHaveCount(0);
+});
+
+test("Jump to latest counts an answer placed above the newest Message, says so, and puts the focus in the composer", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Counted ${tag}`;
+  await talkedIn(page, name, tag, 4);
+  const agent = await holdAgentMessages(page);
+  await page.goto("/");
+  const { conversation, list, messages, field, send } = await openConversation(
+    page,
+    testInfo,
+    name,
+  );
+  await expect(messages).toHaveCount(8);
+
+  // Two Messages sent, both waiting for their answers.
+  for (const [at, words] of [`First ${tag}`, `Second ${tag}`].entries()) {
+    await field.fill(`Say: ${words}`);
+    await send.click();
+    await expect(messages).toHaveCount(9 + at);
+    await expect(field).toHaveValue("");
+  }
+  await expect.poll(agent.held).toBe(2);
+
+  // Scrolled away, the first's answer arrives, under the Message it answers and above the newest:
+  // it is counted, and said, all the same.
+  await scrollTo(page, messages.first());
+  agent.release(1);
+  const answer = list.getByTestId("words").filter({ hasText: `First ${tag}` });
+  await expect(answer).toHaveCount(1);
+  await expect(answer).not.toBeInViewport();
+  const pill = conversation.getByRole("button", { name: "1 new · Jump to latest", exact: true });
+  await expect(pill).toBeVisible();
+  const arrivals = conversation.getByText(/^\d+ new Messages?\.$/);
+  await expect(arrivals).toHaveText("1 new Message.");
+
+  // Pressed from the keyboard, it brings the newest into view and puts the focus in the composer.
+  await pill.focus();
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(messages.filter({ hasText: `Say: Second ${tag}` })).toBeInViewport();
+  await expect(pill).toHaveCount(0);
+  await expect(arrivals).toHaveCount(0);
 });
