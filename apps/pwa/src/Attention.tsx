@@ -13,9 +13,18 @@ import Hand from "lucide-solid/icons/hand";
 import List from "lucide-solid/icons/list";
 import Sparkles from "lucide-solid/icons/sparkles";
 import UserRound from "lucide-solid/icons/user-round";
-import { createEffect, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import {
+  createComputed,
+  createEffect,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
-import { ProjectRow, TaskRow } from "./AttentionRows.tsx";
+import { type CameUpSaid, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
@@ -25,6 +34,7 @@ import { Inspector, type Page, refusal, type Said } from "./Inspector.tsx";
 import { StandingNotices } from "./Notices.tsx";
 import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
+import { type Opened, openKey, rowOf } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
 import type { Finish } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -84,15 +94,98 @@ export function Attention(props: {
   const [said, setSaid] = createSignal<Said | null>(null);
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
-  // The row the panel was opened from, which the focus goes back to.
-  let openedFrom: string | null = null;
+  // The row the panel was opened from, and its record, which the focus goes back to.
+  let openedFrom: { key: string; record: Opened } | null = null;
   let list: HTMLDivElement | undefined;
+  // The line that says what a change did, over the list.
+  let line: HTMLParagraphElement | undefined;
   createEffect(() => {
-    if (list) list.inert = pages().length > 0;
+    const covered = pages().length > 0;
+    if (list) list.inert = covered;
+    if (line) line.inert = covered;
   });
 
-  /** Why and when a Task came up, said first on its row. */
-  function cameUpSaid(came: CameUp): string {
+  // Where a read put the focus once it took away the row the focus was on: the person did not put
+  // it there, so a change they make meanwhile takes it from there as from a focus lost.
+  let refocused: Element | null = null;
+  /** The focus is not where the person put it: lost with what it was on, or put by a read. */
+  function focusLost() {
+    const at = document.activeElement;
+    return at === document.body || at === list || (at !== null && at === refocused);
+  }
+
+  // The row an undo brought back and its own read did not draw, as when a later read, the live
+  // channel's, overtook it: the next read gives it the focus if it draws it, unless the person has
+  // put the focus somewhere since. A row that read does not draw either, as a Task in a Project or
+  // Deferred is not listed, is not waited for any longer.
+  let comingBack: string | null = null;
+
+  /**
+   * A read that takes away the row the focus is on, as a change made elsewhere does, gives the
+   * focus to that row drawn afresh, or to its record's row in another section, else to the row now
+   * in its place, else to the one before it, else to Attention's heading (WCAG 2.4.3). Nothing is
+   * said, since the change was not the person's. The rows are taken as they stood before the read
+   * is drawn, run ahead of the screen's own effects, and the focus moved once it is drawn.
+   */
+  createComputed(
+    on(
+      answered,
+      () => {
+        const back = comingBack;
+        if (back !== null) {
+          queueMicrotask(() => {
+            if (comingBack !== back) return;
+            comingBack = null;
+            const row = list && rowOf(list, back);
+            if (row && focusLost()) row.focus();
+          });
+        }
+        const at = document.activeElement;
+        const row = at && list?.contains(at) ? at.closest(".attention-row") : null;
+        const opens = row?.querySelector<HTMLElement>("[data-open-key]");
+        const from = opens?.dataset.openKey;
+        if (!list || !row || from === undefined) return;
+        const record = opens?.dataset.record;
+        const keys = [...list.querySelectorAll<HTMLElement>(".attention-row [data-open-key]")].map(
+          (open) => open.dataset.openKey,
+        );
+        const index = keys.indexOf(from);
+        queueMicrotask(() => {
+          if (row.isConnected || !focusLost()) return;
+          const shown = (key: string | undefined) =>
+            list?.querySelector<HTMLElement>(`[data-open-key="${key}"]`) ?? undefined;
+          const to =
+            (list && rowOf(list, from, record)) ??
+            keys
+              .slice(index + 1)
+              .map(shown)
+              .find(Boolean) ??
+            keys.slice(0, index).reverse().map(shown).find(Boolean) ??
+            columnHeading();
+          to?.focus();
+          refocused = to ?? null;
+          // Once the focus leaves it, the focus put back there is the person's own.
+          to?.addEventListener(
+            "focusout",
+            () => {
+              if (refocused === to) refocused = null;
+            },
+            { once: true },
+          );
+        });
+      },
+      { defer: true },
+    ),
+  );
+
+  /** The heading of the column Attention is shown in. */
+  function columnHeading() {
+    const heading = list?.closest("[aria-labelledby]")?.getAttribute("aria-labelledby");
+    return heading ? (document.getElementById(heading) ?? undefined) : undefined;
+  }
+
+  /** Why and when a Task came up, said first on its row: "today" on the day itself. */
+  function cameUpSaid(came: CameUp): CameUpSaid {
     const today = todayIn(props.timeZone);
     const on =
       came.because === "defer_date_came" ? came.on : dayIn(Date.parse(came.at), props.timeZone);
@@ -102,13 +195,13 @@ export function Attention(props: {
         : came.because === "taken_back"
           ? "Taken back"
           : "Wait ended";
-    return `${why} ${shortDay(on, today)}`;
+    return [why, on === today ? "today" : shortDay(on, today)];
   }
 
   // What the status line says stays until another change replaces it, so its Reopen or Restore
   // can still be reached after a row is opened.
-  function open(page: Page, key: string) {
-    if (pages().length === 0) openedFrom = key;
+  function open(page: Page & Opened, key: string) {
+    if (pages().length === 0) openedFrom = { key, record: page };
     setPages([page]);
   }
 
@@ -118,17 +211,16 @@ export function Attention(props: {
    * since the read can move the row, or take it away, with the focus on it.
    */
   function closed() {
-    const key = openedFrom;
+    const from = openedFrom;
     openedFrom = null;
     const focusRow = () => {
-      const row = key && list?.querySelector<HTMLElement>(`[data-open-key="${key}"]`);
-      (row || list?.querySelector<HTMLElement>(".moved button") || list)?.focus();
+      const row = from && list && rowOf(list, from.key, openKey(from.record));
+      (row || line?.querySelector<HTMLElement>("button") || list)?.focus();
     };
     queueMicrotask(focusRow);
     void read().then(() => {
       // Only where the focus was lost with the row drawn afresh: the person may have moved on.
-      const at = document.activeElement;
-      if (at === document.body || at === list) focusRow();
+      if (focusLost()) focusRow();
     });
   }
 
@@ -149,7 +241,8 @@ export function Attention(props: {
     }
     return {
       text,
-      returnsTo: `task-${task.id}`,
+      returnsTo: openKey({ kind: "task", id: task.id }),
+      undone: `Reopened “${task.title}”.`,
       undo: {
         label: "Reopen",
         run: async (call) => {
@@ -174,8 +267,7 @@ export function Attention(props: {
     sayFinish(finish);
     // A control that left with the focus on it leaves the focus on the page: a control gone while
     // the focus is elsewhere says nothing of whether the person moved on.
-    const at = document.activeElement;
-    if (at === control || at === document.body || at === list) queueMicrotask(focusSaid);
+    if (document.activeElement === control || focusLost()) queueMicrotask(focusSaid);
   }
 
   // The finish the status line says, so that one sent later can say what it became.
@@ -194,7 +286,7 @@ export function Attention(props: {
       if (sent.kind !== "finish" || sent.context !== contextId || shown === null) return;
       if (said() !== shown.said || shown.finish.task.id !== sent.task.id) return;
       if (shown.finish.task.recurrence === null) return;
-      const focused = list?.querySelector(".moved")?.contains(document.activeElement) ?? false;
+      const focused = line?.contains(document.activeElement) ?? false;
       sayFinish({ ...shown.finish, finished: sent.task });
       if (focused) queueMicrotask(focusSaid);
     }),
@@ -235,9 +327,9 @@ export function Attention(props: {
     return shown;
   }
 
+  /** The line's way back has the focus, or the line where it has none, and the list stays put. */
   function focusSaid() {
-    const line = list?.querySelector<HTMLElement>(".moved");
-    (line?.querySelector<HTMLElement>("button") ?? line)?.focus();
+    (line?.querySelector<HTMLElement>("button") ?? line)?.focus({ preventScroll: true });
   }
 
   async function undo(shown: Said) {
@@ -251,27 +343,33 @@ export function Attention(props: {
         if (document.activeElement === document.body) queueMicrotask(focusSaid);
         return;
       }
-      // Only what it undid goes from the status line: a change said meanwhile stays said.
-      if (said() === shown) setSaid(null);
+      // Only what it undid goes from the status line, said undone where it is a Reopen: a change
+      // said meanwhile stays said.
+      if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
       await read();
       // The line had the focus, and it is gone: the row it brought back has it, or the column.
-      const at = document.activeElement;
-      if (at !== document.body && at !== list) return;
-      const row =
-        shown.returnsTo && list?.querySelector<HTMLElement>(`[data-open-key="${shown.returnsTo}"]`);
+      if (!focusLost()) return;
+      const row = shown.returnsTo && list && rowOf(list, shown.returnsTo);
       (row || list)?.focus();
+      comingBack = row ? null : (shown.returnsTo ?? null);
     } catch (error) {
       setProblem(unreachableMessage(error));
     }
   }
 
-  const taskRow = (task: Task, place?: string) => (
+  const taskRow = (task: Task, place?: CameUpSaid) => (
     <TaskRow
       task={task}
       timeZone={props.timeZone}
       place={place}
-      openKey={`task-${task.id}`}
-      onOpen={() => open({ kind: "task", id: task.id, held: task }, `task-${task.id}`)}
+      openKey={openKey({ kind: "task", id: task.id })}
+      // Why it came up goes with it to its page, which says it among its marks (section 8.3).
+      onOpen={() =>
+        open(
+          { kind: "task", id: task.id, held: task, cameUp: place },
+          openKey({ kind: "task", id: task.id }),
+        )
+      }
       onTask={() => void read()}
       onFinished={finishedFromRow}
       onProblem={setProblem}
@@ -279,170 +377,184 @@ export function Attention(props: {
   );
 
   return (
-    <PeerBody class="attention-body">
-      <div ref={list} class="attention-list" tabIndex={-1}>
-        {/* What this Device sent and the server did not accept comes first (section 8.3). */}
-        <RefusedWrites context={contextId} />
-        {/* Standing Notices sit above the sections of the view, and are not counted (section 8.3). */}
-        <StandingNotices />
-        <Show when={problem()}>
-          {(message) => (
-            <p class="problem" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
-        <Show when={said()}>
+    <>
+      {/*
+       * What a change said, at the column's top over its list, so in view wherever the list is
+       * scrolled. The line is always there, empty at rest and keeping its room, so that its words
+       * are announced as they change and what it says never moves the rows (section 8.3). It is
+       * drawn afresh for each change, so the same words said again are announced again.
+       */}
+      <p ref={line} class="attention-said" role="status" tabIndex={-1}>
+        <Show when={said()} keyed>
           {(shown) => (
-            <p class="moved" role="status" tabIndex={-1}>
-              {shown().text}
-              <Show when={shown().undo}>
+            <>
+              {shown.text}
+              <Show when={shown.undo}>
                 {(how) => (
                   <>
                     {" "}
-                    <button type="button" class="quiet" onClick={() => void undo(shown())}>
+                    <button type="button" class="quiet" onClick={() => void undo(shown)}>
                       {how().label}
                     </button>
                   </>
                 )}
               </Show>
-            </p>
+            </>
           )}
         </Show>
-        <Section id="held-changes" title="Held Changes" icon={Hand} items={heldChanges.shown()}>
-          {(held) => (
-            <li>
-              <HeldChangeItem held={held} timeZone={props.timeZone} anchor={heldAnchor(held.id)} />
-            </li>
-          )}
-        </Section>
-        <Show when={view()}>
-          {(shown) => {
-            // Nothing at all to act on is said once, for the whole column, and Due says nothing.
-            const nothingOpen = () =>
-              heldChanges.all().length === 0 &&
-              refusedIn(contextId).length === 0 &&
-              Object.values(shown()).every((items) => items.length === 0);
-            return (
-              <>
-                <Section
-                  id="due"
-                  title="Due"
-                  icon={Clock}
-                  items={shown().due}
-                  count={shown().due.length > 0 ? shown().due.length : undefined}
-                  shownEmpty
-                  empty={
-                    <Show when={!nothingOpen()}>
-                      <p class="peer-note">Nothing due today.</p>
-                    </Show>
-                  }
-                  aside={
-                    <button
-                      type="button"
-                      class="quiet"
-                      aria-expanded={aheadOpen()}
-                      aria-controls="weeks-ahead"
-                      onClick={() => setAheadOpen((open) => !open)}
-                    >
-                      <Calendar size={16} aria-hidden="true" />
-                      The weeks ahead
-                    </button>
-                  }
-                  after={
-                    <Show when={aheadOpen()}>
-                      <WeeksAhead
-                        id="weeks-ahead"
-                        timeZone={props.timeZone}
-                        onFinished={finishedFromRow}
-                        onOpenProject={(project, key) =>
-                          open({ kind: "project", id: project.id, held: project }, key)
-                        }
-                      />
-                    </Show>
-                  }
-                >
-                  {(item) =>
-                    item.kind === "task" ? (
-                      taskRow(item.task)
-                    ) : (
+      </p>
+      <PeerBody class="attention-body">
+        <div ref={list} class="attention-list" tabIndex={-1}>
+          {/* What this Device sent and the server did not accept comes first (section 8.3). */}
+          <RefusedWrites context={contextId} />
+          {/* Standing Notices sit above the sections of the view, and are not counted (section 8.3). */}
+          <StandingNotices />
+          <Show when={problem()}>
+            {(message) => (
+              <p class="problem" role="alert">
+                {message()}
+              </p>
+            )}
+          </Show>
+          <Section id="held-changes" title="Held Changes" icon={Hand} items={heldChanges.shown()}>
+            {(held) => (
+              <li>
+                <HeldChangeItem
+                  held={held}
+                  timeZone={props.timeZone}
+                  anchor={heldAnchor(held.id)}
+                />
+              </li>
+            )}
+          </Section>
+          <Show when={view()}>
+            {(shown) => {
+              // Nothing at all to act on is said once, for the whole column, and Due says nothing.
+              const nothingOpen = () =>
+                heldChanges.all().length === 0 &&
+                refusedIn(contextId).length === 0 &&
+                Object.values(shown()).every((items) => items.length === 0);
+              return (
+                <>
+                  <Section
+                    id="due"
+                    title="Due"
+                    icon={Clock}
+                    items={shown().due}
+                    count={shown().due.length > 0 ? shown().due.length : undefined}
+                    shownEmpty
+                    empty={
+                      <Show when={!nothingOpen()}>
+                        <p class="peer-note">Nothing due today.</p>
+                      </Show>
+                    }
+                    aside={
+                      <button
+                        type="button"
+                        class="quiet"
+                        aria-expanded={aheadOpen()}
+                        aria-controls="weeks-ahead"
+                        onClick={() => setAheadOpen((open) => !open)}
+                      >
+                        <Calendar size={16} aria-hidden="true" />
+                        The weeks ahead
+                      </button>
+                    }
+                    after={
+                      <Show when={aheadOpen()}>
+                        <WeeksAhead
+                          id="weeks-ahead"
+                          timeZone={props.timeZone}
+                          onFinished={finishedFromRow}
+                          onOpenProject={(project, key) =>
+                            open({ kind: "project", id: project.id, held: project }, key)
+                          }
+                        />
+                      </Show>
+                    }
+                  >
+                    {(item) =>
+                      item.kind === "task" ? (
+                        taskRow(item.task)
+                      ) : (
+                        <ProjectRow
+                          project={item.project}
+                          timeZone={props.timeZone}
+                          dueListed
+                          openKey={openKey({ kind: "project", id: item.project.id }, "due")}
+                          onOpen={() =>
+                            open(
+                              { kind: "project", id: item.project.id, held: item.project },
+                              openKey({ kind: "project", id: item.project.id }, "due"),
+                            )
+                          }
+                        />
+                      )
+                    }
+                  </Section>
+                  <Section
+                    id="newly-actionable"
+                    title="Newly actionable"
+                    icon={Sparkles}
+                    items={shown().newly_actionable}
+                  >
+                    {(item) => taskRow(item.task, cameUpSaid(item.came_up))}
+                  </Section>
+                  <Section
+                    id="delegated"
+                    title="Delegated"
+                    icon={UserRound}
+                    items={shown().delegated}
+                  >
+                    {(task) => taskRow(task)}
+                  </Section>
+                  <Section id="projects" title="Projects" icon={Folder} items={shown().projects}>
+                    {(item) => (
                       <ProjectRow
                         project={item.project}
                         timeZone={props.timeZone}
-                        dueListed
-                        openKey={`due-project-${item.project.id}`}
+                        actionable={item.actionable_tasks}
+                        noOpenTask={item.no_open_task}
+                        openKey={openKey({ kind: "project", id: item.project.id })}
                         onOpen={() =>
                           open(
                             { kind: "project", id: item.project.id, held: item.project },
-                            `due-project-${item.project.id}`,
+                            openKey({ kind: "project", id: item.project.id }),
                           )
                         }
                       />
-                    )
-                  }
-                </Section>
-                <Section
-                  id="newly-actionable"
-                  title="Newly actionable"
-                  icon={Sparkles}
-                  items={shown().newly_actionable}
-                >
-                  {(item) => taskRow(item.task, cameUpSaid(item.came_up))}
-                </Section>
-                <Section
-                  id="delegated"
-                  title="Delegated"
-                  icon={UserRound}
-                  items={shown().delegated}
-                >
-                  {(task) => taskRow(task)}
-                </Section>
-                <Section id="projects" title="Projects" icon={Folder} items={shown().projects}>
-                  {(item) => (
-                    <ProjectRow
-                      project={item.project}
-                      timeZone={props.timeZone}
-                      actionable={item.actionable_tasks}
-                      noOpenTask={item.no_open_task}
-                      openKey={`project-${item.project.id}`}
-                      onOpen={() =>
-                        open(
-                          { kind: "project", id: item.project.id, held: item.project },
-                          `project-${item.project.id}`,
-                        )
-                      }
-                    />
-                  )}
-                </Section>
-                <Section id="loose" title="Loose" icon={List} items={shown().loose}>
-                  {(task) => taskRow(task)}
-                </Section>
-                <Show when={nothingOpen()}>
-                  <p class="peer-note">Nothing is open to act on.</p>
-                </Show>
-              </>
-            );
-          }}
+                    )}
+                  </Section>
+                  <Section id="loose" title="Loose" icon={List} items={shown().loose}>
+                    {(task) => taskRow(task)}
+                  </Section>
+                  <Show when={nothingOpen()}>
+                    <p class="peer-note">Nothing is open to act on.</p>
+                  </Show>
+                </>
+              );
+            }}
+          </Show>
+        </div>
+        <Show when={pages().length > 0}>
+          <Inspector
+            pages={pages()}
+            setPages={setPages}
+            timeZone={props.timeZone}
+            projectName={(id) =>
+              view()?.projects.find((item) => item.project.id === id)?.project.name
+            }
+            viewRead={answered}
+            onChanged={() => void read()}
+            onSaid={setSaid}
+            onClosed={closed}
+            toJournalComposer={props.toJournalComposer}
+            giveToList={props.giveToList}
+            toJournalEntry={props.toJournalEntry}
+          />
         </Show>
-      </div>
-      <Show when={pages().length > 0}>
-        <Inspector
-          pages={pages()}
-          setPages={setPages}
-          timeZone={props.timeZone}
-          projectName={(id) =>
-            view()?.projects.find((item) => item.project.id === id)?.project.name
-          }
-          viewRead={answered}
-          onChanged={() => void read()}
-          onSaid={setSaid}
-          onClosed={closed}
-          toJournalComposer={props.toJournalComposer}
-          giveToList={props.giveToList}
-          toJournalEntry={props.toJournalEntry}
-        />
-      </Show>
-    </PeerBody>
+      </PeerBody>
+    </>
   );
 }
 

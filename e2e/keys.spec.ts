@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { callContextTool, contextOfOwn, expect, onPhone, test } from "./fixtures.ts";
+import { callContextTool, contextOfOwn, expect, onPhone, opensPage, test } from "./fixtures.ts";
 
 // The main screen's ways past what stands before the composers: skip links as its first Tab stops,
 // and outside a field, `r`, `m` and `a` (section 8.11).
@@ -222,7 +222,7 @@ test("on a desktop a works over a Task's page, r works from a Task's round contr
 
   // With a Task's page open over Attention, `a` gives the focus to the page, not to the heading
   // it covers.
-  await attention.getByRole("button", { name: title, exact: true }).click();
+  await attention.getByRole("button", { name: opensPage(title) }).click();
   const back = attention
     .getByRole("dialog", { name: title })
     .getByRole("button", { name: "Back to Attention" });

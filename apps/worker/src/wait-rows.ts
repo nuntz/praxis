@@ -1,4 +1,12 @@
-import { type Day, type Task, type WaitTarget, waitKey } from "@praxis/domain";
+import {
+  type Day,
+  refusal,
+  summarizeWords,
+  type Task,
+  type ToolResult,
+  type WaitTarget,
+  waitKey,
+} from "@praxis/domain";
 import { insertTaskEvent, readTask, type TaskRow, tasksFrom } from "./task-rows.ts";
 
 /**
@@ -64,4 +72,23 @@ export function waitPath(sql: SqlStorage, from: string, to: string, today: Day):
     path.unshift(tasks.get(at) as Task);
   }
   return path;
+}
+
+/** Whether a Task waits on this Task or Project now. Only an open Task waits. */
+export function waitsOn(task: Task, on: WaitTarget): boolean {
+  const key = waitKey(on);
+  return (
+    task.state.is === "open" && (task.state.waiting ?? []).some((wait) => waitKey(wait.on) === key)
+  );
+}
+
+/**
+ * The refusal of a Task waiting on the Project it is in, made from either side. Closing a
+ * Project drops its open Tasks, so the wait would end with the Task dropped, never released.
+ */
+export function ownProjectRefusal(project: { id: string; name: string }): ToolResult<never> {
+  return refusal(
+    "A Task cannot wait on the Project it is in: finishing or dropping the Project drops its open Tasks, so the wait could never end by making the Task actionable.",
+    [{ kind: "project", id: project.id, summary: summarizeWords(project.name) }],
+  );
 }

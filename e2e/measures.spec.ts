@@ -10,6 +10,7 @@ import {
   makeContext,
   onPhone,
   openJournal,
+  opensPage,
   test,
 } from "./fixtures.ts";
 
@@ -101,7 +102,7 @@ test("on a phone, a Task's control in Attention is a 44px target with its 20px c
     .getByRole("listitem")
     .filter({ hasText: title });
   const control = row.getByRole("checkbox", { name: title, exact: true });
-  const open = row.getByRole("button", { name: title, exact: true });
+  const open = row.getByRole("button", { name: opensPage(title) });
   await expect(open).toBeVisible();
 
   const target = await boxOf(control);
@@ -224,7 +225,7 @@ test("on a phone, the search's Project picker and the Move to choice are 16px, s
   expect(await fontSize(finder)).toBe("16px");
 });
 
-test("a row's mark in Attention takes at most 40% of the row, a Person's name is cut before the title is, and Overdue is never cut", async ({
+test("a Person's name in a row's mark in Attention takes at most 40% of the part of the row that opens it, cut after a whole word before the title is, and Overdue is never cut", async ({
   page,
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Marks");
@@ -250,38 +251,48 @@ test("a row's mark in Attention takes at most 40% of the row, a Person's name is
   await page.goto("/");
 
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  /** A row's width, its title's and its mark's, and whether each shows all it holds. */
+  /**
+   * The width of the part of a row that opens it, less its padding, its Person's name's (null where
+   * it shows none, which fails the journey where it is asked for), its mark's words, and whether
+   * each shows all it holds.
+   */
   const measured = async (title: string) => {
-    const open = attention.getByRole("button", { name: title, exact: true });
+    const open = attention.getByRole("button", { name: opensPage(title) });
     await expect(open).toBeVisible();
     return open.evaluate((button) => {
-      const row = button.closest("li");
       const shown = button.querySelector<HTMLElement>(".task-title");
       const lead = button.querySelector<HTMLElement>(".attention-row-lead");
-      if (!row || !shown || !lead) throw new Error("The row has its title and its mark");
+      if (!shown || !lead) throw new Error("The row has its title and its mark");
+      const style = getComputedStyle(button);
+      const name = lead.querySelector(".attention-row-name");
       return {
-        row: row.getBoundingClientRect().width,
-        lead: lead.getBoundingClientRect().width,
+        opens:
+          button.getBoundingClientRect().width -
+          Number.parseFloat(style.paddingLeft) -
+          Number.parseFloat(style.paddingRight),
+        name: name ? name.getBoundingClientRect().width : null,
         leadText: lead.textContent,
         leadCut: lead.scrollWidth > lead.clientWidth,
-        leadEnds: getComputedStyle(lead).textOverflow,
         titleCut: shown.scrollHeight > shown.clientHeight + 1,
       };
     });
   };
 
-  // The title is whole in its two lines, and the Person and the day at most 40% beside it.
+  // The title is whole in its two lines, and the Person at most 40% beside it, then the day.
   const toMayaRow = await measured(figures);
   expect(toMayaRow.titleCut).toBe(false);
-  expect(toMayaRow.lead).toBeLessThanOrEqual(toMayaRow.row * 0.4 + 1);
+  expect(toMayaRow.leadText).toMatch(/^Maya Okafor, \S/);
+  expect(toMayaRow.name, "its Person's name is shown").not.toBeNull();
+  expect(toMayaRow.name).toBeLessThanOrEqual(toMayaRow.opens * 0.4 + 1);
 
-  // A name too long for its 40% is cut with an ellipsis, never shortened to part of it.
+  // A name too long for its 40% is cut after a whole word, with an ellipsis, and keeps its day.
   const toLongRow = await measured(ladder);
   expect(toLongRow.titleCut).toBe(false);
-  expect(toLongRow.lead).toBeLessThanOrEqual(toLongRow.row * 0.4 + 1);
-  expect(toLongRow.leadText).toMatch(/^Maya Okafor-Lindqvist de la Fontaine, \S/);
-  expect(toLongRow.leadCut).toBe(true);
-  expect(toLongRow.leadEnds).toBe("ellipsis");
+  expect(toLongRow.name, "its Person's name is shown").not.toBeNull();
+  expect(toLongRow.name).toBeLessThanOrEqual(toLongRow.opens * 0.4 + 1);
+  expect(toLongRow.leadText).toMatch(/^Maya( \S+)*…, \d{1,2} [A-Z][a-z]{2}$/);
+  expect(toLongRow.leadText).not.toMatch(/Fontaine/);
+  expect(toLongRow.leadCut).toBe(false);
 
   // Overdue is never cut, however long the title beside it.
   const lateRow = await measured(notes);
@@ -301,7 +312,7 @@ test("Delete on a Task's and a Project's page is in ink, as Drop is, and an empt
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const color = (locator: Locator) => locator.evaluate((shown) => getComputedStyle(shown).color);
 
-  await attention.getByRole("button", { name: title, exact: true }).click();
+  await attention.getByRole("button", { name: opensPage(title) }).click();
   const task = attention.getByRole("dialog", { name: title });
   const deleteTask = task.getByRole("button", { name: /^Delete/ });
   await expect(deleteTask).toBeVisible();
@@ -315,7 +326,7 @@ test("Delete on a Task's and a Project's page is in ink, as Drop is, and an empt
   expect(await color(due)).toBe(INK);
   await task.getByRole("button", { name: /^Back/ }).click();
 
-  await attention.getByRole("button", { name: "Workshop", exact: true }).click();
+  await attention.getByRole("button", { name: opensPage("Workshop") }).click();
   const project = attention.getByRole("dialog", { name: "Workshop" });
   const deleteProject = project.getByRole("button", { name: /^Delete/ });
   await expect(deleteProject).toBeVisible();
@@ -352,7 +363,7 @@ test("a row that opens a page takes a tone step while hovered, and its chevron t
     .getByRole("region", { name: "Attention", exact: true })
     .getByRole("listitem")
     .filter({ hasText: title });
-  const open = row.getByRole("button", { name: title, exact: true });
+  const open = row.getByRole("button", { name: opensPage(title) });
   const chevron = open.locator(".attention-row-chevron");
   await expect(row).toHaveCSS("background-color", INSET);
   await expect(chevron).toHaveCSS("color", MUTED);
@@ -552,7 +563,7 @@ test("on a phone, a control focused at a column's top, a page's Back in Attentio
 
   // A Task's page over Attention: its 44px Back stands 2px over each side of the peers' line.
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await attention.getByRole("button", { name: title, exact: true }).click();
+  await attention.getByRole("button", { name: opensPage(title) }).click();
   const back = attention
     .getByRole("dialog", { name: title })
     .getByRole("button", { name: "Back to Attention", exact: true });

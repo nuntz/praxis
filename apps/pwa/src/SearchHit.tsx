@@ -158,11 +158,7 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
             <TaskMarks
               task={hit}
               timeZone={props.actions.timeZone}
-              mark={
-                <Show when={hit.state.is === "finished"}>
-                  <span class="task-mark">Finished</span>
-                </Show>
-              }
+              marks={hit.state.is === "finished" ? ["Finished"] : []}
             />
           </span>
         </a>

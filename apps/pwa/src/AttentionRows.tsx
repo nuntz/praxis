@@ -4,22 +4,61 @@ import Folder from "lucide-solid/icons/folder";
 import Hourglass from "lucide-solid/icons/hourglass";
 import Repeat from "lucide-solid/icons/repeat";
 import UserRound from "lucide-solid/icons/user-round";
-import { createEffect, createUniqueId, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  Index,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { todayIn } from "./days.tsx";
+import { openKey } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
-import { createFinishing, DueMark, type OnFinished, TaskMarks } from "./TaskItem.tsx";
+import {
+  createFinishing,
+  dueMark,
+  dueOn,
+  type Mark,
+  type MarkNamed,
+  Marks,
+  type MarkTone,
+  type OnFinished,
+  TaskMarks,
+  TitleShown,
+} from "./TaskItem.tsx";
 
 /**
  * A row of Attention (section 8.3): one line for its title, two when it is long, the one mark that
- * matters most at its end, and the rest as small signs. Every mark is in its description, for a
- * screen reader. The row opens the record's page, where everything it has can be changed.
+ * matters most at its end, and the rest as small signs. The part of the row that opens the record's
+ * page is named with the mark it shows, and described by every other mark, for a screen reader.
+ * There, everything it has can be changed, except in the weeks ahead, which draws its Tasks with
+ * these rows and opens none of their pages.
  */
 
-/** The mark a row leads with, and which state it says, so the signs leave that one out. */
+/** Why and when a Task came up, as its row says it: "Wait ended" and "24 Nov", or "today". */
+export type CameUpSaid = [why: string, when: string];
+
+/** Why and when a Task came up in one mark, as its row's description and its page say it. */
+export function cameUpWords(said: CameUpSaid): string {
+  return said.join(" ");
+}
+
+/**
+ * The mark a row leads with, in one part or two, a second line breaking only between them, the
+ * mark it says, so the signs and the description leave that one out, and how it gives way to the
+ * title (roomFor): never, as Overdue, due today, a count and a one-word state, or "whole", shown
+ * whole or not at all, as a mark with a day. A Delegated mark's parts are its Person's name and its
+ * day, and it gives way by its name alone, cut after a whole word.
+ */
 type Lead = {
-  text: string;
-  tone?: "overdue" | "today" | "flag";
-  says?: "waiting" | "delegated";
+  parts: [string] | [string, string];
+  tone?: MarkTone | undefined;
+  says?: MarkNamed | "waiting" | "delegated" | "count" | "project";
+  gives?: "whole";
 };
 
 /**
@@ -27,36 +66,86 @@ type Lead = {
  * is Delegated to, the day it is Deferred until, and its Due Date. Overdue and due today are never
  * left out, since they are what Attention is for.
  */
-function taskLead(task: Task, timeZone: string, place: string | undefined): Lead | null {
-  const today = todayIn(timeZone);
+function taskLead(task: Task, timeZone: string, place: CameUpSaid | undefined): Lead | null {
   const state = task.state;
-  if (state.is !== "open") return { text: state.is === "finished" ? "Finished" : "Dropped" };
-  const due = task.due_date;
-  if (due !== null && state.overdue !== null) {
-    return { text: `${shortDay(due, today)}, Overdue`, tone: "overdue" };
+  if (state.is !== "open") {
+    return state.is === "finished"
+      ? { parts: ["Finished"] }
+      : { parts: ["Dropped"], says: "dropped" };
   }
-  if (due === today) return { text: "Due today", tone: "today" };
-  if (place !== undefined) return { text: place };
+  const due =
+    task.due_date === null ? null : dueOn(task.due_date, state.overdue !== null, timeZone);
+  if (due?.tone !== undefined) return { ...dueLead(due), says: "due" };
+  if (place !== undefined) return { parts: place, says: "came-up", gives: "whole" };
+  const day = (of: string) => shortDay(of, todayIn(timeZone));
   // The Person and the day it was Delegated, as the Delegated section lists it (section 8.3).
   if (state.delegated) {
-    const since = shortDay(dayIn(Date.parse(state.delegated.since), timeZone), today);
-    return { text: `${state.delegated.to.name}, ${since}`, says: "delegated" };
+    const since = day(dayIn(Date.parse(state.delegated.since), timeZone));
+    return { parts: [state.delegated.to.name, since], says: "delegated" };
   }
-  if (state.deferred) return { text: `Deferred until ${shortDay(state.deferred.until, today)}` };
-  if (state.waiting) return { text: "Waiting", says: "waiting" };
-  if (due !== null) return { text: `Due ${shortDay(due, today)}` };
+  if (state.deferred) {
+    return {
+      parts: ["Deferred until", day(state.deferred.until)],
+      says: "deferred",
+      gives: "whole",
+    };
+  }
+  if (state.waiting) return { parts: ["Waiting"], says: "waiting" };
+  if (due !== null) return { ...dueLead(due), says: "due", gives: "whole" };
   return null;
+}
+
+/** A Due Date as a row's mark: "3 Dec, Overdue", "Due today", or "Due 3 Dec". */
+function dueLead({ tone, day }: ReturnType<typeof dueOn>): Lead {
+  if (tone === "overdue") return { parts: [`${day},`, "Overdue"], tone };
+  return { parts: ["Due", day], tone };
+}
+
+/**
+ * What a mark shows, part by part: a Delegated mark's Person's name as far as its first `kept`
+ * words, with an ellipsis where it is cut, and a comma before its day; with none kept, its day
+ * alone, beside the sign that says it is Delegated (LeadMark).
+ */
+function shownParts(lead: Lead, kept: number | undefined): string[] {
+  if (lead.says !== "delegated" || lead.parts.length < 2) return lead.parts;
+  const [name, day] = lead.parts as [string, string];
+  if (kept === 0) return [day];
+  const words = name.split(" ");
+  const cut = kept !== undefined && kept < words.length;
+  return [`${cut ? `${words.slice(0, kept).join(" ")}…` : name},`, day];
+}
+
+/**
+ * What the part of a row that opens its page is named, "Open “<title>”": apart from its round
+ * control, which keeps the title, so Voice Control and a list of controls tell the two apart. The
+ * mark it leads with follows as shown, a Person's name cut as it is, since every word it shows is
+ * in its name (WCAG 2.5.3); its description says the rest of its marks, so that one is heard once.
+ */
+function openName(title: string, lead: Lead | null, kept: number | undefined): string {
+  return lead === null ? `Open “${title}”` : `Open “${title}”, ${shownParts(lead, kept).join(" ")}`;
+}
+
+/** The mark a row's name says whole, which its description leaves out. */
+function namedMark(lead: Lead | null): MarkNamed | undefined {
+  const says = lead?.says;
+  return says === "due" || says === "came-up" || says === "deferred" || says === "dropped"
+    ? says
+    : undefined;
 }
 
 /** A Task in Attention, finished from its round control and opened by the rest of its row. */
 export function TaskRow(props: {
   task: Task;
   timeZone: string;
-  /** Why the place shows it, said first after Overdue and due today: "Wait ended 24 Nov". */
-  place?: string | undefined;
-  /** Its id on the page, so the focus can come back to it once its page is closed. */
+  /** Why the place shows it, said first after Overdue and due today: "Wait ended" "24 Nov". */
+  place?: CameUpSaid | undefined;
+  /**
+   * Its key on the page (openKey), so the focus can come back to it: on the part that opens its
+   * page, or on its round control in a row with none.
+   */
   openKey: string;
-  onOpen: () => void;
+  /** Opens its page. A row with none, as the weeks ahead draws a Task, has no chevron either. */
+  onOpen?: (() => void) | undefined;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
   onProblem: (message: string) => void;
@@ -70,6 +159,41 @@ export function TaskRow(props: {
   });
   const lead = () => taskLead(props.task, props.timeZone, props.place);
   const open = () => (props.task.state.is === "open" ? props.task.state : null);
+  const record = () => openKey({ kind: "task", id: props.task.id });
+  // How many words of a Delegated mark's Person's name it shows, all of them when undefined.
+  const [kept, keep] = createSignal<number>();
+  let body!: HTMLElement;
+  // What the row draws, read field by field: a read is reconciled into the same Task, so a title
+  // or a Person's name changed elsewhere leaves `props.task` itself as it was.
+  makesRoom(
+    () => body,
+    () => [
+      props.task.title,
+      lead(),
+      Boolean(props.task.recurrence),
+      open()?.waiting?.length,
+      Boolean(open()?.delegated),
+    ],
+    keep,
+  );
+  const content = () => (
+    <>
+      <TitleShown title={props.task.title} />
+      <span class="attention-row-signs" aria-hidden="true">
+        <Show when={props.task.recurrence}>
+          <Repeat size={14} />
+        </Show>
+        <Show when={open()?.waiting && lead()?.says !== "waiting"}>
+          <Hourglass size={14} />
+        </Show>
+        <Show when={open()?.delegated && lead()?.says !== "delegated"}>
+          <UserRound size={14} />
+        </Show>
+      </span>
+      {/* A space the flex row draws nothing of, so the row's words read apart: "Fix it Due today". */}{" "}
+      <LeadMark lead={lead()} kept={kept()} />
+    </>
+  );
 
   return (
     <li class="task attention-row" classList={{ closed: finishing.closed() }}>
@@ -77,37 +201,75 @@ export function TaskRow(props: {
         <input
           type="checkbox"
           aria-label={props.task.title}
+          data-open-key={props.onOpen ? undefined : props.openKey}
+          data-record={props.onOpen ? undefined : record()}
+          aria-describedby={props.onOpen ? undefined : marks}
           checked={finishing.shownFinished()}
           disabled={finishing.sending() || finishing.dropped()}
           onChange={(event) => void finishing.toggle(event.currentTarget)}
         />
       </label>
-      <button
-        type="button"
-        class="attention-row-open"
-        data-open-key={props.openKey}
-        aria-haspopup="dialog"
-        aria-describedby={marks}
-        onClick={() => props.onOpen()}
+      <Show
+        when={props.onOpen}
+        fallback={
+          // Its round control is named with the title and described by its marks, so a screen
+          // reader is told them once.
+          <span ref={body} class="attention-row-open" aria-hidden="true">
+            {content()}
+          </span>
+        }
       >
-        <span class="task-title">{props.task.title}</span>
-        <span class="attention-row-signs" aria-hidden="true">
-          <Show when={props.task.recurrence}>
-            <Repeat size={14} />
-          </Show>
-          <Show when={open()?.waiting && lead()?.says !== "waiting"}>
-            <Hourglass size={14} />
-          </Show>
-          <Show when={open()?.delegated && lead()?.says !== "delegated"}>
-            <UserRound size={14} />
-          </Show>
-        </span>
-        <LeadMark lead={lead()} title={props.task.title} />
-        <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
-      </button>
+        {(onOpen) => (
+          <button
+            ref={(button) => {
+              body = button;
+            }}
+            type="button"
+            class="attention-row-open"
+            data-open-key={props.openKey}
+            data-record={record()}
+            aria-haspopup="dialog"
+            aria-label={openName(props.task.title, lead(), kept())}
+            aria-describedby={marks}
+            onClick={() => onOpen()()}
+          >
+            {content()}
+            <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
+          </button>
+        )}
+      </Show>
       <span id={marks} class="visually-hidden">
-        <Show when={props.place}>{(place) => <span>{place()}, </span>}</Show>
-        <TaskMarks task={props.task} timeZone={props.timeZone} />
+        <TaskMarks
+          task={props.task}
+          timeZone={props.timeZone}
+          marks={props.place ? [cameUpWords(props.place)] : []}
+          // A Person's name cut in the row is said whole here, the mark with it.
+          named={props.onOpen ? namedMark(lead()) : undefined}
+        />
+      </span>
+    </li>
+  );
+}
+
+/**
+ * An Occurrence of a Recurrence still to come, in the weeks ahead, as a Task's row there is drawn:
+ * it does not exist yet, so there is nothing to finish, open or link to, and it says so.
+ */
+export function OccurrenceRow(props: { title: string; marks: Mark[] }) {
+  let body!: HTMLElement;
+  makesRoom(
+    () => body,
+    () => [props.title, props.marks],
+  );
+  return (
+    <li class="task attention-row future-occurrence">
+      <span class="attention-row-control" />
+      <span ref={body} class="attention-row-open">
+        <TitleShown title={props.title} />{" "}
+        <LeadMark lead={{ parts: ["Not made yet"] }} kept={undefined} />
+      </span>
+      <span class="visually-hidden">
+        <Marks marks={[{ words: "Not made yet" }, ...props.marks]} />
       </span>
     </li>
   );
@@ -125,84 +287,100 @@ export function ProjectRow(props: {
   onOpen: () => void;
 }) {
   const marks = createUniqueId();
-  const today = () => todayIn(props.timeZone);
   const overdue = () => props.project.state.is === "open" && props.project.state.overdue !== null;
   const lead = (): Lead => {
     const due = props.project.due_date;
-    if (due !== null && overdue()) {
-      return { text: `${shortDay(due, today())}, Overdue`, tone: "overdue" };
-    }
-    if (due === today()) return { text: "Due today", tone: "today" };
-    if (props.noOpenTask) return { text: "Needs a next Task", tone: "flag" };
-    if (props.dueListed) return { text: "Project" };
-    return { text: `${props.actionable ?? 0} actionable` };
+    const on = due === null ? null : dueOn(due, overdue(), props.timeZone);
+    if (on?.tone !== undefined) return { ...dueLead(on), says: "due" };
+    if (props.noOpenTask) return { parts: ["Needs a", "next Task"], tone: "flag" };
+    if (props.dueListed) return { parts: ["Project"], says: "project" };
+    return { parts: [`${props.actionable ?? 0} actionable`], says: "count" };
   };
+  // Every mark but the one its name says, apart: "Project, Due 3 Dec".
+  const described = (): Mark[] => {
+    const says = lead().says;
+    const due = props.project.due_date;
+    return [
+      ...(says === "project" ? [] : [{ words: "Project" }]),
+      ...(props.actionable !== undefined && says !== "count"
+        ? [{ words: `${props.actionable} actionable` }]
+        : []),
+      ...(due !== null && says !== "due" ? [dueMark(due, overdue(), props.timeZone)] : []),
+      ...(props.noOpenTask ? [{ words: "Needs a next Task or finishing" }] : []),
+    ];
+  };
+  let button!: HTMLButtonElement;
+  makesRoom(
+    () => button,
+    // Read field by field, as a Task's row does: a read keeps the same Project.
+    () => [props.project.name, lead()],
+  );
   return (
     <li class="task attention-row attention-project-row">
       <span class="attention-row-control">
         <Folder size={18} aria-hidden="true" />
       </span>
       <button
+        ref={button}
         type="button"
         class="attention-row-open"
         data-open-key={props.openKey}
+        data-record={openKey({ kind: "project", id: props.project.id })}
         aria-haspopup="dialog"
+        aria-label={openName(props.project.name, lead(), undefined)}
         aria-describedby={marks}
         onClick={() => props.onOpen()}
       >
-        <span class="task-title">{props.project.name}</span>
-        <LeadMark lead={lead()} title={props.project.name} />
+        <TitleShown title={props.project.name} />
+        {/* As a Task's row has it. */} <LeadMark lead={lead()} kept={undefined} />
         <ChevronRight size={16} aria-hidden="true" class="attention-row-chevron" />
       </button>
       <span id={marks} class="visually-hidden">
-        Project
-        <Show when={props.actionable !== undefined}>, {props.actionable} actionable</Show>
-        <Show when={props.project.due_date}>
-          {(due) => (
-            <>
-              , <DueMark due={due()} overdue={overdue()} timeZone={props.timeZone} />
-            </>
-          )}
-        </Show>
-        <Show when={props.noOpenTask}>, Needs a next Task or finishing</Show>
+        <Marks marks={described()} />
       </span>
     </li>
   );
 }
 
-function LeadMark(props: { lead: Lead | null; title: string }): JSX.Element {
+/**
+ * A row's mark, each part kept to one line, so a second line breaks only between them. A Delegated
+ * mark whose Person's name has no room at all shows its day beside the sign for Delegated.
+ */
+function LeadMark(props: { lead: Lead | null; kept: number | undefined }): JSX.Element {
   return (
     <Show when={props.lead}>
       {(lead) => {
-        // Overdue and due today are never cut: the title takes what they leave.
-        const cut = () => lead().tone !== "overdue" && lead().tone !== "today";
-        let mark!: HTMLSpanElement;
-        onMount(() => {
-          const observer = new ResizeObserver(() => {
-            if (cut()) giveWay(mark);
-          });
-          const row = mark.closest("button");
-          if (row) observer.observe(row);
-          onCleanup(() => observer.disconnect());
-        });
-        createEffect(
-          on([() => lead().text, () => props.title, cut], ([, , cuttable]) => {
-            if (cuttable) giveWay(mark);
-            else mark.style.maxWidth = "";
-          }),
-        );
+        const delegated = () => lead().says === "delegated";
         return (
           <span
-            ref={mark}
             class="attention-row-lead"
             classList={{
               overdue: lead().tone === "overdue",
               "due-today": lead().tone === "today",
               flag: lead().tone === "flag",
             }}
+            data-gives={lead().gives}
+            data-person={delegated() ? lead().parts[0] : undefined}
             aria-hidden="true"
           >
-            {lead().text}
+            <Show when={delegated() && props.kept === 0}>
+              <UserRound size={14} class="attention-row-sign" />{" "}
+            </Show>
+            <Index each={shownParts(lead(), props.kept)}>
+              {(part, index) => (
+                <>
+                  {index > 0 ? " " : null}
+                  <span
+                    classList={{
+                      "attention-row-part": true,
+                      "attention-row-name": index === 0 && delegated() && props.kept !== 0,
+                    }}
+                  >
+                    {part()}
+                  </span>
+                </>
+              )}
+            </Index>
           </span>
         );
       }}
@@ -210,33 +388,143 @@ function LeadMark(props: { lead: Lead | null; title: string }): JSX.Element {
   );
 }
 
-/** The narrowest a mark is cut to: an ellipsis and a few letters, still something said. */
-const LEAST_MARK_EM = 3;
+/**
+ * Makes room in a row for its title (roomFor) once it is shown, again each time its width
+ * changes, and each time what it shows does. A change of its height alone, as its title takes a
+ * line more or less, is not looked at again. The row is no size container: iOS Safari locks up for
+ * good when a row's marks are laid out again and again inside one (#187). `body` is what holds its
+ * title and marks, the part of the row that opens its page or, in a row with none, the same line;
+ * `keep` sets how many words of a Delegated mark's Person's name the row shows.
+ */
+function makesRoom(
+  body: () => HTMLElement,
+  shows: () => unknown,
+  keep?: (words: number | undefined) => void,
+) {
+  onMount(() => {
+    const row = body();
+    if (keep) keepers.set(row, keep);
+    widths.observe(row);
+    onCleanup(() => {
+      widths.unobserve(row);
+      seenWidth.delete(row);
+    });
+  });
+  createEffect(on(shows, () => askRoom(body()), { defer: true }));
+}
+
+/** The width each row had when room was last made in it. */
+const seenWidth = new Map<Element, number>();
+
+/** How each Task's row sets the words of a Delegated mark's Person's name it shows. */
+const keepers = new WeakMap<Element, (words: number | undefined) => void>();
+
+/** One observer for every row, so the rows a resize changes are made room in together. */
+const widths = new ResizeObserver((seen) => {
+  for (const { target, contentRect } of seen) {
+    if (seenWidth.get(target) === contentRect.width) continue;
+    seenWidth.set(target, contentRect.width);
+    askRoom(target as HTMLElement);
+  }
+});
+
+/** The rows to make room in, together, once what is changing now has changed. */
+const asked = new Set<HTMLElement>();
+
+function askRoom(body: HTMLElement) {
+  if (asked.size === 0) queueMicrotask(makeRoom);
+  asked.add(body);
+}
 
 /**
- * A mark gives way to its row's title: at most 40% of the row (styles.css), and narrower, cut with
- * an ellipsis, where the title would otherwise be cut short of its two lines. The widest mark that
- * leaves the title whole is found by halving, each try laid out by the browser; with none, the
- * mark is at its narrowest and the title is cut. The row is no size container, which this halving
- * locks iOS Safari up inside (styles.css).
+ * Makes room in every row asked, in steps taken by all of them at once: each row's changes for a
+ * step are written, then the browser lays the rows out once, and each looks at what it shows for
+ * its next. With a thousand rows that is a few layouts, not a few for each row.
  */
-function giveWay(mark: HTMLElement) {
-  const title = mark.parentElement?.querySelector<HTMLElement>(".task-title");
-  if (!title) return;
-  const whole = () => title.scrollHeight <= title.clientHeight + 1;
-  mark.style.maxWidth = "";
-  if (whole()) return;
-  const least = LEAST_MARK_EM * Number.parseFloat(getComputedStyle(mark).fontSize);
-  let [narrow, wide] = [least, mark.getBoundingClientRect().width];
-  if (wide <= narrow) return;
-  mark.style.maxWidth = `${narrow}px`;
-  if (!whole()) return;
-  // `narrow` leaves the title whole and `wide` does not, down to a pixel apart.
-  while (wide - narrow > 1) {
-    const between = Math.floor((narrow + wide) / 2);
-    mark.style.maxWidth = `${between}px`;
-    if (whole()) narrow = between;
-    else wide = between;
+function makeRoom() {
+  let going = [...asked].map(roomFor);
+  asked.clear();
+  while (going.length > 0) {
+    const writes: (() => void)[] = [];
+    going = going.filter((steps) => {
+      const step = steps.next();
+      if (step.done) return false;
+      writes.push(step.value);
+      return true;
+    });
+    for (const write of writes) write();
   }
-  mark.style.maxWidth = `${narrow}px`;
+}
+
+/**
+ * A row leaves its title room (section 8.3). The title keeps about 7em (styles.css), and where the
+ * marks would take it below that, the signs give way first, since the row's description and its
+ * page still say them. Any mark but Overdue and due today takes at most 40% of the part of the row
+ * that opens it, and leaves the title whole in its two lines where it can: past that it takes a
+ * second line. A Delegated mark, its day then under its Person's name, keeps the day and cuts the
+ * name after a whole word, down to the first, as little as keeps the name within that 40% and the
+ * title whole; where its first word is more than that, it takes what the title's 7em leaves, and
+ * where not even that fits, its day stands alone with the sign for Delegated. A mark shown whole or
+ * not at all is left out if its second line is not enough. Overdue, due today, a count and a
+ * one-word state are never cut nor left out.
+ *
+ * Each step yields what it changes, written with every other row's (makeRoom), and looks at the
+ * row as laid out after; a row with room as it is is only looked at.
+ */
+function* roomFor(body: HTMLElement): Generator<() => void, void, void> {
+  const title = body.querySelector<HTMLElement>(".task-title");
+  const signs = body.querySelector<HTMLElement>(".attention-row-signs");
+  const lead = body.querySelector<HTMLElement>(".attention-row-lead");
+  // What ends the row: its chevron, or in a row that opens no page its mark, else its signs. One
+  // left out ends nowhere, and the signs are left out before the mark.
+  const rowEnd = body.querySelector(".attention-row-chevron") ?? lead ?? signs;
+  if (!title || !rowEnd || !body.isConnected) return;
+  const words = lead?.dataset.person?.split(" ");
+  const keep = keepers.get(body);
+
+  yield () => {
+    if (signs) setShown(signs, true);
+    if (lead) {
+      setShown(lead, true);
+      if (lead.classList.contains("wraps")) lead.classList.remove("wraps");
+    }
+    keep?.(undefined);
+  };
+  // Its Person's name whole once more, as the last time room was made may have left it out.
+  const name = words && keep ? lead?.querySelector<HTMLElement>(".attention-row-name") : null;
+  // What the 40% holds: a Delegated mark's name, or any other mark but Overdue and due today.
+  const held = name ?? (lead && !lead.matches(".overdue, .due-today") ? lead : null);
+  const box = body.getBoundingClientRect();
+  // A row not shown, as Attention behind another tab, is made room in once it is.
+  if (box.width === 0) return;
+  const style = getComputedStyle(body);
+  const end = box.right - Number.parseFloat(style.paddingRight);
+  const content = end - box.left - Number.parseFloat(style.paddingLeft);
+  // Nothing runs past the row's end: the title has its 7em and each mark its width.
+  const fits = () => rowEnd.getBoundingClientRect().right <= end + 0.5;
+  const titleWhole = () => title.scrollHeight <= title.clientHeight + 1;
+  const within = () => !held || held.getBoundingClientRect().width <= content * 0.4 + 0.5;
+  const roomy = () => fits() && (!held || (within() && titleWhole()));
+  if (roomy()) return;
+
+  if (signs && signs.childElementCount > 0 && !fits()) yield () => setShown(signs, false);
+  if (!lead) return;
+  if (name && words && keep) {
+    // Its day under its name, before its name is cut.
+    if (!(fits() && titleWhole())) yield () => lead.classList.add("wraps");
+    for (let count = words.length - 1; count >= 1; count--) {
+      if (roomy()) return;
+      yield () => keep(count);
+    }
+    if (!fits()) yield () => keep(0);
+    return;
+  }
+  if (roomy()) return;
+  yield () => lead.classList.add("wraps");
+  if (lead.dataset.gives === "whole" && !(fits() && within())) yield () => setShown(lead, false);
+}
+
+/** Shows a part of a row or leaves it out, written only when that changes. */
+function setShown(part: HTMLElement, shown: boolean) {
+  if (part.hidden === shown) part.hidden = !shown;
 }

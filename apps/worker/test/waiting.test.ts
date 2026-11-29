@@ -212,6 +212,57 @@ describe("a wait that would make a cycle", () => {
   });
 });
 
+describe("a wait on the Task's own Project, which could never end by releasing it", () => {
+  test("is refused, naming the Project, to every caller", async () => {
+    const context = newContext();
+    const [kitchen, bathroom] = [await aProject(context), await aProject(context, marked("Bath"))];
+    const cupboards = await aTask(context);
+    value(await context.call(hand, "move_task", { id: cupboards.id, project_id: kitchen.id }));
+
+    for (const caller of [hand, agent, connection]) {
+      expect(
+        await context.call(caller, "wait_on", { id: cupboards.id, on: onProject(kitchen) }),
+      ).toEqual(refusedFor(kitchen));
+    }
+    const elsewhere = value(
+      await context.call(hand, "wait_on", { id: cupboards.id, on: onProject(bathroom) }),
+    );
+    expect(elsewhere.record.state).toMatchObject({ waiting: [{ on: { id: bathroom.id } }] });
+  });
+
+  test("is refused from the other side: a Task is not moved into a Project it waits on", async () => {
+    const context = newContext();
+    const [kitchen, bathroom] = [await aProject(context), await aProject(context, marked("Bath"))];
+    const cupboards = await aTask(context);
+    value(await context.call(hand, "wait_on", { id: cupboards.id, on: onProject(kitchen) }));
+
+    for (const caller of [hand, agent, connection]) {
+      expect(
+        await context.call(caller, "move_task", { id: cupboards.id, project_id: kitchen.id }),
+      ).toEqual(refusedFor(kitchen));
+    }
+    expect(value(await context.call(hand, "get_task", { id: cupboards.id })).project).toBeNull();
+    const moved = value(
+      await context.call(hand, "move_task", { id: cupboards.id, project_id: bathroom.id }),
+    );
+    expect(moved.record.project).toBe(bathroom.id);
+  });
+
+  test("a wait that has ended is no bar to moving the Task in", async () => {
+    const context = newContext();
+    const kitchen = await aProject(context);
+    const cupboards = await aTask(context);
+    value(await context.call(hand, "wait_on", { id: cupboards.id, on: onProject(kitchen) }));
+    value(await context.call(hand, "stop_waiting", { id: cupboards.id, on: onProject(kitchen) }));
+
+    const moved = value(
+      await context.call(hand, "move_task", { id: cupboards.id, project_id: kitchen.id }),
+    );
+
+    expect(moved.record.project).toBe(kitchen.id);
+  });
+});
+
 describe("stop_waiting", () => {
   test("ends one wait, and the Task is actionable once none is left", async () => {
     const context = newContext("2026-11-15T09:00:00.000Z");
@@ -326,7 +377,6 @@ describe("a wait", () => {
       value(await context.call(hand, "move_task", { id: task.id, project_id: kitchen.id }));
     }
     value(await context.call(hand, "wait_on", { id: cupboards.id, on: onTask(plumbing) }));
-    value(await context.call(hand, "wait_on", { id: cupboards.id, on: onProject(kitchen) }));
 
     const closed = value(await context.call(hand, "drop_project", { id: kitchen.id }));
 

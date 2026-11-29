@@ -1,8 +1,11 @@
 import { type AheadItem, type Project, type Task, utcMidnight } from "@praxis/domain";
 import { For, Show } from "solid-js";
-import { ProjectRow } from "./AttentionRows.tsx";
+import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
-import { DueMark, formatDay, type OnFinished, TaskItem } from "./TaskItem.tsx";
+import { todayIn } from "./days.tsx";
+import { openKey } from "./open-key.ts";
+import { shortDay } from "./short-day.ts";
+import { dueMark, type OnFinished } from "./TaskItem.tsx";
 
 /** A day as the weeks ahead head it, with its weekday, in the Device's locale. */
 const dayHeading = new Intl.DateTimeFormat(undefined, {
@@ -15,8 +18,9 @@ const dayHeading = new Intl.DateTimeFormat(undefined, {
 /**
  * The weeks ahead, opened from Attention's Due section and shown in Attention, not a fourth peer
  * (section 8.3): what `view_ahead` lists in the days it covers unless asked, by day. A Recurrence's
- * Occurrences to come are marked as not made yet, and only what exists is finished from here. A
- * Project opens its page over Attention, as its row there does.
+ * Occurrences to come are marked as not made yet, and only what exists is finished from here. Each
+ * is drawn as Attention's one-line row: a Task's finished from its round control and opening no
+ * page, a Project's opening its page over Attention, as its row there does.
  * Derived on the server, like Attention, so any change to a Task, a Project or the Context's
  * settings is answered by reading it again.
  */
@@ -89,7 +93,9 @@ export function WeeksAhead(props: {
               )}
             </For>
             <Show when={shown().items.length === 0}>
-              <p class="peer-note">Nothing is due or Deferred until {formatDay(shown().to)}.</p>
+              <p class="peer-note">
+                Nothing is due or Deferred until {shortDay(shown().to, todayIn(props.timeZone))}.
+              </p>
             </Show>
           </>
         )}
@@ -109,10 +115,12 @@ function AheadEntry(props: {
 }) {
   const item = props.item;
   if (item.kind === "task") {
+    // Attention's own row, finished from its round control, with no chevron and no page.
     return (
-      <TaskItem
+      <TaskRow
         task={item.task}
         timeZone={props.timeZone}
+        openKey={openKey({ kind: "task", id: item.task.id }, `ahead-${item.which}`)}
         onTask={props.onTask}
         onFinished={props.onFinished}
         onProblem={props.onProblem}
@@ -120,7 +128,7 @@ function AheadEntry(props: {
     );
   }
   if (item.kind === "project") {
-    const key = `ahead-project-${item.project.id}`;
+    const key = openKey({ kind: "project", id: item.project.id }, "ahead");
     return (
       <ProjectRow
         project={item.project}
@@ -131,15 +139,12 @@ function AheadEntry(props: {
       />
     );
   }
-  // It does not exist yet, so there is nothing to finish, open or link to.
+  const { title, due_date, defer_date } = item.occurrence;
+  const deferred = defer_date && `Defer Date ${shortDay(defer_date, todayIn(props.timeZone))}`;
   return (
-    <li class="task future-occurrence">
-      <span class="task-title">{item.occurrence.title}</span>
-      <span class="task-mark">Not made yet</span>
-      <DueMark due={item.occurrence.due_date} overdue={false} timeZone={props.timeZone} />
-      <Show when={item.occurrence.defer_date}>
-        {(defer) => <span class="task-mark">Defer Date {formatDay(defer())}</span>}
-      </Show>
-    </li>
+    <OccurrenceRow
+      title={title}
+      marks={[dueMark(due_date, false, props.timeZone), ...(deferred ? [{ words: deferred }] : [])]}
+    />
   );
 }

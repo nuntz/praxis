@@ -5,17 +5,15 @@ import {
   refusal,
   success,
   summarizeWords,
-  type Task,
   type WaitedOn,
   type WaitTarget,
   waitedOnName,
-  waitKey,
   written,
 } from "@praxis/domain";
 import { readProject } from "../project-rows.ts";
 import type { Handlers } from "../registry.ts";
 import { readTask } from "../task-rows.ts";
-import { waitPath } from "../wait-rows.ts";
+import { ownProjectRefusal, waitPath, waitsOn } from "../wait-rows.ts";
 import { NO_SUCH_PROJECT } from "./projects.ts";
 import { closedRefusal, endWord, happened, NO_SUCH_TASK } from "./tasks.ts";
 
@@ -37,6 +35,7 @@ export const waitTools: Pick<Handlers, "wait_on" | "stop_waiting"> = {
         [{ kind: on.kind, id: on.id, summary: summarizeWords(waitedOnName(on)) }],
       );
     }
+    if (on.kind === "project" && on.id === task.project) return ownProjectRefusal(on);
     const cycle = on.kind === "task" ? waitPath(sql, on.id, task.id, today) : null;
     if (cycle) {
       return refusal(
@@ -80,12 +79,4 @@ function findWaitTarget(
       ? { kind: "task", id: found.id, title: found.title }
       : { kind: "project", id: found.id, name: found.name };
   return { on, end };
-}
-
-/** Whether a Task waits on this Task or Project now. Only an open Task waits. */
-function waitsOn(task: Task, on: WaitTarget): boolean {
-  const key = waitKey(on);
-  return (
-    task.state.is === "open" && (task.state.waiting ?? []).some((wait) => waitKey(wait.on) === key)
-  );
 }

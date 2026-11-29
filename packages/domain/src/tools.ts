@@ -362,7 +362,7 @@ export const tools = {
     kind: "write",
     destructive: false,
     description:
-      "Set a Task waiting on another Task or a Project in this Context, which can be in another Project. It is not actionable while what it waits on is open, and the wait ends by itself when that one is finished or dropped. A Task can wait on several. It never waits on a Person: delegate the Task, or wait on a Task Delegated to them. Waiting locks nothing: the Task can still be finished. Waiting on what it already waits on changes nothing. A wait that would make a cycle is refused, and so is one on something closed, or from a closed Task until it is reopened.",
+      "Set a Task waiting on another Task or a Project in this Context, which can be in another Project. It is not actionable while what it waits on is open, and the wait ends by itself when that one is finished or dropped. A Task can wait on several. It never waits on a Person: delegate the Task, or wait on a Task Delegated to them. Waiting locks nothing: the Task can still be finished. Waiting on what it already waits on changes nothing. A wait that would make a cycle is refused, and so is one on the Project the Task is in, since closing that Project drops the Task rather than releasing it, one on something closed, or one from a closed Task until it is reopened.",
     input: writeInput({ id, on: waitTarget }),
     offered: toEveryWriter,
   },
@@ -404,7 +404,7 @@ export const tools = {
     kind: "write",
     destructive: true,
     description:
-      "Put a Task in a Project, move it to another, or take it out of any with a project_id of null. A Task is in one Project at most, and a Project is the only thing that contains Tasks.",
+      "Put a Task in a Project, move it to another, or take it out of any with a project_id of null. A Task is in one Project at most, and a Project is the only thing that contains Tasks. Moving a Task into a Project it waits on is refused, since closing that Project would drop the Task rather than release it: stop the wait first.",
     input: writeInput({ id, project_id: id.nullable() }),
     offered: toEveryWriter,
   },

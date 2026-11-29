@@ -5,6 +5,7 @@ import type {
   Project,
   Task,
   TaskDates,
+  ToolError,
   ToolInput,
   ToolName,
   ToolOutput,
@@ -44,7 +45,7 @@ import {
   untrack,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { TaskRow } from "./AttentionRows.tsx";
+import { type CameUpSaid, cameUpWords, TaskRow } from "./AttentionRows.tsx";
 import { todayIn } from "./days.tsx";
 import { createScrolledAway } from "./design/Peer.tsx";
 import { recordAnchor } from "./Journal.tsx";
@@ -52,7 +53,15 @@ import { latestRead } from "./latest-read.ts";
 import { MoveRecord } from "./Move.tsx";
 import { aimComposer } from "./next-task.ts";
 import { online } from "./online.ts";
-import { ChoicePicker, personsOffered, referencesOffered, waitTargetsOffered } from "./Pickers.tsx";
+import { type Opened, openKey } from "./open-key.ts";
+import {
+  ChoicePicker,
+  type Offered,
+  personsOffered,
+  referencesOffered,
+  waitTargetsOffered,
+} from "./Pickers.tsx";
+import { followPages } from "./place.ts";
 import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { createFinishing, DueMark, TaskMarks } from "./TaskItem.tsx";
@@ -73,7 +82,8 @@ import { Words } from "./Words.tsx";
 
 /** One page of the panel: a Task's or a Project's own, or a choice made for the one under it. */
 export type Page =
-  | { kind: "task"; id: string; held?: Task }
+  /** `cameUp` is why a Newly actionable Task came up, as its row says it, when opened from there. */
+  | { kind: "task"; id: string; held?: Task; cameUp?: CameUpSaid | undefined }
   | { kind: "project"; id: string; held?: Project }
   | { kind: "recurrence" | "delegate" | "wait" | "place"; task: string }
   | { kind: "move"; project: string };
@@ -88,6 +98,8 @@ export type Said = {
   undo?: { label: string; run: (callTool: CallTool) => Promise<string | null> };
   /** The row an undo brings back, by its `data-open-key`, which the focus then goes to. */
   returnsTo?: string;
+  /** What the line says once the undo is done: a Reopen is said, until another change. */
+  undone?: string;
 };
 
 const CHOICE_TITLES = {
@@ -140,7 +152,7 @@ export function Inspector(props: {
 
   const top = () => props.pages[props.pages.length - 1];
   /** The Task or Project the page on top is of, or is a choice for. */
-  const subject = (): { kind: "task" | "project"; id: string } | null => {
+  const subject = (): Opened | null => {
     const page = top();
     if (!page) return null;
     if (page.kind === "task" || page.kind === "project") return page;
@@ -166,12 +178,12 @@ export function Inspector(props: {
       if (of.kind === "task") {
         const result = await callTool("get_task", { id: of.id });
         if (!current()) return;
-        if (!result.ok) return setProblem(result.error.message);
+        if (!result.ok) return await unread(of, result.error, current);
         setTask(result.value);
       } else {
         const result = await callTool("get_project", { id: of.id });
         if (!current()) return;
-        if (!result.ok) return setProblem(result.error.message);
+        if (!result.ok) return await unread(of, result.error, current);
         setProject(result.value);
       }
     } catch (error) {
@@ -180,6 +192,44 @@ export function Inspector(props: {
       }
     }
   });
+  /**
+   * The page's read was refused. A record gone elsewhere has its page close and say where it went:
+   * deleted, it is in the Trash, with Restore, as a delete made from it says; else it is no longer
+   * in this Context, as when it moved with its Entry or by itself to another. Not while a write from
+   * the page is out, whose own answer says what became of it.
+   */
+  async function unread(of: Opened, error: ToolError, current: () => boolean) {
+    const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
+    if (error.code !== "not_found" || named === undefined) return setProblem(error.message);
+    if (sending()) return;
+    const trashed = await inTrash(of.id);
+    if (!current() || sending()) return;
+    // The Trash could not be read: where the record went is not known, so the page says what its
+    // read was told and stays, rather than say it left the Context with no Restore.
+    if (trashed === null) return setProblem(error.message);
+    props.onSaid(goneSaid(of, named, trashed));
+    leave();
+  }
+
+  /**
+   * Whether the Trash holds the record, read page by page from its newest delete; null when a page
+   * of it could not be read.
+   */
+  async function inTrash(id: string): Promise<boolean | null> {
+    let cursor: string | null = null;
+    do {
+      const result = await callTool("list_trash", cursor === null ? {} : { cursor });
+      if (!result.ok) return null;
+      const listed: ToolOutput["list_trash"] = result.value;
+      const holds = listed.items.some(
+        (item) => item.record.id === id || item.went_with.some((record) => record.id === id),
+      );
+      if (holds) return true;
+      cursor = listed.next_cursor;
+    } while (cursor !== null);
+    return false;
+  }
+
   // Read on opening a page, and again whenever Attention's view is: a change made here or
   // elsewhere moves both.
   createEffect(
@@ -208,10 +258,17 @@ export function Inspector(props: {
     setPushed(false);
     props.setPages(rest);
     if (rest.length === 0) return props.onClosed();
-    // The focus goes back to the line that opened the choice, or to the page's start.
+    // The focus goes back to what opened the page left: a Task's row on its Project's page, the
+    // line that opened a choice, or else the page's start.
     queueMicrotask(() => {
-      const line = left && panel?.querySelector<HTMLElement>(`[data-page="${left.kind}"]`);
-      (line ?? panel?.querySelector<HTMLElement>(".inspector-back"))?.focus();
+      const opener =
+        left?.kind === "task" || left?.kind === "project"
+          ? `[data-open-key="${openKey(left)}"]`
+          : `[data-page="${left?.kind}"]`;
+      (
+        panel?.querySelector<HTMLElement>(`.inspector-page ${opener}`) ??
+        panel?.querySelector<HTMLElement>(".inspector-back")
+      )?.focus();
     });
   }
 
@@ -229,6 +286,18 @@ export function Inspector(props: {
   // A switch of Context or time zone disposes the panel with its pages still open: the tab's tap
   // must not then close the pages of an Attention that has gone.
   onCleanup(() => props.giveToList(() => {}));
+
+  // Each page is an entry in the browser's history, so going back through it, by the browser's
+  // Back or an iPhone's edge swipe, closes the top page as its Back does, and a page closed any
+  // other way, the panel disposed with them too, takes the browser back over its entry (section
+  // 8.3). While a write is out the pages stay, as Back does nothing then.
+  const tellPagesOpen = followPages((to) => {
+    if (sending()) return false;
+    for (let over = props.pages.length - to; over > 0; over--) back();
+    return true;
+  });
+  createEffect(() => tellPagesOpen(props.pages.length));
+  onCleanup(() => tellPagesOpen(0));
 
   /** Leave the page of what has left Attention, or the panel when it was the first. */
   function leave() {
@@ -379,6 +448,21 @@ export function Inspector(props: {
     await writeTask("stop_waiting", { id: shown.id, on }, { holds: false });
   }
 
+  /** The Projects a Task can be put in: never one it waits on, which move_task refuses. */
+  async function placesOffered(task: Task, typed: string): Promise<Offered> {
+    const offered = await referencesOffered(callTool, contextId, typed, "projects");
+    if (!("choices" in offered)) return offered;
+    const waitedOn = new Set(
+      (openState(task)?.waiting ?? [])
+        .filter(({ on }) => on.kind === "project")
+        .map(({ on }) => on.id),
+    );
+    const choices = offered.choices.filter(
+      ({ to }) => to.kind !== "project" || !waitedOn.has(to.id),
+    );
+    return { ...offered, choices };
+  }
+
   async function place(projectId: string | null) {
     const shown = shownTask();
     if (!shown) return;
@@ -404,6 +488,8 @@ export function Inspector(props: {
     if (!written) return;
     props.onSaid({
       text: `Dropped “${written.title}”.`,
+      undone: `Reopened “${written.title}”.`,
+      returnsTo: openKey({ kind: "task", id: written.id }),
       undo: { label: "Reopen", run: (call) => refusal(call("reopen_task", { id: written.id })) },
     });
     leave();
@@ -414,10 +500,7 @@ export function Inspector(props: {
     if (!shown) return;
     const written = await write("delete_task", { id: shown.id });
     if (!written) return;
-    props.onSaid({
-      text: `“${shown.title}” is in the Trash.`,
-      undo: { label: "Restore", run: (call) => refusal(call("restore", { id: shown.id })) },
-    });
+    props.onSaid(goneSaid({ kind: "task", id: shown.id }, shown.title, true));
     leave();
   }
 
@@ -444,10 +527,14 @@ export function Inspector(props: {
     const open = openTasks(shown);
     const written = await writeProject(end, { id: shown.id });
     if (!written) return;
+    // Reopening a Project leaves the Tasks dropped with it dropped (section 3.6): Reopen says so,
+    // the Project named once, so the line keeps to its two lines on a 320px phone.
+    const [were, stay] = open === 1 ? ["Task was", "stays"] : ["Tasks were", "stay"];
     const dropped =
-      open === 0 ? "" : ` Its ${open} open ${open === 1 ? "Task was" : "Tasks were"} dropped.`;
+      open === 0 ? "" : ` Its ${open} open ${were} dropped, and ${stay} dropped if it is reopened.`;
     props.onSaid({
       text: `${end === "finish_project" ? "Finished" : "Dropped"} ${written.name}.${dropped}`,
+      undone: `Reopened ${written.name}.`,
       undo: { label: "Reopen", run: (call) => refusal(call("reopen_project", { id: written.id })) },
     });
     leave();
@@ -465,15 +552,13 @@ export function Inspector(props: {
     if (!shown) return;
     const written = await write("delete_project", { id: shown.id });
     if (!written) return;
-    props.onSaid({
-      text: `${shown.name} is in the Trash. Its Tasks stay, in no Project.`,
-      undo: { label: "Restore", run: (call) => refusal(call("restore", { id: shown.id })) },
-    });
+    props.onSaid(goneSaid({ kind: "project", id: shown.id }, shown.name, true));
     leave();
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || sending()) return;
+    // A field that took the Escape for itself, as a title putting back what was typed, keeps it.
+    if (event.key !== "Escape" || event.defaultPrevented || sending()) return;
     event.preventDefault();
     event.stopPropagation();
     back();
@@ -549,6 +634,7 @@ export function Inspector(props: {
               {(shown) => (
                 <TaskPage
                   task={shown()}
+                  cameUp={page.kind === "task" ? page.cameUp : undefined}
                   timeZone={props.timeZone}
                   projectName={props.projectName}
                   sending={sending()}
@@ -643,7 +729,7 @@ export function Inspector(props: {
                     fieldLabel="Find a Task or Project to wait on"
                     placeholder="Find a Task or Project to wait on"
                     none="No open Task or Project has that name."
-                    offer={(typed) => waitTargetsOffered(callTool, shown().id, typed)}
+                    offer={(typed) => waitTargetsOffered(callTool, shown(), typed)}
                     onPick={(choice) => {
                       const to = choice.to;
                       if (to.kind === "task" || to.kind === "project") {
@@ -667,7 +753,7 @@ export function Inspector(props: {
                     fieldLabel="Find a Project"
                     placeholder="Find a Project"
                     none="No Project has that name."
-                    offer={(typed) => referencesOffered(callTool, contextId, typed, "projects")}
+                    offer={(typed) => placesOffered(shown(), typed)}
                     onPick={(choice) => {
                       if (choice.to.kind === "project") void place(choice.to.id);
                     }}
@@ -693,6 +779,23 @@ export function Inspector(props: {
       </Show>
     </div>
   );
+}
+
+/**
+ * What a Task or a Project gone from its page says, `named` by its title or name: deleted from its
+ * page or elsewhere while it was shown, it is in the Trash, with Restore; gone any other way, as
+ * moved to another Context, it is no longer in this one, with nothing to undo here.
+ */
+function goneSaid(of: Opened, named: string, trashed: boolean): Said {
+  const shown = of.kind === "task" ? `“${named}”` : named;
+  if (!trashed) return { text: `${shown} is no longer in this Context.` };
+  return {
+    text:
+      of.kind === "task"
+        ? `${shown} is in the Trash.`
+        : `${shown} is in the Trash. Its Tasks stay, in no Project.`,
+    undo: { label: "Restore", run: (call) => refusal(call("restore", { id: of.id })) },
+  };
 }
 
 /** A write sent from the status line: null once it is made, or why it was refused. */
@@ -732,58 +835,90 @@ function openTasks(project: Project): number {
 
 /**
  * The title, or a Project's name, changed where it is shown: on leaving it or on Enter; Escape
- * puts it back. What is typed is the person's until then: a fresh read of the record shows its
- * title only in a field nothing has been typed in, so a read landing mid-word never takes it back.
+ * puts it back, and only an Escape with nothing to put back goes back. What is typed is the
+ * person's until then: a fresh read of the record shows its title only in a field nothing has been
+ * typed in, so a read landing mid-word never takes it back.
  */
 function TitleField(props: {
   value: string;
   label: string;
   onCommit: (title: string) => Promise<void>;
 }) {
-  let field!: HTMLTextAreaElement;
+  // The field as now drawn, and whether it was typed in since its words were put in it.
+  let field: HTMLTextAreaElement | undefined;
   let typed = false;
-  const size = () => {
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
+  // Words put in the field, not typed, are put in a field made anew, which takes their own
+  // direction: Chrome keeps the direction it found for the words a field first held
+  // (CODING_STANDARDS.md, The screen). The new field takes the focus the old one had.
+  const [put, setPut] = createSignal({ words: untrack(() => props.value), focused: false });
+  const show = (words: string) => {
+    if (field?.value === words) return;
+    setPut({ words, focused: field !== undefined && document.activeElement === field });
+  };
+  const size = (shown: HTMLTextAreaElement) => {
+    shown.style.height = "auto";
+    shown.style.height = `${shown.scrollHeight}px`;
   };
   createEffect(
     on(
       () => props.value,
       (value) => {
-        if (!typed) field.value = value;
-        size();
+        if (!typed) show(value);
       },
+      { defer: true },
     ),
   );
-  async function commit() {
+  async function commit(typedIn: HTMLTextAreaElement) {
     if (!typed) return;
     typed = false;
-    await props.onCommit(field.value);
+    await props.onCommit(typedIn.value);
     // Kept or refused, the field shows the title as it now is, unless typed in again meanwhile.
-    if (!typed) field.value = props.value;
-    size();
+    if (!typed) show(props.value);
   }
   return (
-    <textarea
-      ref={field}
-      class="inspector-title"
-      rows={1}
-      aria-label={props.label}
-      onInput={() => {
-        typed = true;
-        size();
+    <Show when={put()} keyed>
+      {(shown) => {
+        let made!: HTMLTextAreaElement;
+        onMount(() => {
+          field = made;
+          size(made);
+          if (!shown.focused) return;
+          made.focus();
+          made.setSelectionRange(made.value.length, made.value.length);
+        });
+        return (
+          <textarea
+            ref={(element) => {
+              made = element;
+              element.value = shown.words;
+            }}
+            class="inspector-title"
+            // Typed by the person, in its own direction (DESIGN.md).
+            dir="auto"
+            rows={1}
+            aria-label={props.label}
+            onInput={(event) => {
+              typed = true;
+              size(event.currentTarget);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === "Escape") {
+                typed = false;
+                // What was typed is put back, and this Escape goes no further: the next one goes
+                // back.
+                if (event.currentTarget.value === props.value) return;
+                event.preventDefault();
+                show(props.value);
+              }
+            }}
+            onBlur={(event) => void commit(event.currentTarget)}
+          />
+        );
       }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-        } else if (event.key === "Escape") {
-          typed = false;
-          field.value = props.value;
-        }
-      }}
-      onBlur={() => void commit()}
-    />
+    </Show>
   );
 }
 
@@ -879,6 +1014,8 @@ function ChoiceButton(props: {
 
 function TaskPage(props: {
   task: Task;
+  /** Why it came up, as its Newly actionable row says, when it was opened from that row. */
+  cameUp: CameUpSaid | undefined;
   timeZone: string;
   projectName: (id: string) => string | undefined;
   sending: boolean;
@@ -943,6 +1080,8 @@ function TaskPage(props: {
 
   return (
     <>
+      {/* Under Attention's h2, for a screen reader: the title is drawn as the field it changes in. */}
+      <h3 class="visually-hidden">{props.task.title}</h3>
       <div class="inspector-title-row">
         <label class="inspector-control">
           <input
@@ -956,7 +1095,15 @@ function TaskPage(props: {
         <TitleField value={props.task.title} label="Title" onCommit={props.onRename} />
       </div>
       <p class="inspector-marks">
-        <TaskMarks task={props.task} timeZone={props.timeZone} />
+        <TaskMarks
+          task={props.task}
+          timeZone={props.timeZone}
+          // A row says Finished by its round control alone; its page says it in words.
+          marks={[
+            ...(props.task.state.is === "finished" ? ["Finished"] : []),
+            ...(props.task.state.is === "open" && props.cameUp ? [cameUpWords(props.cameUp)] : []),
+          ]}
+        />
       </p>
       <Show when={props.task.state.is === "open"}>
         <div class="inspector-group">
@@ -1101,6 +1248,8 @@ function ProjectPage(props: {
     open() === 0 ? undefined : `Drops its ${open()} open ${open() === 1 ? "Task" : "Tasks"}`;
   return (
     <>
+      {/* Under Attention's h2 and over "Its Tasks": the name is drawn as the field it changes in. */}
+      <h3 class="visually-hidden">{props.project.name}</h3>
       <div class="inspector-title-row">
         <span class="inspector-control">
           <Folder size={20} aria-hidden="true" />
@@ -1141,16 +1290,21 @@ function ProjectPage(props: {
       <h4 class="inspector-group-title">Its Tasks</h4>
       <Show when={props.project.tasks.length > 0} fallback={<p class="peer-note">No Tasks yet.</p>}>
         <ul class="task-list inspector-group" aria-label={`Tasks in ${props.project.name}`}>
-          <For each={props.project.tasks}>
-            {(task) => (
-              <TaskRow
-                task={task}
-                timeZone={props.timeZone}
-                openKey={`task-${task.id}`}
-                onOpen={() => props.onOpenTask(task)}
-                onTask={() => props.onChanged()}
-                onProblem={props.onProblem}
-              />
+          {/* By id, so a read of the Project keeps each row's element, and the focus on it. */}
+          <For each={props.project.tasks.map((task) => task.id)}>
+            {(id) => (
+              <Show when={props.project.tasks.find((task) => task.id === id)}>
+                {(task) => (
+                  <TaskRow
+                    task={task()}
+                    timeZone={props.timeZone}
+                    openKey={openKey({ kind: "task", id })}
+                    onOpen={() => props.onOpenTask(task())}
+                    onTask={() => props.onChanged()}
+                    onProblem={props.onProblem}
+                  />
+                )}
+              </Show>
             )}
           </For>
         </ul>

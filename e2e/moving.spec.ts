@@ -5,6 +5,7 @@ import {
   lastShown,
   makeContext,
   openJournal,
+  opensPage,
   test,
 } from "./fixtures.ts";
 
@@ -87,7 +88,7 @@ test("the person moves a Project from Attention, with its Tasks and their Entrie
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const projects = attention.getByRole("region", { name: "Projects", exact: true });
   // A Project moves from its page.
-  await projects.getByRole("button", { name, exact: true }).click();
+  await projects.getByRole("button", { name: opensPage(name) }).click();
   const opened = attention.getByRole("dialog", { name });
   await opened.getByRole("button", { name: /^Move to another Context/ }).click();
   const form = opened.getByRole("form", { name: "Move this Project to another Context" });

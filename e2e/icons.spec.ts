@@ -1,5 +1,13 @@
 import type { Page } from "@playwright/test";
-import { callContextTool, expect, lastShown, makeContext, onPhone, test } from "./fixtures.ts";
+import {
+  callContextTool,
+  expect,
+  lastShown,
+  makeContext,
+  onPhone,
+  opensPage,
+  test,
+} from "./fixtures.ts";
 
 // Icons across the screen (section 8.11): an icon sits beside its label on the tabs, Attention's
 // sections and the primary buttons, and stands alone only on a well-known action, Dates and Send
@@ -116,17 +124,17 @@ test("Attention's sections carry their icons, a Task's page has an icon on each 
 
   // Due today is bold in the muted colour, and only Overdue is in warn, each at the end of its row.
   const due = attention.getByRole("region", { name: /^Due( \d+)?$/ });
-  const todays = due.getByRole("button", { name: dueToday, exact: true }).getByText("Due today");
+  const todays = due.getByRole("button", { name: opensPage(dueToday) }).getByText("Due today");
   await expect(todays).toBeVisible();
   await expect(todays).toHaveCSS("color", MUTED);
   await expect(todays).toHaveCSS("font-weight", "700");
-  const lates = due.getByRole("button", { name: overdue, exact: true }).getByText(/2020, Overdue$/);
+  const lates = due.getByRole("button", { name: opensPage(overdue) }).getByText(/2020, Overdue$/);
   await expect(lates).toHaveCSS("color", WARN);
 
   // A row carries no word for its actions: each opens its Task's page, where each line has its icon
   // beside its name.
   await expect(attention.getByText("Dates", { exact: true })).toHaveCount(0);
-  await attention.getByRole("button", { name: loose, exact: true }).click();
+  await attention.getByRole("button", { name: opensPage(loose) }).click();
   const opened = attention.getByRole("dialog", { name: loose });
   for (const line of ["Due Date", "Defer Date"]) {
     await expect(opened.getByLabel(line, { exact: true })).toBeVisible();

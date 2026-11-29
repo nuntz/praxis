@@ -3,6 +3,8 @@ import { createSignal } from "solid-js";
 // Where the screen is, as its address says (section 8.6): `/` is the main screen, `/settings` is
 // Settings at its first section, and `/settings/<section>` one section. The new-entry address and a
 // Notification's are read once by the screen and put back to `/` before this reads the address.
+// The pages open over Attention have entries in the browser's history too, at the main screen's
+// own address, and no address of their own (section 8.3).
 
 /** Each section of Settings, by its name in the address, in the order Settings lists them. */
 export const SECTIONS = [
@@ -48,14 +50,19 @@ const [place, setPlace] = createSignal<Place>(MAIN);
 export { place };
 
 /**
- * How many entries of the browser's history Settings has pushed since the main screen, kept in each
- * entry's state, so leaving Settings goes back to the main screen's own entry, as it was left.
+ * What each entry of the browser's history keeps: how many entries Settings has pushed since the
+ * main screen, so leaving Settings goes back to the main screen's own entry, as it was left; and
+ * how many pages were open over Attention, the main screen's own entry having none.
  */
-type Pushed = { settingsDepth: number };
+type Pushed = { settingsDepth?: number; pages?: number };
+
+function counted(key: keyof Pushed): number {
+  const count = (history.state as Pushed | null)?.[key];
+  return typeof count === "number" ? count : 0;
+}
 
 function depth(): number {
-  const state = history.state as Partial<Pushed> | null;
-  return typeof state?.settingsDepth === "number" ? state.settingsDepth : 0;
+  return counted("settingsDepth");
 }
 
 /**
@@ -70,8 +77,14 @@ export function followAddress(): () => void {
     history.replaceState(null, "", "/");
     history.pushState({ settingsDepth: 1 } satisfies Pushed, "", address);
   }
+  // Opened again on a page's entry, as by a reload, the screen shows no page: the entry is the
+  // main screen's once more.
+  if (!opened.settings && counted("pages") > 0) history.replaceState(null, "", location.pathname);
   setPlace(opened);
-  const moved = () => setPlace(placeAt(location.pathname));
+  const moved = () => {
+    setPlace(placeAt(location.pathname));
+    pagesMoved();
+  };
   window.addEventListener("popstate", moved);
   return () => window.removeEventListener("popstate", moved);
 }
@@ -80,21 +93,98 @@ export function followAddress(): () => void {
 export function openSettings(section: Section | null = null) {
   const address = sectionAddress(section);
   if (address === location.pathname) return;
-  const pushed: Pushed = { settingsDepth: depth() + 1 };
+  const pushed: Pushed = { settingsDepth: depth() + 1, pages: counted("pages") };
   history.pushState(pushed, "", address);
   setPlace(placeAt(address));
 }
 
 /**
  * Show the main screen again, as it was left, and take the browser back to its entry, so forward
- * reaches Settings again as it would after Back.
+ * reaches Settings again as it would after Back. Pages over Attention closed while Settings was
+ * shown, as by a switch of Context, are gone back over too.
  */
 export function leaveSettings() {
   if (!place().settings) return;
-  const back = depth();
+  const back = depth() + Math.max(0, counted("pages") - pagesOpen);
   setPlace(MAIN);
   if (back > 0) history.go(-back);
   else history.replaceState(null, "", "/");
+}
+
+// The pages open over Attention, each an entry of the browser's history on top of the main
+// screen's, as many as are open (section 8.3). Going back through history closes the top page, as
+// its Back does; a page closed any other way takes the browser back over its entry.
+
+/** How many pages the screen shows open over Attention. */
+let pagesOpen = 0;
+/** Closes the pages over the first `to`, as their Back does, or says they stay open. */
+let closePages: ((to: number) => boolean) | null = null;
+/**
+ * A move through history this screen asked for has not arrived: until it has, the entry the
+ * browser shows is not the one it is going to, so nothing more is pushed or gone back over.
+ */
+let traversing = false;
+
+function traverse(delta: number) {
+  traversing = true;
+  history.go(delta);
+}
+
+/**
+ * Keep the pages open over Attention in the browser's history. `close` closes the pages over the
+ * first `to`, as their Back does, and says whether it could: not while a change made from a page
+ * is on its way (section 8.3). Returns how to say how many pages are open, each time that changes,
+ * and none once they are gone.
+ */
+export function followPages(close: (to: number) => boolean): (open: number) => void {
+  closePages = close;
+  return (open) => {
+    pagesOpen = open;
+    if (open === 0 && closePages === close) closePages = null;
+    keepPagesInStep();
+  };
+}
+
+/**
+ * Give the browser as many pages' entries as the screen shows: one pushed for each page opened,
+ * and the browser taken back over those of the pages closed. Not while Settings is shown, which
+ * going back would leave: leaving it goes back over them.
+ */
+function keepPagesInStep() {
+  if (traversing || place().settings) return;
+  const entries = counted("pages");
+  if (pagesOpen > entries) {
+    for (let pages = entries + 1; pages <= pagesOpen; pages++) {
+      history.pushState({ pages } satisfies Pushed, "", location.pathname);
+    }
+  } else if (pagesOpen < entries) traverse(pagesOpen - entries);
+}
+
+/**
+ * The browser moved through history. A move the screen asked for has arrived. Else the person went
+ * back, and the pages over the entry gone back to close, unless they stay open, when the browser
+ * goes forward to their entry again; or forward onto a page's entry, which opens no page, so the
+ * entry is put back to what the screen shows.
+ */
+function pagesMoved() {
+  if (traversing) {
+    traversing = false;
+    return keepPagesInStep();
+  }
+  const entries = counted("pages");
+  if (entries < pagesOpen) {
+    const was = pagesOpen;
+    pagesOpen = entries;
+    if (closePages?.(entries)) return keepPagesInStep();
+    pagesOpen = was;
+    return traverse(was - entries);
+  }
+  // In Settings, pages closed under it keep their entries until it is left, which goes back over
+  // them.
+  if (entries > pagesOpen && !place().settings) {
+    const state = history.state as Pushed | null;
+    history.replaceState({ ...state, pages: pagesOpen } satisfies Pushed, "", location.pathname);
+  }
 }
 
 /** Follow a link as the screen does, unless the person asked the browser for a tab of its own. */
