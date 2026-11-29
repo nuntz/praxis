@@ -64,6 +64,11 @@ export function Journal(props: {
   onShowHeldChange: (anchor: string) => void;
   /** Hands over the way to bring an Entry into view, for one opened from elsewhere on the screen. */
   giveToEntry: (toEntry: (id: string) => void) => void;
+  /**
+   * Hands over the way to search for a Person, who has no place of their own on the screen, as a
+   * Run's fold leads there (section 8.5).
+   */
+  giveToPerson: (toPerson: (person: { id: string; name: string }) => void) => void;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
@@ -513,6 +518,8 @@ export function Journal(props: {
     if (searching()) search.end();
     void bringIntoView(id, recordAnchor("entry", id));
   });
+  // A Person is shown as their hit found leads: the search narrowed to them alone.
+  props.giveToPerson((person) => search.narrowTo("person", person));
   let body!: HTMLDivElement;
   // The Entries open at their newest, beside the composer; what was found keeps its own order.
   const column = followNewest({

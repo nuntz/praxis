@@ -53,9 +53,7 @@ function happened(tool: string, effect: Effect, count: number): string {
     }
   } else if (RECORDS.has(effect.kind)) {
     if (effect.what === "deleted") {
-      if (tool.startsWith("delete_") || tool === "make_held_change") {
-        return `sent to the Trash${byRule}`;
-      }
+      if (sendsToTrash(tool)) return `sent to the Trash${byRule}`;
       if (tool === "remove_for_good" || tool === "empty_trash") {
         return `removed for good${byRule}: ${count === 1 ? "its" : "their"} words are gone`;
       }
@@ -203,4 +201,117 @@ export function readWords(call: ConnectionCall): string {
       ? `${call.records} ${call.records === 1 ? "record" : "records"}`
       : ANSWERED[call.result];
   return `${did}: ${answered}`;
+}
+
+/** The tools of a Context that write. */
+type WriteToolName = {
+  [N in ToolName]: (typeof tools)[N]["kind"] extends "write" ? N : never;
+}[ToolName];
+
+/**
+ * What each write did, in words, as a Run's fold names its tools (section 8.5), whose raw names
+ * stay in the Run's transcript. Every write has its own, so a new one says what it does.
+ */
+const WROTE: Record<WriteToolName, string> = {
+  record_entry: "Recorded an Entry",
+  edit_entry: "Edited an Entry",
+  restore_entry_version: "Restored an Entry's Version",
+  delete_entry: "Deleted an Entry",
+  add_link: "Added a link",
+  remove_link: "Removed a link",
+  mark_standing: "Marked an Entry Standing",
+  unmark_standing: "Took an Entry's Standing mark off",
+  add_task: "Added a Task",
+  finish_task: "Finished a Task",
+  drop_task: "Dropped a Task",
+  reopen_task: "Reopened a Task",
+  rename_task: "Renamed a Task",
+  set_task_dates: "Set a Task's dates",
+  set_recurrence: "Set a Recurrence",
+  remove_recurrence: "Removed a Recurrence",
+  delegate_task: "Delegated a Task",
+  take_back_task: "Took back a Task",
+  wait_on: "Set a Task waiting",
+  stop_waiting: "Stopped a Task waiting",
+  delete_task: "Deleted a Task",
+  move_task: "Moved a Task",
+  make_project_from_task: "Made a Project from a Task",
+  create_project: "Made a Project",
+  rename_project: "Renamed a Project",
+  set_project_due_date: "Set a Project's Due Date",
+  finish_project: "Finished a Project",
+  drop_project: "Dropped a Project",
+  reopen_project: "Reopened a Project",
+  delete_project: "Deleted a Project",
+  create_person: "Made a Person",
+  rename_person: "Renamed a Person",
+  delete_person: "Deleted a Person",
+  set_time_zone: "Set the time zone",
+  set_brief_time: "Set the Brief's time",
+  set_review_time: "Set the Review's time",
+  set_notifications: "Switched Notifications",
+  rebuild_search_index: "Rebuilt the search index",
+  clear_conversation: "Cleared the Conversation",
+  restore: "Restored from the Trash",
+  remove_for_good: "Removed from the Trash for good",
+  empty_trash: "Emptied the Trash",
+  make_held_change: "Made a Held Change",
+  cancel_held_change: "Cancelled a Held Change",
+};
+
+/** A tool a Run called, in words: what it does, or that Praxis has no tool of that name. */
+export function toolWords(tool: string): string {
+  if (Object.hasOwn(WROTE, tool)) return WROTE[tool as WriteToolName];
+  if (Object.hasOwn(READ, tool)) return READ[tool as ReadToolName];
+  return "Called a tool Praxis does not have";
+}
+
+/** Each answer other than ok, as a Run's fold says it after its tool: "Searched · not found". */
+const ANSWERED_SHORT: Record<ErrorCode | "running", string> = {
+  not_found: "not found",
+  invalid_input: "malformed",
+  not_offered: "not offered",
+  held: "waits for your tap",
+  stale: "of a Version no longer current",
+  refused: "refused",
+  running: "still running",
+};
+
+/**
+ * How the calls of one line of a Run's fold were answered, each answer other than ok said once:
+ * for one call, its answer, "not found"; for several, how many had each, "2 not found, 1
+ * refused". Null when every one was ok.
+ */
+export function answeredWords(results: (ErrorCode | "ok" | "running")[]): string | null {
+  const counts = new Map<ErrorCode | "running", number>();
+  for (const result of results) {
+    if (result !== "ok") counts.set(result, (counts.get(result) ?? 0) + 1);
+  }
+  if (counts.size === 0) return null;
+  const said = [...counts].map(([code, count]) => ({ code, count }));
+  if (results.length === 1) return said.map(({ code }) => ANSWERED_SHORT[code]).join(", ");
+  return said.map(({ code, count }) => `${count} ${ANSWERED_SHORT[code]}`).join(", ");
+}
+
+/**
+ * What happened to what an Effect names, as a Run's fold leads its line with it: "Recorded",
+ * "Changed", "Deleted", in `happened`'s words for the tool of its call, "by a rule" where a rule
+ * made it.
+ */
+export function changeHeading(tool: string, effect: Effect): string {
+  const byRule = effect.by === "rule" ? " by a rule" : "";
+  if (RECORDS.has(effect.kind) && effect.what === "deleted") {
+    if (sendsToTrash(tool)) return `Deleted${byRule}`;
+    if (tool === "remove_for_good" || tool === "empty_trash") return `Removed for good${byRule}`;
+  }
+  if (effect.kind === "entry" && effect.what === "made" && tool === "record_entry") {
+    return `Recorded${byRule}`;
+  }
+  const words = happened(tool, effect, 1);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Whether a record deleted with this tool went to the Trash, where its Restore is. */
+export function sendsToTrash(tool: string): boolean {
+  return tool.startsWith("delete_") || tool === "make_held_change";
 }

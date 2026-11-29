@@ -54,9 +54,11 @@ import { contextCopy, copyFetchedAt, fetchIfMissing, keepCopyFresh } from "./off
 import { online } from "./online.ts";
 import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
+import type { RecordShown } from "./RunFold.tsx";
 import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { readStored, store } from "./stored.ts";
+import { showInTrash } from "./Trash.tsx";
 import {
   CurrentContextId,
   CurrentContextTools,
@@ -151,6 +153,9 @@ export function App() {
   let attentionToList: (() => void) | undefined;
   // The Journal's way to bring an Entry into view, reading earlier ones until it is shown.
   let journalToEntry: ((id: string) => void) | undefined;
+  // Attention's way to open a Project's page, and the Journal's to search for a Person.
+  let attentionToProject: ((id: string) => void) | undefined;
+  let journalToPerson: ((person: { id: string; name: string }) => void) | undefined;
 
   /**
    * Open an Entry in the Journal, from a Task's page, as a search hit opens: on a phone the
@@ -265,15 +270,26 @@ export function App() {
   onMount(() => followScreenKeys(keyTargets, () => current() !== null && !inSettings()));
 
   /**
-   * Bring a record shown in the Journal into view, from a change a Run made: on a phone, the
-   * Journal's tab first.
+   * Show a record a Run named, from the change it made (section 8.5): an Entry or a Task brought
+   * into view in the Journal, a Project's page opened in Attention, the search narrowed to a
+   * Person, and a record deleted in the Trash. On a phone its column's tab first, and in between
+   * Attention's layer opened for a Project and shut for the Journal.
    */
-  function showRecord(anchor: string) {
+  function showRecord(shown: RecordShown) {
+    if (shown.in === "trash") return showInTrash(shown.id);
+    if (shown.in === "project") {
+      setTab("attention");
+      if (inBetween()) setAttentionOpen(true);
+      return attentionToProject?.(shown.id);
+    }
     setTab("journal");
+    setAttentionOpen(false);
+    if (shown.in === "person") return journalToPerson?.(shown);
+    const anchor = shown.anchor;
     requestAnimationFrame(() => {
-      const shown = document.getElementById(anchor);
-      shown?.scrollIntoView({ block: "center" });
-      shown?.focus();
+      const record = document.getElementById(anchor);
+      record?.scrollIntoView({ block: "center" });
+      record?.focus();
     });
   }
 
@@ -701,6 +717,9 @@ export function App() {
                                 giveToList={(toList) => {
                                   attentionToList = toList;
                                 }}
+                                giveToProject={(toProject) => {
+                                  attentionToProject = toProject;
+                                }}
                                 toJournalEntry={toJournalEntry}
                               />
                             )}
@@ -718,6 +737,9 @@ export function App() {
                                 onShowHeldChange={showHeldChange}
                                 giveToEntry={(toEntry) => {
                                   journalToEntry = toEntry;
+                                }}
+                                giveToPerson={(toPerson) => {
+                                  journalToPerson = toPerson;
                                 }}
                               />
                             )}

@@ -2,11 +2,9 @@ import type {
   AgentMessage,
   CallEnd,
   ClockFold,
-  Effect,
   Message,
   MessagesPage,
   PersonMessage,
-  RunCall,
   RunFailure,
   ToolError,
 } from "@praxis/domain";
@@ -35,7 +33,6 @@ import { followNewest } from "./follow-newest.tsx";
 import { growWithWords } from "./grow-with-words.ts";
 import { HeldChangeItem, useHeldChanges } from "./HeldChanges.tsx";
 import { focusIn, focusInOrLost } from "./hand-focus.ts";
-import { recordAnchor } from "./Journal.tsx";
 import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
@@ -43,6 +40,7 @@ import { pointerHovers } from "./media.ts";
 import { readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
+import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
@@ -98,7 +96,7 @@ export function Conversation(props: {
    */
   timeZone: string | undefined;
   /** Bring a record a Run changed into view, wherever it is shown. */
-  onShowRecord: (anchor: string) => void;
+  onShowRecord: (shown: RecordShown) => void;
   /** Out of reach under Attention opened in between (section 8.1). */
   inert?: boolean;
 }) {
@@ -1062,7 +1060,7 @@ function AgentMessageItem(props: {
   message: AgentMessage;
   /** The zone the Context's times are shown in. */
   timeZone: string | undefined;
-  onShowRecord: (anchor: string) => void;
+  onShowRecord: (shown: RecordShown) => void;
   /** A Brief or Review not yet read has been shown in a focused window. */
   onShown: (message: AgentMessage) => void;
   /** A new answer, to be read out once shown (section 8.11). */
@@ -1115,11 +1113,7 @@ function AgentMessageItem(props: {
             <Show when={run().ended === null}> so far</Show>
           </summary>
           <Show when={run().calls.length > 0}>
-            <ul aria-label="Calls">
-              <For each={run().calls}>
-                {(call) => <CallItem call={call} onShowRecord={props.onShowRecord} />}
-              </For>
-            </ul>
+            <ToolsUsed calls={run().calls} onShowRecord={props.onShowRecord} />
           </Show>
           <Show when={run().cost !== null}>
             <p class="run-cost">Cost {moneyFormat.format(run().cost ?? 0)}</p>
@@ -1174,79 +1168,6 @@ function SaveTranscript(props: { contextId: string; run: string }) {
         )}
       </Show>
     </div>
-  );
-}
-
-/**
- * What a Run's fold is named by: how many tools it used, each counted once however often it was
- * called, never its calls, since a Call is spoken (GLOSSARY.md).
- */
-function toolsUsed(calls: RunCall[]): string {
-  const count = new Set(calls.map((call) => call.tool)).size;
-  if (count === 0) return "No tools used";
-  return count === 1 ? "1 tool used" : `${count} tools used`;
-}
-
-/** What each kind of thing a change can touch is called, in the glossary's words. */
-const KIND: Record<Effect["kind"], string> = {
-  entry: "Entry",
-  task: "Task",
-  project: "Project",
-  person: "Person",
-  context: "Context",
-  held_change: "Held Change",
-  connection: "Connection",
-  device: "Device",
-  spend_cap: "Spend cap",
-};
-
-/** What each way a change touched a record is called. */
-const DID: Record<Effect["what"], string> = {
-  made: "Made",
-  changed: "Changed",
-  deleted: "Deleted",
-};
-
-/** One call of a Run: the tool, how it went, and each change it made, linked to its record. */
-function CallItem(props: { call: RunCall; onShowRecord: (anchor: string) => void }) {
-  return (
-    <li class="run-call">
-      <code>{props.call.tool}</code>
-      <Show when={props.call.result !== "ok"}>
-        <span class="call-result">{props.call.result}</span>
-      </Show>
-      <Show when={props.call.effects.length > 0}>
-        <ul aria-label="Changes">
-          <For each={props.call.effects}>
-            {(effect) => (
-              <li>
-                {DID[effect.what]} {KIND[effect.kind]}:{" "}
-                <Show
-                  when={
-                    effect.what !== "deleted" && (effect.kind === "entry" || effect.kind === "task")
-                      ? recordAnchor(effect.kind, effect.id)
-                      : null
-                  }
-                  fallback={<span>{effect.summary}</span>}
-                >
-                  {(anchor) => (
-                    <a
-                      href={`#${anchor()}`}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        props.onShowRecord(anchor());
-                      }}
-                    >
-                      {effect.summary}
-                    </a>
-                  )}
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
-      </Show>
-    </li>
   );
 }
 

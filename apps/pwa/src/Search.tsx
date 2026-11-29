@@ -625,6 +625,18 @@ export function createSearch(props: {
     shown,
     /** End the search, its words and its chips, as opening a hit does. */
     end,
+    /**
+     * Search for everything about a Project or a Person alone, from elsewhere on the screen, as a
+     * Run's fold leads to a Person: the search entered, its chip of that kind set to it and no
+     * other, and the caret in the field.
+     */
+    narrowTo(kind: "project" | "person", to: { id: string; name: string }) {
+      setEntered(true);
+      setWords("");
+      setMeaningUnfolded(false);
+      narrow({ ...NOT_NARROWED, [kind]: to });
+      field?.focus();
+    },
     Field,
     Found,
   };
