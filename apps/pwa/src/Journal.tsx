@@ -1,4 +1,5 @@
 import {
+  dayIn,
   type Effect,
   type Entry,
   type EntryNamed,
@@ -17,7 +18,7 @@ import { createComputed, createMemo, createSignal, For, onCleanup, onMount, Show
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
 import { Composer } from "./Composer.tsx";
-import { dayAndTimeIn, markDayAndTimeIn, partIntoDays } from "./days.tsx";
+import { DayCaption, dayAndTimeIn, markDayAndTimeIn, markDayIn } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
 import { EntryActions } from "./EntryActions.tsx";
 import { EntryPage, type Gone } from "./EntryPage.tsx";
@@ -89,6 +90,9 @@ export function Journal(props: {
   const [told, setTold] = createSignal<Told | null>(null);
   // The status line, always in the page so a screen reader announces each change of its words.
   let line!: HTMLParagraphElement;
+  // What the screen did that it shows but does not say in words, an Entry recorded or restored,
+  // said out of sight beside the lines it shows. Each is said afresh, the same words too.
+  const [heard, setHeard] = createSignal<{ text: string } | null>(null);
   // The Entry the composer's next Entry is a Follow-up to, if the person chose one.
   const [followingUp, setFollowingUp] = createSignal<EntryNamed | null>(null);
   // Whether the Entries shown are the Offline Copy's, as no network let them be read.
@@ -415,6 +419,7 @@ export function Journal(props: {
       if (!result.ok) return setProblem(result.error.message);
       setProblem(null);
       if (told() === shown) setTold(null);
+      setHeard({ text: "Restored." });
       await patch(result.value.effects);
       const at = document.activeElement;
       if (at === null || at === document.body) {
@@ -445,14 +450,19 @@ export function Journal(props: {
   });
   let body!: HTMLDivElement;
   // The Entries open at their newest, beside the composer; what was found keeps its own order.
-  const column = followNewest({ items: withUnsent, anchored: () => !searching() });
-  // Parted into days in the zone its times are shown in, each caption inside the list so the
-  // column sees it change size.
-  const { DayStart } = partIntoDays(() => props.timeZone);
-  const madeBefore = (index: number) => {
-    const prior = withUnsent()[index - 1];
-    return prior === undefined ? undefined : madeAt(prior);
-  };
+  const column = followNewest({
+    items: withUnsent,
+    anchored: () => !searching(),
+    arrivalsSaid: (count) =>
+      count === 1 ? "1 new Entry." : `${count.toLocaleString()} new Entries.`,
+  });
+  // Parted into days in the zone its times are shown in, oldest first, each day's caption a heading
+  // over a list of its own, so each list counts its Entries alone. A day is told by its date, so
+  // what is shown on it stays as Entries come and go.
+  const byDay = createMemo(() =>
+    Map.groupBy(withUnsent(), (item) => dayIn(new Date(madeAt(item)).getTime(), props.timeZone)),
+  );
+  const days = createMemo(() => [...byDay().keys()]);
 
   return (
     <>
@@ -478,45 +488,51 @@ export function Journal(props: {
         <Show when={!searching() && newestRead() && !fromCopy() && withUnsent().length === 0}>
           <p class="peer-empty">Nothing recorded in {props.contextName ?? "this Context"} yet.</p>
         </Show>
-        <ol class="entry-list" aria-label="Entries" hidden={searching()} ref={column.content}>
-          <For each={withUnsent()}>
-            {(entry, index) => (
-              <>
-                <DayStart at={madeAt(entry)} before={madeBefore(index())} />
-                {isUnsent(entry) ? (
-                  <UnsentEntryItem
-                    write={entry}
-                    formatTime={(at) => timeOfDay.format(new Date(at))}
-                  />
-                ) : (
-                  <EntryItem
-                    entry={entry}
-                    formatTime={(at) => timeOfDay.format(new Date(at))}
-                    formatWhen={(at) => timeFormat.format(new Date(at))}
-                    timeZone={props.timeZone}
-                    onEntry={(changed) => {
-                      setProblem(null);
-                      showEntry(changed);
-                    }}
-                    onOpenPage={(start) => setOpened({ id: entry.id, start, gone: null })}
-                    onFollowUp={() => {
-                      setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
-                      document.getElementById(JOURNAL_COMPOSER)?.focus();
-                    }}
-                    onTask={showTask}
-                    onShowHeldChange={props.onShowHeldChange}
-                    onDeleted={(effects) => deleted(entry, effects)}
-                    onMoved={(said) => {
-                      setProblem(null);
-                      setTold({ text: said });
-                    }}
-                    onProblem={setProblem}
-                  />
-                )}
-              </>
+        <div class="entry-days" hidden={searching()} ref={column.content}>
+          <For each={days()}>
+            {(day) => (
+              <div class="entry-day">
+                <DayCaption day={day} timeZone={props.timeZone} />
+                <ol class="entry-list" aria-label="Entries">
+                  <For each={byDay().get(day)}>
+                    {(entry) =>
+                      isUnsent(entry) ? (
+                        <UnsentEntryItem
+                          write={entry}
+                          formatTime={(at) => timeOfDay.format(new Date(at))}
+                        />
+                      ) : (
+                        <EntryItem
+                          entry={entry}
+                          formatTime={(at) => timeOfDay.format(new Date(at))}
+                          formatWhen={(at) => timeFormat.format(new Date(at))}
+                          timeZone={props.timeZone}
+                          onEntry={(changed) => {
+                            setProblem(null);
+                            showEntry(changed);
+                          }}
+                          onOpenPage={(start) => setOpened({ id: entry.id, start, gone: null })}
+                          onFollowUp={() => {
+                            setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
+                            document.getElementById(JOURNAL_COMPOSER)?.focus();
+                          }}
+                          onTask={showTask}
+                          onShowHeldChange={props.onShowHeldChange}
+                          onDeleted={(effects) => deleted(entry, effects)}
+                          onMoved={(said) => {
+                            setProblem(null);
+                            setTold({ text: said });
+                          }}
+                          onProblem={setProblem}
+                        />
+                      )
+                    }
+                  </For>
+                </ol>
+              </div>
             )}
           </For>
-        </ol>
+        </div>
       </PeerBody>
       {/* Drawn over the whole column, outside the list, so no row's going takes it; keyed by its
           Entry, so a page opened on another starts afresh. */}
@@ -568,6 +584,15 @@ export function Journal(props: {
             )}
           </Show>
         </p>
+        {/*
+         * Said out of sight, politely and whole, as a status is: a live region of its own, so the
+         * line above stays the Journal's one status line.
+         */}
+        <p class="visually-hidden" aria-live="polite" aria-atomic="true">
+          <Show when={heard()} keyed>
+            {(shown) => shown.text}
+          </Show>
+        </p>
         <Show when={problem()}>
           {(message) => (
             <p class="problem" role="alert">
@@ -596,6 +621,7 @@ export function Journal(props: {
           onRecorded={(entry) => {
             setProblem(null);
             if (told()?.text === LINKS_LEFT_OFF) setTold(null);
+            setHeard({ text: `Recorded in ${props.contextName ?? "this Context"}.` });
             showEntry(entry);
             column.toNewest();
             if (entry.follow_up_to) void refreshEntry(entry.follow_up_to.id);
@@ -637,8 +663,11 @@ function aimLeftOff(project: string): string {
   return `Kept Unsent, so the Tasks it makes once sent are not put in ${project}: put them there from their pages.`;
 }
 
-/** What Standing means, on the mark a Standing Entry always shows. */
-const STANDING = "A Standing Entry is given to the Agent at the start of every Run";
+/** What Standing means, heard with the mark a Standing Entry always shows. */
+const STANDING_MEANS = "given to the Agent at the start of every Run";
+
+/** What Standing means, as the mark's tooltip says it. */
+const STANDING = `A Standing Entry is ${STANDING_MEANS}`;
 
 /** Whether what the Journal shows is an Entry still Unsent on this Device. */
 function isUnsent(item: Entry | UnsentEntry): item is UnsentEntry {
@@ -682,6 +711,8 @@ function EntryItem(props: {
   const [deleting, setDeleting] = createSignal(false);
   const [marking, setMarking] = createSignal(false);
   const [moving, setMoving] = createSignal(false);
+  // The day an instant falls on in the Context's zone, as a mark gives a day: "28 Nov".
+  const dayOf = markDayIn(props.timeZone);
 
   /**
    * Mark the Entry standing, so the Agent keeps honouring it, or unmark it. A mark past the
@@ -720,8 +751,9 @@ function EntryItem(props: {
       id={recordAnchor("entry", props.entry.id)}
       data-testid="entry"
       tabIndex={-1}
-      // Named by its time, so a screen reader given the focus here does not read all of it.
-      aria-label={`Entry at ${props.formatTime(props.entry.at)}`}
+      // Named by its time and its day, so a screen reader given the focus here, as Restore and a
+      // Follow-up's link give it, does not read all of it and knows which day it is on.
+      aria-label={`Entry at ${props.formatTime(props.entry.at)}, ${dayOf(props.entry.at)}`}
     >
       <div class="entry-head">
         <time class="entry-time" datetime={props.entry.at}>
@@ -740,9 +772,11 @@ function EntryItem(props: {
           )}
         </Show>
         <Show when={props.entry.standing}>
+          {/* Its meaning is heard with its word, since a touch screen shows no tooltip. */}
           <span class="entry-mark standing-mark" title={STANDING}>
             <Pin size={13} aria-hidden="true" />
-            Standing
+            <span>Standing</span>
+            <span class="visually-hidden">, {STANDING_MEANS}</span>
           </span>
         </Show>
         <Show when={held()}>
@@ -764,14 +798,15 @@ function EntryItem(props: {
             { label: "Edit", icon: Pencil, onSelect: () => props.onOpenPage("words") },
             { label: "Add a Task", icon: ListPlus, onSelect: () => props.onOpenPage("task") },
             { label: "Follow up", icon: CornerDownRight, onSelect: () => props.onFollowUp() },
+          ]}
+          // Standing is no well-known action, so it is a word behind More, never an icon alone.
+          rest={[
             {
               label: props.entry.standing ? "Unmark Standing" : "Mark Standing",
               icon: Pin,
               disabled: marking(),
               onSelect: () => void toggleStanding(),
             },
-          ]}
-          rest={[
             { label: "Move", icon: ArrowRightLeft, onSelect: () => setMoving((shown) => !shown) },
             {
               label: "Delete",
@@ -838,7 +873,8 @@ function EntryItem(props: {
       </Show>
       <Show when={props.entry.follow_ups.length > 0}>
         <section class="follow-ups">
-          <h3 class="follow-ups-title">Follow-ups</h3>
+          {/* A level under the day's caption, which is the third. */}
+          <h4 class="follow-ups-title">Follow-ups</h4>
           <ul aria-label="Follow-ups">
             <For each={props.entry.follow_ups}>
               {(each) => (

@@ -1253,8 +1253,13 @@ button.jump-to-latest {
   }
 }
 
-/* The Journal: Entries in time order, each with its links and Tasks. */
+/*
+ * The Journal: Entries in time order, each with its links and Tasks, parted into days, each day its
+ * caption over its own list, spaced as one column.
+ */
 
+.entry-days,
+.entry-day,
 .entry-list {
   display: flex;
   flex-direction: column;
@@ -2529,7 +2534,14 @@ button.call-control {
   overflow-wrap: anywhere;
 }
 
+/*
+ * The choice Enter picks. The focus stays in the field, so this is the only mark of it: beside its
+ * tint, a 2px ink ring drawn inside it, which a tint alone is too faint to be (WCAG 1.4.11, 2.4.7).
+ * Every picker typed into draws it so, whatever tone its highlight takes.
+ */
 .link-picker .highlighted {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
   background: var(--accent-tint);
 }
 
@@ -2566,19 +2578,20 @@ button.call-control {
 /*
  * In the Journal a day's caption stays at the column's top while its day is in view: drawn over the
  * Entries scrolled under it, on the column's own ground, so nothing moves, until the next day's
- * caption comes up over it. `--day-room` is how tall it is, which a tall Entry's toolbar stays
- * under and the focus is scrolled clear of. The list is a layer of its own, so the caption is over
- * every Entry's toolbar and under whatever opens over the column.
+ * caption comes up over it, held to its own day, over that day's list. `--day-room` is how tall it
+ * is, which a tall Entry's toolbar stays under and the focus is scrolled clear of. The days are a
+ * layer of their own, so the caption is over every Entry's toolbar and under whatever opens over
+ * the column.
  */
 .peer.journal {
   --day-room: calc(var(--space-2) + 16px);
 }
 
-.entry-list {
+.entry-days {
   isolation: isolate;
 }
 
-.entry-list .day {
+.entry-day > .day {
   /* biome-ignore lint/plugin: a caption, not a control: nothing pressed is pinned over what scrolls. */
   position: sticky;
   top: 0;
@@ -2599,7 +2612,7 @@ button.call-control {
     --day-room: calc(var(--space-4) + 16px + var(--space-2));
   }
 
-  .entry-list .day {
+  .entry-day > .day {
     padding: var(--space-4) 0 var(--space-2) var(--space-3);
     background: var(--surface);
   }
@@ -3229,7 +3242,7 @@ button.chip.set .chip-end {
   font-variant-numeric: tabular-nums;
 }
 
-.entry-list[hidden] {
+.entry-days[hidden] {
   display: none;
 }
 
@@ -3698,6 +3711,8 @@ button.quiet.entry-mark {
  * focused sits on inset with its corners rounded.
  */
 @media (width >= 720px) {
+  .entry-days,
+  .entry-day,
   .entry-list {
     gap: 0;
   }
@@ -3927,6 +3942,11 @@ button.entry-page-discard {
 .entry-page-said {
   color: var(--muted);
   font: var(--type-meta);
+}
+
+/* With nothing said it stays on the page, out of the flow, so it leaves no gap in the page's grid. */
+.entry-page-said:empty {
+  position: absolute;
 }
 
 .entry-page-words {
@@ -4371,6 +4391,16 @@ a.entry-mark.held-mark {
   /* The Edited mark, a quiet button of one word, is a 44px target both ways. */
   button.quiet.entry-mark {
     min-width: 44px;
+  }
+
+  /*
+   * A Follow-up's link is one of a list, not a link within a line of text, so it is a 44px target
+   * of its own, its words centred on it.
+   */
+  .follow-ups li > a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   /* Attention's said line keeps a 44px target's line, its Reopen that target. */

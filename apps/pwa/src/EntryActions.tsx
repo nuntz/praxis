@@ -7,9 +7,10 @@ import { pointerHovers } from "./media.ts";
 /**
  * An Entry's actions, never shown as words with every Entry (section 8.4). Where the Device has a
  * pointer that hovers, the frequent ones are icon buttons in a toolbar at the Entry's top right,
- * the rest behind its More button, shown while the Entry is hovered or anything in it has the
- * focus, and kept in view while a tall Entry fills the column. On a touch screen all of them are a
- * menu behind one button.
+ * each a well-known action, since only those stand as an icon alone (DESIGN.md, Icon button); the
+ * rest are behind its More button, by their words, shown while the Entry is hovered or anything in
+ * it has the focus, and kept in view while a tall Entry fills the column. On a touch screen all of
+ * them are a menu behind one button.
  */
 export function EntryActions(props: { frequent: Action[]; rest: Action[] }) {
   return (

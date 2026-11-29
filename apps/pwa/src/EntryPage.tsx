@@ -275,36 +275,37 @@ export function EntryPage(props: {
               </p>
             )}
           </Show>
-          <Show when={props.gone}>
-            {(where) => (
-              <p class="entry-page-said" role="status">
-                {GONE_SAID[where()]}
-                <Show when={where() === "deleted"}>
-                  {" "}
-                  <button
-                    type="button"
-                    class="quiet"
-                    disabled={restoring()}
-                    onClick={() => void restore()}
-                  >
-                    Restore
-                  </button>
-                </Show>
-              </p>
-            )}
-          </Show>
           <Show when={stale()}>
             <p class="problem" role="alert">
               {STALE}
             </p>
           </Show>
-          <Show when={said()}>
-            {(message) => (
-              <p class="entry-page-said" role="status">
-                {message()}
-              </p>
-            )}
-          </Show>
+          {/*
+           * The page's status, always on it and taking no room while empty, so what it says is
+           * announced as it comes: where the Entry went elsewhere, and Saved.
+           */}
+          <p class="entry-page-said" role="status">
+            <Show when={props.gone}>
+              {(where) => (
+                <>
+                  {GONE_SAID[where()]}
+                  <Show when={where() === "deleted"}>
+                    {" "}
+                    <button
+                      type="button"
+                      class="quiet"
+                      disabled={restoring()}
+                      onClick={() => void restore()}
+                    >
+                      Restore
+                    </button>
+                  </Show>
+                </>
+              )}
+            </Show>
+            <Show when={props.gone && said()}> </Show>
+            {said()}
+          </p>
           <label class="visually-hidden" for={`edit-${props.entry.id}`}>
             The Entry's words
           </label>

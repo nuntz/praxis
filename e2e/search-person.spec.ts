@@ -91,7 +91,7 @@ test("the Person chip picks a Person as `@` does and lists everything about them
     `Lunch with Ana a month ago ${tag}`,
   ]);
   await expect(found.getByRole("heading", { name: "Persons" })).toHaveCount(0);
-  await expect(journal.getByRole("list", { name: "Entries" })).toBeHidden();
+  await expect(journal.getByRole("list", { name: "Entries" }).last()).toBeHidden();
 
   // With words, it narrows the words' list.
   await field.fill("lunch");
@@ -163,5 +163,5 @@ test("tapping a Person found narrows the search to them and clears the words", a
     journal.getByRole("button", { name: `Person: ${ana}, remove`, includeHidden: true }),
   ).toHaveCount(0);
   await expect(chips).toBeHidden();
-  await expect(journal.getByRole("list", { name: "Entries" })).toBeVisible();
+  await expect(journal.getByRole("list", { name: "Entries" }).last()).toBeVisible();
 });

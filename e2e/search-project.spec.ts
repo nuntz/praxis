@@ -89,7 +89,7 @@ test("the Project chip picks a Project as `#` does, closed ones marked, and list
   ]);
   await expect(found.getByRole("heading", { name: "Projects" })).toHaveCount(0);
   await expect(found.locator("mark")).toHaveCount(0);
-  await expect(journal.getByRole("list", { name: "Entries" })).toBeHidden();
+  await expect(journal.getByRole("list", { name: "Entries" }).last()).toBeHidden();
   await expect(field).toHaveAttribute("placeholder", "Search within this Project");
 
   // With words, it narrows the words' list.
@@ -110,7 +110,7 @@ test("the Project chip picks a Project as `#` does, closed ones marked, and list
   // phone keeps the search's screen until its back arrow.
   await kitchenChip.click();
   await expect(found).toHaveCount(0);
-  await expect(journal.getByRole("list", { name: "Entries" })).toBeVisible({
+  await expect(journal.getByRole("list", { name: "Entries" }).last()).toBeVisible({
     visible: !onPhone(testInfo),
   });
 
@@ -149,5 +149,5 @@ test("tapping a Project found narrows the search to it and clears the words, a F
     journal.getByRole("button", { name: `Project: ${garden}, remove`, includeHidden: true }),
   ).toHaveCount(0);
   await expect(chips).toBeHidden();
-  await expect(journal.getByRole("list", { name: "Entries" })).toBeVisible();
+  await expect(journal.getByRole("list", { name: "Entries" }).last()).toBeVisible();
 });

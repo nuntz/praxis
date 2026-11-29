@@ -24,6 +24,12 @@ export function followNewest(options: {
    * their own order, and the column goes back to where it was once they go.
    */
   anchored?: () => boolean;
+  /**
+   * How what arrived below is said, by its count, as the Journal says "2 new Entries.": a status
+   * out of sight, always there, so it is announced once each time the count changes, since the
+   * pill that shows the count is not.
+   */
+  arrivalsSaid?: (count: number) => string;
 }) {
   const anchored = options.anchored ?? (() => true);
   let scroller: HTMLElement | undefined;
@@ -112,13 +118,23 @@ export function followNewest(options: {
 
   /** The pill above the composer, while the column is scrolled away from what arrived. */
   function JumpToLatest() {
+    const pill = () => anchored() && arrived().size > 0;
+    const said = options.arrivalsSaid;
     return (
-      <Show when={anchored() && arrived().size > 0}>
-        <button type="button" class="jump-to-latest" onClick={toNewest}>
-          <ArrowDownIcon size={16} aria-hidden="true" />
-          {countFormat.format(arrived().size)} new · Jump to latest
-        </button>
-      </Show>
+      <>
+        <Show when={pill()}>
+          <button type="button" class="jump-to-latest" onClick={toNewest}>
+            <ArrowDownIcon size={16} aria-hidden="true" />
+            {countFormat.format(arrived().size)} new · Jump to latest
+          </button>
+        </Show>
+        {/* What is said follows the pill's count, of arrivals still there. */}
+        {said && (
+          <p class="visually-hidden" aria-live="polite" aria-atomic="true">
+            {pill() ? said(arrived().size) : ""}
+          </p>
+        )}
+      </>
     );
   }
 

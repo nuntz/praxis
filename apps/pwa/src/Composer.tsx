@@ -80,6 +80,14 @@ export function Composer(props: {
   const [focused, setFocused] = createSignal(false);
   const folded = () => !focused() && words() === "" && !props.followingUp && !aim();
   const open = () => query() !== null && choices().length > 0;
+  // What the open picker offers, said: a field's active descendant is followed poorly by some
+  // screen readers, so its count and how to choose are said beside it.
+  const [offerSaid, setOfferSaid] = createSignal("");
+  // What the field is heard with: the Entry it follows up and the Project it is for, as shown.
+  const described = () =>
+    [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null]
+      .filter((id) => id !== null)
+      .join(" ") || undefined;
   // The field's name, which its label shortens to "In <Context>" on the screen.
   const named = () =>
     props.contextName ? `Record an Entry in ${props.contextName}` : "Record an Entry";
@@ -153,11 +161,13 @@ export function Composer(props: {
           ];
     setChoices([...offered.choices, ...made]);
     setHighlight(offered.choices.length > 0 ? 0 : -1);
+    setOfferSaid(offeredSaid(PICKED[found.kind], offered.choices.length, made.length > 0, typed));
   });
 
   function shutPicker() {
     setQuery(null);
     setChoices([]);
+    setOfferSaid("");
   }
 
   /** Pick a choice: its name goes into the words, and the link is kept beside them. */
@@ -290,6 +300,9 @@ export function Composer(props: {
           />
         )}
       </Show>
+      <p class="visually-hidden" aria-live="polite" aria-atomic="true">
+        {offerSaid()}
+      </p>
       <form
         class="composer"
         data-testid="composer"
@@ -321,7 +334,7 @@ export function Composer(props: {
         <Show when={props.followingUp}>
           {(earlier) => (
             <p class="composer-follow-up">
-              <span>Following up “{earlier().summary}”</span>
+              <span id={FOLLOWING_UP}>Following up “{earlier().summary}”</span>
               <button type="button" class="quiet" onClick={() => props.onStopFollowingUp()}>
                 Not a Follow-up
               </button>
@@ -331,7 +344,7 @@ export function Composer(props: {
         <Show when={aim()}>
           {(aimed) => (
             <p class="composer-follow-up">
-              <span>Next Task for {aimed().project.name}</span>
+              <span id={AIMED_AT}>Next Task for {aimed().project.name}</span>
               <button type="button" class="quiet" onClick={() => setAim(null)}>
                 Not for {aimed().project.name}
               </button>
@@ -349,6 +362,8 @@ export function Composer(props: {
             rows={2}
             aria-keyshortcuts="r"
             value={words()}
+            // Heard with what the Entry follows up and the Project it is for, as both are shown.
+            aria-describedby={described()}
             aria-autocomplete="list"
             aria-controls={open() ? "link-picker" : undefined}
             aria-activedescendant={open() && highlight() >= 0 ? optionId(highlight()) : undefined}
@@ -376,6 +391,35 @@ export function Composer(props: {
       </form>
     </div>
   );
+}
+
+/** The ids of what the composer's field is heard with, beside it. */
+const FOLLOWING_UP = `${JOURNAL_COMPOSER}-following-up`;
+const AIMED_AT = `${JOURNAL_COMPOSER}-aimed-at`;
+
+/** What each picker offers, as its count names it. */
+const PICKED: Record<LinkQuery["kind"], { one: string; many: string }> = {
+  mention: { one: "Person", many: "Persons" },
+  reference: { one: "Task or Project", many: "Tasks and Projects" },
+};
+
+/**
+ * What an open picker says of what it offers for what was typed: how many records, whether a new
+ * one is offered after them, and how to choose; or that none holds what was typed.
+ */
+function offeredSaid(
+  names: { one: string; many: string },
+  records: number,
+  made: boolean,
+  typed: string,
+): string {
+  if (records > 0) {
+    const count = `${records.toLocaleString()} ${records === 1 ? names.one : names.many}`;
+    return `${count}${made ? ", and a new one" : ""}. Up and Down to choose, Enter to pick.`;
+  }
+  const none =
+    typed === "" ? `No ${names.one} to choose.` : `No ${names.one} found for “${typed}”.`;
+  return made ? `${none} Down to choose a new one, Enter to pick.` : none;
 }
 
 /** An Entry sent from the composer, held until its answer: all that comes back if it is refused. */

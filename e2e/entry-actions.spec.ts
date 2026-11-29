@@ -4,15 +4,18 @@ import {
   expect,
   lastShown,
   makeContext,
+  markDay,
   onPhone,
   openJournal,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 // An Entry's actions are quiet (section 8.4): with a pointer that hovers, a toolbar of icons shown
 // while the Entry is hovered or has the keyboard's focus, Move and Delete behind More; on a touch
-// screen, one "⋯" button opening a menu of all six. Its marks are always shown. Each journey has
-// a Context of its own, so the Entries it reads are its own.
+// screen, one "⋯" button opening a menu of all six. Mark Standing is behind More, where its word
+// shows, since only a well-known action is an icon alone. Its marks are always shown. Each journey
+// has a Context of its own, so the Entries it reads are its own.
 
 /** A Context of the journey's own, its Journal open on the Entries recorded in it. */
 async function journalWith(page: Page, testInfo: TestInfo, words: string[]) {
@@ -41,13 +44,14 @@ test("on a desktop, an Entry's actions are a toolbar of icons, shown on hover or
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "A phone's screen is touched, with no pointer that hovers.");
-  const { shown } = await journalWith(page, testInfo, ["Quiet actions", "Kept actions"]);
+  const { id, shown } = await journalWith(page, testInfo, ["Quiet actions", "Kept actions"]);
   const entry = shown("Quiet actions");
   const toolbar = entry.getByRole("toolbar", { name: "Entry actions", exact: true });
 
   // Each action an icon with no words, named, and its tooltip saying the same.
   const actions = toolbar.getByRole("button");
-  const names = ["Edit", "Add a Task", "Follow up", "Mark Standing", "More: Move, Delete"];
+  const more = "More: Mark Standing, Move, Delete";
+  const names = ["Edit", "Add a Task", "Follow up", more];
   await expect(actions).toHaveText(names.map(() => ""));
   for (const [at, name] of names.entries()) {
     await expect(actions.nth(at)).toHaveAccessibleName(name);
@@ -62,9 +66,12 @@ test("on a desktop, an Entry's actions are a toolbar of icons, shown on hover or
   await page.mouse.move(0, 0);
   await expect(toolbar).toHaveCSS("opacity", "0");
 
-  // Given the focus, as Restore gives it, the Entry is named by its time, not read out whole.
+  // Given the focus, as Restore gives it, the Entry is named by its time and its day in the
+  // Context's zone, not read out whole.
   await entry.focus();
-  await expect(entry).toHaveAccessibleName(`Entry at ${await entry.locator("time").textContent()}`);
+  const time = await entry.locator("time").textContent();
+  const today = await todayOf(page, id);
+  await expect(entry).toHaveAccessibleName(`Entry at ${time}, ${markDay(today, today)}`);
 
   // Tabbing into the Entry reaches each, and shows the toolbar while it has the focus.
   for (const name of names) {
@@ -73,18 +80,19 @@ test("on a desktop, an Entry's actions are a toolbar of icons, shown on hover or
     await expect(toolbar).toHaveCSS("opacity", "1");
   }
 
-  // More offers Move and Delete, and Escape puts its menu away, back on More.
-  const more = toolbar.getByRole("button", { name: "More: Move, Delete", exact: true });
+  // More offers Mark Standing, Move and Delete, and Escape puts its menu away, back on More.
+  const moreButton = toolbar.getByRole("button", { name: more, exact: true });
   await page.keyboard.press("Enter");
-  const menu = entry.getByRole("menu", { name: "More: Move, Delete", exact: true });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Move", "Delete"]);
-  await expect(menu.getByRole("menuitem", { name: "Move", exact: true })).toBeFocused();
+  const menu = entry.getByRole("menu", { name: more, exact: true });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Mark Standing", "Move", "Delete"]);
+  await expect(menu.getByRole("menuitem", { name: "Mark Standing", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
-  await expect(more).toBeFocused();
+  await expect(moreButton).toBeFocused();
 
   // Delete from it by keyboard works as it did: no asking first, put back from the Trash.
   await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Delete", exact: true })).toBeFocused();
   const deleting = page.waitForResponse(/\/tools\/delete_entry$/);
@@ -98,10 +106,10 @@ test("on a desktop, an Entry's actions are a toolbar of icons, shown on hover or
   const keptToolbar = kept.getByRole("toolbar", { name: "Entry actions", exact: true });
   await kept.hover();
   await expect(keptToolbar).toHaveCSS("opacity", "1");
-  await keptToolbar.getByRole("button", { name: "More: Move, Delete", exact: true }).click();
+  await keptToolbar.getByRole("button", { name: more, exact: true }).click();
   await expect(
-    kept.getByRole("menu", { name: "More: Move, Delete", exact: true }).getByRole("menuitem"),
-  ).toHaveText(["Move", "Delete"]);
+    kept.getByRole("menu", { name: more, exact: true }).getByRole("menuitem"),
+  ).toHaveText(["Mark Standing", "Move", "Delete"]);
   await expect(keptToolbar).toHaveCSS("opacity", "1");
 });
 
@@ -118,7 +126,7 @@ test("on a desktop, Delete chosen by pointer from a one-line Entry's More delete
   // The menu of a one-line Entry reaches over the Entry after it, whose own toolbar is not shown.
   await entry.hover();
   const toolbar = entry.getByRole("toolbar", { name: "Entry actions", exact: true });
-  await toolbar.getByRole("button", { name: "More: Move, Delete", exact: true }).click();
+  await toolbar.getByRole("button", { name: /^More: / }).click();
   const item = toolbar.getByRole("menu").getByRole("menuitem", { name: "Delete", exact: true });
   await expect(item).toBeVisible();
   const box = await item.boundingBox();
@@ -252,6 +260,10 @@ test("an edited Entry and a Standing Entry show their marks with nothing hovered
   await expect(entry(edited).getByRole("button", { name: "Edited", exact: true })).toBeVisible();
   await expect(entry(edited).getByText("Standing", { exact: true })).toHaveCount(0);
   await expect(entry(standing).getByText("Standing", { exact: true })).toBeVisible();
+  // Its meaning is heard with it, not only in its tooltip, which a touch screen never shows.
+  await expect(entry(standing)).toMatchAriaSnapshot(
+    "- text: /Standing\\W+given to the Agent at the start of every Run/",
+  );
   await expect(entry(standing).getByRole("button", { name: "Edited", exact: true })).toHaveCount(0);
 
   // On a phone the Edited mark, a button, is a 44px target both ways.

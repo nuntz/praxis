@@ -93,6 +93,10 @@ test("the Journal opens at its newest Entry, stays there as Entries arrive, and 
   await ask(later);
   const pill = journal.getByRole("button", { name: "1 new · Jump to latest", exact: true });
   await expect(pill).toBeVisible();
+  // What arrived is said, with its count, as a screen reader does not see the pill come; once
+  // the newest is seen again, nothing is.
+  const arrivals = journal.getByText(/^\d+ new Entr(y|ies)\.$/);
+  await expect(arrivals).toHaveText("1 new Entry.");
   await expect(entries.filter({ hasText: later })).toHaveCount(1);
   expect(await topOf(entries.first())).toBe(before);
   await expect(entries.filter({ hasText: later })).not.toBeInViewport();
@@ -101,6 +105,7 @@ test("the Journal opens at its newest Entry, stays there as Entries arrive, and 
   await pill.click();
   await expect(entries.filter({ hasText: later })).toBeInViewport();
   await expect(pill).toHaveCount(0);
+  await expect(arrivals).toHaveCount(0);
 
   // The person's own Entry, recorded while scrolled up, is in view once recorded.
   await scrollTo(page, entries.first());

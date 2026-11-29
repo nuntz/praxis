@@ -29,9 +29,15 @@ function tall(first: string, lines: number): string {
   );
 }
 
-/** What scrolls the Journal's Entries: the nearest box round them that scrolls. */
+/**
+ * What scrolls the Journal's Entries: the box round its days, each a caption over a list of its
+ * own Entries.
+ */
 function scrollerOf(journal: Locator): Locator {
-  return journal.getByRole("list", { name: "Entries", exact: true }).locator("xpath=..");
+  return journal
+    .getByRole("list", { name: "Entries", exact: true })
+    .first()
+    .locator("xpath=../../..");
 }
 
 /** Scroll the Journal to `top`, and wait for the frame that draws it. */
@@ -105,9 +111,8 @@ test("from 720px up, a day's hairline runs to the column's edge, ending where th
   await callContextTool(page, id, "record_entry", { words: "Mended the fence" });
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
-  const day = journal.getByRole("listitem").filter({
-    has: page.getByRole("heading", { name: "Today", exact: true }),
-  });
+  // The caption's line, the heading and the hairline after it.
+  const day = journal.getByRole("heading", { name: "Today", exact: true }).locator("xpath=..");
   const entry = journal.getByTestId("entry").filter({ hasText: "Mended the fence" });
   await expect(entry).toBeVisible();
   // The hairline fills what the caption's line leaves of its content box.

@@ -128,8 +128,10 @@ test("the Journal is parted into days in the Context's time zone, an Entry under
   await journal.getByRole("button", { name: "Record", exact: true }).click();
   await expect(entries).toHaveCount(4);
 
-  // A day is a caption a screen reader reads, once for each day, oldest first.
-  const days = journal.getByRole("list", { name: "Entries" }).getByRole("heading");
+  // A day is a caption a screen reader reads, once for each day, oldest first, each over a list
+  // of its own Entries.
+  const days = journal.getByRole("heading", { level: 3 });
+  await expect(journal.getByRole("list", { name: "Entries", exact: true })).toHaveCount(3);
   const olderDay = await dated(page, older);
   await expect(days).toHaveText([olderDay, "Yesterday", "Today"]);
   expect(today).not.toBe(dayIn(now, device));
