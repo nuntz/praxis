@@ -80,6 +80,9 @@ export function Composer(props: {
   const [focused, setFocused] = createSignal(false);
   const folded = () => !focused() && words() === "" && !props.followingUp && !aim();
   const open = () => query() !== null && choices().length > 0;
+  // The field's name, which its label shortens to "In <Context>" on the screen.
+  const named = () =>
+    props.contextName ? `Record an Entry in ${props.contextName}` : "Record an Entry";
   // An Entry on its way has left the words already, so what they hold is the draft, and never
   // shows again in the next Context to be sent twice.
   onCleanup(() => {
@@ -305,10 +308,13 @@ export function Composer(props: {
           record();
         }}
       >
-        {/* Colour never carries the Context alone: the composer names it. */}
+        {/*
+         * Colour never carries the Context alone: the composer names it, "In <Context>", so a cut
+         * takes the end of a long name and never all of it. The field keeps its whole name.
+         */}
         <label for={JOURNAL_COMPOSER} class="composer-label">
           <span class="composer-label-words">
-            {props.contextName ? `Record an Entry in ${props.contextName}` : "Record an Entry"}
+            {props.contextName ? `In ${props.contextName}` : "Record an Entry"}
           </span>
           <ComposerKey shown={folded()} letter="r" />
         </label>
@@ -339,6 +345,7 @@ export function Composer(props: {
               growWithWords(element, () => [words(), props.followingUp, aim()]);
             }}
             id={JOURNAL_COMPOSER}
+            aria-label={named()}
             rows={2}
             aria-keyshortcuts="r"
             value={words()}

@@ -16,7 +16,8 @@ export function growWithWords(field: HTMLTextAreaElement, sizedBy: () => unknown
     const composer = field.closest<HTMLElement>(".composer");
     const column = field.closest(".peer");
     if (!composer || !column) return;
-    // What the composer holds besides the field: its label, a Follow-up or an aim, its padding.
+    // What the composer holds besides the field: its label, a Follow-up or an aim, the send's row
+    // under the field once open, its padding.
     const around = composer.offsetHeight - field.offsetHeight;
     // Held at its height while the field is measured at its least, so the column over it keeps its
     // size and where it is scrolled to, as at its newest.

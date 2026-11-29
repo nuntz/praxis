@@ -2282,14 +2282,20 @@ button.inspector-choice > .inspector-choice-check {
   }
 }
 
+/*
+ * Open, the field takes the composer's whole width, so a draft wraps as the Entry it becomes, and
+ * the send takes a row of its own under it, at its end.
+ */
 .composer-row {
   display: flex;
+  flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .composer textarea {
-  flex: 1;
+  flex: none;
+  align-self: stretch;
   min-width: 0;
   height: 52px;
   padding: 0;
@@ -2307,9 +2313,10 @@ button.inspector-choice > .inspector-choice-check {
 
 /*
  * At rest, with nothing written and the focus elsewhere, a composer is one line: its label where
- * the words will go, its send at the end. Focused, it opens to its two lines, at once: it is
- * reached many times a day, so it does not animate (section 8.2). The label and the field share
- * the first track, which gives way to the send's, so a narrow column cuts the label short first.
+ * the words will go, its send at the end. Focused, it opens to its two lines and the send's row
+ * under them, at once: it is reached many times a day, so it does not animate (section 8.2). The
+ * label and the field share the first track, which gives way to the send's, so a narrow column
+ * cuts the label short first.
  */
 .composer:where([data-folded]) {
   display: grid;
@@ -4364,6 +4371,30 @@ a.entry-mark.held-mark {
   .attention-row-control input[type="checkbox"]:checked::after {
     border-color: var(--ink);
     background: radial-gradient(var(--ink) 0 4px, transparent 5px);
+  }
+}
+
+/*
+ * A screen too short for a column to hold its header and its open composer between the top bar and
+ * the tabs, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256), scrolls as a page: the
+ * column is as tall as the screen, and never under 320px, so what it holds keeps a few lines over
+ * the open composer, the top bar above it and the tabs under it, so the focused composer is never
+ * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
+ * column's foot under it. A phone held sideways, 375px tall, is not so short.
+ */
+@media (width < 720px) and (height < 370px) {
+  .screen {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .peers {
+    flex: none;
+    height: max(100dvh, 320px);
+  }
+
+  .composer textarea {
+    scroll-margin-bottom: calc(var(--space-2) + 44px + var(--space-3) + 2px + 10px);
   }
 }
 
