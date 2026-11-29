@@ -1209,7 +1209,7 @@ button.jump-to-latest {
   left: 50%;
   z-index: 1;
   gap: 6px;
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 var(--space-4) 0 var(--space-3);
   transform: translateX(-50%);
   background: var(--ink);
@@ -1406,26 +1406,44 @@ button.jump-to-latest {
 }
 
 /*
- * Code or a table that runs past its box shows a hairline at the edge where it is cut, while more
- * lies beyond (Words.tsx). The hairline is drawn whether it shows or not, so nothing moves.
+ * Code or a table that runs past its box shows a line at the edge where it is cut, while more lies
+ * beyond (Words.tsx): in `edge`, 3:1 or more on inset, surface and ground, so a cut is never read
+ * as the whole, where a `rule` hairline could hardly be seen against a code block's inset. The
+ * line is drawn whether it shows or not, so nothing moves.
  */
 .words :is(pre, .table-scroll) {
   border-inline: 1px solid transparent;
 }
 
 .words :is(pre, .table-scroll)[data-cut~="start"] {
-  border-inline-start-color: var(--rule);
+  border-inline-start-color: var(--edge);
 }
 
 .words :is(pre, .table-scroll)[data-cut~="end"] {
-  border-inline-end-color: var(--rule);
+  border-inline-end-color: var(--edge);
 }
 
+/*
+ * A table's body cells wrap, so a phone shows a few columns whole rather than two and a cut. Its
+ * header cells and its figures, a number, an amount or a date (Words.tsx), keep to one line, and
+ * a table that still runs past its column scrolls.
+ */
 .words table {
   border-collapse: collapse;
   font: var(--type-body);
   font-variant-numeric: tabular-nums;
+}
+
+.words :is(th, td.figure) {
   white-space: nowrap;
+}
+
+/*
+ * A cell wraps between words, never inside one as the words round it may: a word too long for
+ * its column widens the table, which then scrolls, rather than being cut where it stands.
+ */
+.words td {
+  overflow-wrap: normal;
 }
 
 .words th {
@@ -1435,9 +1453,15 @@ button.jump-to-latest {
   text-align: left;
 }
 
+/* Columns are space-4 apart, with nothing after the last, so a phone's width goes to the words. */
 .words :is(th, td) {
-  padding: var(--space-2) 24px var(--space-2) 0;
+  padding-block: var(--space-2);
+  padding-inline: 0 var(--space-4);
   border-bottom: 1px solid var(--rule);
+}
+
+.words :is(th, td):last-child {
+  padding-inline-end: 0;
 }
 
 .words tr:last-child td {
@@ -2402,6 +2426,11 @@ button.call-button {
 button.call-button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Starting a Call it is busy, not unavailable: at full strength, as a Call that can start is. */
+button.call-button[aria-busy="true"] {
+  cursor: progress;
 }
 
 /* Why it cannot be pressed, in words under it: a touch screen has no tooltip to show. */
@@ -4403,6 +4432,23 @@ a.entry-mark.held-mark {
     min-height: 44px;
   }
 
+  /*
+   * So is each change's link in a Run's fold: its line is the 44px target's, the words before it
+   * set on the link's own line, so two changes' targets are each whole and never overlap.
+   */
+  .run-calls li:has(> a) {
+    display: flex;
+    align-items: baseline;
+  }
+
+  /* The space after "Deleted:", which a flex line drops, and nothing before a comma after it. */
+  .run-calls li > a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin-inline-start: 0.3em;
+  }
+
   /* Attention's said line keeps a 44px target's line, its Reopen that target. */
   .peer.attention {
     --said-target: 44px;
@@ -4441,6 +4487,18 @@ a.entry-mark.held-mark {
     align-items: center;
     min-height: 44px;
     margin: calc(var(--space-1) - 10.5px) 0 -10.5px;
+  }
+
+  /*
+   * The Conversation's link to the cap, under the cap's Notice, grown round its line the same way,
+   * by half of what it adds on each side, so its words stay where they were and the foot keeps its
+   * height.
+   */
+  .cap-reached .settings-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-block: calc((1lh - 44px) / 2);
   }
 
   /* "From its Entry", grown round its 18px line the same way. */

@@ -126,7 +126,7 @@ function block(shown: MarkdownBlock, drawn: Drawn): JSX.Element {
               {shown.rows.map((row) => (
                 <tr>
                   {row.map((cell, column) => (
-                    <td class={aligned(shown.align[column])}>{inlines(cell, images)}</td>
+                    <td class={cellClass(shown.align[column], cell)}>{inlines(cell, images)}</td>
                   ))}
                 </tr>
               ))}
@@ -164,6 +164,44 @@ function showCut(box: HTMLElement) {
 /** A cell's column aligned as typed, by a class, since the words never set a style. */
 function aligned(align: Alignment | undefined): string | undefined {
   return align ? `align-${align}` : undefined;
+}
+
+/** A body cell's classes: its column's alignment, and `figure` when it holds one. */
+function cellClass(align: Alignment | undefined, cell: MarkdownInline[]): string | undefined {
+  return [aligned(align), isFigure(cell) ? "figure" : null].filter(Boolean).join(" ") || undefined;
+}
+
+/** The names of the months, whole or short, and a time's AM and PM: the only words a figure holds. */
+const FIGURE_WORDS =
+  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|[ap]\.?m)\b\.?/gi;
+
+/**
+ * Whether a table's cell holds a figure: a number, an amount or a date, short, with digits and no
+ * letters but a month's or a time's, as "$1,500.00", "12%", "3 Dec 2026" or "4:00 PM". A figure
+ * split over two lines misreads, so it keeps to one while the words round it wrap.
+ */
+function isFigure(cell: MarkdownInline[]): boolean {
+  const text = plainText(cell).trim();
+  return text.length <= 40 && /\d/.test(text) && !/\p{L}/u.test(text.replace(FIGURE_WORDS, ""));
+}
+
+/** What a cell's inlines say, as plain text. */
+function plainText(all: MarkdownInline[]): string {
+  return all
+    .map((shown) => {
+      switch (shown.kind) {
+        case "text":
+        case "code":
+          return shown.text;
+        case "image":
+          return shown.description;
+        case "break":
+          return " ";
+        default:
+          return plainText(shown.children);
+      }
+    })
+    .join("");
 }
 
 function inline(shown: MarkdownInline, images: ImageLoading): JSX.Element {

@@ -575,9 +575,15 @@ test("a click on Call that gave the Call button the focus hands it to Mute", asy
   await expect(controls.getByRole("button", { name: "Mute", exact: true })).toBeFocused();
 });
 
-test("while a Call is set up, the Call button says it is starting", async ({ page }, testInfo) => {
+test("while a Call is set up, the Call button says it is starting, at full strength, and ignores a press", async ({
+  page,
+}, testInfo) => {
   await fakeVoice(page);
   const { name, conversation } = await inContext(page, testInfo, "Starting");
+  const starts: string[] = [];
+  page.on("request", (request) => {
+    if (/\/tools\/start_call$/.test(request.url())) starts.push(request.url());
+  });
   const setUp = await holdNext(page, /\/tools\/start_call$/);
   await callButton(conversation, name).click();
   await setUp.asked();
@@ -587,6 +593,16 @@ test("while a Call is set up, the Call button says it is starting", async ({ pag
   });
   await expect(starting).toHaveText("Starting…");
   await expect(starting).toHaveAttribute("aria-busy", "true");
+  // Busy, not unavailable: drawn as a Call that can start is, never at the half strength of one
+  // that cannot, which would read as broken.
+  await expect(starting).not.toHaveAttribute("aria-disabled");
+  await expect(starting).toHaveCSS("opacity", "1");
+  await starting.click();
+  await setUp.release();
+  await expect(
+    conversation.getByRole("region", { name: `Call in ${name}`, exact: true }),
+  ).toBeVisible();
+  expect(starts).toHaveLength(1);
 });
 
 test("the Call bar says the Agent is at work from a handover to its answer, and says when the microphone is off", async ({

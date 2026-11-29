@@ -30,7 +30,8 @@ export const colors = {
   /**
    * The edge of a field in Settings and on an Entry's page, drawn as a 1px inset ring: what says a
    * field is there while it is empty, so 3:1 at least against what it fills and what is round it,
-   * ground, surface and inset, where a hairline is not.
+   * ground, surface and inset, where a hairline is not. Also the line where a table or a code block
+   * in the words is cut, while more lies beyond it.
    */
   edge: { light: "#7F8695", dark: "#6C7382" },
   /** Text on ground, surface, inset, notice and any accent tint. Also the app icon's tile. */

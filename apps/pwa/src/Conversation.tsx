@@ -769,6 +769,8 @@ const CALL_UNAVAILABLE = "call-unavailable";
  * The Call button in the Conversation's header (section 8.5): the phone icon and "Call", on a phone
  * too. Offline or at the cap it is shown but cannot be pressed, and is described by
  * why, in the words shown under it: it stays focusable, so the reason is heard as well as seen.
+ * While a Call is set up it is busy, not unavailable: drawn at full strength, named "Starting a
+ * Call", and a press does nothing.
  */
 function CallButton(props: {
   ref: (element: HTMLButtonElement) => void;
@@ -789,7 +791,7 @@ function CallButton(props: {
       class="call-button"
       aria-label={name()}
       title={why() ?? name()}
-      aria-disabled={why() !== null || props.starting ? "true" : undefined}
+      aria-disabled={why() !== null ? "true" : undefined}
       aria-busy={props.starting ? "true" : undefined}
       aria-describedby={why() === null ? undefined : CALL_UNAVAILABLE}
       onClick={() => {
