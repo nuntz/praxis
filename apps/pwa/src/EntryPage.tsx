@@ -1,8 +1,8 @@
-import { type Entry, inlineTasksAdded, isHeld, type Task } from "@praxis/domain";
+import { type Effect, type Entry, inlineTasksAdded, isHeld, type Task } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import ChevronLeft from "lucide-solid/icons/chevron-left";
 import Plus from "lucide-solid/icons/plus";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { shownAboveKeyboardNow } from "./above-keyboard.ts";
 import { TaskItem } from "./TaskItem.tsx";
@@ -15,9 +15,17 @@ import { unreachableMessage, useCallTool } from "./tools.ts";
  * so one made meanwhile is never overwritten: it is `stale`, and the draft stays for the person to
  * keep or drop. A marked line the words gain makes a Task, as the composer's do; one they lose
  * deletes none. Leaving with words not saved asks first.
+ *
+ * The Journal holds the page, not its Entry's row, and gives it the Entry as its live reads find it
+ * (#248 builds on this seam). A newer Version is taken while nothing is changed here; with a change
+ * made, the page says at once that Save would be refused. Its Entry gone elsewhere, the words stay,
+ * Save is off, and the page says where it went.
  */
 export function EntryPage(props: {
+  /** The Entry as the Journal last read it: its last copy, once it is gone. */
   entry: Entry;
+  /** Where the Entry went, gone from this Context elsewhere while the page was open, if it has. */
+  gone: Gone | null;
   timeZone: string;
   /** When the Entry was made, with its day, as the page's header says it. */
   when: string;
@@ -27,6 +35,8 @@ export function EntryPage(props: {
   column: HTMLElement;
   onSaved: (entry: Entry) => void;
   onTask: (task: Task) => void;
+  /** The Entry is back from the Trash, by the page's Restore: shown once what it changed is read. */
+  onRestored: (effects: Effect[]) => Promise<void>;
   onClose: () => void;
 }) {
   const callTool = useCallTool();
@@ -42,8 +52,13 @@ export function EntryPage(props: {
   const [adding, setAdding] = createSignal(false);
   const [asking, setAsking] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
+  // The Entry changed elsewhere since the Version the words were changed from: Save would be
+  // refused, and stays off.
+  const [stale, setStale] = createSignal(false);
+  const [restoring, setRestoring] = createSignal(false);
   const changed = () => words() !== opened().words;
-  const canSave = () => !saving() && changed() && words().trim() !== "";
+  const canSave = () =>
+    !saving() && !stale() && props.gone === null && changed() && words().trim() !== "";
   let field!: HTMLTextAreaElement;
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
@@ -110,6 +125,24 @@ export function EntryPage(props: {
     for (const child of under) child.inert = false;
   });
 
+  /**
+   * The Entry as it now is, from a change made elsewhere: a newer Version is taken while nothing is
+   * changed on the page, and else makes the page stale. Not while a save is out, whose answer says
+   * what became of it, nor for a read older than the Version the page has.
+   */
+  function takeNewer() {
+    if (saving()) return;
+    const { words: now, version } = props.entry;
+    const from = opened();
+    if (version <= from.version) return;
+    if (now === from.words) return setOpened({ words: now, version });
+    if (changed()) return setStale(true);
+    setOpened({ words: now, version });
+    setWords(now);
+    grow();
+  }
+  createEffect(on(() => props.entry.version, takeNewer, { defer: true }));
+
   async function save() {
     if (!canSave()) return;
     setSaving(true);
@@ -126,11 +159,8 @@ export function EntryPage(props: {
         tasks: inlineTasksAdded(from.words, sent),
       });
       if (!result.ok) {
-        return setProblem(
-          result.error.code === "stale"
-            ? "This Entry changed while you were editing it, so your edit was not saved. Your words are still here: go back and discard them to see the Entry as it is now."
-            : result.error.message,
-        );
+        if (result.error.code === "stale") return setStale(true);
+        return setProblem(result.error.message);
       }
       // A change by the person's own hand is never held.
       if (isHeld(result.value)) throw new Error("A change by hand was held");
@@ -143,12 +173,32 @@ export function EntryPage(props: {
       setProblem(unreachableMessage(error));
     } finally {
       setSaving(false);
+      // A change made elsewhere while the save was out is looked at now.
+      takeNewer();
+    }
+  }
+
+  /** Bring the Entry back from the Trash, so the words can be saved against it again. */
+  async function restore() {
+    if (restoring()) return;
+    setRestoring(true);
+    setProblem(null);
+    try {
+      const result = await callTool("restore", { id: props.entry.id });
+      if (!result.ok) return setProblem(result.error.message);
+      await props.onRestored(result.value.effects);
+      // Restore goes once the Entry is back: the focus goes on to the words.
+      field.focus();
+    } catch (error) {
+      setProblem(unreachableMessage(error));
+    } finally {
+      setRestoring(false);
     }
   }
 
   async function addTask() {
     const named = title().trim();
-    if (named === "" || adding()) return;
+    if (named === "" || adding() || props.gone !== null) return;
     setAdding(true);
     setProblem(null);
     try {
@@ -236,6 +286,29 @@ export function EntryPage(props: {
               </p>
             )}
           </Show>
+          <Show when={props.gone}>
+            {(where) => (
+              <p class="entry-page-said" role="status">
+                {GONE_SAID[where()]}
+                <Show when={where() === "deleted"}>
+                  {" "}
+                  <button
+                    type="button"
+                    class="quiet"
+                    disabled={restoring()}
+                    onClick={() => void restore()}
+                  >
+                    Restore
+                  </button>
+                </Show>
+              </p>
+            )}
+          </Show>
+          <Show when={stale()}>
+            <p class="problem" role="alert">
+              {STALE}
+            </p>
+          </Show>
           <Show when={said()}>
             {(message) => (
               <p class="entry-page-said" role="status">
@@ -295,7 +368,7 @@ export function EntryPage(props: {
               <button
                 type="button"
                 class="entry-page-add-button"
-                disabled={adding() || title().trim() === ""}
+                disabled={adding() || props.gone !== null || title().trim() === ""}
                 onClick={() => void addTask()}
               >
                 <Plus size={16} aria-hidden="true" />
@@ -311,6 +384,22 @@ export function EntryPage(props: {
     </Portal>
   );
 }
+
+/**
+ * Where an Entry went, gone from this Context while its page was open: to the Trash, to another
+ * Context, or somewhere the Trash could not be read to tell.
+ */
+export type Gone = "deleted" | "moved" | "unknown";
+
+const GONE_SAID: Record<Gone, string> = {
+  deleted: "Sent to the Trash elsewhere. Your words are kept here.",
+  moved: "Moved to another Context elsewhere. Your words are kept here.",
+  unknown: "Gone from this Context elsewhere. Your words are kept here.",
+};
+
+/** Said once the Entry changed elsewhere since the words were changed here: Save is then off. */
+const STALE =
+  "This Entry was changed elsewhere, so Save would be refused. Your words are kept here: go back and discard them to see the Entry as it is now.";
 
 /** How much of the column is under the on-screen keyboard: none of it while the page is pinched in. */
 function underKeyboard(column: Element): number {

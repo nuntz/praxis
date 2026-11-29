@@ -31,6 +31,8 @@ import { recordEntry } from "./unsent.ts";
  * keeps each beside the words and passes them to `record_entry`, and never matches a name to a
  * record. The Entry it records may be a Follow-up to one the person chose, and may be aimed at a
  * Project, from its page, for its next Task: the Tasks it makes are put in it once it is recorded.
+ * It empties as it sends, so the next Entry can be written while one is on its way; each is sent
+ * once the one before it is answered, and one refused comes back (section 8.2).
  */
 export function Composer(props: {
   /** The Context the Entry is recorded in, named on the composer once known. */
@@ -39,7 +41,10 @@ export function Composer(props: {
   timeZone: string;
   /** The earlier Entry the one recorded continues or corrects, if the person chose one. */
   followingUp: EntryNamed | null;
+  /** The Follow-up chosen goes, as the person removes it or as it goes with the Entry sent. */
   onStopFollowingUp: () => void;
+  /** The Entry sent as a Follow-up was refused, and it is a Follow-up again, as it was. */
+  onFollowingUpBack: (earlier: EntryNamed) => void;
   onRecorded: (entry: Entry) => void;
   /**
    * The Entry was kept Unsent on this Device, to be sent once Praxis can be reached, whether its
@@ -69,19 +74,16 @@ export function Composer(props: {
   // The choice Enter or Tab picks. None at first when only a new record is offered, so `@ali`
   // and Enter is text and a new line.
   const [highlight, setHighlight] = createSignal(-1);
-  const [sending, setSending] = createSignal(false);
-  const canRecord = () => !sending() && words().trim() !== "";
+  const canRecord = () => words().trim() !== "";
   // At rest, with nothing written, no Follow-up chosen, no aim and the focus elsewhere, it folds
   // to one line.
   const [focused, setFocused] = createSignal(false);
   const folded = () => !focused() && words() === "" && !props.followingUp && !aim();
   const open = () => query() !== null && choices().length > 0;
-  // A draft on its way is no longer the draft: kept, it would show again in the next Context and
-  // could be sent twice.
+  // An Entry on its way has left the words already, so what they hold is the draft, and never
+  // shows again in the next Context to be sent twice.
   onCleanup(() => {
-    if (!sending()) {
-      keepDraft({ context: contextId, words: words(), picks: picks(), leftOff, aim: aim() });
-    }
+    keepDraft({ context: contextId, words: words(), picks: picks(), leftOff, aim: aim() });
   });
   // Aimed from a Project's page, at once, even while an Entry is on its way: it is for the next.
   createEffect(() => {
@@ -90,10 +92,7 @@ export function Composer(props: {
   });
   // Opened by the shortcut or the share sheet, the composer has the caret, after what was shared
   // (section 8.9). Nothing is recorded until the person sends it.
-  // What is shared while an Entry is on its way waits for it, so clearing the words sent once it
-  // is made or kept Unsent keeps what was shared.
   createEffect(() => {
-    if (sending()) return;
     const text = takeShared();
     if (text !== null) untrack(() => changeWords(withShared(words(), text)));
     if (!takeCaret()) return;
@@ -170,40 +169,86 @@ export function Composer(props: {
     field.setSelectionRange(picked.caret, picked.caret);
   }
 
-  async function record() {
+  // The Entries sent and not yet answered, as a chain: each goes once the one before it is
+  // answered, so two sent in quick succession are made in the order sent.
+  let onItsWay = Promise.resolve();
+
+  /**
+   * Send what the composer holds as an Entry. It empties at once, its links, Follow-up and aim
+   * going with the words, so the next can be written meanwhile; what was sent is held until the
+   * answer.
+   */
+  function record() {
     if (!canRecord()) return;
-    setSending(true);
-    // The aim the Entry is sent with: another may be asked for while it is on its way.
-    const aimed = aim();
+    const sent: Sent = {
+      words: words(),
+      picks: picks(),
+      followingUp: props.followingUp,
+      aim: aim(),
+      leftOff,
+    };
+    setWords("");
+    setPicks([]);
+    setAim(null);
+    leftOff = false;
+    shutPicker();
+    if (sent.followingUp) props.onStopFollowingUp();
+    onItsWay = onItsWay.then(() => send(sent));
+  }
+
+  async function send(sent: Sent) {
     try {
       // The editor finds the Inline Tasks and keeps the links; the server never reads words for them.
       // With no network the Entry is kept Unsent, and capture never fails (section 8.8).
       const outcome = await recordEntry(contextId, {
-        words: words(),
-        links: picks(),
-        follow_up_to: props.followingUp?.id ?? null,
+        words: sent.words,
+        links: sent.picks,
+        follow_up_to: sent.followingUp?.id ?? null,
       });
-      if (outcome.kind === "refused") return props.onProblem(outcome.message);
+      if (outcome.kind === "refused") {
+        putBack(sent);
+        return props.onProblem(outcome.message);
+      }
       if (outcome.kind === "made") {
         props.onRecorded(outcome.value);
-        if (aimed) void putTasksMadeIn(callTool, aimed, outcome.value);
-      } else props.onUnsent(outcome.leftOff, aimed?.project ?? null);
-      if (aim() === aimed) setAim(null);
-      setWords("");
-      setPicks([]);
-      leftOff = false;
-      shutPicker();
+        if (sent.aim) void putTasksMadeIn(callTool, sent.aim, outcome.value);
+      } else props.onUnsent(outcome.leftOff, sent.aim?.project ?? null);
     } catch (error) {
+      putBack(sent);
       props.onProblem(unreachableMessage(error));
-    } finally {
-      setSending(false);
     }
+  }
+
+  /**
+   * A refused Entry back in the composer, ahead of anything typed since, a blank line between,
+   * each pick kept on its words. Its Follow-up and aim come back unless others were chosen
+   * meanwhile. Refused once the composer is gone, as the Context changed, its words are lost with
+   * the screen, as a draft is.
+   */
+  function putBack(sent: Sent) {
+    const since = words();
+    const joined = since === "" ? sent.words : `${sent.words}\n\n${since}`;
+    const by = joined.length - since.length;
+    setPicks((kept) => [
+      ...sent.picks,
+      ...kept.map((pick) => ({
+        ...pick,
+        anchor: { start: pick.anchor.start + by, end: pick.anchor.end + by },
+      })),
+    ]);
+    setWords(joined);
+    leftOff ||= sent.leftOff;
+    if (sent.aim && aim() === null) setAim(sent.aim);
+    if (sent.followingUp && !props.followingUp) props.onFollowingUpBack(sent.followingUp);
+    // A picker open on what was typed since is looked for again where its words now are.
+    shutPicker();
+    if (document.activeElement === field) look();
   }
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
-      void record();
+      record();
       return;
     }
     const found = query();
@@ -253,11 +298,11 @@ export function Composer(props: {
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          // Record is disabled while the Entry is on its way, which would leave the focus on the
-          // page: where the pointer hovers it goes back to the words, as Ctrl or Cmd and Enter
-          // keeps it. On a touch screen it does not, so the keyboard closes.
+          // Record is disabled once its words go with the Entry, which would leave the focus on
+          // the page: where the pointer hovers it goes back to the words, as Ctrl or Cmd and
+          // Enter keeps it. On a touch screen it does not, so the keyboard closes.
           if (pointerHovers()) field.focus();
-          void record();
+          record();
         }}
       >
         {/* Colour never carries the Context alone: the composer names it. */}
@@ -325,3 +370,12 @@ export function Composer(props: {
     </div>
   );
 }
+
+/** An Entry sent from the composer, held until its answer: all that comes back if it is refused. */
+type Sent = {
+  words: string;
+  picks: Pick[];
+  followingUp: EntryNamed | null;
+  aim: Aim | null;
+  leftOff: boolean;
+};
