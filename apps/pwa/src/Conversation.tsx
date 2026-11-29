@@ -183,8 +183,11 @@ export function Conversation(props: {
   }
 
   /**
-   * A Message now whole: in its place by its id, or after the others as the newest. A new Brief
-   * or Review replaces one of its kind not yet read (section 5.4).
+   * A Message now whole: in its place by its id, or where a reload would show it. An answer goes
+   * under the person's Message it answers, after any answer already there for it, since Messages
+   * sent in quick succession wait for their Runs one after another (section 5.2); anything else,
+   * or an answer to a Message not shown, goes after the others as the newest. A new Brief or
+   * Review replaces one of its kind not yet read (section 5.4).
    */
   function place(message: Message) {
     if (message.from === "agent") setWriting(null);
@@ -202,8 +205,9 @@ export function Conversation(props: {
     // Read out once shown, unless a Brief or a Review, or in a Call, where the voice speaks it.
     if (message.from === "agent" && message.clock === null && !call()) setToAnnounce(message.id);
     const replacing = message.from === "agent" ? message.clock : null;
-    setMessages((shown) => [
-      ...shown.filter(
+    const answered = message.from === "agent" ? message.answers : null;
+    setMessages((shown) => {
+      const kept = shown.filter(
         (placed) =>
           !(
             replacing &&
@@ -211,9 +215,16 @@ export function Conversation(props: {
             placed.clock?.kind === replacing.kind &&
             !placed.clock.read
           ),
-      ),
-      message,
-    ]);
+      );
+      const after =
+        answered === null
+          ? -1
+          : kept.findLastIndex(
+              (placed) =>
+                placed.id === answered || (placed.from === "agent" && placed.answers === answered),
+            );
+      return after === -1 ? [...kept, message] : kept.toSpliced(after + 1, 0, message);
+    });
   }
 
   /**
@@ -256,18 +267,30 @@ export function Conversation(props: {
   }
 
   /**
-   * Whether the Agent is at work on the person's newest Message: it was sent and its Run has
-   * neither failed nor been answered, its answer being written or not. A Brief or a Review left
-   * meanwhile answers nothing, so it is passed over, and one being written is no work on it.
+   * The person's Messages the Agent is still at work on, oldest first: each sent, with neither an
+   * answer naming it nor a Notice. Runs go one after another (section 5.2), so once a Message has
+   * either, every one before it has had its Run, answered or not, and only those after it wait. A
+   * Brief or a Review answers none, so it is passed over. The oldest is the one being answered,
+   * its answer being written or not.
    */
-  const agentWorking = () => {
-    for (let at = messages.length - 1; at >= 0; at--) {
-      const message = messages[at];
-      if (message?.from === "person") return message.notice === null;
-      if (message?.clock === null) return false;
-    }
-    return false;
-  };
+  const waiting = createMemo(() => {
+    const answered = new Set(
+      messages.flatMap((message) => (message.from === "agent" ? [message.answers] : [])),
+    );
+    const settled = messages.findLastIndex(
+      (message) =>
+        message.from === "person" && (message.notice !== null || answered.has(message.id)),
+    );
+    return messages.slice(settled + 1).filter((message) => message.from === "person");
+  });
+  const agentWorking = () => waiting().length > 0;
+  /**
+   * Where "Agent working" stands: under the oldest Message waiting, where its answer will appear,
+   * or once that answer is being written, under the next.
+   */
+  const workingUnder = () => waiting()[writing() === null ? 0 : 1]?.id;
+  /** Where the answer being written shows: under the Message it answers, the oldest waiting. */
+  const writingUnder = () => (writing() === null ? undefined : waiting()[0]?.id);
 
   /** The newest of the person's Messages: only its Run can be tried again. */
   const newestOfPerson = createMemo(() =>
@@ -533,27 +556,25 @@ export function Conversation(props: {
                     />
                   )}
                 </Show>
+                {/* Under the Message it answers, on its day, where it will stand once written. */}
+                <Show when={writingUnder() === message.id && writing()}>
+                  {(words) => <AnswerBeingWritten words={words()} />}
+                </Show>
+                {/* Sent, and nothing of its answer yet: where the answer will appear, the Agent is at work. */}
+                <Show when={workingUnder() === message.id}>
+                  <AgentWorking />
+                </Show>
               </>
             )}
           </For>
-          <Show when={writing()}>
+          {/* Being written with no Message shown waiting for it: after the others, on the last one's day. */}
+          <Show when={waiting().length === 0 && writing()}>
             {(words) => (
               <>
-                {/* Being written, it falls on the day of what it answers, as it will once written. */}
                 <DayStart at={madeAt(messages.length)} before={madeAt(messages.length - 1)} />
-                <li class="message from-agent writing" aria-busy="true">
-                  <span class="message-from">Agent</span>
-                  <Words words={words()} images="never" />
-                </li>
+                <AnswerBeingWritten words={words()} />
               </>
             )}
-          </Show>
-          {/* Sent, and nothing of its answer yet: where the answer will appear, the Agent is at work. */}
-          <Show when={writing() === null && agentWorking()}>
-            <li class="message from-agent agent-working">
-              <span class="message-from">Agent</span>
-              <p class="agent-working-words">Agent working</p>
-            </li>
           </Show>
         </ol>
         <p class="visually-hidden" role="status">
@@ -840,6 +861,26 @@ const FAILED: Record<RunFailure, string> = {
   request_refused:
     "The model's provider refused Praxis's request, so the Agent did not answer. Your Message is kept.",
 };
+
+/** The Agent's answer as it is being written, all of it so far, an image not loaded. */
+function AnswerBeingWritten(props: { words: string }) {
+  return (
+    <li class="message from-agent writing" aria-busy="true">
+      <span class="message-from">Agent</span>
+      <Words words={props.words} images="never" />
+    </li>
+  );
+}
+
+/** Where an answer will appear while nothing of it is written yet: the Agent is at work. */
+function AgentWorking() {
+  return (
+    <li class="message from-agent agent-working">
+      <span class="message-from">Agent</span>
+      <p class="agent-working-words">Agent working</p>
+    </li>
+  );
+}
 
 /**
  * A Message from the person, shown as typed. While its Run has failed, a Notice under it, outside

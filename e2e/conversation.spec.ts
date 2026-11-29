@@ -328,6 +328,68 @@ test("between a Message sent and its answer, the Agent is said to be at work whe
   await expect(list.getByText("Agent working", { exact: true })).toBeVisible();
 });
 
+test("with several Messages waiting, each answer shows under the one it answers, and the Agent is at work until the last is answered", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Queued ${tag}`;
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
+  await lastShown(page, context.id);
+  const agent = await holdAgentMessages(page);
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
+  });
+  const list = conversation.getByRole("list", { name: "Messages" });
+  const working = list.getByText("Agent working", { exact: true });
+  /** Who said each Message shown and what, and where the Agent is at work, in the order shown. */
+  const shown = () =>
+    list.locator(":scope > li").evaluateAll((items) =>
+      items.flatMap((item) => {
+        if (item.querySelector("h3")) return [];
+        if (item.classList.contains("from-person")) {
+          return [`You: ${item.querySelector(".message-words")?.textContent}`];
+        }
+        const words = item.querySelector("[data-testid=words]")?.textContent;
+        return [words === undefined ? "Agent working" : `Agent: ${words}`];
+      }),
+    );
+  const sent = [1, 2, 3, 4, 5].map((at) => `Answer ${at} ${tag}`);
+  for (const [at, words] of sent.entries()) {
+    await composer.fill(`Say: ${words}`);
+    await conversation.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(list.getByTestId("message")).toHaveCount(at + 1);
+    // Sent once the composer is empty again. #267 keeps what is typed while one sends.
+    await expect(composer).toHaveValue("");
+  }
+  // The Agent is at work under the first, where its answer will appear.
+  await expect.poll(agent.held).toBe(5);
+  const asked = sent.map((words) => `You: Say: ${words}`);
+  await expect.poll(shown).toEqual([asked[0], "Agent working", ...asked.slice(1)]);
+  await expect(working).toBeVisible();
+
+  // The first answer goes under the first Message, and the Agent is at work on the other four,
+  // under the next.
+  agent.release(1);
+  await expect
+    .poll(shown)
+    .toEqual([asked[0], `Agent: ${sent[0]}`, asked[1], "Agent working", ...asked.slice(2)]);
+  await expect(working).toBeVisible();
+
+  // Every one answered, each under its own, as a reload shows it, and the Agent is at work on none.
+  agent.release();
+  const interleaved = sent.flatMap((words, at) => [asked[at], `Agent: ${words}`]);
+  await expect.poll(shown).toEqual(interleaved);
+  await expect(working).toHaveCount(0);
+  await page.reload();
+  await showTab(page, testInfo, "Agent");
+  await expect.poll(shown).toEqual(interleaved);
+  await expect(working).toHaveCount(0);
+});
+
 test("an answer to the person's Message is read out once whole, as shown, with no Markdown", async ({
   page,
 }, testInfo) => {

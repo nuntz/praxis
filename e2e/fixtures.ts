@@ -516,9 +516,12 @@ export async function holdAgentMessages(page: Page) {
   return {
     /** How many of the Agent's Messages are held. */
     held: () => held.length,
-    /** Let every held Message through to the screen, in the order they came. */
-    release: () => {
-      for (const message of held.splice(0)) toScreen?.(message);
+    /**
+     * Let the held Messages through to the screen, in the order they came: every one, or as many
+     * as `count` of the first held, the rest still held.
+     */
+    release: (count = held.length) => {
+      for (const message of held.splice(0, count)) toScreen?.(message);
     },
   };
 }

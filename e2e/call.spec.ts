@@ -588,9 +588,15 @@ test("the Call bar says the Agent is at work from a handover to its answer, and 
   const { tag, name, conversation } = await inContext(page, testInfo, "What holds");
   const controls = await startCall(page, conversation, name);
 
+  // Two handovers wait: answered the first, the Agent is still at work on the second.
   await voice.say(`Record: Oars ${tag}`);
   await expect(conversation.getByText(/^\d\d:\d\d · Agent working$/)).toBeVisible();
-  await expect.poll(agent.held).toBe(1);
+  await voice.say(`Say: Life jackets ${tag}`);
+  await expect.poll(agent.held).toBe(2);
+  agent.release(1);
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  await expect(messages).toHaveCount(3);
+  await expect(conversation.getByText(/^\d\d:\d\d · Agent working$/)).toBeVisible();
   agent.release();
   await expect(
     conversation.getByText(/^\d\d:\d\d · what you say is kept as Messages$/),
