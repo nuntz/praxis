@@ -29,6 +29,8 @@ export function EntryActions(props: {
 }) {
   // Which of the toolbar's buttons is its Tab stop: the frequent ones in order, then More.
   const [stop, setStop] = createSignal(0);
+  // A disabled button takes no focus, so while the stop is one, More is the Tab stop in its place.
+  const tabStop = () => (props.frequent[stop()]?.disabled ? props.frequent.length : stop());
   let toolbar!: HTMLDivElement;
   let more!: HTMLButtonElement;
   // Its buttons in order, More's last; never those of More's open menu.
@@ -61,7 +63,8 @@ export function EntryActions(props: {
             // The open menu's own keys are its own.
             if ((event.target as Element).closest("[role=menu]")) return;
             const along = ALONG[event.key];
-            const all = buttons();
+            // The arrows pass over a disabled button, which could not take the focus.
+            const all = buttons().filter((button) => !button.disabled);
             const at = all.indexOf(event.target as HTMLButtonElement);
             if (!along || at === -1) return;
             event.preventDefault();
@@ -73,7 +76,7 @@ export function EntryActions(props: {
               <button
                 type="button"
                 class="icon-button"
-                tabIndex={stop() === at ? 0 : -1}
+                tabIndex={tabStop() === at ? 0 : -1}
                 aria-label={action().label}
                 title={action().label}
                 disabled={action().disabled}
@@ -91,7 +94,7 @@ export function EntryActions(props: {
               more = button;
               props.moreRef?.(button);
             }}
-            tabIndex={stop() === props.frequent.length ? 0 : -1}
+            tabIndex={tabStop() === props.frequent.length ? 0 : -1}
           />
         </div>
       </div>

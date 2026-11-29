@@ -126,6 +126,19 @@ export function EntryPage(props: {
     grow();
   }
   createEffect(on(() => props.entry.version, takeNewer, { defer: true }));
+  // A stale page whose words are put back as they were opened has nothing of its own left to
+  // keep: it is stale no more, and takes the newer Version.
+  createEffect(
+    on(
+      changed,
+      (isChanged) => {
+        if (isChanged || !stale()) return;
+        setStale(false);
+        takeNewer();
+      },
+      { defer: true },
+    ),
+  );
 
   async function save() {
     if (!canSave()) return;

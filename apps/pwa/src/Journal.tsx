@@ -119,6 +119,16 @@ export function Journal(props: {
     return pageEntryShown() ?? (copy?.id === entryPage()?.id ? copy : undefined);
   };
 
+  /**
+   * The Tasks on the page's copy of its Entry changed by `change`, while the Journal no longer shows
+   * that Entry and `of` holds for it: a Task finished or added from the page is shown there too.
+   */
+  function changeCopyTasks(of: (entry: Entry) => boolean, change: (tasks: Task[]) => Task[]) {
+    const copy = pageEntryCopy();
+    if (!copy || pageEntryShown() || !of(copy)) return;
+    setPageEntryCopy({ ...copy, tasks: change(copy.tasks) });
+  }
+
   /** The Entries shown changed by `change`: the page's Entry, should it go, is copied first. */
   function changeEntries(change: (shown: Entry[]) => Entry[]) {
     const shown = pageEntryShown();
@@ -355,11 +365,10 @@ export function Journal(props: {
     const result = await callTool("get_task", { id });
     if (result.ok) return showTask(result.value);
     if (result.error.code !== "not_found") return;
-    setEntries(
-      (entry) => entry.tasks.some((task) => task.id === id),
-      "tasks",
-      (tasks) => tasks.filter((task) => task.id !== id),
-    );
+    const hangsOff = (entry: Entry) => entry.tasks.some((task) => task.id === id);
+    const without = (tasks: Task[]) => tasks.filter((task) => task.id !== id);
+    setEntries(hangsOff, "tasks", without);
+    changeCopyTasks(hangsOff, without);
   }
 
   /** A record's summary is what a link to it shows: a Task's title, a Project's or Person's name. */
@@ -403,6 +412,11 @@ export function Journal(props: {
     // Patched in place, so what is open on it stays open.
     if (shown) setEntries(onEntry, "tasks", (each) => each.id === task.id, task);
     else setEntries(onEntry, "tasks", (tasks) => [...tasks, task]);
+    changeCopyTasks(onEntry, (tasks) =>
+      tasks.some((each) => each.id === task.id)
+        ? tasks.map((each) => (each.id === task.id ? task : each))
+        : [...tasks, task],
+    );
   }
 
   /**
@@ -456,6 +470,8 @@ export function Journal(props: {
     try {
       const result = await callTool("restore", { id });
       if (!result.ok) return { back: false, problem: result.error.message };
+      // Back, from the status line or from its page, an earlier problem is no longer the news.
+      setProblem(null);
       await patch(result.value.effects);
       return { back: true };
     } catch (error) {
@@ -476,7 +492,6 @@ export function Journal(props: {
       if (restored.problem) setProblem(restored.problem);
       return;
     }
-    setProblem(null);
     if (told() === shown) setTold(null);
     setHeard({ text: "Restored." });
     if (focusInOrLost(button)) document.getElementById(recordAnchor("entry", id))?.focus();
