@@ -163,9 +163,10 @@ test("an Entry refused once the person has switched Context comes back to its ow
 
   // Sent again, it keeps its link and its Follow-up.
   await composer.press("ControlOrMeta+Enter");
-  const met = journal.getByTestId("entry").filter({ hasText: `Met @${cy}` });
+  // Found by the Follow-up it names, since the earlier Entry lists it, words and all, once read.
+  const met = journal.getByTestId("entry").filter({ hasText: `Follows up “Earlier ${tag}”` });
+  await expect(met).toContainText(`Met @${cy}`);
   await expect(met.getByRole("list", { name: "Mentions and References" })).toHaveText(`@${cy}`);
-  await expect(met).toContainText(`Follows up “Earlier ${tag}”`);
 });
 
 /** A Context of the journey's own holding one Entry, its page open on its words, with some typed. */
