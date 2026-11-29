@@ -32,12 +32,19 @@ export function toolsUsed(calls: RunCall[]): string {
  * line with their count, how any that did not succeed were answered, and each change they made
  * under it, linked to its record.
  */
-export function ToolsUsed(props: { calls: RunCall[]; onShowRecord: (shown: RecordShown) => void }) {
+export function ToolsUsed(props: {
+  calls: RunCall[];
+  onShowRecord: (shown: RecordShown) => void;
+  /** Say words through the screen's one region (section 8.11). */
+  onSay: (words: string) => void;
+}) {
   return (
     // biome-ignore lint/a11y/noRedundantRoles: drawn with no bullets, a list is no longer one to Safari and VoiceOver unless it says so.
     <ul role="list" aria-label="Tools used">
       <Index each={inRows(props.calls)}>
-        {(calls) => <ToolLine calls={calls()} onShowRecord={props.onShowRecord} />}
+        {(calls) => (
+          <ToolLine calls={calls()} onShowRecord={props.onShowRecord} onSay={props.onSay} />
+        )}
       </Index>
     </ul>
   );
@@ -57,6 +64,7 @@ function inRows(calls: RunCall[]): [RunCall, ...RunCall[]][] {
 function ToolLine(props: {
   calls: [RunCall, ...RunCall[]];
   onShowRecord: (shown: RecordShown) => void;
+  onSay: (words: string) => void;
 }) {
   const tool = () => props.calls[0].tool;
   const said = () => {
@@ -75,7 +83,12 @@ function ToolLine(props: {
         <ul role="list" aria-label="Changes">
           <Index each={effects()}>
             {(effect) => (
-              <ChangeLine tool={tool()} effect={effect()} onShowRecord={props.onShowRecord} />
+              <ChangeLine
+                tool={tool()}
+                effect={effect()}
+                onShowRecord={props.onShowRecord}
+                onSay={props.onSay}
+              />
             )}
           </Index>
         </ul>
@@ -93,6 +106,7 @@ function ChangeLine(props: {
   tool: string;
   effect: Effect;
   onShowRecord: (shown: RecordShown) => void;
+  onSay: (words: string) => void;
 }) {
   const callTool = useCallTool();
   const [leftTrash, setLeftTrash] = createSignal(false);
@@ -102,7 +116,11 @@ function ChangeLine(props: {
     if (to.in !== "trash") return props.onShowRecord(to);
     // Where the Trash cannot be read, it is opened all the same, and says why it cannot show it.
     const trashed = await inTrash(callTool, to.id).catch(() => null);
-    if (trashed === false) return setLeftTrash(true);
+    if (trashed === false) {
+      // Shown where the focus stays, and said, each time the link is followed.
+      setLeftTrash(true);
+      return props.onSay(`${props.effect.summary} is no longer in the Trash.`);
+    }
     setLeftTrash(false);
     props.onShowRecord(to);
   }
@@ -123,7 +141,6 @@ function ChangeLine(props: {
           </a>
         )}
       </Show>
-      {/* Shown where the focus stays; #266 says it aloud, through the screen's one region. */}
       <Show when={leftTrash()}>, no longer in the Trash</Show>
     </li>
   );

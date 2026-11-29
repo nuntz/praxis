@@ -80,25 +80,41 @@ function sameBlock(one: MarkdownBlock, other: MarkdownBlock): boolean {
   return JSON.stringify(one) === JSON.stringify(other);
 }
 
-/** Elements whose text stands apart from what is next to it: each block, cell and line break. */
-const APART = new Set(["P", "H4", "H5", "H6", "LI", "BLOCKQUOTE", "PRE", "TH", "TD", "BR"]);
+/** Blocks whose words are said as a sentence of their own: each paragraph, heading, item and code. */
+const SENTENCE = new Set(["P", "H4", "H5", "H6", "LI", "PRE"]);
 
 /**
- * The words drawn in `shown` as a screen reader is told them in one go: their text, with no two
- * blocks, cells or lines run together, which `textContent` would do, since nothing is drawn
- * between them.
+ * The words drawn in `shown` as a screen reader is told them in one go: their text, with a pause
+ * between blocks, cells and lines, never run together as `textContent` runs them, since nothing is
+ * drawn between them. A paragraph, a heading or an item that does not end in punctuation ends with
+ * ". ", a table's cell with ", " and its row with ". " (section 8.11).
  */
 export function spokenWords(shown: Element): string {
-  const parts: string[] = [];
-  const visit = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) parts.push(node.textContent ?? "");
-    const apart = node instanceof Element && APART.has(node.tagName);
-    if (apart) parts.push(" ");
-    node.childNodes.forEach(visit);
-    if (apart) parts.push(" ");
-  };
-  visit(shown);
-  return parts.join("").replace(/\s+/g, " ").trim();
+  return tidy(spoken(shown));
+}
+
+function spoken(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (!(node instanceof Element)) return "";
+  if (node.tagName === "BR") return " ";
+  if (node.tagName === "TR") {
+    const cells = [...node.children].map((cell) => tidy(spoken(cell))).filter((cell) => cell);
+    const row = cells.map((cell, at) => (at < cells.length - 1 ? paused(cell, ", ") : cell));
+    return ` ${paused(row.join(""), ". ")}`;
+  }
+  const words = [...node.childNodes].map(spoken).join("");
+  return SENTENCE.has(node.tagName) ? ` ${paused(words, ". ")}` : words;
+}
+
+/** Words that end in a pause: their own punctuation, or else `pause`. */
+function paused(words: string, pause: string): string {
+  const tidied = tidy(words);
+  if (tidied === "") return " ";
+  return /\p{P}$/u.test(tidied) ? `${tidied} ` : `${tidied}${pause}`;
+}
+
+function tidy(words: string): string {
+  return words.replace(/\s+/g, " ").trim();
 }
 
 /** How the words' blocks are drawn: how each image loads, and each heading's element. */

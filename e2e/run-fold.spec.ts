@@ -4,6 +4,7 @@ import {
   callContextTool,
   closeSettings,
   expect,
+  heard,
   lastShown,
   makeContext,
   showTab,
@@ -165,6 +166,7 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
   const deletion = tools.locator(":scope > li").nth(3);
   await deletion.getByRole("link", { name: `Wipers ${tag}`, exact: true }).click();
   await expect(deletion).toContainText(`Deleted: Wipers ${tag}, no longer in the Trash`);
+  await expect(heard(page, `Wipers ${tag} is no longer in the Trash.`)).toBeVisible();
   await expect(deletion.getByRole("link", { name: `Wipers ${tag}`, exact: true })).toBeFocused();
 
   // A Person made, who has no page of their own, leads to the search narrowed to them.

@@ -9,6 +9,7 @@ import {
 import {
   callContextTool,
   expect,
+  heard,
   holdAgentMessages,
   holdNext,
   test as journey,
@@ -77,6 +78,17 @@ async function reasonShown(conversation: Locator, reason: string) {
   expect(box.height).toBeGreaterThan(1);
 }
 
+/**
+ * Why a Call ended, by some of its words: shown in the Conversation's foot, and said once through
+ * the screen's one region (section 8.11). The Notice shown.
+ */
+async function endSaid(page: Page, conversation: Locator, words: string): Promise<Locator> {
+  const notice = conversation.getByText(words);
+  await expect(notice).toBeVisible();
+  await expect(heard(page, new RegExp(words))).toBeVisible();
+  return notice;
+}
+
 /** Start a Call from the Conversation, once the object has set it up. */
 async function startCall(page: Page, conversation: Locator, name: string) {
   const started = page.waitForResponse(/\/tools\/start_call$/);
@@ -98,8 +110,9 @@ test("the person speaks in a Call, the Agent records it as their Entry and its a
   // Wherever the press left the focus, it is never lost to the page as the Call button goes.
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   // The header says so, with the time so far, and the Call button is gone from it.
-  const header = conversation.getByRole("status").filter({ hasText: `On a Call in ${name}` });
+  const header = conversation.getByText(`On a Call in ${name}`, { exact: true });
   await expect(header).toBeVisible();
+  await expect(heard(page, `On a Call in ${name}`)).toBeVisible();
   const timer = conversation.getByRole("timer");
   await expect(timer).toHaveText(/^00:0\d$/);
   await page.clock.fastForward("01:05");
@@ -300,9 +313,7 @@ test("the provider ending a Call by its safety filter ends it with a Notice, whi
     provider_reason: "content",
     end_heard_by: "device",
   });
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "safety filter ended it" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "safety filter ended it");
   await expect(
     conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
   ).toHaveCount(0);
@@ -324,11 +335,7 @@ test("a connection lost ends the Call with a Notice, and the object closes the s
     provider_reason: "close_requested",
     end_heard_by: "object",
   });
-  await expect(
-    conversation
-      .getByRole("status")
-      .filter({ hasText: "connection to the voice provider was lost" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "connection to the voice provider was lost");
   await expect(callButton(conversation, name)).toBeEnabled();
 });
 
@@ -356,9 +363,7 @@ test("starting a Call elsewhere ends this one: the object ends it at the provide
     ended: "replaced",
     end_heard_by: "object",
   });
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "another Call was started" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "another Call was started");
   await expect(callButton(conversation, name)).toBeEnabled();
   // The object ended the session itself: the Device sent the provider nothing.
   expect(await voice.sent()).toEqual([]);
@@ -387,9 +392,7 @@ test("about two minutes in which nothing is said end the Call, with a Notice", a
     provider_reason: "close_requested",
     end_heard_by: "device",
   });
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "two minutes in which nothing was said" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "two minutes in which nothing was said");
   expect((await voice.sent()).map(({ type }) => type)).toEqual([
     "session.commentary.append",
     "session.close",
@@ -470,9 +473,7 @@ test("leaving Praxis ends the Call at the provider", async ({ page }, testInfo) 
   });
   expect((await voice.sent()).map(({ type }) => type)).toEqual(["session.close"]);
   await voice.hide(false);
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "ended when Praxis was left" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "ended when Praxis was left");
 });
 
 test("a Call ended with no network keeps its end until the network is back, and is recorded as left, for its own time", async ({
@@ -488,9 +489,7 @@ test("a Call ended with no network keeps its end until the network is back, and 
 
   // The network gone is leaving Praxis: the Device ends the Call, and its end cannot be sent.
   await page.context().setOffline(true);
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "ended when Praxis was left" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "ended when Praxis was left");
   await expect(conversation.getByRole("region", { name: `Call in ${name}` })).toHaveCount(0);
   await expect.poll(() => unsent).toBeGreaterThan(0);
 
@@ -501,9 +500,7 @@ test("a Call ended with no network keeps its end until the network is back, and 
   const record = (await (await ended).json()).value.call;
   expect(record).toMatchObject({ ended: "left", end_heard_by: "device" });
   expect(record.seconds).toBeLessThan(45);
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "ended when Praxis was left" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "ended when Praxis was left");
   expect(await voice.faults()).toEqual([]);
 });
 
@@ -520,7 +517,9 @@ test("when a Run fails in a Call, the voice says so and the usual Notice sits un
   await expect.poll(voice.spoken).toEqual([{ delegation_id: handover, content: said }]);
   const message = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
   await expect(message).toHaveCount(1);
-  await expect(message.getByRole("status")).toContainText("could not be reached");
+  await expect(message.getByText(/could not be reached/)).toBeVisible();
+  // The voice said it: the screen's region does not say it again.
+  await expect(heard(page, /could not be reached/)).toHaveCount(0);
   expect(await voice.faults()).toEqual([]);
 });
 
@@ -752,8 +751,7 @@ test("a Call's ending Notice stays with no network, and goes once the next Messa
   const ended = page.waitForResponse(/\/tools\/end_call$/);
   await voice.end("content");
   await ended;
-  const notice = conversation.getByRole("status").filter({ hasText: "safety filter ended it" });
-  await expect(notice).toBeVisible();
+  const notice = await endSaid(page, conversation, "safety filter ended it");
 
   await page.context().setOffline(true);
   await expect(conversation.getByText(/^No network: the Conversation needs one\./)).toBeVisible();

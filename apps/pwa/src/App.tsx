@@ -27,11 +27,13 @@ import {
   Conversation,
   conversationCallGoing,
   conversationComposerShown,
+  conversationSaid,
   unreadBriefs,
 } from "./Conversation.tsx";
 import { Badge } from "./design/Badge.tsx";
 import { Mark } from "./design/Mark.tsx";
 import { Peer, type PeerId } from "./design/Peer.tsx";
+import { Said } from "./design/Said.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { receiveShared, wantComposer } from "./draft.ts";
 import { RestoreExport } from "./Export.tsx";
@@ -780,6 +782,9 @@ export function App() {
           );
         }}
       </Show>
+      {/* What the Conversation says, at the screen's level, so it is heard wherever the person is:
+          on another tab, under Attention in between, or in Settings (section 8.11). */}
+      <Said words={conversationSaid()} />
     </div>
   );
 }

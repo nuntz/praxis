@@ -38,7 +38,7 @@ import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { pointerHovers } from "./media.ts";
-import { readNotices } from "./Notices.tsx";
+import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
@@ -76,6 +76,16 @@ export { composerShown as conversationComposerShown };
 const [callGoing, setCallGoing] = createSignal(false);
 
 export { callGoing as conversationCallGoing };
+
+/**
+ * What the Conversation says out of sight (section 8.11), each time once: through one region the
+ * screen keeps at its own level, outside the Conversation's column, so it is heard while the column
+ * is hidden behind a phone's tab or inert under Attention in between. The same words said again,
+ * as a second Message's "Agent working", are said again.
+ */
+const [said, setSaid] = createSignal<{ text: string } | null>(null);
+
+export { said as conversationSaid };
 
 /**
  * The Conversation with the Agent in the current Context (section 8.5): every Message, scrollable
@@ -120,16 +130,15 @@ export function Conversation(props: {
   const [callEnded, setCallEnded] = createSignal<string | null>(null);
   createEffect(() => setCallGoing(call() !== null));
   onCleanup(() => setCallGoing(false));
-  // What a screen reader is told of an answer once it is whole (section 8.11), and the answer whose
-  // item, once shown, tells it: an answer to the person's own Message, outside a Call.
-  const [announcement, setAnnouncement] = createSignal("");
+  const say = (text: string) => setSaid({ text });
+  onCleanup(() => setSaid(null));
+  // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
+  // Message, outside a Call.
   const [toAnnounce, setToAnnounce] = createSignal<string | null>(null);
   function announce(words: string) {
-    // Once only, should its item be drawn again. #266 says this through the screen's one region.
+    // Once only, should its item be drawn again.
     setToAnnounce(null);
-    // Emptied first, so an answer worded as the last one is read out too.
-    setAnnouncement("");
-    requestAnimationFrame(() => setAnnouncement(`The Agent answered: ${words}`));
+    say(`The Agent answered: ${words}`);
   }
   // The Call's controls and its button, which take the focus as a Call starts and ends.
   let muteButton: HTMLButtonElement | undefined;
@@ -215,6 +224,17 @@ export function Conversation(props: {
       void readNotices();
     }
     const at = messages.findIndex((shown) => shown.id === message.id);
+    // A failed Run's Notice is said as it comes, once: never as the newest page is read again, and
+    // not in a Call, where the voice says it.
+    const before = messages[at];
+    if (
+      message.from === "person" &&
+      message.notice !== null &&
+      !call() &&
+      (before?.from !== "person" || before.notice?.run !== message.notice.run)
+    ) {
+      say(FAILED[message.notice.failure]);
+    }
     if (at !== -1) return setMessages(at, reconcile(message, { key: "id" }));
     // Read out once shown, unless a Brief or a Review, or in a Call, where the voice speaks it.
     if (message.from === "agent" && message.clock === null && !call()) setToAnnounce(message.id);
@@ -378,6 +398,9 @@ export function Conversation(props: {
       setCallEnded(null);
       placeAnswered(result.value.message);
       column.toNewest();
+      // Said once sent, unless the live channel brought its answer or its Notice first.
+      const message = result.value.message.id;
+      if (waiting().some((waits) => waits.id === message)) say("Agent working");
     } catch (error) {
       setProblem(unreachableMessage(error));
     } finally {
@@ -414,20 +437,35 @@ export function Conversation(props: {
   createEffect(
     on(
       foot,
-      (now) => {
-        if (!noticeHeldFocus) return;
-        if (!focusInOrLost(footArea)) {
-          noticeHeldFocus = false;
-        } else if (now !== "composer") {
+      (now, before) => {
+        if (noticeHeldFocus && !focusInOrLost(footArea)) noticeHeldFocus = false;
+        if (noticeHeldFocus && now !== "composer") {
+          // Read out as the focus comes to it, so it is said no more than that.
           footNotice?.focus({ preventScroll: true });
-        } else if (!call()) {
+        } else if (noticeHeldFocus && !call()) {
           noticeHeldFocus = false;
           focusComposer();
+        } else if (before !== null && before !== undefined) {
+          // Come while the person was elsewhere, it is said, once (section 8.11).
+          const words = footSaid(now);
+          if (words !== null) say(words);
         }
       },
       { defer: true },
     ),
   );
+  /**
+   * What the network gone or the cap reached is said in, as they take the composer's place; never
+   * in a Call, whose end says why it ended, nor after one ended at the cap, which said so.
+   */
+  function footSaid(now: ReturnType<typeof foot>): string | null {
+    if (call() || calling()) return null;
+    if (now === "offline") return NO_NETWORK;
+    const spent = spend();
+    if (now !== "cap_reached" || spent === null) return null;
+    if (callEnded() === callEndedWords("cap_reached", null)) return null;
+    return capWords({ ...spent, notice: "cap_reached" });
+  }
 
   /**
    * What the Call button in the header shows (section 8.5): nothing without the voice key or an
@@ -483,7 +521,9 @@ export function Conversation(props: {
           setCall(null);
           setMuted(false);
           if (fromControls) callButton?.focus();
-          setCallEnded(callEndedWords(record?.ended ?? ended, record?.provider_reason ?? reason));
+          const why = callEndedWords(record?.ended ?? ended, record?.provider_reason ?? reason);
+          setCallEnded(why);
+          if (why !== null) say(why);
           // A Call counts toward the month's spend, which may now near or reach the cap.
           void readSpend();
           void readNotices();
@@ -492,7 +532,10 @@ export function Conversation(props: {
         // from its record, which the object may have made meanwhile, and the Call is counted.
         recorded: (record) => {
           if (record.ended !== null && callEnded() !== null && !call() && !calling()) {
-            setCallEnded(callEndedWords(record.ended, record.provider_reason));
+            // Said again only when the record tells of another end than this Device saw.
+            const why = callEndedWords(record.ended, record.provider_reason);
+            if (why !== null && why !== callEnded()) say(why);
+            setCallEnded(why);
           }
           void readSpend();
           void readNotices();
@@ -513,6 +556,7 @@ export function Conversation(props: {
         const handOn = held && focusInOrLost(callButton);
         setCall(started);
         if (handOn) muteButton?.focus();
+        say(onACall(props.contextName));
       }
     } catch (error) {
       setProblem(unreachableMessage(error));
@@ -655,6 +699,7 @@ export function Conversation(props: {
                       message={said()}
                       announce={toAnnounce() === said().id}
                       onAnnounce={announce}
+                      onSay={say}
                       timeZone={props.timeZone}
                       onShowRecord={props.onShowRecord}
                       onShown={shown}
@@ -682,9 +727,6 @@ export function Conversation(props: {
             )}
           </Show>
         </ol>
-        <p class="visually-hidden" role="status">
-          {announcement()}
-        </p>
       </PeerBody>
       <div
         class="peer-foot"
@@ -721,9 +763,8 @@ export function Conversation(props: {
           </p>
         </Show>
         <Show when={foot() === "offline"}>
-          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
-            No network: the Conversation needs one. The Agent can be reached again once this Device
-            is back online.
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
+            {NO_NETWORK}
           </p>
         </Show>
         <Show when={foot() === "cap_reached"}>
@@ -732,13 +773,7 @@ export function Conversation(props: {
             <CapLink />
           </div>
         </Show>
-        <Show when={callEnded()}>
-          {(why) => (
-            <p class="notice" role="status">
-              {why()}
-            </p>
-          )}
-        </Show>
+        <Show when={callEnded()}>{(why) => <p class="notice">{why()}</p>}</Show>
         {/* A Call going keeps its controls at the cap too, so it can always be ended. With no
             network it has ended (section 6). */}
         <Show when={call()}>
@@ -811,6 +846,15 @@ function callEndedWords(ended: CallEnd, reason: string | null): string | null {
       return "The Call ended: the voice provider ended it.";
   }
 }
+
+/** What the Call's status bar says it is, and the screen says as it starts. */
+function onACall(contextName: string | undefined): string {
+  return contextName ? `On a Call in ${contextName}` : "On a Call";
+}
+
+/** What the Conversation says in place of its composer with no network (section 8.8). */
+const NO_NETWORK =
+  "No network: the Conversation needs one. The Agent can be reached again once this Device is back online.";
 
 /** What the Call button offers where it shows: a Call, or why none can start. */
 type CallOffer = "ready" | keyof typeof NO_CALL;
@@ -890,9 +934,7 @@ function CallBar(props: {
     <div class="call-bar">
       <span class="call-dot" aria-hidden="true" />
       <div class="call-bar-words">
-        <p class="call-bar-title" role="status">
-          {props.contextName ? `On a Call in ${props.contextName}` : "On a Call"}
-        </p>
+        <p class="call-bar-title">{onACall(props.contextName)}</p>
         <p class="call-bar-meta">
           {/* A timer is not read out as it changes, so the second hand says nothing. */}
           <span role="timer">{timeSoFar(now() - props.since)}</span> ·{" "}
@@ -1030,9 +1072,7 @@ function PersonMessageItem(props: {
       <Show when={props.message.notice}>
         {(notice) => (
           <div class="run-notice">
-            <p class="notice" role="status">
-              {FAILED[notice().failure]}
-            </p>
+            <p class="notice">{FAILED[notice().failure]}</p>
             <Show when={props.canRetry}>
               <button
                 type="button"
@@ -1115,6 +1155,22 @@ function ClockHeading(props: { clock: ClockFold; timeZone: string | undefined })
   );
 }
 
+/** The most words of an answer read out (section 8.11): a longer one is read as its opening. */
+const READ_OUT_WORDS = 40;
+
+/**
+ * What a screen reader is told of an answer drawn in `shown`: all of it, with its pauses, when it
+ * is short; else its first paragraph, cut at 40 words, and that there is more, so a long answer
+ * never queues an hour of speech.
+ */
+function readOut(shown: Element): string {
+  const whole = spokenWords(shown);
+  if (whole.split(" ").length <= READ_OUT_WORDS) return whole;
+  const first = shown.firstElementChild;
+  const opening = (first ? spokenWords(first) : whole).split(" ").slice(0, READ_OUT_WORDS);
+  return `${opening.join(" ")} … and more in the Conversation.`;
+}
+
 /** A Message from the Agent, shown as an Entry's words are, with its Run's calls folded under it. */
 function AgentMessageItem(props: {
   contextId: string;
@@ -1127,6 +1183,8 @@ function AgentMessageItem(props: {
   /** A new answer, to be read out once shown (section 8.11). */
   announce: boolean;
   onAnnounce: (words: string) => void;
+  /** Say words through the screen's one region, as its fold does of a record gone. */
+  onSay: (words: string) => void;
 }) {
   const run = () => props.message.run;
   const heldChanges = useHeldChanges();
@@ -1142,7 +1200,7 @@ function AgentMessageItem(props: {
     // Read out as rendered, so a screen reader hears the words and not their Markdown.
     if (props.announce) {
       const shown = item.querySelector(":scope > .words");
-      const words = shown ? spokenWords(shown) : "";
+      const words = shown ? readOut(shown) : "";
       if (words) props.onAnnounce(words);
     }
     if (props.message.clock?.read !== false) return;
@@ -1174,7 +1232,7 @@ function AgentMessageItem(props: {
             <Show when={run().ended === null}> so far</Show>
           </summary>
           <Show when={run().calls.length > 0}>
-            <ToolsUsed calls={run().calls} onShowRecord={props.onShowRecord} />
+            <ToolsUsed calls={run().calls} onShowRecord={props.onShowRecord} onSay={props.onSay} />
           </Show>
           <Show when={run().cost !== null}>
             <p class="run-cost">Cost {moneyFormat.format(run().cost ?? 0)}</p>
