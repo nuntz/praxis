@@ -4,7 +4,7 @@ import ChevronLeft from "lucide-solid/icons/chevron-left";
 import Plus from "lucide-solid/icons/plus";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { shownAboveKeyboardNow } from "./above-keyboard.ts";
+import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
 import { TaskItem } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool } from "./tools.ts";
 
@@ -78,30 +78,6 @@ export function EntryPage(props: {
     page.style.bottom = `${under}px`;
     if (document.activeElement === taskField) taskField.scrollIntoView({ block: "nearest" });
   };
-  // While the keyboard comes up, iOS's measures of the page disagree for a moment, and once they
-  // settle it says nothing more: each change is measured again on every frame for a while after.
-  const SETTLE_MS = 600;
-  let settling = 0;
-  let settleUntil = 0;
-  const fitAboveKeyboard = () => {
-    fit();
-    settleUntil = performance.now() + SETTLE_MS;
-    if (settling) return;
-    const again = () => {
-      fit();
-      settling = performance.now() < settleUntil ? requestAnimationFrame(again) : 0;
-    };
-    settling = requestAnimationFrame(again);
-  };
-  window.visualViewport?.addEventListener("resize", fitAboveKeyboard);
-  window.visualViewport?.addEventListener("scroll", fitAboveKeyboard);
-  window.addEventListener("scroll", fitAboveKeyboard);
-  onCleanup(() => {
-    cancelAnimationFrame(settling);
-    window.visualViewport?.removeEventListener("resize", fitAboveKeyboard);
-    window.visualViewport?.removeEventListener("scroll", fitAboveKeyboard);
-    window.removeEventListener("scroll", fitAboveKeyboard);
-  });
 
   // The field grows with the words. Measured at `auto`, it is as short as it can be for a moment,
   // which clamps the page's scroll: the page is given back where it was, so a key typed in long
@@ -119,7 +95,7 @@ export function EntryPage(props: {
   );
   onMount(() => {
     for (const child of under) child.inert = true;
-    fitAboveKeyboard();
+    onCleanup(followKeyboard(fit));
     grow();
     if (props.start === "task") taskField.focus();
     else {
