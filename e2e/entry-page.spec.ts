@@ -1,0 +1,240 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import {
+  boxOf,
+  callContextTool,
+  contextOfOwn,
+  entryAction,
+  expect,
+  markDay,
+  onPhone,
+  openJournal,
+  test,
+  todayOf,
+} from "./fixtures.ts";
+
+// An Entry's page keeps to its column and to DESIGN.md at every width (section 8.4): named by its
+// heading, its day said as a Task's mark says it; inside its column on the narrowest phone; Save
+// its one primary, Discard in ink and not in red; on a phone on the ground, its parts on surface,
+// as a Task's page is; its fields ringed in edge; 44px under a finger; and still as the person
+// types in long words. Each journey has a Context of its own.
+
+/** Ink, in light: Discard's fill. */
+const INK = "rgb(26, 29, 35)";
+/** Surface, in light: Discard's words, and what stands on the ground on a phone. */
+const SURFACE = "rgb(255, 255, 255)";
+/** Ground, in light: the page on a phone, as the column it covers is there. */
+const GROUND = "rgb(236, 238, 242)";
+/** Inset, in light: what sits inside a surface panel. */
+const INSET = "rgb(244, 245, 248)";
+/** Edge, in light: the ring round a field, 3:1 on surface and on inset. */
+const EDGE = "rgb(134, 141, 154)";
+/** Teal, in light: the accent of each journey's Context, which only the primary takes. */
+const TEAL = "rgb(14, 107, 102)";
+/** No fill at all: a quiet button's. */
+const NONE = "rgba(0, 0, 0, 0)";
+
+/** The narrowest phone: 320px, as a 1280px screen is at 400% zoom. */
+const NARROW = { width: 320, height: 640 };
+
+/**
+ * A Context of the journey's own holding one Entry with a Task, its page opened by Edit. The words
+ * are `words` when given.
+ */
+async function pageOpened(page: Page, testInfo: TestInfo, named: string, words?: string) {
+  const { id } = await contextOfOwn(page, testInfo, named);
+  const said = words ?? `Plant the bulbs ${crypto.randomUUID().slice(0, 8)}`;
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: said,
+    tasks: [{ title: "Buy the compost" }],
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  const field = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
+  await expect(field).toBeFocused();
+  await settled(opened);
+  return { id, journal, entry, opened, field };
+}
+
+/** Once the page has slid in, so what is measured is where it stays. */
+async function settled(opened: Locator) {
+  await opened.evaluate((shown) =>
+    Promise.all(shown.getAnimations().map((animation) => animation.finished)),
+  );
+}
+
+/** A shown thing's colour, by the property that draws it. */
+function drawn(locator: Locator, property: "backgroundColor" | "color" | "boxShadow") {
+  return locator.evaluate((shown, property) => getComputedStyle(shown)[property], property);
+}
+
+test("an Entry's page is named by its heading, its day as a Task's mark says it and its time, said whole on the narrowest phone", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROW);
+  // Edited, so its header says so beside the time as well.
+  const { id, entry, opened, field } = await pageOpened(page, testInfo, "Named page");
+  await field.press("End");
+  await field.pressSequentially(" by the wall");
+  await opened.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(opened).toHaveCount(0);
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  await settled(opened);
+  const today = await todayOf(page, id);
+
+  // Its one heading is its own, at the level under the Journal's, and names the dialog.
+  const heading = opened.getByRole("heading", { level: 2 });
+  await expect(heading).toHaveCount(1);
+  const name = new RegExp(`^The Entry of ${markDay(today, today)}, \\d`);
+  await expect(heading).toHaveAccessibleName(name);
+  const said = await heading.textContent();
+  if (said === null) throw new Error("The heading says when");
+  await expect(opened).toHaveAccessibleName(said);
+  // This year's day has no year.
+  expect(said).not.toContain(today.slice(0, 4));
+
+  // Shown whole between Back and Save, its Edited mark too, with nothing cut or covered.
+  const back = await boxOf(opened.getByRole("button", { name: "Back to the Journal" }));
+  const save = await boxOf(opened.getByRole("button", { name: "Save", exact: true }));
+  const edited = opened.getByText("· Edited", { exact: true });
+  await expect(edited).toBeVisible();
+  for (const [named, said] of [
+    ["the heading", heading],
+    ["Edited", edited],
+  ] as const) {
+    const box = await boxOf(said);
+    expect(box.x, named).toBeGreaterThanOrEqual(back.x + back.width);
+    expect(box.x + box.width, named).toBeLessThanOrEqual(save.x);
+  }
+});
+
+test("on the narrowest phone, an Entry's page and everything on it stay inside its column", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROW);
+  const { journal, opened } = await pageOpened(page, testInfo, "Narrow page");
+  await expect(opened.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+
+  const column = await boxOf(journal);
+  const past = await opened.evaluate((dialog, right) => {
+    const found: string[] = [];
+    for (const element of [dialog, ...dialog.querySelectorAll("*")]) {
+      const box = element.getBoundingClientRect();
+      // A name kept for a screen reader alone, in a box of a pixel.
+      if (box.width <= 1 && box.height <= 1) continue;
+      if (box.right > right + 0.5) {
+        const named = `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 30)}"`;
+        found.push(`${named} ends at ${box.right}px`);
+      }
+    }
+    return found;
+  }, column.x + column.width);
+  expect(past).toEqual([]);
+});
+
+test("Save is an Entry's page's one primary: Add is quiet, and Discard them an ink pill, not red", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  const { opened, field } = await pageOpened(page, testInfo, "One primary");
+  await field.press("End");
+  await field.pressSequentially(" by the wall");
+
+  const save = opened.getByRole("button", { name: "Save", exact: true });
+  expect(await drawn(save, "backgroundColor")).toBe(TEAL);
+  const add = opened.getByRole("button", { name: "Add", exact: true });
+  expect(await drawn(add, "backgroundColor")).toBe(NONE);
+  expect(await drawn(add, "color")).toBe(INK);
+  await expect(add).toHaveCSS("text-decoration-line", "underline");
+
+  // Enter in the field that adds a Task still adds it.
+  const task = opened.getByRole("textbox", { name: "New Task for this Entry" });
+  const answer = page.waitForResponse(/\/tools\/add_task$/);
+  await task.fill("Rake the bed");
+  await task.press("Enter");
+  expect((await (await answer).json()).ok).toBe(true);
+  await expect(opened.getByRole("list", { name: "Tasks" }).getByRole("checkbox")).toHaveCount(2);
+
+  await opened.getByRole("button", { name: "Back to the Journal" }).click();
+  const discard = opened
+    .getByRole("alertdialog", { name: "Your changes are not saved" })
+    .getByRole("button", { name: "Discard them", exact: true });
+  await expect(discard).toBeVisible();
+  expect(await drawn(discard, "backgroundColor")).toBe(INK);
+  expect(await drawn(discard, "color")).toBe(SURFACE);
+  await expect(discard).toHaveCSS("border-radius", "999px");
+  expect((await boxOf(discard)).height).toBe(onPhone(testInfo) ? 44 : 40);
+});
+
+test("on a touch screen, an Entry's page's Back, Discard them and the field that adds a Task are 44px", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
+  const { opened, field } = await pageOpened(page, testInfo, "Touch page");
+  const back = opened.getByRole("button", { name: "Back to the Journal" });
+  const task = opened.getByRole("textbox", { name: "New Task for this Entry" });
+  expect((await boxOf(back)).height, "Back").toBeGreaterThanOrEqual(44);
+  expect((await boxOf(task)).height, "the field that adds a Task").toBeGreaterThanOrEqual(44);
+
+  await field.press("End");
+  await field.pressSequentially(" by the wall");
+  await back.click();
+  const discard = opened.getByRole("button", { name: "Discard them", exact: true });
+  await expect(discard).toBeVisible();
+  expect((await boxOf(discard)).height, "Discard them").toBeGreaterThanOrEqual(44);
+});
+
+test("an Entry's page is drawn as a Task's page is: on a phone on the ground, its fields and Tasks on surface, each field ringed in edge", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  const { opened, field } = await pageOpened(page, testInfo, "Grounds page");
+  const task = opened.getByRole("list", { name: "Tasks" }).getByRole("listitem").first();
+  const adds = opened.getByRole("textbox", { name: "New Task for this Entry" });
+  const addRow = opened.getByRole("listitem").filter({
+    has: page.getByRole("textbox", { name: "New Task for this Entry" }),
+  });
+
+  // Wider, the page is a surface panel, and what is on it inset, a step off it.
+  const phone = onPhone(testInfo);
+  expect(await drawn(opened, "backgroundColor"), "the page").toBe(phone ? GROUND : SURFACE);
+  expect(await drawn(field, "backgroundColor"), "the words").toBe(phone ? SURFACE : INSET);
+  expect(await drawn(task, "backgroundColor"), "a Task").toBe(phone ? SURFACE : INSET);
+  expect(await drawn(addRow, "backgroundColor"), "the field that adds a Task").toBe(SURFACE);
+
+  // A field's edge is a 1px ring in edge, 3:1 on what it is drawn on, the focus's 2px ink once in it.
+  await adds.blur();
+  await field.blur();
+  for (const [named, ringed] of [
+    ["the words", field],
+    ["the field that adds a Task", addRow],
+  ] as const) {
+    expect(await drawn(ringed, "boxShadow"), named).toBe(`${EDGE} 0px 0px 0px 1px inset`);
+  }
+});
+
+test("a key typed in a long Entry's words leaves the page where it is, the caret in view", async ({
+  page,
+}, testInfo) => {
+  // 20,000 characters, in paragraphs, as a long day's notes are.
+  const paragraph = `${"The light came in low over the field and the hedges were still wet. ".repeat(14)}\n\n`;
+  const words = paragraph.repeat(Math.ceil(20_000 / paragraph.length)).trimEnd();
+  const { opened, field } = await pageOpened(page, testInfo, "Long words", words);
+
+  // Edit puts the caret at the words' end; the page is brought to it.
+  await field.press("ControlOrMeta+End");
+  const before = await boxOf(field);
+  await field.pressSequentially("x");
+  await expect(field).toHaveValue(`${words}x`);
+  const after = await boxOf(field);
+  expect(after.y, "the words moved").toBe(before.y);
+
+  // The field's end, where the caret is, is still inside the page.
+  const shown = await boxOf(opened);
+  expect(after.y + after.height).toBeGreaterThan(shown.y);
+  expect(after.y + after.height - 40).toBeLessThan(shown.y + shown.height);
+});

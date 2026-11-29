@@ -16,8 +16,8 @@ import { unreachableMessage, useCallTool } from "./tools.ts";
  * keep or drop. A marked line the words gain makes a Task, as the composer's do; one they lose
  * deletes none. Leaving with words not saved asks first.
  *
- * The Journal holds the page, not its Entry's row, and gives it the Entry as its live reads find it
- * (#248 builds on this seam). A newer Version is taken while nothing is changed here; with a change
+ * The Journal holds the page, not its Entry's row, and gives it the Entry as its live reads find it,
+ * and says when it was made, as the page's heading names it. A newer Version is taken while nothing is changed here; with a change
  * made, the page says at once that Save would be refused. Its Entry gone elsewhere, the words stay,
  * Save is off, and the page says where it went.
  */
@@ -63,6 +63,7 @@ export function EntryPage(props: {
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
   let page!: HTMLElement;
+  let body!: HTMLDivElement;
 
   // iOS does not shrink the page for its keyboard: the page ends where the keyboard begins, so its
   // last rows, the field that adds a Task among them, scroll above it rather than under it. The
@@ -102,9 +103,14 @@ export function EntryPage(props: {
     window.removeEventListener("scroll", fitAboveKeyboard);
   });
 
+  // The field grows with the words. Measured at `auto`, it is as short as it can be for a moment,
+  // which clamps the page's scroll: the page is given back where it was, so a key typed in long
+  // words never moves it.
   const grow = () => {
+    const scrolled = body.scrollTop;
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
+    body.scrollTop = scrolled;
   };
 
   // The column under the page is out of reach while it is open: the page is all there is.
@@ -235,7 +241,7 @@ export function EntryPage(props: {
         ref={page}
         class="entry-page"
         role="dialog"
-        aria-label={`The Entry of ${props.when}`}
+        aria-labelledby={`entry-page-when-${props.entry.id}`}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.preventDefault();
@@ -253,10 +259,17 @@ export function EntryPage(props: {
             <ChevronLeft size={20} aria-hidden="true" />
             <span>Journal</span>
           </button>
-          <span class="entry-page-when">
-            {props.when}
-            <Show when={props.entry.edited}> · Edited</Show>
-          </span>
+          {/* Its heading, which names the page: the Journal's own is one level up. */}
+          <div class="entry-page-when">
+            <h2 id={`entry-page-when-${props.entry.id}`}>
+              <span class="visually-hidden">The Entry of </span>
+              {props.when}
+            </h2>
+            <Show when={props.entry.edited}>
+              {" "}
+              <span class="entry-page-edited">· Edited</span>
+            </Show>
+          </div>
           <button
             type="button"
             class="entry-page-save"
@@ -278,7 +291,7 @@ export function EntryPage(props: {
             </button>
           </div>
         </Show>
-        <div class="entry-page-body">
+        <div ref={body} class="entry-page-body">
           <Show when={problem()}>
             {(message) => (
               <p class="problem" role="alert">
@@ -367,7 +380,7 @@ export function EntryPage(props: {
               />
               <button
                 type="button"
-                class="entry-page-add-button"
+                class="quiet entry-page-add-button"
                 disabled={adding() || props.gone !== null || title().trim() === ""}
                 onClick={() => void addTask()}
               >

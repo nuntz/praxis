@@ -17,7 +17,7 @@ import { createComputed, createMemo, createSignal, For, onCleanup, onMount, Show
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
 import { Composer } from "./Composer.tsx";
-import { dayAndTimeIn, partIntoDays } from "./days.tsx";
+import { dayAndTimeIn, markDayAndTimeIn, partIntoDays } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
 import { EntryActions } from "./EntryActions.tsx";
 import { EntryPage, type Gone } from "./EntryPage.tsx";
@@ -76,6 +76,8 @@ export function Journal(props: {
     timeStyle: "short",
     timeZone: props.timeZone,
   });
+  // An Entry's page's header: its day as a Task's mark says it, then its time.
+  const pageWhen = markDayAndTimeIn(props.timeZone);
   // Oldest first, as shown. `list_entries` gives newest first, a page at a time. A store, so a
   // record that changes is patched in place and what is open on it stays open.
   const [entries, setEntries] = createStore<Entry[]>([]);
@@ -526,7 +528,7 @@ export function Journal(props: {
                 entry={entry()}
                 gone={opened()?.gone ?? null}
                 timeZone={props.timeZone}
-                when={timeFormat.format(new Date(entry().at))}
+                when={pageWhen(entry().at)}
                 start={opened()?.start ?? "words"}
                 column={body.closest<HTMLElement>(".peer") ?? document.body}
                 onSaved={(changed) => {

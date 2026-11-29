@@ -1,5 +1,6 @@
 import { addDays, type Day, dayIn, utcMidnight } from "@praxis/domain";
 import { createMemo, createSignal, Show } from "solid-js";
+import { shortDay } from "./short-day.ts";
 
 /** How a day's weekday is written: in full in a caption, shortened beside a time. */
 type Weekday = "long" | "short";
@@ -84,6 +85,19 @@ export function dayAndTimeIn(zone: string): (at: string) => string {
     const instant = new Date(at).getTime();
     const day = dayLabel(dayIn(instant, zone), todayIn(zone), "short");
     return `${day} · ${timeOfDay.format(instant)}`;
+  };
+}
+
+/**
+ * When an Entry was made, as its page's header says it: its day in a zone, the Context's, as a
+ * Task's mark says a day, with the year only for another year than today's there, then the time of
+ * day there, "28 Nov, 4:00 PM". Short, so a narrow phone shows it whole.
+ */
+export function markDayAndTimeIn(zone: string): (at: string) => string {
+  const timeOfDay = new Intl.DateTimeFormat(undefined, { timeStyle: "short", timeZone: zone });
+  return (at) => {
+    const instant = new Date(at).getTime();
+    return `${shortDay(dayIn(instant, zone), todayIn(zone))}, ${timeOfDay.format(instant)}`;
   };
 }
 

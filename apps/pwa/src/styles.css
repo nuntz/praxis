@@ -3853,12 +3853,24 @@ button.entry-page-back {
   color: var(--ink);
 }
 
+/*
+ * When the Entry was made, never cut: short of room, as at 320px, it wraps between its day and its
+ * time, and its Edited mark goes whole to a line of its own.
+ */
 .entry-page-when {
   min-width: 0;
-  overflow: hidden;
   color: var(--muted);
   font: var(--type-meta);
-  text-overflow: ellipsis;
+}
+
+/* The page's heading, said as its header's meta line: its day and time. */
+.entry-page-when > h2 {
+  display: inline;
+  margin: 0;
+  font: inherit;
+}
+
+.entry-page-edited {
   white-space: nowrap;
 }
 
@@ -3885,16 +3897,20 @@ button.entry-page-save {
   flex: 1 1 12em;
 }
 
+/* Discard is ink, as Delete is on a record's page: red means late, or a refusal. */
 button.entry-page-discard {
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  background: var(--warn);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  background: var(--ink);
+  color: var(--surface);
 }
 
 .entry-page-body {
-  /* A grid, so the page scrolls and nothing on it is squeezed to fit. */
+  /* A grid, so the page scrolls and nothing on it is squeezed to fit. Its one column can shrink
+     below what it holds, so nothing on it runs past the column on the narrowest phone. */
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-3);
@@ -3919,9 +3935,13 @@ button.entry-page-discard {
   margin: 0;
   padding: var(--space-3) var(--space-4);
   overflow: hidden;
-  border: 1px solid var(--rule);
+  /* Edged by a 1px inset ring in edge, as a field in Settings is: 3:1 on inset and on surface,
+     where rule is not. Its border stays, transparent, for the colours a Device forces. */
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--ground);
+  background: var(--inset);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--edge);
   color: var(--ink);
   font: var(--type-words);
   resize: none;
@@ -3941,7 +3961,9 @@ button.entry-page-discard {
 }
 
 /*
- * The field that adds a Task, a row like the Tasks above it with a dashed control. Scrolled into
+ * The field that adds a Task, a row like the Tasks above it with a dashed control, edged by a 1px
+ * ring in edge, as the words are, and Add a quiet button beside it, Save the page's one primary.
+ * Scrolled into
  * view by its page with the caret in it, it keeps a gap below; iOS's own scroll to the caret, after
  * that, can still leave the row's padding under an iPhone's keyboard, with the field above it.
  */
@@ -3951,7 +3973,7 @@ button.entry-page-discard {
   gap: var(--space-3);
   padding: 6px 6px 6px var(--space-3);
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--rule);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
 .entry-page-add-mark {
@@ -4319,8 +4341,11 @@ a.entry-mark.held-mark {
   button.task-dates-toggle,
   button.inspector-back,
   button.jump-to-latest,
+  button.entry-page-back,
   button.entry-page-save,
+  button.entry-page-discard,
   button.entry-page-add-button,
+  .task.entry-page-add input,
   .task label,
   .settings-back,
   .settings :is(input, select),
@@ -4862,12 +4887,26 @@ a.entry-mark.held-mark {
     font-weight: 700;
   }
 
-  /* An Entry's page: its padding at a phone's gutter, and its fields at the Words' 17px. */
+  /*
+   * An Entry's page sits on the ground, as a Task's page does here, its parts on surface: the
+   * words, its Tasks and the question asked before leaving. Its padding is a phone's gutter, and
+   * its fields are at the Words' 17px.
+   */
+  .entry-page {
+    background: var(--ground);
+  }
+
+  .entry-page-ask,
+  .entry-page .task {
+    background: var(--surface);
+  }
+
   .entry-page-body {
     padding: var(--space-2) var(--space-4) var(--space-5);
   }
 
   .entry-page-words {
+    background: var(--surface);
     font-size: 17px;
   }
 
