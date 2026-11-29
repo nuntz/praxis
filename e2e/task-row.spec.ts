@@ -1,12 +1,15 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
+  dayAfter,
   enterSearch,
   expect,
+  markDay,
   openJournal,
   opensPage,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 // A Task reads alike wherever it is shown (section 8.3): in Attention, its weeks ahead, the Journal
@@ -14,26 +17,6 @@ import {
 
 // The Device writes a day "Nov 28" in its own locale; a Task's marks write it "28 Nov" whatever it.
 test.use({ locale: "en-US" });
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** A day as a Task's marks say it, "28 Nov", and "28 Nov 2027" with its year. */
-function said(day: string, withYear = false): string {
-  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-  return `${date} ${MONTHS[month - 1]}${withYear ? ` ${year}` : ""}`;
-}
-
-/** The day `days` after a day, by the calendar. */
-function after(day: string, days: number): string {
-  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-  return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
-}
-
-/** Today in the Context, by its settings. */
-async function todayOf(page: Page, id: string): Promise<string> {
-  const { today } = await callContextTool(page, id, "get_settings", {});
-  return today as string;
-}
 
 /** A Task's row in the Journal, under the Entry it hangs off. */
 function journalTask(journal: Locator, title: string): Locator {
@@ -65,16 +48,19 @@ test("a Task's marks are told apart with commas, and nothing trails, in Attentio
   // Taken back, it comes up with nothing else to say of it.
   await callContextTool(page, id, "delegate_task", { id: copying?.id, person_id: priya.id });
   await callContextTool(page, id, "take_back_task", { id: copying?.id });
-  const marks = `Due today, Recurring, Delegated to Priya Raman since ${said(today)}`;
+  const others = `Recurring, Delegated to Priya Raman since ${markDay(today, today)}`;
+  const marks = `Due today, ${others}`;
   await page.goto("/");
 
+  // In Attention the mark a row leads with is in its name, and every other in its description, so
+  // each is heard once.
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await expect(
-    attention.getByRole("button", { name: opensPage(plants) }),
-  ).toHaveAccessibleDescription(marks);
-  await expect(
-    attention.getByRole("button", { name: opensPage(keys) }),
-  ).toHaveAccessibleDescription("Taken back today");
+  const plantsRow = attention.getByRole("button", { name: opensPage(plants) });
+  await expect(plantsRow).toHaveAccessibleName(`Open “${plants}”, Due today`);
+  await expect(plantsRow).toHaveAccessibleDescription(others);
+  const keysRow = attention.getByRole("button", { name: opensPage(keys) });
+  await expect(keysRow).toHaveAccessibleName(`Open “${keys}”, Taken back today`);
+  await expect(keysRow).toHaveAccessibleDescription("");
 
   const { journal } = await openJournal(page, testInfo);
   await expect(journalTask(journal, plants)).toMatchAriaSnapshot(
@@ -108,7 +94,7 @@ test("a Task's day says its year only when it is not this year, in Attention and
   const lastYear = `${year - 1}-12-30`;
   const nextYear = `${year + 1}-01-04`;
   // A day of this year that is not today, so it is said as a day.
-  const ofThisYear = today.endsWith("-01-01") ? after(today, 1) : `${year}-01-01`;
+  const ofThisYear = today.endsWith("-01-01") ? dayAfter(today, 1) : `${year}-01-01`;
   await callContextTool(page, id, "set_task_dates", { id: passport?.id, due_date: lastYear });
   await callContextTool(page, id, "set_task_dates", { id: dentist?.id, due_date: nextYear });
   await callContextTool(page, id, "set_task_dates", { id: gutters?.id, due_date: ofThisYear });
@@ -117,17 +103,21 @@ test("a Task's day says its year only when it is not this year, in Attention and
   // Overdue since last year, its row says its year, and one Overdue this year does not.
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const passportRow = attention.getByRole("button", { name: opensPage(late) });
-  await expect(passportRow).toHaveAccessibleDescription(`Due ${said(lastYear, true)}, Overdue`);
-  await expect(passportRow).toContainText(`${said(lastYear, true)}, Overdue`);
+  await expect(passportRow).toHaveAccessibleName(
+    `Open “${late}”, ${markDay(lastYear, today)}, Overdue`,
+  );
+  await expect(passportRow).toContainText(`${markDay(lastYear, today)}, Overdue`);
   const guttersRow = attention.getByRole("button", { name: opensPage(thisYear) });
-  await expect(guttersRow).toHaveAccessibleDescription(`Due ${said(ofThisYear)}, Overdue`);
+  await expect(guttersRow).toHaveAccessibleName(
+    `Open “${thisYear}”, ${markDay(ofThisYear, today)}, Overdue`,
+  );
 
   const { journal } = await openJournal(page, testInfo);
   await expect(journalTask(journal, later).getByText(/^Due /)).toHaveText(
-    `Due ${said(nextYear, true)}`,
+    `Due ${markDay(nextYear, today)}`,
   );
   await expect(journalTask(journal, thisYear).getByText(/^Due /)).toHaveText(
-    `Due ${said(ofThisYear)}, Overdue`,
+    `Due ${markDay(ofThisYear, today)}, Overdue`,
   );
 });
 
@@ -136,7 +126,10 @@ test("a title in Arabic reads right to left, at its row's end, in Attention, in 
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Arabic");
   const title = "جدد بوليصة تأمين السيارة";
-  await callContextTool(page, id, "record_entry", { words: "Car", tasks: [{ title }] });
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Car",
+    tasks: [{ title }],
+  });
   await page.goto("/");
 
   const attention = page.getByRole("region", { name: "Attention", exact: true });
@@ -155,10 +148,21 @@ test("a title in Arabic reads right to left, at its row's end, in Attention, in 
   expect(ends.left).toBeGreaterThan(10);
 
   await open.click();
-  const field = attention.getByRole("dialog", { name: title }).getByLabel("Title", { exact: true });
+  await expect(attention.getByRole("dialog", { name: title })).toBeVisible();
+  const field = attention.getByRole("dialog").getByLabel("Title", { exact: true });
   await expect(field).toHaveValue(title);
   // A field's direction is its words', each line set from its own start (unicode-bidi: plaintext).
-  expect(await field.evaluate((element) => element.matches(":dir(rtl)"))).toBe(true);
+  const direction = () =>
+    field.evaluate((element) => (element.matches(":dir(rtl)") ? "rtl" : "ltr"));
+  expect(await direction()).toBe("rtl");
+  // Renamed elsewhere, to English and back, the field takes each title's own direction.
+  const english = "Renew the car insurance";
+  await callContextTool(page, id, "rename_task", { id: record.tasks[0].id, title: english });
+  await expect(field).toHaveValue(english);
+  expect(await direction()).toBe("ltr");
+  await callContextTool(page, id, "rename_task", { id: record.tasks[0].id, title });
+  await expect(field).toHaveValue(title);
+  expect(await direction()).toBe("rtl");
   await attention.getByRole("button", { name: "Back to Attention", exact: true }).click();
 
   const { journal } = await openJournal(page, testInfo);
@@ -176,10 +180,13 @@ test("the weeks ahead draws a Task as Attention's one-line row, finished from it
   });
   const [booking, watering] = record.tasks as { id: string }[];
   const today = await todayOf(page, id);
-  await callContextTool(page, id, "set_task_dates", { id: booking?.id, due_date: after(today, 3) });
+  await callContextTool(page, id, "set_task_dates", {
+    id: booking?.id,
+    due_date: dayAfter(today, 3),
+  });
   await callContextTool(page, id, "set_task_dates", {
     id: watering?.id,
-    due_date: after(today, 2),
+    due_date: dayAfter(today, 2),
   });
   await callContextTool(page, id, "set_recurrence", {
     id: watering?.id,
@@ -192,11 +199,13 @@ test("the weeks ahead draws a Task as Attention's one-line row, finished from it
   const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
   const row = ahead.locator("li.attention-row").filter({ hasText: vet });
   // One line, as Attention's rows: its title, its mark at its end, no chevron, no calendar, no page.
-  await expect(row.locator(".attention-row-lead")).toHaveText(`Due ${said(after(today, 3))}`);
+  await expect(row.locator(".attention-row-lead")).toHaveText(
+    `Due ${markDay(dayAfter(today, 3), today)}`,
+  );
   await expect(row.getByRole("button")).toHaveCount(0);
   await expect(row.locator(".attention-row-chevron")).toHaveCount(0);
   const control = row.getByRole("checkbox", { name: vet, exact: true });
-  await expect(control).toHaveAccessibleDescription(`Due ${said(after(today, 3))}`);
+  await expect(control).toHaveAccessibleDescription(`Due ${markDay(dayAfter(today, 3), today)}`);
   const box = await row.boundingBox();
   expect(box?.height).toBeLessThan(50);
 

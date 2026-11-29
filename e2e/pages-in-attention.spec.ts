@@ -1,9 +1,13 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
+  accepted,
   boxOf,
   callContextTool,
+  callDeploymentTool,
   contextOfOwn,
+  contextWith,
   expect,
+  makeContext,
   onPhone,
   opensPage,
   test,
@@ -75,16 +79,9 @@ test("a Task's page, a Project's and a Task's opened from it keep the column's h
   await page.emulateMedia({ colorScheme: "light" });
   // Short, so each page scrolls under its header.
   await page.setViewportSize({ width: onPhone(testInfo) ? 412 : 1280, height: 520 });
-  const { id } = await contextOfOwn(page, testInfo, "Frames");
   const loose = "Oil the hinges";
   const held = "Fix the gate";
-  const { record } = await callContextTool(page, id, "record_entry", {
-    words: "Errands",
-    tasks: [{ title: loose }, { title: held }],
-  });
-  const { record: garden } = await callContextTool(page, id, "create_project", { name: "Garden" });
-  const fix = (record.tasks as { id: string; title: string }[]).find((task) => task.title === held);
-  await callContextTool(page, id, "move_task", { id: fix?.id, project_id: garden.id });
+  await contextWith(page, testInfo, [loose, held], { name: "Garden", holds: [held] });
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
 
@@ -108,33 +105,11 @@ test("a Task's page, a Project's and a Task's opened from it keep the column's h
   await holdsTheFrame(page, testInfo, held, "Back to Garden");
 });
 
-/** A Context of this journey's own holding these Tasks, one Entry's, in a Project named `project`. */
-async function tasksIn(page: Page, testInfo: TestInfo, project: string, titles: string[]) {
-  const { id } = await contextOfOwn(page, testInfo, "Pages");
-  const { record } = await callContextTool(page, id, "record_entry", {
-    words: "Errands",
-    tasks: titles.map((title) => ({ title })),
-  });
-  const { record: made } = await callContextTool(page, id, "create_project", { name: project });
-  const tasks = record.tasks as { id: string; title: string }[];
-  for (const task of tasks) {
-    await callContextTool(page, id, "move_task", { id: task.id, project_id: made.id });
-  }
-  return { id, project: made as { id: string }, tasks };
-}
-
-/** Wait for a tool's answer to what `act` does, and for it to have been kept. */
-async function accepted(page: Page, tool: string, act: () => Promise<void>) {
-  const answer = page.waitForResponse(new RegExp(`/tools/${tool}$`));
-  await act();
-  expect((await (await answer).json()).ok).toBe(true);
-}
-
 test("each page over Attention has a heading under Attention's, a row's open button its own name, and a finished Task's page says Finished", async ({
   page,
 }, testInfo) => {
   const [dishes, shelf] = ["Wash the dishes", "Fix the shelf"];
-  const { id, tasks } = await tasksIn(page, testInfo, "Kitchen", [dishes, shelf]);
+  const { id, tasks } = await contextWith(page, testInfo, [dishes, shelf], { name: "Kitchen" });
   await callContextTool(page, id, "finish_task", { id: tasks[1]?.id });
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
@@ -145,7 +120,8 @@ test("each page over Attention has a heading under Attention's, a row's open but
   const kitchenRow = projects.getByRole("button", { name: opensPage("Kitchen") });
   // Its name says every word it shows, the mark it leads with too (WCAG 2.5.3).
   await expect(kitchenRow).toHaveAccessibleName("Open “Kitchen”, 1 actionable");
-  await expect(kitchenRow).toHaveAccessibleDescription(/^Project, 1 actionable/);
+  // Its description says every other mark, so the one it leads with is heard once.
+  await expect(kitchenRow).toHaveAccessibleDescription("Project");
   await kitchenRow.click();
   const kitchen = attention.getByRole("dialog", { name: "Kitchen" });
   await expect(
@@ -178,7 +154,7 @@ test("a page opened from a Newly actionable row says why it came up, as its row 
   page,
 }, testInfo) => {
   const [paint, primer] = ["Paint the fence", "Buy the primer"];
-  const { id, tasks } = await tasksIn(page, testInfo, "Fence", [paint, primer]);
+  const { id, tasks } = await contextWith(page, testInfo, [paint, primer], { name: "Fence" });
   const [painting, buying] = tasks;
   const on = { kind: "task", id: buying?.id };
   await callContextTool(page, id, "wait_on", { id: painting?.id, on });
@@ -211,7 +187,7 @@ test("a Task's or a Project's page whose record is deleted elsewhere closes, and
   page,
 }, testInfo) => {
   const lamp = "Mend the lamp";
-  const { id, project, tasks } = await tasksIn(page, testInfo, "Lights", [lamp]);
+  const { id, project, tasks } = await contextWith(page, testInfo, [lamp], { name: "Lights" });
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const projectRow = attention
@@ -229,7 +205,7 @@ test("a Task's or a Project's page whose record is deleted elsewhere closes, and
   await expect(mending).toHaveCount(0);
   await expect(attention.getByText("No such Task in this Context.")).toHaveCount(0);
 
-  await callContextTool(page, id, "delete_project", { id: project.id });
+  await callContextTool(page, id, "delete_project", { id: project?.id });
   await expect(attention.getByRole("dialog")).toHaveCount(0);
   const said = attention.getByRole("status").filter({ hasText: "Lights" });
   await expect(said).toHaveText("Lights is in the Trash. Its Tasks stay, in no Project. Restore");
@@ -256,11 +232,44 @@ test("a Task's or a Project's page whose record is deleted elsewhere closes, and
   await expect(lockRow).toBeVisible();
 });
 
+test("a Task's page whose Task moved with its Entry to another Context closes, and says it is no longer in this one, with no Restore", async ({
+  page,
+}, testInfo) => {
+  const hinge = "Oil the hinge";
+  const { id, tasks } = await contextWith(page, testInfo, [hinge]);
+  const elsewhere = await makeContext(page, {
+    name: `Elsewhere ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`,
+    time_zone: "UTC",
+    accent: "plum",
+  });
+  const { origin_entry } = await callContextTool(page, id, "get_task", { id: tasks[0]?.id });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage(hinge) }).click();
+  const oiling = attention.getByRole("dialog", { name: hinge });
+  await expect(oiling.getByRole("textbox", { name: "Title" })).toHaveValue(hinge);
+
+  // Moved with its Entry from elsewhere, as from another tab.
+  const record = { kind: "entry", id: origin_entry };
+  const { unit } = await callContextTool(page, id, "get_move_unit", record);
+  await callDeploymentTool(page, "move_record", {
+    from: id,
+    to: elsewhere.id,
+    record,
+    unit: (unit as { id: string }[]).map((moving) => moving.id),
+  });
+  await expect(oiling).toHaveCount(0);
+  const said = attention.getByRole("status").filter({ hasText: hinge });
+  await expect(said).toHaveText(`“${hinge}” is no longer in this Context.`);
+  await expect(said.getByRole("button")).toHaveCount(0);
+  await expect(attention.getByText("No such Task in this Context.")).toHaveCount(0);
+});
+
 test("Back or Escape from a Task's page opened from a Project's page puts the focus on its row there, and Escape in the title first puts the title back", async ({
   page,
 }, testInfo) => {
   const bulb = "Change the bulb";
-  const { id, tasks } = await tasksIn(page, testInfo, "Porch", [bulb]);
+  const { id, tasks } = await contextWith(page, testInfo, [bulb], { name: "Porch" });
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await attention
@@ -285,6 +294,8 @@ test("Back or Escape from a Task's page opened from a Project's page puts the fo
   await page.keyboard.press("Escape");
   await expect(title).toHaveValue(bulb);
   await expect(changing).toBeVisible();
+  // The title put back is in a field made anew, which keeps the focus the field had.
+  await expect(title).toBeFocused();
   // A second Escape goes back, to the row on the Project's page.
   await page.keyboard.press("Escape");
   await expect(changing).toHaveCount(0);

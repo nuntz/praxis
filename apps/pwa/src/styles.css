@@ -1718,14 +1718,16 @@ button.task-dates-toggle[aria-expanded="true"] {
 /*
  * What a change said, between the column's header and its list, which scrolls under it, so it is
  * in view wherever the list is scrolled; the list's edge, once scrolled, is drawn under it (section
- * 8.3). It is always there, and keeps a line as high as a 40px target (44px under a finger) and the
- * 2px its focus outline reaches, said or not, so what it says moves no row. Its own outline, while
- * it has the focus with no way back to offer, is drawn inside its edge, which the column cuts.
+ * 8.3). It is always there, and keeps room for two lines, the second as high as a 40px target
+ * (44px under a finger), and the 2px its focus outline reaches, said or not, so what it says moves
+ * no row: a finish wraps on a phone, and a Project's end with its Tasks dropped at any width. Its
+ * own outline, while it has the focus with no way back to offer, is drawn inside its edge, which
+ * the column cuts.
  */
 .attention-said {
   --said-target: 40px;
   flex-shrink: 0;
-  min-height: calc(var(--said-target) + 4px);
+  min-height: calc(var(--said-target) + 4px + 18px);
   margin: 0;
   padding: calc((var(--said-target) - 18px) / 2 + 2px) var(--space-5);
   color: var(--muted);
@@ -1849,6 +1851,11 @@ button.task-dates-toggle[aria-expanded="true"] {
 
 .attention-row-part {
   white-space: nowrap;
+}
+
+/* The sign for Delegated beside a Delegated mark's day, where its Person's name has no room. */
+.attention-row-lead > .attention-row-sign {
+  vertical-align: -2px;
 }
 
 /* Due today, Overdue and a Project needing a next Task are bold; only Overdue takes warn. */

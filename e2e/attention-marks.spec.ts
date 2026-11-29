@@ -1,5 +1,14 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
-import { callContextTool, contextOfOwn, expect, markDay, onPhone, test } from "./fixtures.ts";
+import type { Locator, TestInfo } from "@playwright/test";
+import {
+  callContextTool,
+  contextOfOwn,
+  contextWith,
+  expect,
+  markDay,
+  onPhone,
+  test,
+  todayOf,
+} from "./fixtures.ts";
 
 // How a row of Attention makes room for its title (section 8.3): the title keeps about 7em, the
 // small signs give way first, and no mark is cut until it says nothing. Measured as rendered, at
@@ -17,7 +26,10 @@ function rowOf(within: Locator, title: string): Locator {
     .filter({ has: within.page().locator(".task-title", { hasText: title }) });
 }
 
-/** What a row shows: its title's width in its own em, its mark, and whether anything is cut. */
+/**
+ * What a row shows: its title's width in its own em and whether it is cut, its mark, its share of
+ * the part of the row that opens it, whether it took a second line, and whether anything is cut.
+ */
 function measured(row: Locator) {
   return row.evaluate((li) => {
     const button = li.querySelector<HTMLElement>("button.attention-row-open");
@@ -40,11 +52,11 @@ function measured(row: Locator) {
     return {
       titleEm:
         title.getBoundingClientRect().width / Number.parseFloat(getComputedStyle(title).fontSize),
+      titleCut: title.scrollHeight > title.clientHeight + 1,
       lead: shown(lead) && lead ? lead.textContent : null,
       leadCut: shown(lead) && lead ? cut(lead) : false,
-      // A Delegated mark's name, as a share of the part of the row that opens it.
-      nameShare:
-        (li.querySelector(".attention-row-name")?.getBoundingClientRect().width ?? 0) / content,
+      leadShare: shown(lead) && lead ? lead.getBoundingClientRect().width / content : null,
+      leadWraps: lead?.classList.contains("wraps") ?? false,
       signs: shown(signs) && signs ? signs.children.length : 0,
       // Nothing runs past the end of the part of the row that opens it.
       spills:
@@ -54,10 +66,22 @@ function measured(row: Locator) {
   });
 }
 
-/** Today in the Context, as a row's mark says it: "28 Nov". */
-async function todayShort(page: Page, id: string): Promise<string> {
-  const { today } = await callContextTool(page, id, "get_settings", {});
-  return markDay(today, today);
+/**
+ * A Delegated mark's Person's name, as a share of the part of the row that opens it: a row that
+ * shows no name fails the journey, never reads as none.
+ */
+function nameShare(row: Locator) {
+  return row.evaluate((li) => {
+    const button = li.querySelector<HTMLElement>("button.attention-row-open");
+    const name = li.querySelector<HTMLElement>(".attention-row-name");
+    if (!button || !name) throw new Error("The row shows its Person's name");
+    const style = getComputedStyle(button);
+    const content =
+      button.getBoundingClientRect().width -
+      Number.parseFloat(style.paddingLeft) -
+      Number.parseFloat(style.paddingRight);
+    return name.getBoundingClientRect().width / content;
+  });
 }
 
 test("a Task Overdue since last year, Recurring, Waiting and Delegated keeps about 7em for its title: its signs give way, and Overdue is never cut", async ({
@@ -120,7 +144,8 @@ test("a Delegated mark keeps its day and cuts a long name after a whole word, wi
     id: record.tasks[0].id,
     person_id: person.id,
   });
-  const day = await todayShort(page, id);
+  const today = await todayOf(page, id);
+  const day = markDay(today, today);
   await page.goto("/");
 
   const attention = page.getByRole("region", { name: "Attention", exact: true });
@@ -136,7 +161,7 @@ test("a Delegated mark keeps its day and cuts a long name after a whole word, wi
       expect(kept).not.toBe("");
       expect(name.startsWith(`${kept} `)).toBe(true);
       expect(shown.leadCut).toBe(false);
-      if (kept.includes(" ")) expect(shown.nameShare).toBeLessThanOrEqual(0.4 + 0.005);
+      if (kept.includes(" ")) expect(await nameShare(row)).toBeLessThanOrEqual(0.4 + 0.005);
       expect(shown.titleEm).toBeGreaterThanOrEqual(6.95);
       expect(shown.spills).toBe(false);
       // Its name says what it shows, the name cut as it is.
@@ -148,6 +173,99 @@ test("a Delegated mark keeps its day and cuts a long name after a whole word, wi
   }
   await expect(row.locator("button.attention-row-open")).toHaveAccessibleDescription(
     new RegExp(`Delegated to ${name.replace(/\./g, "\\.")} since`),
+  );
+});
+
+test("a Delegated mark whose Person's name has no room for its first word keeps its day beside the sign for Delegated, and says the name whole", async ({
+  page,
+}, testInfo) => {
+  const title = "Collect the signed consent forms";
+  const name = "Wolfeschlegelsteinhausenbergerdorff-Featherstonehaugh";
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  const { record: person } = await callContextTool(page, id, "create_person", { name });
+  await callContextTool(page, id, "delegate_task", { id: tasks[0]?.id, person_id: person.id });
+  const today = await todayOf(page, id);
+  const day = markDay(today, today);
+  await page.goto("/");
+
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const row = rowOf(attention.getByRole("region", { name: "Delegated", exact: true }), title);
+  const open = row.locator("button.attention-row-open");
+  await expect(row).toBeVisible();
+  for (const width of widths(testInfo)) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(async () => {
+      const shown = await measured(row);
+      expect(shown.lead?.trim()).toBe(day);
+      expect(shown.titleEm).toBeGreaterThanOrEqual(6.95);
+      expect(shown.spills).toBe(false);
+    }).toPass();
+    await expect(row.locator(".attention-row-lead .attention-row-sign")).toBeVisible();
+    await expect(open).toHaveAccessibleName(`Open “${title}”, ${day}`);
+  }
+  await expect(open).toHaveAccessibleDescription(`Delegated to ${name} since ${day}`);
+});
+
+test("a mark with a day takes at most 40% of the row, a second line before the title is cut: Deferred until next year on a Project's page, and Taken back on another day", async ({
+  page,
+}, testInfo) => {
+  const [deferred, takenBack] = [
+    "Clear out the garden shed for winter",
+    "Book the plumber's second fix",
+  ];
+  const { id, tasks } = await contextWith(page, testInfo, [deferred, takenBack], {
+    name: "Garden",
+    holds: [deferred],
+  });
+  const [clearing, booking] = tasks;
+  const today = await todayOf(page, id);
+  const nextYear = `${Number(today.slice(0, 4)) + 1}-11-28`;
+  await callContextTool(page, id, "set_task_dates", { id: clearing?.id, defer_date: nextYear });
+  const { record: sam } = await callContextTool(page, id, "create_person", { name: "Sam Okoro" });
+  await callContextTool(page, id, "delegate_task", { id: booking?.id, person_id: sam.id });
+  await callContextTool(page, id, "take_back_task", { id: booking?.id });
+  // The Device a day on, so the day it was taken back is said as a day, not as today.
+  await page.clock.setFixedTime(Date.now() + 24 * 60 * 60 * 1000);
+  await page.goto("/");
+
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  /**
+   * At each width, the row's mark, shown, is whole, within its 40%, and on a second line wherever
+   * the title is cut; left out, it was a mark with a day. On a 320px phone it has taken its second
+   * line, or gone; at the desk it is shown, the title whole beside it.
+   */
+  const keepsWithin = async (row: Locator, mark: string) => {
+    await expect(row).toBeVisible();
+    for (const width of widths(testInfo)) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(async () => {
+        const shown = await measured(row);
+        if (shown.lead !== null) {
+          expect(shown.lead).toBe(mark);
+          expect(shown.leadCut).toBe(false);
+          expect(shown.leadShare).toBeLessThanOrEqual(0.4 + 0.005);
+          if (shown.titleCut) expect(shown.leadWraps).toBe(true);
+          if (width === 320) expect(shown.leadWraps).toBe(true);
+        } else expect(width).toBeLessThan(720);
+        if (width >= 720) expect(shown.titleCut).toBe(false);
+        expect(shown.titleEm).toBeGreaterThanOrEqual(6.95);
+        expect(shown.spills).toBe(false);
+      }).toPass();
+    }
+  };
+
+  await keepsWithin(
+    rowOf(attention.getByRole("region", { name: "Newly actionable", exact: true }), takenBack),
+    `Taken back ${markDay(today, today)}`,
+  );
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .locator("button.attention-row-open")
+    .click();
+  const garden = attention.getByRole("dialog", { name: "Garden" });
+  await keepsWithin(
+    rowOf(garden.getByRole("list", { name: "Tasks in Garden" }), deferred),
+    `Deferred until ${markDay(nextYear, today)}`,
   );
 });
 

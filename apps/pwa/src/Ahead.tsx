@@ -3,8 +3,9 @@ import { For, Show } from "solid-js";
 import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
+import { openKey } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
-import type { OnFinished } from "./TaskItem.tsx";
+import { dueMark, type OnFinished } from "./TaskItem.tsx";
 
 /** A day as the weeks ahead head it, with its weekday, in the Device's locale. */
 const dayHeading = new Intl.DateTimeFormat(undefined, {
@@ -119,7 +120,7 @@ function AheadEntry(props: {
       <TaskRow
         task={item.task}
         timeZone={props.timeZone}
-        openKey={`ahead-${item.which}-task-${item.task.id}`}
+        openKey={openKey({ kind: "task", id: item.task.id }, `ahead-${item.which}`)}
         onTask={props.onTask}
         onFinished={props.onFinished}
         onProblem={props.onProblem}
@@ -127,7 +128,7 @@ function AheadEntry(props: {
     );
   }
   if (item.kind === "project") {
-    const key = `ahead-project-${item.project.id}`;
+    const key = openKey({ kind: "project", id: item.project.id }, "ahead");
     return (
       <ProjectRow
         project={item.project}
@@ -138,12 +139,12 @@ function AheadEntry(props: {
       />
     );
   }
-  const day = (of: string) => shortDay(of, todayIn(props.timeZone));
   const { title, due_date, defer_date } = item.occurrence;
+  const deferred = defer_date && `Defer Date ${shortDay(defer_date, todayIn(props.timeZone))}`;
   return (
     <OccurrenceRow
       title={title}
-      marks={[`Due ${day(due_date)}`, ...(defer_date ? [`Defer Date ${day(defer_date)}`] : [])]}
+      marks={[dueMark(due_date, false, props.timeZone), ...(deferred ? [{ words: deferred }] : [])]}
     />
   );
 }

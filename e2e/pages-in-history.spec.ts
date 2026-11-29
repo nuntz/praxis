@@ -1,8 +1,7 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
-  callContextTool,
   closeSettings,
-  contextOfOwn,
+  contextWith,
   expect,
   makeContext,
   onPhone,
@@ -21,17 +20,11 @@ import {
  */
 async function pagesToOpen(page: Page, testInfo: TestInfo) {
   const [loose, held] = ["Oil the hinges", "Wash the dishes"];
-  const { id } = await contextOfOwn(page, testInfo, "History");
-  const { record } = await callContextTool(page, id, "record_entry", {
-    words: "Errands",
-    tasks: [{ title: loose }, { title: held }],
-  });
-  const { record: kitchen } = await callContextTool(page, id, "create_project", {
+  const { id, tasks } = await contextWith(page, testInfo, [loose, held], {
     name: "Kitchen",
+    holds: [held],
   });
-  const tasks = record.tasks as { id: string; title: string }[];
   const washing = tasks.find((task) => task.title === held);
-  await callContextTool(page, id, "move_task", { id: washing?.id, project_id: kitchen.id });
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const looseRow = attention
@@ -252,14 +245,14 @@ test("the browser's Back while a change made from a page is on its way leaves th
   );
 
   await looseRow.click();
-  const turn = loosePage.getByRole("button", { name: /^Turn into a Project/ });
-  await turn.click();
-  await expect(turn).toBeDisabled();
+  const toProject = loosePage.getByRole("button", { name: /^Turn into a Project/ });
+  await toProject.click();
+  await expect(toProject).toBeDisabled();
   await backInPraxis(page);
   await expect(loosePage).toBeVisible();
   answer();
   await expect(loosePage.getByText("Not made, for this journey.")).toBeVisible();
-  await expect(turn).toBeEnabled();
+  await expect(toProject).toBeEnabled();
 
   // Its entry is still there for the next Back to close it.
   await backInPraxis(page);

@@ -34,6 +34,7 @@ import { Inspector, type Page, refusal, type Said } from "./Inspector.tsx";
 import { StandingNotices } from "./Notices.tsx";
 import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
+import { type Opened, openKey, rowOf } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
 import type { Finish } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -93,8 +94,8 @@ export function Attention(props: {
   const [said, setSaid] = createSignal<Said | null>(null);
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
-  // The row the panel was opened from, which the focus goes back to.
-  let openedFrom: string | null = null;
+  // The row the panel was opened from, and its record, which the focus goes back to.
+  let openedFrom: { key: string; record: Opened } | null = null;
   let list: HTMLDivElement | undefined;
   // The line that says what a change did, over the list.
   let line: HTMLParagraphElement | undefined;
@@ -113,21 +114,37 @@ export function Attention(props: {
     return at === document.body || at === list || (at !== null && at === refocused);
   }
 
+  // The row an undo brought back and its own read did not draw, as when a later read, the live
+  // channel's, overtook it: the read that draws it gives it the focus, unless the person has put the
+  // focus somewhere since.
+  let comingBack: string | null = null;
+
   /**
    * A read that takes away the row the focus is on, as a change made elsewhere does, gives the
-   * focus to that row drawn afresh in another section, else to the row now in its place, else to
-   * the one before it, else to Attention's heading (WCAG 2.4.3). Nothing is said, since the change
-   * was not the person's. The rows are taken as they stood before the read is drawn, run ahead of
-   * the screen's own effects, and the focus moved once it is drawn.
+   * focus to that row drawn afresh, or to its record's row in another section, else to the row now
+   * in its place, else to the one before it, else to Attention's heading (WCAG 2.4.3). Nothing is
+   * said, since the change was not the person's. The rows are taken as they stood before the read
+   * is drawn, run ahead of the screen's own effects, and the focus moved once it is drawn.
    */
   createComputed(
     on(
       answered,
       () => {
+        const back = comingBack;
+        if (back !== null) {
+          queueMicrotask(() => {
+            const row = list && rowOf(list, back);
+            if (!row || comingBack !== back) return;
+            comingBack = null;
+            if (focusLost()) row.focus();
+          });
+        }
         const at = document.activeElement;
         const row = at && list?.contains(at) ? at.closest(".attention-row") : null;
-        const from = row?.querySelector<HTMLElement>("[data-open-key]")?.dataset.openKey;
+        const opens = row?.querySelector<HTMLElement>("[data-open-key]");
+        const from = opens?.dataset.openKey;
         if (!list || !row || from === undefined) return;
+        const record = opens?.dataset.record;
         const keys = [...list.querySelectorAll<HTMLElement>(".attention-row [data-open-key]")].map(
           (open) => open.dataset.openKey,
         );
@@ -137,7 +154,7 @@ export function Attention(props: {
           const shown = (key: string | undefined) =>
             list?.querySelector<HTMLElement>(`[data-open-key="${key}"]`) ?? undefined;
           const to =
-            shown(from) ??
+            (list && rowOf(list, from, record)) ??
             keys
               .slice(index + 1)
               .map(shown)
@@ -174,8 +191,8 @@ export function Attention(props: {
 
   // What the status line says stays until another change replaces it, so its Reopen or Restore
   // can still be reached after a row is opened.
-  function open(page: Page, key: string) {
-    if (pages().length === 0) openedFrom = key;
+  function open(page: Page & Opened, key: string) {
+    if (pages().length === 0) openedFrom = { key, record: page };
     setPages([page]);
   }
 
@@ -185,10 +202,10 @@ export function Attention(props: {
    * since the read can move the row, or take it away, with the focus on it.
    */
   function closed() {
-    const key = openedFrom;
+    const from = openedFrom;
     openedFrom = null;
     const focusRow = () => {
-      const row = key && list?.querySelector<HTMLElement>(`[data-open-key="${key}"]`);
+      const row = from && list && rowOf(list, from.key, openKey(from.record));
       (row || line?.querySelector<HTMLElement>("button") || list)?.focus();
     };
     queueMicrotask(focusRow);
@@ -215,7 +232,7 @@ export function Attention(props: {
     }
     return {
       text,
-      returnsTo: `task-${task.id}`,
+      returnsTo: openKey({ kind: "task", id: task.id }),
       undone: `Reopened “${task.title}”.`,
       undo: {
         label: "Reopen",
@@ -323,9 +340,9 @@ export function Attention(props: {
       await read();
       // The line had the focus, and it is gone: the row it brought back has it, or the column.
       if (!focusLost()) return;
-      const row =
-        shown.returnsTo && list?.querySelector<HTMLElement>(`[data-open-key="${shown.returnsTo}"]`);
+      const row = shown.returnsTo && list && rowOf(list, shown.returnsTo);
       (row || list)?.focus();
+      comingBack = row ? null : (shown.returnsTo ?? null);
     } catch (error) {
       setProblem(unreachableMessage(error));
     }
@@ -336,10 +353,13 @@ export function Attention(props: {
       task={task}
       timeZone={props.timeZone}
       place={place}
-      openKey={`task-${task.id}`}
+      openKey={openKey({ kind: "task", id: task.id })}
       // Why it came up goes with it to its page, which says it among its marks (section 8.3).
       onOpen={() =>
-        open({ kind: "task", id: task.id, held: task, cameUp: place?.join(" ") }, `task-${task.id}`)
+        open(
+          { kind: "task", id: task.id, held: task, cameUp: place },
+          openKey({ kind: "task", id: task.id }),
+        )
       }
       onTask={() => void read()}
       onFinished={finishedFromRow}
@@ -452,11 +472,11 @@ export function Attention(props: {
                           project={item.project}
                           timeZone={props.timeZone}
                           dueListed
-                          openKey={`due-project-${item.project.id}`}
+                          openKey={openKey({ kind: "project", id: item.project.id }, "due")}
                           onOpen={() =>
                             open(
                               { kind: "project", id: item.project.id, held: item.project },
-                              `due-project-${item.project.id}`,
+                              openKey({ kind: "project", id: item.project.id }, "due"),
                             )
                           }
                         />
@@ -486,11 +506,11 @@ export function Attention(props: {
                         timeZone={props.timeZone}
                         actionable={item.actionable_tasks}
                         noOpenTask={item.no_open_task}
-                        openKey={`project-${item.project.id}`}
+                        openKey={openKey({ kind: "project", id: item.project.id })}
                         onOpen={() =>
                           open(
                             { kind: "project", id: item.project.id, held: item.project },
-                            `project-${item.project.id}`,
+                            openKey({ kind: "project", id: item.project.id }),
                           )
                         }
                       />

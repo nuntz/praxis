@@ -179,8 +179,37 @@ export function createFinishing(props: {
   };
 }
 
-/** A mark in words, and the tone it is drawn in: Overdue, due today or finished Unsent. */
-export type Mark = { words: string; tone?: "overdue" | "today" | "unsent" };
+/**
+ * The tone a mark is drawn in, wherever it is shown: Overdue, due today, a Project needing a next
+ * Task, or finished Unsent.
+ */
+export type MarkTone = "overdue" | "today" | "flag" | "unsent";
+
+/** A mark in words, and the tone it is drawn in. */
+export type Mark = { words: string; tone?: MarkTone };
+
+/**
+ * Which of a Task's marks a row's open button says in its name, so its description leaves it out
+ * and it is heard once: its Due Date, why it came up, the day it is Deferred until, or Dropped.
+ * Waiting and Delegated, which the row says without what or who, stay in the description whole.
+ */
+export type MarkNamed = "due" | "came-up" | "deferred" | "dropped";
+
+/**
+ * Where a Due Date stands, a Task's or a Project's, in the Context's time zone: Overdue, due today,
+ * or neither, with its day as "3 Dec". Every mark of a Due Date, in a row or a description, is
+ * worked out from it.
+ */
+export function dueOn(
+  due: Day,
+  overdue: boolean,
+  timeZone: string,
+): { tone?: "overdue" | "today"; day: string } {
+  const today = todayIn(timeZone);
+  if (overdue) return { tone: "overdue", day: shortDay(due, today) };
+  if (due === today) return { tone: "today", day: "today" };
+  return { day: shortDay(due, today) };
+}
 
 /**
  * Each state that holds for a Task as its own mark, wherever it is shown: finished Unsent, the marks
@@ -195,17 +224,20 @@ export function TaskMarks(props: {
   timeZone: string;
   /** What the place showing it adds, such as why it is listed there: "Taken back today". */
   marks?: string[];
+  /** The mark said in the name of what it describes, which it leaves out. */
+  named?: MarkNamed | undefined;
 }) {
   const marks = (): Mark[] => {
     const task = props.task;
     const open = task.state.is === "open" ? task.state : null;
     const today = todayIn(props.timeZone);
     const day = (of: Day) => shortDay(of, today);
+    const told = (mark: MarkNamed) => props.named !== mark;
     const shown: Mark[] = [];
     if (unsentFinishOf(task.id)) shown.push({ words: "Finished, Unsent", tone: "unsent" });
-    for (const words of props.marks ?? []) shown.push({ words });
-    if (task.state.is === "dropped") shown.push({ words: "Dropped" });
-    if (task.due_date !== null) {
+    if (told("came-up")) for (const words of props.marks ?? []) shown.push({ words });
+    if (task.state.is === "dropped" && told("dropped")) shown.push({ words: "Dropped" });
+    if (task.due_date !== null && told("due")) {
       shown.push(dueMark(task.due_date, open?.overdue != null, props.timeZone));
     }
     if (task.recurrence) shown.push({ words: "Recurring" });
@@ -218,7 +250,9 @@ export function TaskMarks(props: {
       const since = day(dayIn(Date.parse(open.delegated.since), props.timeZone));
       shown.push({ words: `Delegated to ${open.delegated.to.name} since ${since}` });
     }
-    if (open?.deferred) shown.push({ words: `Deferred until ${day(open.deferred.until)}` });
+    if (open?.deferred && told("deferred")) {
+      shown.push({ words: `Deferred until ${day(open.deferred.until)}` });
+    }
     return shown;
   };
   return <Marks marks={marks()} />;
@@ -238,6 +272,7 @@ export function Marks(props: { marks: Mark[] }) {
           classList={{
             overdue: mark().tone === "overdue",
             "due-today": mark().tone === "today",
+            flag: mark().tone === "flag",
             "unsent-mark": mark().tone === "unsent",
             told: index < props.marks.length - 1,
           }}
@@ -253,12 +288,11 @@ export function Marks(props: { marks: Mark[] }) {
  * A Due Date, a Task's or a Project's, with Overdue marked on it, and today's said as today, in
  * the Context's time zone. Both are bold, and only Overdue is in `warn` (section 8.11).
  */
-function dueMark(due: Day, overdue: boolean, timeZone: string): Mark {
-  const today = todayIn(timeZone);
-  if (!overdue && due === today) return { words: "Due today", tone: "today" };
-  return overdue
-    ? { words: `Due ${shortDay(due, today)}, Overdue`, tone: "overdue" }
-    : { words: `Due ${shortDay(due, today)}` };
+export function dueMark(due: Day, overdue: boolean, timeZone: string): Mark {
+  const { tone, day } = dueOn(due, overdue, timeZone);
+  if (tone === "overdue") return { words: `Due ${day}, Overdue`, tone };
+  if (tone === "today") return { words: "Due today", tone };
+  return { words: `Due ${day}` };
 }
 
 /** A Due Date as its own mark, where a place draws its marks one by one. */

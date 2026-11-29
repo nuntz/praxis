@@ -68,6 +68,26 @@ export function markDay(day: string, today: string): string {
   return `${date} ${MONTHS[month - 1]}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${year}`}`;
 }
 
+/** The day `days` after a day, by the calendar. */
+export function dayAfter(day: string, days: number): string {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
+}
+
+/** Today in a Context, by its settings, as the server keeps it there. */
+export async function todayOf(page: Page, id: string): Promise<string> {
+  const { today } = await callContextTool(page, id, "get_settings", {});
+  if (typeof today !== "string") throw new Error("The Context's settings say its today");
+  return today;
+}
+
+/** A write the screen sends as `act` does, once its answer is in: it was accepted. */
+export async function accepted(page: Page, tool: string, act: () => Promise<void>) {
+  const answer = page.waitForResponse(new RegExp(`/tools/${tool}$`));
+  await act();
+  expect((await (await answer).json()).ok).toBe(true);
+}
+
 /** Whether a journey runs on a phone, which shows one column at a time behind three tabs. */
 export function onPhone(testInfo: TestInfo): boolean {
   return testInfo.project.name === "phone";
@@ -240,6 +260,33 @@ export async function contextOfOwn(
   });
   await lastShown(page, made.id);
   return made;
+}
+
+/**
+ * A Context of this journey's own, the screen opened on it, holding these Tasks, one Entry's, and
+ * with `project`, a Project of that name holding those of them it names, else all of them.
+ */
+export async function contextWith(
+  page: Page,
+  testInfo: TestInfo,
+  titles: string[],
+  project?: { name: string; holds?: string[] },
+) {
+  const { id } = await contextOfOwn(page, testInfo, "Errands");
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: titles.map((title) => ({ title })),
+  });
+  const tasks = record.tasks as { id: string; title: string }[];
+  if (!project) return { id, tasks, project: undefined };
+  const { record: made } = await callContextTool(page, id, "create_project", {
+    name: project.name,
+  });
+  for (const task of tasks) {
+    if (project.holds && !project.holds.includes(task.title)) continue;
+    await callContextTool(page, id, "move_task", { id: task.id, project_id: made.id });
+  }
+  return { id, tasks, project: made as { id: string; name: string } };
 }
 
 /** Call a Deployment tool as the screen does. */

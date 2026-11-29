@@ -252,8 +252,9 @@ test("a Person's name in a row's mark in Attention takes at most 40% of the part
 
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   /**
-   * The width of the part of a row that opens it, less its padding, its Person's name's, its
-   * mark's words, and whether each shows all it holds.
+   * The width of the part of a row that opens it, less its padding, its Person's name's (null where
+   * it shows none, which fails the journey where it is asked for), its mark's words, and whether
+   * each shows all it holds.
    */
   const measured = async (title: string) => {
     const open = attention.getByRole("button", { name: opensPage(title) });
@@ -269,7 +270,7 @@ test("a Person's name in a row's mark in Attention takes at most 40% of the part
           button.getBoundingClientRect().width -
           Number.parseFloat(style.paddingLeft) -
           Number.parseFloat(style.paddingRight),
-        name: name?.getBoundingClientRect().width ?? 0,
+        name: name ? name.getBoundingClientRect().width : null,
         leadText: lead.textContent,
         leadCut: lead.scrollWidth > lead.clientWidth,
         titleCut: shown.scrollHeight > shown.clientHeight + 1,
@@ -281,11 +282,13 @@ test("a Person's name in a row's mark in Attention takes at most 40% of the part
   const toMayaRow = await measured(figures);
   expect(toMayaRow.titleCut).toBe(false);
   expect(toMayaRow.leadText).toMatch(/^Maya Okafor, \S/);
+  expect(toMayaRow.name, "its Person's name is shown").not.toBeNull();
   expect(toMayaRow.name).toBeLessThanOrEqual(toMayaRow.opens * 0.4 + 1);
 
   // A name too long for its 40% is cut after a whole word, with an ellipsis, and keeps its day.
   const toLongRow = await measured(ladder);
   expect(toLongRow.titleCut).toBe(false);
+  expect(toLongRow.name, "its Person's name is shown").not.toBeNull();
   expect(toLongRow.name).toBeLessThanOrEqual(toLongRow.opens * 0.4 + 1);
   expect(toLongRow.leadText).toMatch(/^Maya( \S+)*…, \d{1,2} [A-Z][a-z]{2}$/);
   expect(toLongRow.leadText).not.toMatch(/Fontaine/);
