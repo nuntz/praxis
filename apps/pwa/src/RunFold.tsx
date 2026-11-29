@@ -34,7 +34,8 @@ export function toolsUsed(calls: RunCall[]): string {
  */
 export function ToolsUsed(props: { calls: RunCall[]; onShowRecord: (shown: RecordShown) => void }) {
   return (
-    <ul aria-label="Tools used">
+    // biome-ignore lint/a11y/noRedundantRoles: drawn with no bullets, a list is no longer one to Safari and VoiceOver unless it says so.
+    <ul role="list" aria-label="Tools used">
       <Index each={inRows(props.calls)}>
         {(calls) => <ToolLine calls={calls()} onShowRecord={props.onShowRecord} />}
       </Index>
@@ -70,7 +71,8 @@ function ToolLine(props: {
     <li class="run-call">
       <span>{said()}</span>
       <Show when={effects().length > 0}>
-        <ul aria-label="Changes">
+        {/* biome-ignore lint/a11y/noRedundantRoles: drawn with no bullets, a list is no longer one to Safari and VoiceOver unless it says so. */}
+        <ul role="list" aria-label="Changes">
           <Index each={effects()}>
             {(effect) => (
               <ChangeLine tool={tool()} effect={effect()} onShowRecord={props.onShowRecord} />

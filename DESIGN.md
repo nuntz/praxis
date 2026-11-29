@@ -115,6 +115,7 @@ typography:
     fontWeight: 400
     lineHeight: "22px"
 rounded:
+  radius-xs: "6px"
   radius-sm: "10px"
   radius-md: "14px"
   radius-lg: "20px"
@@ -351,7 +352,8 @@ Praxis is flat, by rule. Depth is told by tone: the `ground` behind, a `surface`
 
 ## Shapes
 
-Round throughout, in four radii:
+Round throughout, in five radii:
+- **Key** (6px, `radius-xs`): a key cap, search's `/` and a composer's key.
 - **Small** (10px, `radius-sm`): a Task row, a Mention or Reference, a box inside a card, a Held Change, code in an Entry's words.
 - **Medium** (14px, `radius-md`): a card, a menu, a picker, an Entry hovered on a desktop, an Entry's card on a phone, an Unsent Entry's box.
 - **Large** (20px, `radius-lg`): a panel, a composer, the person's own Message, a Call's bar.
@@ -372,7 +374,7 @@ The controls are **soft and certain**: round and gentle in form, with one solid 
 - **Call:** a `surface` pill with a `rule` edge, the Lucide `phone` icon and the word "Call" in `ink` at 700, at the button's height, the word kept on a phone. It is the Conversation's rarest act, so it never takes the accent from its Send. While a Call is set up it says "Starting…" at full strength and is busy, not disabled: it is at work, not broken, so it is never washed out, and a press does nothing.
 - **Quiet:** words in `ink` at 600, underlined 3px below, with no fill. It is every secondary action, because nothing but the primary takes the accent.
 - **Icon button:** a 40px circle (44px on a phone), `surface` with a `muted` icon. Used alone only on a well-known action (Edit, Add a Task, Follow up, Dates, Send, Search, Close, More), with an accessible name and a tooltip. Any other action, such as Mark Standing, is a word in a menu.
-- **Jump to latest:** an `ink` pill with `surface` text, the arrow-down icon and a count, centred above the composer, at the button's height: 40px with a mouse, 44px on a touch screen.
+- **Jump to latest:** an `ink` pill with `surface` text in `button` type, the arrow-down icon and a count, centred above the composer, at the button's height: 40px with a mouse, 44px on a touch screen.
 - **End Call:** a 60px circle of solid `warn` under `on-accent`, the phone icon turned 135°, its word underneath. Mute beside it is the same circle on `inset` with the Lucide `mic` icon; muted, it turns `ink` under `surface` with `mic-off`, and keeps its word, since the Call bar says "Muted".
 - **Disabled:** 50% opacity, for every control but a composer's send with nothing to send and the Call button while it starts. A Call that cannot start stays focusable and says why in `meta` under it, since a touch screen has no tooltip.
 - **Pressed:** a button, a link, a disclosure or a picker's choice that can be pressed is dimmed to 70% the moment the press lands, and back over 160ms on `ease-out` once it lifts, as a native control answers a finger; with reduced motion, back at once. A link that is a row, such as a section of Settings, sits on `inset` while pressed instead, as it does when hovered. The browser's grey tap box is never drawn.

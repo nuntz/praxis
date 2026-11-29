@@ -626,7 +626,14 @@ export function Conversation(props: {
           </p>
         </Show>
         {/* With no network nothing of the Conversation is shown, an unread Brief included. */}
-        <ol class="message-list" aria-label="Messages" hidden={!online()} ref={column.content}>
+        <ol
+          class="message-list"
+          // biome-ignore lint/a11y/noRedundantRoles: drawn with no numbers, a list is no longer one to Safari and VoiceOver unless it says so.
+          role="list"
+          aria-label="Messages"
+          hidden={!online()}
+          ref={column.content}
+        >
           <For each={messages}>
             {(message, index) => (
               <>

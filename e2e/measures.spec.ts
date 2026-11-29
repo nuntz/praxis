@@ -74,6 +74,40 @@ test("on a phone, the top bar shows the mark alone, still named Praxis, and Sett
   await expect.poll(async () => (await boxOf(chevron)).width).toBeCloseTo(16, 0);
 });
 
+test("at the narrowest phone, a long current Context's name wraps in the switcher's list with room above and below it inside its highlight", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is a phone's.");
+  // 61 characters, as the worst case that took four lines against the highlight's edges.
+  const name = `Everything about the house on the hill and the barns ${crypto.randomUUID().slice(0, 8)}`;
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "plum" });
+  await lastShown(page, context.id);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+
+  const bar = page.getByRole("banner");
+  await bar.getByRole("button", { name: `Context: ${name}`, exact: true }).click();
+  const current = bar
+    .getByRole("list", { name: "Contexts" })
+    .getByRole("button", { name, exact: true });
+  await expect(current).toHaveAttribute("aria-current", "true");
+  const room = await current.evaluate((button) => {
+    const words = document.createRange();
+    words.selectNodeContents(button);
+    const lines = [...words.getClientRects()].filter((rect) => rect.height > 0);
+    const box = button.getBoundingClientRect();
+    return {
+      wrapped: new Set(lines.map((rect) => Math.round(rect.top))).size > 1,
+      above: Math.min(...lines.map((rect) => rect.top)) - box.top,
+      below: box.bottom - Math.max(...lines.map((rect) => rect.bottom)),
+    };
+  });
+  expect(room.wrapped).toBe(true);
+  // A space-2 at least, either side, a pixel given for rounding.
+  expect(room.above).toBeGreaterThanOrEqual(7);
+  expect(room.below).toBeGreaterThanOrEqual(7);
+});
+
 test("from 720px up, the top bar shows the mark and the word Praxis", async ({
   page,
 }, testInfo) => {

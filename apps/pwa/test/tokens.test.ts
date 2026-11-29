@@ -69,6 +69,15 @@ describe("a composer's send with nothing to send", () => {
   });
 });
 
+// A composer's 1.5px border and its focus ring are the accent, and on a phone the composer stands
+// on the ground, so the accent there is a mark the person must see: at least 3:1, WCAG 2.2's bar
+// for a non-text mark. Each accent measures 5.03:1 at least today; this is its own bar.
+describe("a composer's border and focus ring on a phone", () => {
+  test.each(atRestCases)("in %s, %s on ground is at least 3:1", (theme, accent) => {
+    expect(contrast(colors[accent][theme], colors.ground[theme])).toBeGreaterThanOrEqual(3);
+  });
+});
+
 test("a known pairing measures as WCAG gives it", () => {
   // Black on white is 21:1 and a colour on itself 1:1, by the formula's own ends.
   expect(contrast("#000000", "#FFFFFF")).toBeCloseTo(21);

@@ -361,6 +361,12 @@ test("the Conversation opens at its newest Message, keeps its place scrolled up,
   await callContextTool(page, context.id, "send_message", { words: `Say: From elsewhere ${tag}` });
   const pill = conversation.getByRole("button", { name: /^\d+ new · Jump to latest$/ });
   await expect(pill).toBeVisible();
+  // Set in the button's type of the scale, as every pill is, never a size of its own.
+  const type = await pill.evaluate((button) => {
+    const style = getComputedStyle(button);
+    return `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`;
+  });
+  expect(type).toBe("700 15px/22px");
   await expect(messages).toHaveCount(10);
   expect(await topOf(messages.first())).toBe(before);
   await expect(messages.last()).not.toBeInViewport();

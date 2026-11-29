@@ -334,11 +334,15 @@ button.quiet {
   list-style: none;
 }
 
-/* A name with no break in it is broken anywhere, rather than run the list off the screen. */
+/*
+ * A name with no break in it is broken anywhere, rather than run the list off the screen. Wrapped,
+ * its lines keep room above and below them inside the highlight; on one line the button's height
+ * holds it as before.
+ */
 .context-choice {
   justify-content: flex-start;
   width: 100%;
-  padding: 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
   background: none;
   color: var(--ink);
   font: var(--type-body);
@@ -1214,7 +1218,6 @@ button.jump-to-latest {
   transform: translateX(-50%);
   background: var(--ink);
   color: var(--surface);
-  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -3007,7 +3010,7 @@ button.search-clear {
   margin-right: 8px;
   padding: 0 5px;
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--muted);
   font: var(--type-caption);

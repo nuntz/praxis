@@ -326,6 +326,9 @@ test("between a Message sent and its answer, the Agent is said to be at work whe
   await expect(list.getByTestId("message")).toHaveCount(1);
   await expect.poll(agent.held).toBe(1);
   await expect(list.getByText("Agent working", { exact: true })).toBeVisible();
+  // Drawn with no bullets, the list says it is one, or Safari and VoiceOver stop calling it so.
+  // Chromium keeps the role either way, so the journey holds the attribute that keeps it there.
+  await expect(list).toHaveAttribute("role", "list");
 });
 
 test("with several Messages waiting, each answer shows under the one it answers, and the Agent is at work until the last is answered", async ({

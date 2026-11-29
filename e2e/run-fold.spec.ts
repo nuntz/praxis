@@ -86,6 +86,13 @@ test("a Run's fold leads to a Task it deleted in the Trash and to the page of a 
   await expect(tools.getByRole("list", { name: "Changes" }).first()).toHaveText(
     `Deleted: ${title}`,
   );
+  // Drawn with no bullets, each list says it is one, or Safari and VoiceOver stop calling it so.
+  // Chromium keeps the role either way, so the journey holds the attribute that keeps it there.
+  await expect(tools).toHaveAttribute("role", "list");
+  await expect(tools.getByRole("list", { name: "Changes" }).first()).toHaveAttribute(
+    "role",
+    "list",
+  );
 
   // The Task deleted is in the Trash, its Restore taking the focus, and nothing restores it here.
   await expect(answer.getByRole("button", { name: "Restore" })).toHaveCount(0);
