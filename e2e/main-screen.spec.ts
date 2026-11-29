@@ -371,9 +371,9 @@ test("at rest each composer is one line, its label where the words will go, and 
 }, testInfo) => {
   const { name } = await sharedContext(page);
   await page.goto("/");
-  for (const [tab, title, label] of [
-    ["Journal", "Journal", `Record an Entry in ${name}`],
-    ["Agent", "Conversation", `Message the Agent in ${name}`],
+  for (const [tab, title, label, said] of [
+    ["Journal", "Journal", `Record an Entry in ${name}`, `In ${name}`],
+    ["Agent", "Conversation", `Message the Agent in ${name}`, `To the Agent in ${name}`],
   ] as const) {
     await showTab(page, testInfo, tab);
     const shown = column(page, title);
@@ -381,7 +381,7 @@ test("at rest each composer is one line, its label where the words will go, and 
     const frame = shown
       .locator("form")
       .filter({ has: page.getByRole("textbox", { name: label, exact: true }) });
-    const words = shown.getByText(label, { exact: true });
+    const words = shown.getByText(said, { exact: true });
     const boxOf = async (part: typeof field) => {
       const box = await part.boundingBox();
       if (!box) throw new Error(`${title}'s composer is shown`);

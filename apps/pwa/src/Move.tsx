@@ -26,7 +26,8 @@ const KIND_NAME: Record<RecordKind, string> = {
  * Move an Entry or a Project to another Context (section 3.9): the person picks the Context and is
  * shown the whole unit, read with `get_move_unit`, before confirming. The move takes exactly the
  * unit shown; changed since, it is refused, and the unit is read again. Once it has moved, the
- * live channel takes it off the screen, so what moved is said through `onMoved`.
+ * live channel takes it off the screen, so what moved is said through `onMoved`. Keep it here and
+ * Escape close it through `onClose`. Nothing on it is turned off under the focus.
  */
 export function MoveRecord(props: {
   record: { kind: MoveKind; id: string };
@@ -55,11 +56,19 @@ export function MoveRecord(props: {
 
   onMount(() => void readUnit());
 
+  // Whether Move it can be confirmed now: said on it, never by turning it off, so a press made while
+  // a move or a read is out keeps the focus on it.
+  const confirmable = () =>
+    !sending() &&
+    unit() !== null &&
+    (unit()?.in_the_trash.length ?? 0) === 0 &&
+    others().length > 0;
+
   async function move(event: SubmitEvent) {
     event.preventDefault();
     const shown = unit();
     const destination = others().find((context) => context.id === to());
-    if (!targets || !shown || !destination) return;
+    if (!confirmable() || !targets || !shown || !destination) return;
     setSending(true);
     try {
       const result = await callDeploymentTool("move_record", {
@@ -93,7 +102,19 @@ export function MoveRecord(props: {
   const heading = () => `Move this ${KIND_NAME[props.record.kind]} to another Context`;
 
   return (
-    <form class="move-record" aria-label={heading()} onSubmit={(event) => void move(event)}>
+    <form
+      class="move-record"
+      aria-label={heading()}
+      onSubmit={(event) => void move(event)}
+      // Escape closes it, as it closes the menu it was opened from: listened for on the form itself,
+      // so stopping it there keeps it from anything around the Journal.
+      on:keydown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!sending()) props.onClose();
+      }}
+    >
       <Show
         when={others().length > 0}
         fallback={<p class="settings-note">There is no other Context to move it to.</p>}
@@ -134,18 +155,17 @@ export function MoveRecord(props: {
         )}
       </Show>
       <div class="move-record-actions">
-        <button
-          type="submit"
-          disabled={
-            sending() ||
-            unit() === null ||
-            (unit()?.in_the_trash.length ?? 0) > 0 ||
-            others().length === 0
-          }
-        >
+        <button type="submit" aria-disabled={confirmable() ? undefined : "true"}>
           Move it
         </button>
-        <button type="button" class="quiet" disabled={sending()} onClick={() => props.onClose()}>
+        <button
+          type="button"
+          class="quiet"
+          aria-disabled={sending() ? "true" : undefined}
+          onClick={() => {
+            if (!sending()) props.onClose();
+          }}
+        >
           Keep it here
         </button>
       </div>

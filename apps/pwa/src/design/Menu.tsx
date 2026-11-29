@@ -3,42 +3,58 @@ import { createEffect, createSignal, createUniqueId, Index, onCleanup, Show } fr
 import { Dynamic } from "solid-js/web";
 import { spacing } from "./tokens.ts";
 
-/** One action of a menu or a toolbar: its words, its icon, and what choosing it does. */
+/**
+ * One action of a menu or a toolbar: its words, its icon, and what choosing it does, given the
+ * button it was chosen from: the toolbar's own, or the menu's, as its items go once one is chosen.
+ */
 export type Action = {
   label: string;
   icon: LucideIcon;
-  onSelect: () => void;
+  onSelect: (from: HTMLButtonElement) => void;
   disabled?: boolean;
 };
 
 /** How far a menu stands from its button, and keeps from the edge of the window. */
 const GAP = spacing["space-1"];
 
+/** The side of its button a menu is drawn on. */
+type Side = "under" | "over";
+
 /**
  * Where a menu is drawn beside its button, in the window (`view`), and the most it may be high:
  * under its button, at its right edge, or over it where it does not fit under it and there is more
- * room over it. Where it fits on neither side, it takes the room it has and scrolls.
+ * room over it. Where it fits on neither side, it takes the room it has and scrolls. Placed again
+ * as its button moves, it keeps the side it was on (`kept`) while it fits there whole, so what is
+ * under the finger is not swapped for what was on the other side.
  */
 function placeMenu(
   button: { top: number; bottom: number; right: number },
   menu: { width: number; height: number },
   view: { width: number; height: number },
-): { top: number; left: number; maxHeight: number } {
-  const roomUnder = view.height - GAP - (button.bottom + GAP);
-  const roomOver = button.top - GAP - GAP;
-  const opensUnder = menu.height <= roomUnder || roomUnder >= roomOver;
-  const maxHeight = Math.max(0, opensUnder ? roomUnder : roomOver);
-  const top = opensUnder
-    ? button.bottom + GAP
-    : button.top - GAP - Math.min(menu.height, maxHeight);
+  kept?: Side,
+): { side: Side; top: number; left: number; maxHeight: number } {
+  const room = {
+    under: view.height - GAP - (button.bottom + GAP),
+    over: button.top - GAP - GAP,
+  };
+  const side: Side =
+    kept && menu.height <= room[kept]
+      ? kept
+      : menu.height <= room.under || room.under >= room.over
+        ? "under"
+        : "over";
+  const maxHeight = Math.max(0, room[side]);
+  const top =
+    side === "under" ? button.bottom + GAP : button.top - GAP - Math.min(menu.height, maxHeight);
   const left = Math.max(GAP, Math.min(button.right - menu.width, view.width - GAP - menu.width));
-  return { top, left, maxHeight };
+  return { side, top, left, maxHeight };
 }
 
 /**
  * A button that stands alone as an icon, named, with its tooltip saying the same (section 8.11),
  * opening a menu of actions beside it. The menu is drawn in the top layer, above every Entry and
- * column, placed by its button as it opens and as anything under it scrolls (`placeMenu`). It
+ * column, placed by its button as it opens and as anything under it scrolls, on the side it opened
+ * on while that has room (`placeMenu`). It
  * takes the keyboard's focus as it opens, moves it with the arrow keys, and goes on Escape, on Tab
  * or on a choice, the focus back on its button, and on a tap outside it, the focus where the tap
  * leaves it.
@@ -49,12 +65,16 @@ export function Menu(props: {
   items: Action[];
   /** Its button, for what puts the focus back on it once an action chosen from it is done. */
   buttonRef?: (button: HTMLButtonElement) => void;
+  /** Its button's place in the order of Tab, as a toolbar it is one of sets it. */
+  tabIndex?: number;
 }) {
   const id = createUniqueId();
   const [shown, setShown] = createSignal(false);
   let wrapper!: HTMLDivElement;
   let button!: HTMLButtonElement;
   let list: HTMLDivElement | undefined;
+  // The side it is on, chosen as it opens and kept while it has room there.
+  let side: Side | undefined;
 
   const items = () => [
     ...(list?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? []),
@@ -65,20 +85,23 @@ export function Menu(props: {
     // Measured at its whole height, its own scroll and borders with it, without letting go of the
     // room it is given, which would send it back to its top.
     const height = list.scrollHeight + list.offsetHeight - list.clientHeight;
-    const { top, left, maxHeight } = placeMenu(
+    const placed = placeMenu(
       button.getBoundingClientRect(),
       { width: list.getBoundingClientRect().width, height },
       {
         width: document.documentElement.clientWidth,
         height: document.documentElement.clientHeight,
       },
+      side,
     );
-    list.style.top = `${top}px`;
-    list.style.left = `${left}px`;
-    list.style.maxHeight = `${maxHeight}px`;
+    side = placed.side;
+    list.style.top = `${placed.top}px`;
+    list.style.left = `${placed.left}px`;
+    list.style.maxHeight = `${placed.maxHeight}px`;
   }
 
   function show() {
+    side = undefined;
     setShown(true);
     list?.showPopover();
     place();
@@ -158,6 +181,7 @@ export function Menu(props: {
         }}
         type="button"
         class="icon-button"
+        tabIndex={props.tabIndex}
         aria-label={props.label}
         title={props.label}
         aria-haspopup="menu"
@@ -186,7 +210,7 @@ export function Menu(props: {
                 disabled={item().disabled}
                 onClick={() => {
                   putAway();
-                  item().onSelect();
+                  item().onSelect(button);
                 }}
               >
                 <Dynamic component={item().icon} size={16} aria-hidden="true" />

@@ -152,7 +152,7 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
   const status = found.getByRole("status");
   await expect(status).toHaveText("Everything from the last 7 days, newest first");
   await expect(excerpts).toHaveText([`Just now ${tag}`, `Four days ago ${tag}`]);
-  const entries = journal.getByRole("list", { name: "Entries" });
+  const entries = journal.getByRole("list", { name: "Today", exact: true });
   await expect(entries).toBeHidden();
 
   // Lifted with nothing else set, nothing is asked. Wider than a phone the Entries are shown

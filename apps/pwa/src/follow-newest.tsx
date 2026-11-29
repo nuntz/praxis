@@ -1,5 +1,7 @@
 import ArrowDownIcon from "lucide-solid/icons/arrow-down";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { Said } from "./design/Said.tsx";
+import { handFocus } from "./hand-focus.ts";
 
 /** Within this many pixels of its end, a column is at its newest. */
 const NEAR_THE_END = 40;
@@ -13,7 +15,8 @@ const countFormat = new Intl.NumberFormat();
  * arrives. Scrolled away, it keeps the person's place and counts what arrived below, for a pill
  * above the composer that takes them back. The person's own send always brings it into view, and
  * older items added above keep what is in view where it was. Items are told apart by their ids, so
- * one patched in place is not counted as arriving.
+ * one patched in place is not counted as arriving, and one that arrived and then went, as an Entry
+ * deleted elsewhere does, is no longer counted.
  */
 export function followNewest(options: {
   /** What the column shows, oldest first. */
@@ -23,11 +26,23 @@ export function followNewest(options: {
    * their own order, and the column goes back to where it was once they go.
    */
   anchored?: () => boolean;
+  /**
+   * How what arrived below is said, by its count, as the Journal says "2 new Entries.": a status
+   * out of sight, always there, so it is announced once each time the count changes, since the
+   * pill that shows the count is not.
+   */
+  arrivalsSaid?: (count: number) => string;
+  /**
+   * Where the focus goes once the pill, pressed with the focus on it, goes: the Journal's composer,
+   * where the newest is written, with no scroll.
+   */
+  handOnTo?: () => HTMLElement | null;
 }) {
   const anchored = options.anchored ?? (() => true);
   let scroller: HTMLElement | undefined;
   const [atNewest, setAtNewest] = createSignal(true);
-  const [arrived, setArrived] = createSignal(0);
+  // The ids of what arrived below while the column was scrolled away, and is still there.
+  const [arrived, setArrived] = createSignal<ReadonlySet<string>>(new Set());
   // Where the person left the column, from its top, for when it is shown again: a column hidden,
   // as a phone's tab is, loses its place.
   let left = 0;
@@ -40,7 +55,7 @@ export function followNewest(options: {
   /** The person's own send, or the pill: the newest comes into view. */
   function toNewest() {
     setAtNewest(true);
-    setArrived(0);
+    setArrived(new Set<string>());
     toEnd();
   }
 
@@ -57,7 +72,7 @@ export function followNewest(options: {
     const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= NEAR_THE_END;
     if (near) {
       setAtNewest(true);
-      setArrived(0);
+      setArrived(new Set<string>());
     } else if (up) setAtNewest(false);
   }
 
@@ -74,8 +89,8 @@ export function followNewest(options: {
   const observer = new ResizeObserver(resized);
   onCleanup(() => observer.disconnect());
 
-  // What arrived after the newest seen counts for the pill; what was added above, as earlier
-  // pages are, does not. A column that held nothing opens at its newest.
+  // What arrived after the newest seen counts for the pill while it is there; what was added
+  // above, as earlier pages are, does not. A column that held nothing opens at its newest.
   let seen = new Set<string>();
   createEffect(
     on(
@@ -86,13 +101,15 @@ export function followNewest(options: {
         ids.forEach((id, at) => {
           if (seen.has(id)) lastSeen = at;
         });
-        const added = ids.slice(lastSeen + 1).filter((id) => !seen.has(id)).length;
+        const added = ids.slice(lastSeen + 1).filter((id) => !seen.has(id));
         seen = new Set(ids);
+        const still = [...arrived()].filter((id) => seen.has(id));
+        if (still.length < arrived().size) setArrived(new Set(still));
         if (ids.length === 0) return;
         if (opening) return toNewest();
         if (atNewest()) {
           if (anchored()) toEnd();
-        } else setArrived((count) => count + added);
+        } else if (added.length > 0) setArrived(new Set([...still, ...added]));
       },
     ),
   );
@@ -108,13 +125,27 @@ export function followNewest(options: {
 
   /** The pill above the composer, while the column is scrolled away from what arrived. */
   function JumpToLatest() {
+    const pill = () => anchored() && arrived().size > 0;
+    const said = options.arrivalsSaid;
     return (
-      <Show when={anchored() && arrived() > 0}>
-        <button type="button" class="jump-to-latest" onClick={toNewest}>
-          <ArrowDownIcon size={16} aria-hidden="true" />
-          {countFormat.format(arrived())} new · Jump to latest
-        </button>
-      </Show>
+      <>
+        <Show when={pill()}>
+          <button
+            type="button"
+            class="jump-to-latest"
+            onClick={(event) =>
+              handFocus(event.currentTarget, toNewest, options.handOnTo?.(), {
+                preventScroll: true,
+              })
+            }
+          >
+            <ArrowDownIcon size={16} aria-hidden="true" />
+            {countFormat.format(arrived().size)} new · Jump to latest
+          </button>
+        </Show>
+        {/* What is said follows the pill's count, of arrivals still there. */}
+        {said && <Said words={pill() ? said(arrived().size) : null} />}
+      </>
     );
   }
 

@@ -1,5 +1,5 @@
 import { createEffect, onCleanup, onMount } from "solid-js";
-import { shownAboveKeyboardNow } from "./above-keyboard.ts";
+import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
 
 /** The most of its column's height, as shown, a composer takes as its words grow (section 8.2). */
 const CEILING = 0.4;
@@ -16,7 +16,8 @@ export function growWithWords(field: HTMLTextAreaElement, sizedBy: () => unknown
     const composer = field.closest<HTMLElement>(".composer");
     const column = field.closest(".peer");
     if (!composer || !column) return;
-    // What the composer holds besides the field: its label, a Follow-up or an aim, its padding.
+    // What the composer holds besides the field: its label, a Follow-up or an aim, the send's row
+    // under the field once open, its padding.
     const around = composer.offsetHeight - field.offsetHeight;
     // Held at its height while the field is measured at its least, so the column over it keeps its
     // size and where it is scrolled to, as at its newest.
@@ -40,18 +41,18 @@ export function growWithWords(field: HTMLTextAreaElement, sizedBy: () => unknown
     sizedBy();
     fit();
   });
-  // The column is resized as the window is, or shown as a phone's tab is; the keyboard opening
-  // changes how much of it is shown.
+  // The column is resized as the window is, or shown as a phone's tab is.
   const resized = new ResizeObserver(fit);
   onMount(() => {
     const peer = field.closest(".peer");
     if (peer) resized.observe(peer);
+    // The keyboard changes how much of the column is shown, and so the ceiling of a field grown
+    // past its least; one not grown is held by its words alone.
+    onCleanup(
+      followKeyboard(() => {
+        if (field.style.height) fit();
+      }),
+    );
   });
-  window.visualViewport?.addEventListener("resize", fit);
-  window.visualViewport?.addEventListener("scroll", fit);
-  onCleanup(() => {
-    resized.disconnect();
-    window.visualViewport?.removeEventListener("resize", fit);
-    window.visualViewport?.removeEventListener("scroll", fit);
-  });
+  onCleanup(() => resized.disconnect());
 }

@@ -456,7 +456,7 @@ test("on a desktop, an Entry at rest is parted by a square-ended hairline, round
   const buttons = entry
     .getByRole("toolbar", { name: "Entry actions", exact: true })
     .getByRole("button");
-  await expect(buttons).toHaveCount(5);
+  await expect(buttons).toHaveCount(4);
   for (const button of await buttons.all()) {
     const box = await boxOf(button);
     expect(box.width).toBeCloseTo(36, 0);

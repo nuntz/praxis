@@ -145,11 +145,12 @@ export async function pickTime(page: Page, name: "Today" | "Last 7 days" | "Last
 }
 
 /** An Entry's actions its toolbar shows, where the Device has a pointer that hovers. */
-const FREQUENT = ["Edit", "Add a Task", "Follow up", "Mark Standing", "Unmark Standing"];
+const FREQUENT = ["Edit", "Add a Task", "Follow up"];
 
 /**
  * One of an Entry's actions, reached as the person reaches it (section 8.4): on the desktop, in
- * the toolbar the Entry shows under the pointer, Move, Delete and Discard behind its More; on the
+ * the toolbar the Entry shows under the pointer, Standing, Move, Delete and Discard behind its
+ * More; on the
  * phone, in the menu behind its one button. The toolbar or the menu is left showing it.
  */
 export async function entryAction(

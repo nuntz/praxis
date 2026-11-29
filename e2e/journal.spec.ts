@@ -184,7 +184,7 @@ test("the person sees an Entry's words rendered as Markdown, and edits them as t
     "BLOCKQUOTE 12px",
     "quote P 12px",
     "PRE 12px",
-    "DIV 12px",
+    "SECTION 12px",
     "P 12px",
   ]);
 

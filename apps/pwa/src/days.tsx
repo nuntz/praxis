@@ -1,5 +1,6 @@
 import { addDays, type Day, dayIn, utcMidnight } from "@praxis/domain";
 import { createMemo, createSignal, Show } from "solid-js";
+import { shortDay } from "./short-day.ts";
 
 /** How a day's weekday is written: in full in a caption, shortened beside a time. */
 type Weekday = "long" | "short";
@@ -59,6 +60,21 @@ function dayLabel(day: Day, today: Day, weekday: Weekday = "long"): string {
   return format.format(utcMidnight(day));
 }
 
+/**
+ * A day's caption, over the list of what was made on it, in a time zone, the Context's: "Today",
+ * "Yesterday", or its weekday and date, moving on at midnight there. It is a heading of its own,
+ * out of the list, so the list counts its items alone, and names the list by its `id`.
+ */
+export function DayCaption(props: { day: Day; timeZone: string; id: string }) {
+  return (
+    <div class="day">
+      <h3 class="day-label" id={props.id}>
+        {dayLabel(props.day, todayIn(props.timeZone))}
+      </h3>
+    </div>
+  );
+}
+
 /** A range of days, its ends' months and days, by whether either day is of another year. */
 const ranged = dayFormats();
 
@@ -88,6 +104,25 @@ export function dayAndTimeIn(zone: string): (at: string) => string {
 }
 
 /**
+ * When an Entry was made, as its page's header says it: its day in a zone, the Context's, as a
+ * Task's mark says a day, with the year only for another year than today's there, then the time of
+ * day there, "28 Nov, 4:00 PM". Short, so a narrow phone shows it whole.
+ */
+export function markDayAndTimeIn(zone: string): (at: string) => string {
+  const timeOfDay = new Intl.DateTimeFormat(undefined, { timeStyle: "short", timeZone: zone });
+  const markDay = markDayIn(zone);
+  return (at) => `${markDay(at)}, ${timeOfDay.format(new Date(at).getTime())}`;
+}
+
+/**
+ * The day something was made on in a zone, the Context's, as a Task's mark says a day: "28 Nov",
+ * with the year only for another year than today's there, as an Entry is named with its day.
+ */
+export function markDayIn(zone: string): (at: string) => string {
+  return (at) => shortDay(dayIn(new Date(at).getTime(), zone), todayIn(zone));
+}
+
+/**
  * The days a column of the Journal or the Conversation is parted into (section 8.1): a caption
  * before the first item of each day, by the Context's time zone, the zone its times are shown in.
  * "Today" and "Yesterday" are against the Context's today, which moves on at its midnight. Until
@@ -108,7 +143,7 @@ export function partIntoDays(timeZone: () => string | undefined) {
   /**
    * The caption of the day an item made at `at` falls on, as an item of its list, where the one
    * before it, made at `before`, fell on another day or there is none. An item whose time is not
-   * known starts no day.
+   * known starts no day. The Journal's days are captioned by `DayCaption` instead, out of the list.
    */
   function DayStart(props: {
     at: string | number | undefined;

@@ -1,4 +1,5 @@
 import {
+  dayIn,
   type Effect,
   type Entry,
   type EntryNamed,
@@ -17,12 +18,15 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
 import { Composer } from "./Composer.tsx";
-import { dayAndTimeIn, partIntoDays } from "./days.tsx";
+import { DayCaption, dayAndTimeIn, markDayAndTimeIn, markDayIn } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
+import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
-import { EntryPage } from "./EntryPage.tsx";
+import { EntryPage, type Gone, type PageStart, type Restored } from "./EntryPage.tsx";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
+import { focusInOrLost, handFocus } from "./hand-focus.ts";
+import { inTrash } from "./in-trash.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { useLive } from "./live-context.ts";
 import { MoveRecord } from "./Move.tsx";
@@ -75,6 +79,8 @@ export function Journal(props: {
     timeStyle: "short",
     timeZone: props.timeZone,
   });
+  // An Entry's page's header: its day as a Task's mark says it, then its time.
+  const pageWhen = markDayAndTimeIn(props.timeZone);
   // Oldest first, as shown. `list_entries` gives newest first, a page at a time. A store, so a
   // record that changes is patched in place and what is open on it stays open.
   const [entries, setEntries] = createStore<Entry[]>([]);
@@ -86,6 +92,9 @@ export function Journal(props: {
   const [told, setTold] = createSignal<Told | null>(null);
   // The status line, always in the page so a screen reader announces each change of its words.
   let line!: HTMLParagraphElement;
+  // What the screen did that it shows but does not say in words, an Entry recorded or restored,
+  // said out of sight beside the lines it shows. Each is said afresh, the same words too.
+  const [heard, setHeard] = createSignal<{ text: string } | null>(null);
   // The Entry the composer's next Entry is a Follow-up to, if the person chose one.
   const [followingUp, setFollowingUp] = createSignal<EntryNamed | null>(null);
   // Whether the Entries shown are the Offline Copy's, as no network let them be read.
@@ -93,6 +102,39 @@ export function Journal(props: {
   // Whether the newest page has been read from Praxis, so a Journal with nothing in it can say so,
   // and one not yet read does not.
   const [newestRead, setNewestRead] = createSignal(false);
+  // The Entry's page shown, held here and not by its Entry's row, so a row that goes, as its Entry
+  // is deleted or moved elsewhere or the Journal is read afresh, never takes the page and its
+  // unsaved words with it (section 8.4).
+  const [entryPage, setEntryPage] = createSignal<EntryPageShown | null>(null);
+  // The page's Entry among those the Journal shows, while it is.
+  const pageEntryShown = createMemo(() => {
+    const page = entryPage();
+    return page ? entries.find((shown) => shown.id === page.id) : undefined;
+  });
+  // The page's Entry as last read, for the page once the Journal no longer shows it.
+  const [pageEntryCopy, setPageEntryCopy] = createSignal<Entry | undefined>();
+  // What the page shows: its Entry as the Journal shows it, else as last read.
+  const pageEntry = () => {
+    const copy = pageEntryCopy();
+    return pageEntryShown() ?? (copy?.id === entryPage()?.id ? copy : undefined);
+  };
+
+  /**
+   * The Tasks on the page's copy of its Entry changed by `change`, while the Journal no longer shows
+   * that Entry and `of` holds for it: a Task finished or added from the page is shown there too.
+   */
+  function changeCopyTasks(of: (entry: Entry) => boolean, change: (tasks: Task[]) => Task[]) {
+    const copy = pageEntryCopy();
+    if (!copy || pageEntryShown() || !of(copy)) return;
+    setPageEntryCopy({ ...copy, tasks: change(copy.tasks) });
+  }
+
+  /** The Entries shown changed by `change`: the page's Entry, should it go, is copied first. */
+  function changeEntries(change: (shown: Entry[]) => Entry[]) {
+    const shown = pageEntryShown();
+    if (shown) setPageEntryCopy(structuredClone(unwrap(shown)));
+    setEntries(change);
+  }
 
   async function loadPage(cursor?: string) {
     try {
@@ -121,7 +163,7 @@ export function Journal(props: {
             : needsNetwork(error, "Older Entries need the network."),
         );
       }
-      setEntries(held.entries.toReversed());
+      changeEntries(() => held.entries.toReversed());
       setEarlierCursor(null);
       setFromCopy(true);
       readingCopy(contextId, true);
@@ -190,13 +232,16 @@ export function Journal(props: {
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
   async function readAfresh() {
     const wasFromCopy = fromCopy();
-    setEntries([]);
+    changeEntries(() => []);
     setEarlierCursor(null);
     setFromCopy(false);
     setNewestRead(false);
     await loadPage();
     // Read from Praxis again, the Journal is no longer the copy's.
     if (wasFromCopy && !fromCopy()) readingCopy(contextId, false);
+    // An Entry's page whose Entry is not shown now is told what became of it.
+    const page = entryPage();
+    if (page && !fromCopy() && !pageEntryShown()) await refreshEntry(page.id);
   }
 
   /**
@@ -220,21 +265,66 @@ export function Journal(props: {
     }
   }
 
-  /** Show an Entry as it now is: in place, in time order, or gone if it is. */
+  /**
+   * Show an Entry as it now is: in place, in time order, or gone if it is. Its page, if open, is
+   * given it as it is, or told where it went.
+   */
   async function refreshEntry(id: string): Promise<Entry | null> {
     const result = await callTool("get_entry", { id });
     if (!result.ok) {
-      if (result.error.code === "not_found")
-        setEntries((shown) => shown.filter((e) => e.id !== id));
+      if (result.error.code === "not_found") {
+        changeEntries((shown) => shown.filter((e) => e.id !== id));
+        if (entryPage()?.id === id && !entryPage()?.gone) await learnWhereGone(id);
+      }
       return null;
     }
     const entry = result.value;
     showEntry(entry);
+    if (entryPage()?.id === id) setEntryPage((page) => page && { ...page, gone: null });
     return entry;
   }
 
-  /** Show an Entry as a read or a write gave it: in place, or in time order. */
+  /**
+   * The page's Entry is gone from the Context: to the Trash, or another way, as moved. Back and
+   * shown again while the Trash is read, as it is once restored, it is gone no longer.
+   */
+  async function learnWhereGone(id: string) {
+    const trashed = await inTrash(callTool, id);
+    if (pageEntryShown()) return;
+    const gone: Gone = trashed === null ? "unknown" : trashed ? "deleted" : "moved";
+    setEntryPage((page) => (page?.id === id ? { ...page, gone } : page));
+  }
+
+  /**
+   * Shut the Entry's page. The focus goes back to the button that opened it: the action in the
+   * toolbar, or the one button of a touch screen's menu, else, that button drawn afresh, to its
+   * Entry. Its row gone, as its Entry went elsewhere, it goes to the Entry now in its place, else
+   * the one before it, else the composer.
+   */
+  function closePage() {
+    const page = entryPage();
+    if (!page) return;
+    const at = pageEntry()?.at;
+    setEntryPage(null);
+    queueMicrotask(() => {
+      if (page.opener.isConnected) return page.opener.focus();
+      const item = document.getElementById(recordAnchor("entry", page.id));
+      if (item) return item.focus();
+      const after = at === undefined ? -1 : entries.findIndex((shown) => shown.at > at);
+      const inPlace = after === -1 ? entries.at(-1) : entries[after];
+      (inPlace
+        ? document.getElementById(recordAnchor("entry", inPlace.id))
+        : document.getElementById(JOURNAL_COMPOSER)
+      )?.focus();
+    });
+  }
+
+  /**
+   * Show an Entry as a read or a write gave it: in place, or in time order. Its page, if open, has
+   * it too, though it is not shown, as an Entry older than those read is not.
+   */
   function showEntry(entry: Entry) {
+    if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
     if (at !== -1) return setEntries(at, reconcile(entry, { key: "id" }));
@@ -275,11 +365,10 @@ export function Journal(props: {
     const result = await callTool("get_task", { id });
     if (result.ok) return showTask(result.value);
     if (result.error.code !== "not_found") return;
-    setEntries(
-      (entry) => entry.tasks.some((task) => task.id === id),
-      "tasks",
-      (tasks) => tasks.filter((task) => task.id !== id),
-    );
+    const hangsOff = (entry: Entry) => entry.tasks.some((task) => task.id === id);
+    const without = (tasks: Task[]) => tasks.filter((task) => task.id !== id);
+    setEntries(hangsOff, "tasks", without);
+    changeCopyTasks(hangsOff, without);
   }
 
   /** A record's summary is what a link to it shows: a Task's title, a Project's or Person's name. */
@@ -323,6 +412,11 @@ export function Journal(props: {
     // Patched in place, so what is open on it stays open.
     if (shown) setEntries(onEntry, "tasks", (each) => each.id === task.id, task);
     else setEntries(onEntry, "tasks", (tasks) => [...tasks, task]);
+    changeCopyTasks(onEntry, (tasks) =>
+      tasks.some((each) => each.id === task.id)
+        ? tasks.map((each) => (each.id === task.id ? task : each))
+        : [...tasks, task],
+    );
   }
 
   /**
@@ -331,41 +425,76 @@ export function Journal(props: {
    */
   function deleted(entry: Entry, effects: Effect[]) {
     setProblem(null);
-    const at = document.activeElement;
-    const focused =
-      at === null ||
-      at === document.body ||
-      !!document.getElementById(recordAnchor("entry", entry.id))?.contains(at);
+    const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
     if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
     void patch(effects);
   }
 
-  let restoring = false;
   /**
-   * Bring an Entry back from the Trash, with what went with it. Once it is back, the line that said
-   * it went empties, unless another change is said meanwhile, and the focus it had goes to the
-   * Entry. With no network it is refused as any write but recording an Entry is (section 8.8).
+   * An Entry moved from its Move form is said on the status line, which takes the focus from the
+   * Entry going, unless the person has moved on meanwhile.
    */
-  async function restore(shown: Told, id: string) {
-    // Pressed again while the first is on its way, it asks nothing more.
-    if (restoring) return;
-    restoring = true;
+  function moved(entry: Entry, said: string) {
+    setProblem(null);
+    const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
+    setTold({ text: said });
+    if (focused) line.focus();
+  }
+
+  /**
+   * Show the page of Entries before the earliest shown. Pressed with the focus on it, the focus goes
+   * to the newest of those it brought, with no scroll, so the next Tab goes on through them, and
+   * not from where the button was, as it goes once the earliest Entry is shown.
+   */
+  async function showEarlier(button: HTMLElement, cursor: string) {
+    const oldest = entries[0]?.id;
+    await loadPage(cursor);
+    if (!focusInOrLost(button)) return;
+    const at = entries.findIndex((shown) => shown.id === oldest);
+    const newest = at > 0 ? entries[at - 1] : undefined;
+    if (newest) {
+      document.getElementById(recordAnchor("entry", newest.id))?.focus({ preventScroll: true });
+    }
+  }
+
+  const [restoring, setRestoring] = createSignal(false);
+  /**
+   * Bring an Entry back from the Trash, with what went with it, and show what that changed, from
+   * the status line or from its page. Asked for again while one is on its way, it asks nothing
+   * more. With no network it is refused as any write but recording an Entry is (section 8.8).
+   */
+  async function restoreEntry(id: string): Promise<Restored> {
+    if (restoring()) return { back: false };
+    setRestoring(true);
     try {
       const result = await callTool("restore", { id });
-      if (!result.ok) return setProblem(result.error.message);
+      if (!result.ok) return { back: false, problem: result.error.message };
+      // Back, from the status line or from its page, an earlier problem is no longer the news.
       setProblem(null);
-      if (told() === shown) setTold(null);
       await patch(result.value.effects);
-      const at = document.activeElement;
-      if (at === null || at === document.body) {
-        document.getElementById(recordAnchor("entry", id))?.focus();
-      }
+      return { back: true };
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      return { back: false, problem: unreachableMessage(error) };
     } finally {
-      restoring = false;
+      setRestoring(false);
     }
+  }
+
+  /**
+   * Restore an Entry the status line says is in the Trash. Once it is back, the line that said it
+   * went empties, unless another change is said meanwhile, and the focus Restore had goes to the
+   * Entry.
+   */
+  async function restoreTold(button: HTMLButtonElement, shown: Told, id: string) {
+    const restored = await restoreEntry(id);
+    if (!restored.back) {
+      if (restored.problem) setProblem(restored.problem);
+      return;
+    }
+    if (told() === shown) setTold(null);
+    setHeard({ text: "Restored." });
+    if (focusInOrLost(button)) document.getElementById(recordAnchor("entry", id))?.focus();
   }
 
   // What a search found is shown in place of the Entries, which stay as they were under it.
@@ -384,24 +513,40 @@ export function Journal(props: {
     if (searching()) search.end();
     void bringIntoView(id, recordAnchor("entry", id));
   });
+  let body!: HTMLDivElement;
   // The Entries open at their newest, beside the composer; what was found keeps its own order.
-  const column = followNewest({ items: withUnsent, anchored: () => !searching() });
-  // Parted into days in the zone its times are shown in, each caption inside the list so the
-  // column sees it change size.
-  const { DayStart } = partIntoDays(() => props.timeZone);
-  const madeBefore = (index: number) => {
-    const prior = withUnsent()[index - 1];
-    return prior === undefined ? undefined : madeAt(prior);
-  };
+  const column = followNewest({
+    items: withUnsent,
+    anchored: () => !searching(),
+    arrivalsSaid: (count) =>
+      count === 1 ? "1 new Entry." : `${count.toLocaleString()} new Entries.`,
+    handOnTo: () => document.getElementById(JOURNAL_COMPOSER),
+  });
+  // Parted into days in the zone its times are shown in, oldest first, each day's caption a heading
+  // over a list of its own, so each list counts its Entries alone. A day is told by its date, so
+  // what is shown on it stays as Entries come and go.
+  const byDay = createMemo(() =>
+    Map.groupBy(withUnsent(), (item) => dayIn(new Date(madeAt(item)).getTime(), props.timeZone)),
+  );
+  const days = createMemo(() => [...byDay().keys()]);
 
   return (
     <>
       <search.Field />
-      <PeerBody ref={column.scroller}>
+      <PeerBody
+        ref={(element) => {
+          body = element;
+          column.scroller(element);
+        }}
+      >
         <search.Found />
         <Show when={!searching() && earlierCursor()}>
           {(cursor) => (
-            <button type="button" class="quiet" onClick={() => loadPage(cursor())}>
+            <button
+              type="button"
+              class="quiet"
+              onClick={(event) => void showEarlier(event.currentTarget, cursor())}
+            >
               Show earlier Entries
             </button>
           )}
@@ -413,48 +558,82 @@ export function Journal(props: {
         <Show when={!searching() && newestRead() && !fromCopy() && withUnsent().length === 0}>
           <p class="peer-empty">Nothing recorded in {props.contextName ?? "this Context"} yet.</p>
         </Show>
-        <ol class="entry-list" aria-label="Entries" hidden={searching()} ref={column.content}>
-          <For each={withUnsent()}>
-            {(entry, index) => (
-              <>
-                <DayStart at={madeAt(entry)} before={madeBefore(index())} />
-                {isUnsent(entry) ? (
-                  <UnsentEntryItem
-                    write={entry}
-                    formatTime={(at) => timeOfDay.format(new Date(at))}
-                  />
-                ) : (
-                  <EntryItem
-                    entry={entry}
-                    formatTime={(at) => timeOfDay.format(new Date(at))}
-                    formatWhen={(at) => timeFormat.format(new Date(at))}
-                    timeZone={props.timeZone}
-                    onEntry={(changed) => {
-                      setProblem(null);
-                      showEntry(changed);
-                    }}
-                    onFollowUp={() => {
-                      setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
-                      document.getElementById(JOURNAL_COMPOSER)?.focus();
-                    }}
-                    onTask={showTask}
-                    onShowHeldChange={props.onShowHeldChange}
-                    onDeleted={(effects) => deleted(entry, effects)}
-                    onMoved={(said) => {
-                      setProblem(null);
-                      setTold({ text: said });
-                    }}
-                    onProblem={setProblem}
-                  />
-                )}
-              </>
+        <div class="entry-days" hidden={searching()} ref={column.content}>
+          <For each={days()}>
+            {(day) => (
+              <div class="entry-day">
+                {/* Each day's list is named by its caption. */}
+                <DayCaption day={day} timeZone={props.timeZone} id={`day-${day}`} />
+                <ol class="entry-list" aria-labelledby={`day-${day}`}>
+                  <For each={byDay().get(day)}>
+                    {(entry) =>
+                      isUnsent(entry) ? (
+                        <UnsentEntryItem
+                          write={entry}
+                          formatTime={(at) => timeOfDay.format(new Date(at))}
+                        />
+                      ) : (
+                        <EntryItem
+                          entry={entry}
+                          formatTime={(at) => timeOfDay.format(new Date(at))}
+                          formatWhen={(at) => timeFormat.format(new Date(at))}
+                          timeZone={props.timeZone}
+                          onEntry={(changed) => {
+                            setProblem(null);
+                            showEntry(changed);
+                          }}
+                          onOpenPage={(start, opener) =>
+                            setEntryPage({ id: entry.id, start, opener, gone: null })
+                          }
+                          onFollowUp={() => {
+                            setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
+                            document.getElementById(JOURNAL_COMPOSER)?.focus();
+                          }}
+                          onTask={showTask}
+                          onShowHeldChange={props.onShowHeldChange}
+                          onDeleted={(effects) => deleted(entry, effects)}
+                          onMoved={(said) => moved(entry, said)}
+                          onProblem={setProblem}
+                        />
+                      )
+                    }
+                  </For>
+                </ol>
+              </div>
             )}
           </For>
-        </ol>
+        </div>
       </PeerBody>
+      {/* Drawn over the whole column, outside the list, so no row's going takes it; keyed by its
+          Entry, so a page opened on another starts afresh. */}
+      <Show when={entryPage()?.id} keyed>
+        {(_id) => (
+          <Show when={pageEntry()}>
+            {(entry) => (
+              <EntryPage
+                entry={entry()}
+                gone={entryPage()?.gone ?? null}
+                timeZone={props.timeZone}
+                when={pageWhen(entry().at)}
+                start={entryPage()?.start ?? "words"}
+                column={body.closest<HTMLElement>(".peer") ?? document.body}
+                onSaved={(changed) => {
+                  setProblem(null);
+                  showEntry(changed);
+                }}
+                onTask={showTask}
+                onRestore={() => restoreEntry(entry().id)}
+                restoring={restoring()}
+                onClose={closePage}
+              />
+            )}
+          </Show>
+        )}
+      </Show>
       <div class="peer-foot">
         <column.JumpToLatest />
-        <p class="moved" role="status" ref={line}>
+        {/* Given the focus once a move it says took the Entry that had it. */}
+        <p class="moved" role="status" ref={line} tabIndex={-1}>
           <Show when={told()}>
             {(said) => (
               <>
@@ -466,7 +645,7 @@ export function Journal(props: {
                       <button
                         type="button"
                         class="quiet"
-                        onClick={() => void restore(said(), id())}
+                        onClick={(event) => void restoreTold(event.currentTarget, said(), id())}
                       >
                         Restore
                       </button>
@@ -477,6 +656,8 @@ export function Journal(props: {
             )}
           </Show>
         </p>
+        {/* A live region of its own, so the line above stays the Journal's one status line. */}
+        <Said words={heard()} />
         <Show when={problem()}>
           {(message) => (
             <p class="problem" role="alert">
@@ -489,10 +670,10 @@ export function Journal(props: {
           timeZone={props.timeZone}
           followingUp={followingUp()}
           onStopFollowingUp={() => setFollowingUp(null)}
+          onFollowingUpBack={setFollowingUp}
           onUnsent={(leftOff, aimedAt) => {
             setProblem(null);
             if (told()?.text === LINKS_LEFT_OFF) setTold(null);
-            setFollowingUp(null);
             // Nothing is dropped silently (section 8.8).
             const lost = [
               leftOff ? (contextCopy(contextId) ? LEFT_OFF_WITH_COPY : LEFT_OFF) : null,
@@ -505,7 +686,7 @@ export function Journal(props: {
           onRecorded={(entry) => {
             setProblem(null);
             if (told()?.text === LINKS_LEFT_OFF) setTold(null);
-            setFollowingUp(null);
+            setHeard({ text: `Recorded in ${props.contextName ?? "this Context"}.` });
             showEntry(entry);
             column.toNewest();
             if (entry.follow_up_to) void refreshEntry(entry.follow_up_to.id);
@@ -517,6 +698,17 @@ export function Journal(props: {
     </>
   );
 }
+
+/**
+ * The Entry's page shown: its Entry, whether it opened on the words or on adding a Task, the button
+ * it was opened from, and where the Entry went if it is gone from the Context meanwhile.
+ */
+type EntryPageShown = {
+  id: string;
+  start: PageStart;
+  opener: HTMLButtonElement;
+  gone: Gone | null;
+};
 
 /** What the Journal's status line says, and the Entry its Restore brings back, where it has one. */
 type Told = { text: string; restores?: string };
@@ -541,8 +733,11 @@ function aimLeftOff(project: string): string {
   return `Kept Unsent, so the Tasks it makes once sent are not put in ${project}: put them there from their pages.`;
 }
 
-/** What Standing means, on the mark a Standing Entry always shows. */
-const STANDING = "A Standing Entry is given to the Agent at the start of every Run";
+/** What Standing means, heard with the mark a Standing Entry always shows. */
+const STANDING_MEANS = "given to the Agent at the start of every Run";
+
+/** What Standing means, as the mark's tooltip says it. */
+const STANDING = `A Standing Entry is ${STANDING_MEANS}`;
 
 /** Whether what the Journal shows is an Entry still Unsent on this Device. */
 function isUnsent(item: Entry | UnsentEntry): item is UnsentEntry {
@@ -564,6 +759,8 @@ function EntryItem(props: {
   timeZone: string;
   /** The Entry as a change to it returned it. */
   onEntry: (entry: Entry) => void;
+  /** The person chose to open the Entry's page, on its words or on adding a Task, from a button. */
+  onOpenPage: (start: PageStart, opener: HTMLButtonElement) => void;
   /** The person chose to record a Follow-up to it. */
   onFollowUp: () => void;
   onTask: (task: Task) => void;
@@ -580,13 +777,16 @@ function EntryItem(props: {
   const heldChanges = useHeldChanges();
   // The newest Held Change left on it, which its marker leads to in Attention.
   const held = () => heldChanges.all().find((each) => each.entry.id === props.entry.id);
-  // The Entry's page, open on its words or on adding a Task, or shut.
-  const [page, setPage] = createSignal<"words" | "task" | null>(null);
-  let item!: HTMLLIElement;
   const [showingVersions, setShowingVersions] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
   const [marking, setMarking] = createSignal(false);
   const [moving, setMoving] = createSignal(false);
+  let row!: HTMLLIElement;
+  // The button its More menu opens from, or a touch screen's one button, which the Move form gives
+  // the focus back to as it closes.
+  let more: HTMLButtonElement | undefined;
+  // The day an instant falls on in the Context's zone, as a mark gives a day: "28 Nov".
+  const dayOf = markDayIn(props.timeZone);
 
   /**
    * Mark the Entry standing, so the Agent keeps honouring it, or unmark it. A mark past the
@@ -621,13 +821,14 @@ function EntryItem(props: {
   }
   return (
     <li
-      ref={item}
+      ref={row}
       class="entry"
       id={recordAnchor("entry", props.entry.id)}
       data-testid="entry"
       tabIndex={-1}
-      // Named by its time, so a screen reader given the focus here does not read all of it.
-      aria-label={`Entry at ${props.formatTime(props.entry.at)}`}
+      // Named by its time and its day, so a screen reader given the focus here, as Restore and a
+      // Follow-up's link give it, does not read all of it and knows which day it is on.
+      aria-label={`Entry at ${props.formatTime(props.entry.at)}, ${dayOf(props.entry.at)}`}
     >
       <div class="entry-head">
         <time class="entry-time" datetime={props.entry.at}>
@@ -646,9 +847,11 @@ function EntryItem(props: {
           )}
         </Show>
         <Show when={props.entry.standing}>
+          {/* Its meaning is heard with its word, since a touch screen shows no tooltip. */}
           <span class="entry-mark standing-mark" title={STANDING}>
             <Pin size={13} aria-hidden="true" />
-            Standing
+            <span>Standing</span>
+            <span class="visually-hidden">, {STANDING_MEANS}</span>
           </span>
         </Show>
         <Show when={held()}>
@@ -666,18 +869,26 @@ function EntryItem(props: {
           )}
         </Show>
         <EntryActions
+          moreRef={(button) => {
+            more = button;
+          }}
           frequent={[
-            { label: "Edit", icon: Pencil, onSelect: () => setPage("words") },
-            { label: "Add a Task", icon: ListPlus, onSelect: () => setPage("task") },
+            { label: "Edit", icon: Pencil, onSelect: (from) => props.onOpenPage("words", from) },
+            {
+              label: "Add a Task",
+              icon: ListPlus,
+              onSelect: (from) => props.onOpenPage("task", from),
+            },
             { label: "Follow up", icon: CornerDownRight, onSelect: () => props.onFollowUp() },
+          ]}
+          // Standing is no well-known action, so it is a word behind More, never an icon alone.
+          rest={[
             {
               label: props.entry.standing ? "Unmark Standing" : "Mark Standing",
               icon: Pin,
               disabled: marking(),
               onSelect: () => void toggleStanding(),
             },
-          ]}
-          rest={[
             { label: "Move", icon: ArrowRightLeft, onSelect: () => setMoving((shown) => !shown) },
             {
               label: "Delete",
@@ -692,7 +903,7 @@ function EntryItem(props: {
         <MoveRecord
           record={{ kind: "entry", id: props.entry.id }}
           onMoved={props.onMoved}
-          onClose={() => setMoving(false)}
+          onClose={() => handFocus(row, () => setMoving(false), more)}
         />
       </Show>
       <Show when={props.entry.follow_up_to}>
@@ -713,32 +924,6 @@ function EntryItem(props: {
         images={online() && !readFromCopy(contextId) ? imageLoadingIn(props.entry) : "never"}
         testId="words"
       />
-      <Show when={page()}>
-        {(start) => (
-          <EntryPage
-            entry={props.entry}
-            timeZone={props.timeZone}
-            when={props.formatWhen(props.entry.at)}
-            start={start()}
-            column={item.closest<HTMLElement>(".peer") ?? document.body}
-            onSaved={props.onEntry}
-            onTask={props.onTask}
-            onClose={() => {
-              const opener = start() === "task" ? "Add a Task" : "Edit";
-              setPage(null);
-              // The focus goes back to the action that opened the page: its button in the
-              // toolbar, or the one button of a touch screen's menu.
-              queueMicrotask(() =>
-                (
-                  item.querySelector<HTMLElement>(
-                    `[aria-label="${opener}"], [aria-label="Actions for this Entry"]`,
-                  ) ?? item
-                ).focus(),
-              );
-            }}
-          />
-        )}
-      </Show>
       <Show when={showingVersions() && props.entry.edited}>
         <Versions
           entry={props.entry}
@@ -770,7 +955,8 @@ function EntryItem(props: {
       </Show>
       <Show when={props.entry.follow_ups.length > 0}>
         <section class="follow-ups">
-          <h3 class="follow-ups-title">Follow-ups</h3>
+          {/* A level under the day's caption, which is the third. */}
+          <h4 class="follow-ups-title">Follow-ups</h4>
           <ul aria-label="Follow-ups">
             <For each={props.entry.follow_ups}>
               {(each) => (

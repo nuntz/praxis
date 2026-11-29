@@ -934,8 +934,12 @@ button.accent-swatch[aria-pressed="true"] {
   overflow-wrap: anywhere;
 }
 
-/* Said to be disabled while a restore is out, so it keeps the focus, and dimmed as one is. */
-.trash-item button[aria-disabled="true"] {
+/*
+ * Said to be disabled, so it keeps the focus, and dimmed as one is: a Trash item's while a restore
+ * is out, and the Move form's while a move is out or it cannot be confirmed.
+ */
+.trash-item button[aria-disabled="true"],
+.move-record button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -1253,8 +1257,13 @@ button.jump-to-latest {
   }
 }
 
-/* The Journal: Entries in time order, each with its links and Tasks. */
+/*
+ * The Journal: Entries in time order, each with its links and Tasks, parted into days, each day its
+ * caption over its own list, spaced as one column.
+ */
 
+.entry-days,
+.entry-day,
 .entry-list {
   display: flex;
   flex-direction: column;
@@ -1342,7 +1351,13 @@ button.jump-to-latest {
 }
 
 .words :is(ul, ol) {
-  padding-left: 24px;
+  /* Each level in by a share of the one around it, so ten levels deep still read at 320px. */
+  padding-left: min(24px, 8%);
+}
+
+/* Filled at every level, never the hollow circle a Task's empty control would echo. */
+.words ul {
+  list-style-type: disc;
 }
 
 .words li::marker {
@@ -1388,6 +1403,22 @@ button.jump-to-latest {
 /* A table is hairlines only, with no box and a muted header, and scrolls sideways in place. */
 .words .table-scroll {
   overflow-x: auto;
+}
+
+/*
+ * Code or a table that runs past its box shows a hairline at the edge where it is cut, while more
+ * lies beyond (Words.tsx). The hairline is drawn whether it shows or not, so nothing moves.
+ */
+.words :is(pre, .table-scroll) {
+  border-inline: 1px solid transparent;
+}
+
+.words :is(pre, .table-scroll)[data-cut~="start"] {
+  border-inline-start-color: var(--rule);
+}
+
+.words :is(pre, .table-scroll)[data-cut~="end"] {
+  border-inline-end-color: var(--rule);
 }
 
 .words table {
@@ -2231,11 +2262,12 @@ button.inspector-choice > .inspector-choice-check {
 }
 
 .composer {
+  --composer-border: 1.5px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-  border: 1.5px solid var(--accent);
+  border: var(--composer-border) solid var(--accent);
   border-radius: var(--radius-lg);
   background: var(--accent-tint);
 }
@@ -2282,14 +2314,20 @@ button.inspector-choice > .inspector-choice-check {
   }
 }
 
+/*
+ * Open, the field takes the composer's whole width, so a draft wraps as the Entry it becomes, and
+ * the send takes a row of its own under it, at its end.
+ */
 .composer-row {
   display: flex;
+  flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .composer textarea {
-  flex: 1;
+  flex: none;
+  align-self: stretch;
   min-width: 0;
   height: 52px;
   padding: 0;
@@ -2307,9 +2345,10 @@ button.inspector-choice > .inspector-choice-check {
 
 /*
  * At rest, with nothing written and the focus elsewhere, a composer is one line: its label where
- * the words will go, its send at the end. Focused, it opens to its two lines, at once: it is
- * reached many times a day, so it does not animate (section 8.2). The label and the field share
- * the first track, which gives way to the send's, so a narrow column cuts the label short first.
+ * the words will go, its send at the end. Focused, it opens to its two lines and the send's row
+ * under them, at once: it is reached many times a day, so it does not animate (section 8.2). The
+ * label and the field share the first track, which gives way to the send's, so a narrow column
+ * cuts the label short first.
  */
 .composer:where([data-folded]) {
   display: grid;
@@ -2500,7 +2539,14 @@ button.call-control {
   overflow-wrap: anywhere;
 }
 
+/*
+ * The choice Enter picks. The focus stays in the field, so this is the only mark of it: beside its
+ * tint, a 2px ink ring drawn inside it, which a tint alone is too faint to be (WCAG 1.4.11, 2.4.7).
+ * Every picker typed into draws it so, whatever tone its highlight takes.
+ */
 .link-picker .highlighted {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
   background: var(--accent-tint);
 }
 
@@ -2534,10 +2580,50 @@ button.call-control {
   letter-spacing: var(--tracking-caption);
 }
 
-/* Beyond a phone, where no gap parts the Entries, the caption lines up with their words. */
+/*
+ * In the Journal a day's caption stays at the column's top while its day is in view: drawn over the
+ * Entries scrolled under it, on the column's own ground, so nothing moves, until the next day's
+ * caption comes up over it, held to its own day, over that day's list. `--day-room` is how tall it
+ * is, which a tall Entry's toolbar stays under and the focus is scrolled clear of. The days are a
+ * layer of their own, so the caption is over every Entry's toolbar and under whatever opens over
+ * the column.
+ */
+.peer.journal {
+  --day-room: calc(var(--space-2) + var(--line-caption));
+}
+
+.entry-days {
+  isolation: isolate;
+}
+
+.entry-day > .day {
+  /* biome-ignore lint/plugin: a caption, not a control: nothing pressed is pinned over what scrolls. */
+  position: sticky;
+  /*
+   * A sticky box is held inside its scroller's padding, so at 0 the column's 4px above what it
+   * holds stayed open and the Entries showed through over the caption: it is held at the top edge.
+   */
+  top: calc(-1 * var(--space-1));
+  z-index: 2;
+  background: var(--ground);
+}
+
+.peer.journal .peer-body {
+  scroll-padding-top: calc(var(--day-room) + var(--space-1));
+}
+
+/*
+ * Beyond a phone, where no gap parts the Entries, the caption lines up with their words, and its
+ * hairline ends where theirs do, at the column's edge.
+ */
 @media (width >= 720px) {
-  .entry-list .day {
-    padding: var(--space-4) var(--space-3) var(--space-2);
+  .peer.journal {
+    --day-room: calc(var(--space-4) + var(--line-caption) + var(--space-2));
+  }
+
+  .entry-day > .day {
+    padding: var(--space-4) 0 var(--space-2) var(--space-3);
+    background: var(--surface);
   }
 }
 
@@ -3123,8 +3209,9 @@ button.chip.set .chip-end {
 
 /*
  * A time zone picked from a list: its field, and under it, once typed in, a `surface` box of the
- * zones that hold what was typed, each with its offset at its end, highlighted on `inset`. It
- * opens in the flow, under its field, since its row's box clips what would be drawn over it.
+ * zones that hold what was typed, each with its offset at its end, highlighted on `inset` within
+ * the ring every picker typed into draws. It opens in the flow, under its field, since its row's
+ * box clips what would be drawn over it.
  */
 .zone-picker {
   display: flex;
@@ -3165,7 +3252,7 @@ button.chip.set .chip-end {
   font-variant-numeric: tabular-nums;
 }
 
-.entry-list[hidden] {
+.entry-days[hidden] {
   display: none;
 }
 
@@ -3557,18 +3644,30 @@ button.quiet.entry-mark {
 
 /*
  * An Entry's actions (section 8.4). With a pointer that hovers, a toolbar at the Entry's top right,
- * a surface pill with a hairline, shown while the Entry is hovered or holds the focus: kept in the
- * order of the keyboard, so Tab shows it. On a touch screen, one button at the end of the meta line.
+ * a surface pill with a hairline, shown while the Entry is hovered or holds the focus, and in view
+ * on a tall one: kept in the order of the keyboard, so Tab shows it. On a touch screen, one button
+ * at the end of the meta line, which stays in the head.
  */
 .entry-head > .menu {
   margin-left: auto;
 }
 
-.entry-actions {
+/*
+ * The toolbar rides a rail down the Entry's right side, which takes no room and no press: it stays
+ * at the Entry's top, or in view under the day's caption while the Entry fills the column, and
+ * never leaves the Entry.
+ */
+.entry-actions-rail {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  inset: var(--space-2) var(--space-2) var(--space-2) auto;
   z-index: 1;
+  pointer-events: none;
+}
+
+.entry-actions {
+  /* biome-ignore lint/plugin: held to its own Entry by its rail, shown only while that Entry is hovered or focused, and taking no press while it is not. */
+  position: sticky;
+  top: calc(var(--day-room, 0px) + var(--space-2));
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -3622,6 +3721,8 @@ button.quiet.entry-mark {
  * focused sits on inset with its corners rounded.
  */
 @media (width >= 720px) {
+  .entry-days,
+  .entry-day,
   .entry-list {
     gap: 0;
   }
@@ -3644,7 +3745,9 @@ button.quiet.entry-mark {
     border-top-color: transparent;
   }
 
-  .entry:is(:focus-within, :has(:popover-open)) .task {
+  /* What sits on inset in it turns surface, as inset always sits on surface. */
+  .entry:is(:focus-within, :has(:popover-open))
+    :is(.task, .link.reference, .link.deleted, .code-span, pre) {
     background: var(--surface);
   }
 }
@@ -3661,7 +3764,7 @@ button.quiet.entry-mark {
     border-top-color: transparent;
   }
 
-  .entry:hover .task {
+  .entry:hover :is(.task, .link.reference, .link.deleted, .code-span, pre) {
     background: var(--surface);
   }
 }
@@ -3775,12 +3878,24 @@ button.entry-page-back {
   color: var(--ink);
 }
 
+/*
+ * When the Entry was made, never cut: short of room, as at 320px, it wraps between its day and its
+ * time, and its Edited mark goes whole to a line of its own.
+ */
 .entry-page-when {
   min-width: 0;
-  overflow: hidden;
   color: var(--muted);
   font: var(--type-meta);
-  text-overflow: ellipsis;
+}
+
+/* The page's heading, said as its header's meta line: its day and time. */
+.entry-page-when > h2 {
+  display: inline;
+  margin: 0;
+  font: inherit;
+}
+
+.entry-page-edited {
   white-space: nowrap;
 }
 
@@ -3807,16 +3922,20 @@ button.entry-page-save {
   flex: 1 1 12em;
 }
 
+/* Discard is ink, as Delete is on a record's page: red means late, or a refusal. */
 button.entry-page-discard {
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  background: var(--warn);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  background: var(--ink);
+  color: var(--surface);
 }
 
 .entry-page-body {
-  /* A grid, so the page scrolls and nothing on it is squeezed to fit. */
+  /* A grid, so the page scrolls and nothing on it is squeezed to fit. Its one column can shrink
+     below what it holds, so nothing on it runs past the column on the narrowest phone. */
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-3);
@@ -3835,15 +3954,24 @@ button.entry-page-discard {
   font: var(--type-meta);
 }
 
+/* With nothing said it stays on the page, out of the flow, so it leaves no gap in the page's grid. */
+.entry-page-said:empty {
+  position: absolute;
+}
+
 .entry-page-words {
   width: 100%;
   min-height: 8lh;
   margin: 0;
   padding: var(--space-3) var(--space-4);
   overflow: hidden;
-  border: 1px solid var(--rule);
+  /* Edged by a 1px inset ring in edge, as a field in Settings is: 3:1 on inset and on surface,
+     where rule is not. Its border stays, transparent, for the colours a Device forces. */
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--ground);
+  background: var(--inset);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--edge);
   color: var(--ink);
   font: var(--type-words);
   resize: none;
@@ -3863,7 +3991,9 @@ button.entry-page-discard {
 }
 
 /*
- * The field that adds a Task, a row like the Tasks above it with a dashed control. Scrolled into
+ * The field that adds a Task, a row like the Tasks above it with a dashed control, edged by a 1px
+ * ring in edge, as the words are, and Add a quiet button beside it, Save the page's one primary.
+ * Scrolled into
  * view by its page with the caret in it, it keeps a gap below; iOS's own scroll to the caret, after
  * that, can still leave the row's padding under an iPhone's keyboard, with the field above it.
  */
@@ -3873,7 +4003,7 @@ button.entry-page-discard {
   gap: var(--space-3);
   padding: 6px 6px 6px var(--space-3);
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--rule);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
 .entry-page-add-mark {
@@ -4241,8 +4371,11 @@ a.entry-mark.held-mark {
   button.task-dates-toggle,
   button.inspector-back,
   button.jump-to-latest,
+  button.entry-page-back,
   button.entry-page-save,
+  button.entry-page-discard,
   button.entry-page-add-button,
+  .task.entry-page-add input,
   .task label,
   .settings-back,
   .settings :is(input, select),
@@ -4268,6 +4401,16 @@ a.entry-mark.held-mark {
   /* The Edited mark, a quiet button of one word, is a 44px target both ways. */
   button.quiet.entry-mark {
     min-width: 44px;
+  }
+
+  /*
+   * A Follow-up's link is one of a list, not a link within a line of text, so it is a 44px target
+   * of its own, its words centred on it.
+   */
+  .follow-ups li > a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   /* Attention's said line keeps a 44px target's line, its Reopen that target. */
@@ -4364,6 +4507,41 @@ a.entry-mark.held-mark {
   .attention-row-control input[type="checkbox"]:checked::after {
     border-color: var(--ink);
     background: radial-gradient(var(--ink) 0 4px, transparent 5px);
+  }
+}
+
+/*
+ * A screen too short for a column to hold its header and its open composer between the top bar and
+ * the tabs, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256), scrolls as a page: the
+ * column is as tall as the screen, and never under 320px, so what it holds keeps a few lines over
+ * the open composer, the top bar above it and the tabs under it, so the focused composer is never
+ * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
+ * column's foot under it. A phone held sideways, 375px tall, is not so short.
+ */
+@media (width < 720px) and (height < 370px) {
+  .screen {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .peers {
+    flex: none;
+    height: max(100dvh, 320px);
+  }
+
+  /*
+   * Under the field: the gap to the send's row, the send at its tallest, a touch target's 44px,
+   * the composer's padding and border, and the padding of the column's foot round it.
+   */
+  .composer textarea {
+    --send-height: 44px;
+    scroll-margin-bottom: calc(
+      var(--space-2) +
+      var(--send-height) +
+      var(--space-3) +
+      var(--composer-border) +
+      var(--foot-padding)
+    );
   }
 }
 
@@ -4649,7 +4827,8 @@ a.entry-mark.held-mark {
   }
 
   .peer-foot {
-    padding: 10px var(--space-4);
+    --foot-padding: 10px;
+    padding: var(--foot-padding) var(--space-4);
   }
 
   .entry {
@@ -4760,12 +4939,26 @@ a.entry-mark.held-mark {
     font-weight: 700;
   }
 
-  /* An Entry's page: its padding at a phone's gutter, and its fields at the Words' 17px. */
+  /*
+   * An Entry's page sits on the ground, as a Task's page does here, its parts on surface: the
+   * words, its Tasks and the question asked before leaving. Its padding is a phone's gutter, and
+   * its fields are at the Words' 17px.
+   */
+  .entry-page {
+    background: var(--ground);
+  }
+
+  .entry-page-ask,
+  .entry-page .task {
+    background: var(--surface);
+  }
+
   .entry-page-body {
     padding: var(--space-2) var(--space-4) var(--space-5);
   }
 
   .entry-page-words {
+    background: var(--surface);
     font-size: 17px;
   }
 

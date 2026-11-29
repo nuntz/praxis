@@ -2,9 +2,10 @@ import { type Entry, inlineTasksAdded, isHeld, type Task } from "@praxis/domain"
 import Check from "lucide-solid/icons/check";
 import ChevronLeft from "lucide-solid/icons/chevron-left";
 import Plus from "lucide-solid/icons/plus";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { shownAboveKeyboardNow } from "./above-keyboard.ts";
+import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
+import { focusIn, focusInOrLost } from "./hand-focus.ts";
 import { TaskItem } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool } from "./tools.ts";
 
@@ -15,18 +16,30 @@ import { unreachableMessage, useCallTool } from "./tools.ts";
  * so one made meanwhile is never overwritten: it is `stale`, and the draft stays for the person to
  * keep or drop. A marked line the words gain makes a Task, as the composer's do; one they lose
  * deletes none. Leaving with words not saved asks first.
+ *
+ * The Journal holds the page, not its Entry's row, and gives it the Entry as its live reads find it,
+ * and says when it was made, as the page's heading names it. A newer Version is taken while nothing is changed here; with a change
+ * made, the page says at once that Save would be refused. Its Entry gone elsewhere, the words stay,
+ * Save is off, and the page says where it went.
  */
 export function EntryPage(props: {
+  /** The Entry as the Journal last read it: its last copy, once it is gone. */
   entry: Entry;
+  /** Where the Entry went, gone from this Context elsewhere while the page was open, if it has. */
+  gone: Gone | null;
   timeZone: string;
   /** When the Entry was made, with its day, as the page's header says it. */
   when: string;
   /** Where the caret goes on opening: the words, or the field that adds a Task. */
-  start: "words" | "task";
+  start: PageStart;
   /** The Journal column the page is over. */
   column: HTMLElement;
   onSaved: (entry: Entry) => void;
   onTask: (task: Task) => void;
+  /** Bring the Entry back from the Trash, by the page's Restore, as the Journal restores one. */
+  onRestore: () => Promise<Restored>;
+  /** Whether an Entry is on its way back from the Trash, which Restore waits for. */
+  restoring: boolean;
   onClose: () => void;
 }) {
   const callTool = useCallTool();
@@ -42,12 +55,17 @@ export function EntryPage(props: {
   const [adding, setAdding] = createSignal(false);
   const [asking, setAsking] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
+  // The Entry changed elsewhere since the Version the words were changed from: Save would be
+  // refused, and stays off.
+  const [stale, setStale] = createSignal(false);
   const changed = () => words() !== opened().words;
-  const canSave = () => !saving() && changed() && words().trim() !== "";
+  const canSave = () =>
+    !saving() && !stale() && props.gone === null && changed() && words().trim() !== "";
   let field!: HTMLTextAreaElement;
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
   let page!: HTMLElement;
+  let body!: HTMLDivElement;
 
   // iOS does not shrink the page for its keyboard: the page ends where the keyboard begins, so its
   // last rows, the field that adds a Task among them, scroll above it rather than under it. The
@@ -62,34 +80,15 @@ export function EntryPage(props: {
     page.style.bottom = `${under}px`;
     if (document.activeElement === taskField) taskField.scrollIntoView({ block: "nearest" });
   };
-  // While the keyboard comes up, iOS's measures of the page disagree for a moment, and once they
-  // settle it says nothing more: each change is measured again on every frame for a while after.
-  const SETTLE_MS = 600;
-  let settling = 0;
-  let settleUntil = 0;
-  const fitAboveKeyboard = () => {
-    fit();
-    settleUntil = performance.now() + SETTLE_MS;
-    if (settling) return;
-    const again = () => {
-      fit();
-      settling = performance.now() < settleUntil ? requestAnimationFrame(again) : 0;
-    };
-    settling = requestAnimationFrame(again);
-  };
-  window.visualViewport?.addEventListener("resize", fitAboveKeyboard);
-  window.visualViewport?.addEventListener("scroll", fitAboveKeyboard);
-  window.addEventListener("scroll", fitAboveKeyboard);
-  onCleanup(() => {
-    cancelAnimationFrame(settling);
-    window.visualViewport?.removeEventListener("resize", fitAboveKeyboard);
-    window.visualViewport?.removeEventListener("scroll", fitAboveKeyboard);
-    window.removeEventListener("scroll", fitAboveKeyboard);
-  });
 
+  // The field grows with the words. Measured at `auto`, it is as short as it can be for a moment,
+  // which clamps the page's scroll: the page is given back where it was, so a key typed in long
+  // words never moves it.
   const grow = () => {
+    const scrolled = body.scrollTop;
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
+    body.scrollTop = scrolled;
   };
 
   // The column under the page is out of reach while it is open: the page is all there is.
@@ -98,7 +97,7 @@ export function EntryPage(props: {
   );
   onMount(() => {
     for (const child of under) child.inert = true;
-    fitAboveKeyboard();
+    onCleanup(followKeyboard(fit));
     grow();
     if (props.start === "task") taskField.focus();
     else {
@@ -109,6 +108,37 @@ export function EntryPage(props: {
   onCleanup(() => {
     for (const child of under) child.inert = false;
   });
+
+  /**
+   * The Entry as it now is, from a change made elsewhere: a newer Version is taken while nothing is
+   * changed on the page, and else makes the page stale. Not while a save is out, whose answer says
+   * what became of it, nor for a read older than the Version the page has.
+   */
+  function takeNewer() {
+    if (saving()) return;
+    const { words: now, version } = props.entry;
+    const from = opened();
+    if (version <= from.version) return;
+    if (now === from.words) return setOpened({ words: now, version });
+    if (changed()) return setStale(true);
+    setOpened({ words: now, version });
+    setWords(now);
+    grow();
+  }
+  createEffect(on(() => props.entry.version, takeNewer, { defer: true }));
+  // A stale page whose words are put back as they were opened has nothing of its own left to
+  // keep: it is stale no more, and takes the newer Version.
+  createEffect(
+    on(
+      changed,
+      (isChanged) => {
+        if (isChanged || !stale()) return;
+        setStale(false);
+        takeNewer();
+      },
+      { defer: true },
+    ),
+  );
 
   async function save() {
     if (!canSave()) return;
@@ -126,11 +156,8 @@ export function EntryPage(props: {
         tasks: inlineTasksAdded(from.words, sent),
       });
       if (!result.ok) {
-        return setProblem(
-          result.error.code === "stale"
-            ? "This Entry changed while you were editing it, so your edit was not saved. Your words are still here: go back and discard them to see the Entry as it is now."
-            : result.error.message,
-        );
+        if (result.error.code === "stale") return setStale(true);
+        return setProblem(result.error.message);
       }
       // A change by the person's own hand is never held.
       if (isHeld(result.value)) throw new Error("A change by hand was held");
@@ -143,12 +170,29 @@ export function EntryPage(props: {
       setProblem(unreachableMessage(error));
     } finally {
       setSaving(false);
+      // A change made elsewhere while the save was out is looked at now.
+      takeNewer();
     }
+  }
+
+  /**
+   * Bring the Entry back from the Trash, so the words can be saved against it again. Restore goes
+   * once the Entry is back: the focus it held goes on to the words.
+   */
+  async function restore(button: HTMLButtonElement) {
+    setProblem(null);
+    const held = focusIn(button);
+    const restored = await props.onRestore();
+    if (!restored.back) {
+      if (restored.problem) setProblem(restored.problem);
+      return;
+    }
+    if (held && focusInOrLost(button)) field.focus();
   }
 
   async function addTask() {
     const named = title().trim();
-    if (named === "" || adding()) return;
+    if (named === "" || adding() || props.gone !== null) return;
     setAdding(true);
     setProblem(null);
     try {
@@ -185,7 +229,7 @@ export function EntryPage(props: {
         ref={page}
         class="entry-page"
         role="dialog"
-        aria-label={`The Entry of ${props.when}`}
+        aria-labelledby={`entry-page-when-${props.entry.id}`}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.preventDefault();
@@ -203,10 +247,17 @@ export function EntryPage(props: {
             <ChevronLeft size={20} aria-hidden="true" />
             <span>Journal</span>
           </button>
-          <span class="entry-page-when">
-            {props.when}
-            <Show when={props.entry.edited}> · Edited</Show>
-          </span>
+          {/* Its heading, which names the page: the Journal's own is one level up. */}
+          <div class="entry-page-when">
+            <h2 id={`entry-page-when-${props.entry.id}`}>
+              <span class="visually-hidden">The Entry of </span>
+              {props.when}
+            </h2>
+            <Show when={props.entry.edited}>
+              {" "}
+              <span class="entry-page-edited">· Edited</span>
+            </Show>
+          </div>
           <button
             type="button"
             class="entry-page-save"
@@ -228,7 +279,7 @@ export function EntryPage(props: {
             </button>
           </div>
         </Show>
-        <div class="entry-page-body">
+        <div ref={body} class="entry-page-body">
           <Show when={problem()}>
             {(message) => (
               <p class="problem" role="alert">
@@ -236,13 +287,37 @@ export function EntryPage(props: {
               </p>
             )}
           </Show>
-          <Show when={said()}>
-            {(message) => (
-              <p class="entry-page-said" role="status">
-                {message()}
-              </p>
-            )}
+          <Show when={stale()}>
+            <p class="problem" role="alert">
+              {STALE}
+            </p>
           </Show>
+          {/*
+           * The page's status, always on it and taking no room while empty, so what it says is
+           * announced as it comes: where the Entry went elsewhere, and Saved.
+           */}
+          <p class="entry-page-said" role="status">
+            <Show when={props.gone}>
+              {(where) => (
+                <>
+                  {GONE_SAID[where()]}
+                  <Show when={where() === "deleted"}>
+                    {" "}
+                    <button
+                      type="button"
+                      class="quiet"
+                      disabled={props.restoring}
+                      onClick={(event) => void restore(event.currentTarget)}
+                    >
+                      Restore
+                    </button>
+                  </Show>
+                </>
+              )}
+            </Show>
+            <Show when={props.gone && said()}> </Show>
+            {said()}
+          </p>
           <label class="visually-hidden" for={`edit-${props.entry.id}`}>
             The Entry's words
           </label>
@@ -294,8 +369,8 @@ export function EntryPage(props: {
               />
               <button
                 type="button"
-                class="entry-page-add-button"
-                disabled={adding() || title().trim() === ""}
+                class="quiet entry-page-add-button"
+                disabled={adding() || props.gone !== null || title().trim() === ""}
                 onClick={() => void addTask()}
               >
                 <Plus size={16} aria-hidden="true" />
@@ -311,6 +386,31 @@ export function EntryPage(props: {
     </Portal>
   );
 }
+
+/** Where an Entry's page puts the caret on opening: in its words, or in the field that adds a Task. */
+export type PageStart = "words" | "task";
+
+/**
+ * What a Restore came to: the Entry back, or not, with the problem that refused it, or with none,
+ * as one already on its way was asked for nothing more.
+ */
+export type Restored = { back: true } | { back: false; problem?: string };
+
+/**
+ * Where an Entry went, gone from this Context while its page was open: to the Trash, to another
+ * Context, or somewhere the Trash could not be read to tell.
+ */
+export type Gone = "deleted" | "moved" | "unknown";
+
+const GONE_SAID: Record<Gone, string> = {
+  deleted: "Sent to the Trash elsewhere. Your words are kept here.",
+  moved: "Moved to another Context elsewhere. Your words are kept here.",
+  unknown: "Gone from this Context elsewhere. Your words are kept here.",
+};
+
+/** Said once the Entry changed elsewhere since the words were changed here: Save is then off. */
+const STALE =
+  "This Entry was changed elsewhere, so Save would be refused. Your words are kept here: go back and discard them to see the Entry as it is now.";
 
 /** How much of the column is under the on-screen keyboard: none of it while the page is pinched in. */
 function underKeyboard(column: Element): number {

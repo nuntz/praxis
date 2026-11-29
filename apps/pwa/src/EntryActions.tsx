@@ -1,16 +1,41 @@
 import Ellipsis from "lucide-solid/icons/ellipsis";
-import { Index, Show } from "solid-js";
+import { createSignal, Index, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { type Action, Menu } from "./design/Menu.tsx";
 import { pointerHovers } from "./media.ts";
 
+/** The keys that move the focus along a toolbar, and where each sends it from `at` of `count`. */
+const ALONG: Record<string, (at: number, count: number) => number> = {
+  ArrowRight: (at, count) => (at + 1) % count,
+  ArrowLeft: (at, count) => (at - 1 + count) % count,
+  Home: () => 0,
+  End: (_, count) => count - 1,
+};
+
 /**
  * An Entry's actions, never shown as words with every Entry (section 8.4). Where the Device has a
  * pointer that hovers, the frequent ones are icon buttons in a toolbar at the Entry's top right,
- * the rest behind its More button, shown while the Entry is hovered or anything in it has the
- * focus. On a touch screen all of them are a menu behind one button.
+ * each a well-known action, since only those stand as an icon alone (DESIGN.md, Icon button); the
+ * rest are behind its More button, by their words, shown while the Entry is hovered or anything in
+ * it has the focus, and kept in view while a tall Entry fills the column. The toolbar is one Tab
+ * stop, the button last focused in it, and Left, Right, Home and End move along it, as its role
+ * promises. On a touch screen all of them are a menu behind one button.
  */
-export function EntryActions(props: { frequent: Action[]; rest: Action[] }) {
+export function EntryActions(props: {
+  frequent: Action[];
+  rest: Action[];
+  /** The button the rest are behind, More or a touch screen's one button. */
+  moreRef?: (button: HTMLButtonElement) => void;
+}) {
+  // Which of the toolbar's buttons is its Tab stop: the frequent ones in order, then More.
+  const [stop, setStop] = createSignal(0);
+  // A disabled button takes no focus, so while the stop is one, More is the Tab stop in its place.
+  const tabStop = () => (props.frequent[stop()]?.disabled ? props.frequent.length : stop());
+  let toolbar!: HTMLDivElement;
+  let more!: HTMLButtonElement;
+  // Its buttons in order, More's last; never those of More's open menu.
+  const buttons = () => [...toolbar.querySelectorAll<HTMLButtonElement>(":scope > button"), more];
+
   return (
     <Show
       when={pointerHovers()}
@@ -19,29 +44,59 @@ export function EntryActions(props: { frequent: Action[]; rest: Action[] }) {
           label="Actions for this Entry"
           icon={Ellipsis}
           items={[...props.frequent, ...props.rest]}
+          buttonRef={(button) => props.moreRef?.(button)}
         />
       }
     >
-      <div class="entry-actions" role="toolbar" aria-label="Entry actions">
-        <Index each={props.frequent}>
-          {(action) => (
-            <button
-              type="button"
-              class="icon-button"
-              aria-label={action().label}
-              title={action().label}
-              disabled={action().disabled}
-              onClick={() => action().onSelect()}
-            >
-              <Dynamic component={action().icon} size={16} aria-hidden="true" />
-            </button>
-          )}
-        </Index>
-        <Menu
-          label={`More: ${props.rest.map((action) => action.label).join(", ")}`}
-          icon={Ellipsis}
-          items={props.rest}
-        />
+      {/* The toolbar's rail runs down the Entry, so the toolbar stays in view on a tall one. */}
+      <div class="entry-actions-rail">
+        <div
+          ref={toolbar}
+          class="entry-actions"
+          role="toolbar"
+          aria-label="Entry actions"
+          onFocusIn={(event) => {
+            const at = buttons().indexOf(event.target as HTMLButtonElement);
+            if (at !== -1) setStop(at);
+          }}
+          onKeyDown={(event) => {
+            // The open menu's own keys are its own.
+            if ((event.target as Element).closest("[role=menu]")) return;
+            const along = ALONG[event.key];
+            // The arrows pass over a disabled button, which could not take the focus.
+            const all = buttons().filter((button) => !button.disabled);
+            const at = all.indexOf(event.target as HTMLButtonElement);
+            if (!along || at === -1) return;
+            event.preventDefault();
+            all[along(at, all.length)]?.focus();
+          }}
+        >
+          <Index each={props.frequent}>
+            {(action, at) => (
+              <button
+                type="button"
+                class="icon-button"
+                tabIndex={tabStop() === at ? 0 : -1}
+                aria-label={action().label}
+                title={action().label}
+                disabled={action().disabled}
+                onClick={(event) => action().onSelect(event.currentTarget)}
+              >
+                <Dynamic component={action().icon} size={16} aria-hidden="true" />
+              </button>
+            )}
+          </Index>
+          <Menu
+            label={`More: ${props.rest.map((action) => action.label).join(", ")}`}
+            icon={Ellipsis}
+            items={props.rest}
+            buttonRef={(button) => {
+              more = button;
+              props.moreRef?.(button);
+            }}
+            tabIndex={tabStop() === props.frequent.length ? 0 : -1}
+          />
+        </div>
       </div>
     </Show>
   );

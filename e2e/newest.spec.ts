@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import {
   callContextTool,
+  entryAction,
   expect,
   lastShown,
   makeContext,
@@ -92,6 +93,10 @@ test("the Journal opens at its newest Entry, stays there as Entries arrive, and 
   await ask(later);
   const pill = journal.getByRole("button", { name: "1 new · Jump to latest", exact: true });
   await expect(pill).toBeVisible();
+  // What arrived is said, with its count, as a screen reader does not see the pill come; once
+  // the newest is seen again, nothing is.
+  const arrivals = journal.getByText(/^\d+ new Entr(y|ies)\.$/);
+  await expect(arrivals).toHaveText("1 new Entry.");
   await expect(entries.filter({ hasText: later })).toHaveCount(1);
   expect(await topOf(entries.first())).toBe(before);
   await expect(entries.filter({ hasText: later })).not.toBeInViewport();
@@ -100,6 +105,7 @@ test("the Journal opens at its newest Entry, stays there as Entries arrive, and 
   await pill.click();
   await expect(entries.filter({ hasText: later })).toBeInViewport();
   await expect(pill).toHaveCount(0);
+  await expect(arrivals).toHaveCount(0);
 
   // The person's own Entry, recorded while scrolled up, is in view once recorded.
   await scrollTo(page, entries.first());
@@ -112,6 +118,113 @@ test("the Journal opens at its newest Entry, stays there as Entries arrive, and 
   // Scrolled to the very top, nothing is cut, and there is no edge.
   await scrollToTop(page, entries.first());
   await expect(cut).not.toHaveCSS("border-top-color", RULE);
+});
+
+test("Jump to latest counts only the Entries that arrived and are still there", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Counted ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  for (let at = 1; at <= 10; at++) {
+    await callContextTool(page, context.id, "record_entry", {
+      words: tall(`Entry ${at} ${tag}`, 3),
+    });
+  }
+  await lastShown(page, context.id);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(10);
+
+  // Scrolled up, two Entries arrive from elsewhere, and the pill counts them.
+  await scrollTo(page, entries.first());
+  const arrive = async (words: string) =>
+    (await callContextTool(page, context.id, "record_entry", { words })).record as { id: string };
+  const first = await arrive(`Arrived first ${tag}`);
+  const second = await arrive(`Arrived second ${tag}`);
+  const pill = journal.getByRole("button", { name: /^\d+ new · Jump to latest$/ });
+  await expect(pill).toHaveAccessibleName("2 new · Jump to latest");
+
+  // One of them deleted elsewhere, the pill counts only the one still there.
+  await callContextTool(page, context.id, "delete_entry", { id: first.id });
+  await expect(entries.filter({ hasText: `Arrived first ${tag}` })).toHaveCount(0);
+  await expect(pill).toHaveAccessibleName("1 new · Jump to latest");
+
+  // The other deleted too, nothing that arrived is left, and the pill goes.
+  await callContextTool(page, context.id, "delete_entry", { id: second.id });
+  await expect(entries.filter({ hasText: `Arrived second ${tag}` })).toHaveCount(0);
+  await expect(pill).toHaveCount(0);
+});
+
+test("an open menu keeps the side of its button it opened on as an Entry arrives", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Sided ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  for (let at = 1; at <= 10; at++) {
+    await callContextTool(page, context.id, "record_entry", { words: `Entry ${at} ${tag}` });
+  }
+  await lastShown(page, context.id);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(10);
+  const newest = entries.filter({ hasText: `Entry 10 ${tag}` });
+  await expect(newest).toBeInViewport();
+
+  // The newest Entry's menu, opened at the foot of the column, on the side of its button it has
+  // room on.
+  await entryAction(newest, "Delete", testInfo);
+  const menu = newest.getByRole("menu");
+  await expect(menu).toBeVisible();
+  const button = newest.getByRole("button", { name: /^(Actions for this Entry|More: )/ });
+  const sideOf = async () => {
+    const [menuBox, buttonBox] = [await menu.boundingBox(), await button.boundingBox()];
+    if (!menuBox || !buttonBox) throw new Error("The menu or its button is not drawn.");
+    if (menuBox.y + menuBox.height <= buttonBox.y) return "over";
+    if (menuBox.y >= buttonBox.y + buttonBox.height) return "under";
+    return "across";
+  };
+  // On a phone the foot of the column has no room under the button for all six actions, and the
+  // menu opens over it; a desktop's two have room under it.
+  const side = await sideOf();
+  expect(side).toBe(onPhone(testInfo) ? "over" : "under");
+  const gapOf = async () => {
+    const [menuBox, buttonBox] = [await menu.boundingBox(), await button.boundingBox()];
+    if (!menuBox || !buttonBox) throw new Error("The menu or its button is not drawn.");
+    return Math.round(
+      side === "over"
+        ? buttonBox.y - (menuBox.y + menuBox.height)
+        : menuBox.y - (buttonBox.y + buttonBox.height),
+    );
+  };
+
+  // An Entry arrives at the newest, and the column follows it, moving the button up far enough
+  // that the menu would fit under it now: it goes with its button, on the side it opened on, and
+  // what was under the finger is still there.
+  const before = await topOf(button);
+  await callContextTool(page, context.id, "record_entry", { words: tall(`Arrived ${tag}`, 1) });
+  await expect(entries).toHaveCount(11);
+  await expect.poll(() => topOf(button)).toBeLessThan(before - 60);
+  await expect.poll(gapOf).toBe(4);
+
+  // On a phone, a tall one arrives, leaving the side the menu opened on no room for it, and it takes
+  // the other. A desktop's two actions have room under their button wherever it goes.
+  if (!onPhone(testInfo)) return;
+  const higher = await topOf(button);
+  await callContextTool(page, context.id, "record_entry", { words: tall(`Taller ${tag}`, 6) });
+  await expect(entries).toHaveCount(12);
+  await expect.poll(() => topOf(button)).toBeLessThan(higher - 200);
+  await expect.poll(sideOf).toBe("under");
+  await expect(menu.getByRole("menuitem").last()).toBeInViewport({ ratio: 1 });
 });
 
 test("the newest Entry stays just above the composer as its words grow, and so does Jump to latest", async ({

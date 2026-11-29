@@ -8,8 +8,20 @@ import {
 } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
-import { keepDraft, type Pick, takeCaret, takeDraft, takeShared, withShared } from "./draft.ts";
+import { Said } from "./design/Said.tsx";
+import {
+  giveBack,
+  keepDraft,
+  type Pick,
+  type Sent,
+  takeCaret,
+  takeDraft,
+  takeRefused,
+  takeShared,
+  withShared,
+} from "./draft.ts";
 import { growWithWords } from "./grow-with-words.ts";
+import { handFocus } from "./hand-focus.ts";
 import { ComposerKey, JOURNAL_COMPOSER } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { pointerHovers } from "./media.ts";
@@ -31,6 +43,9 @@ import { recordEntry } from "./unsent.ts";
  * keeps each beside the words and passes them to `record_entry`, and never matches a name to a
  * record. The Entry it records may be a Follow-up to one the person chose, and may be aimed at a
  * Project, from its page, for its next Task: the Tasks it makes are put in it once it is recorded.
+ * It empties as it sends, so the next Entry can be written while one is on its way; each is sent
+ * once the one before it is answered, and one refused comes back, to the composer of its own
+ * Context, though the person switched Context meanwhile (section 8.2).
  */
 export function Composer(props: {
   /** The Context the Entry is recorded in, named on the composer once known. */
@@ -39,7 +54,10 @@ export function Composer(props: {
   timeZone: string;
   /** The earlier Entry the one recorded continues or corrects, if the person chose one. */
   followingUp: EntryNamed | null;
+  /** The Follow-up chosen goes, as the person removes it or as it goes with the Entry sent. */
   onStopFollowingUp: () => void;
+  /** The Entry sent as a Follow-up was refused, and it is a Follow-up again, as it was. */
+  onFollowingUpBack: (earlier: EntryNamed) => void;
   onRecorded: (entry: Entry) => void;
   /**
    * The Entry was kept Unsent on this Device, to be sent once Praxis can be reached, whether its
@@ -69,31 +87,47 @@ export function Composer(props: {
   // The choice Enter or Tab picks. None at first when only a new record is offered, so `@ali`
   // and Enter is text and a new line.
   const [highlight, setHighlight] = createSignal(-1);
-  const [sending, setSending] = createSignal(false);
-  const canRecord = () => !sending() && words().trim() !== "";
+  const canRecord = () => words().trim() !== "";
   // At rest, with nothing written, no Follow-up chosen, no aim and the focus elsewhere, it folds
   // to one line.
   const [focused, setFocused] = createSignal(false);
   const folded = () => !focused() && words() === "" && !props.followingUp && !aim();
   const open = () => query() !== null && choices().length > 0;
-  // A draft on its way is no longer the draft: kept, it would show again in the next Context and
-  // could be sent twice.
+  // What the open picker offers, said: a field's active descendant is followed poorly by some
+  // screen readers, so its count and how to choose are said beside it.
+  const [offerSaid, setOfferSaid] = createSignal("");
+  // What the field is heard with: the Entry it follows up and the Project it is for, as shown.
+  const described = () =>
+    [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null]
+      .filter((id) => id !== null)
+      .join(" ") || undefined;
+  // The field's name, which its label shortens to "In <Context>" on the screen.
+  const named = () =>
+    props.contextName ? `Record an Entry in ${props.contextName}` : "Record an Entry";
+  // An Entry on its way has left the words already, so what they hold is the draft, and never
+  // shows again in the next Context to be sent twice.
   onCleanup(() => {
-    if (!sending()) {
-      keepDraft({ context: contextId, words: words(), picks: picks(), leftOff, aim: aim() });
-    }
+    keepDraft({ context: contextId, words: words(), picks: picks(), leftOff, aim: aim() });
   });
   // Aimed from a Project's page, at once, even while an Entry is on its way: it is for the next.
   createEffect(() => {
     const asked = takeAim(contextId);
     if (asked !== null) setAim(asked);
   });
+  // An Entry refused comes back, and what refused it is said: at once, or, refused once the
+  // Context was switched, as the person comes back to its own.
+  createEffect(() => {
+    const refused = takeRefused(contextId);
+    untrack(() => {
+      for (const { sent, problem } of refused) {
+        putBack(sent);
+        props.onProblem(problem);
+      }
+    });
+  });
   // Opened by the shortcut or the share sheet, the composer has the caret, after what was shared
   // (section 8.9). Nothing is recorded until the person sends it.
-  // What is shared while an Entry is on its way waits for it, so clearing the words sent once it
-  // is made or kept Unsent keeps what was shared.
   createEffect(() => {
-    if (sending()) return;
     const text = takeShared();
     if (text !== null) untrack(() => changeWords(withShared(words(), text)));
     if (!takeCaret()) return;
@@ -151,11 +185,13 @@ export function Composer(props: {
           ];
     setChoices([...offered.choices, ...made]);
     setHighlight(offered.choices.length > 0 ? 0 : -1);
+    setOfferSaid(offeredSaid(PICKED[found.kind], offered.choices.length, made.length > 0, typed));
   });
 
   function shutPicker() {
     setQuery(null);
     setChoices([]);
+    setOfferSaid("");
   }
 
   /** Pick a choice: its name goes into the words, and the link is kept beside them. */
@@ -170,40 +206,83 @@ export function Composer(props: {
     field.setSelectionRange(picked.caret, picked.caret);
   }
 
-  async function record() {
+  // The Entries sent and not yet answered, as a chain: each goes once the one before it is
+  // answered, so two sent in quick succession are made in the order sent.
+  let onItsWay = Promise.resolve();
+
+  /**
+   * Send what the composer holds as an Entry. It empties at once, its links, Follow-up and aim
+   * going with the words, so the next can be written meanwhile; what was sent is held until the
+   * answer.
+   */
+  function record() {
     if (!canRecord()) return;
-    setSending(true);
-    // The aim the Entry is sent with: another may be asked for while it is on its way.
-    const aimed = aim();
+    const sent: Sent = {
+      words: words(),
+      picks: picks(),
+      followingUp: props.followingUp,
+      aim: aim(),
+      leftOff,
+    };
+    setWords("");
+    setPicks([]);
+    setAim(null);
+    leftOff = false;
+    shutPicker();
+    if (sent.followingUp) props.onStopFollowingUp();
+    onItsWay = onItsWay.then(() => send(sent));
+  }
+
+  async function send(sent: Sent) {
     try {
       // The editor finds the Inline Tasks and keeps the links; the server never reads words for them.
       // With no network the Entry is kept Unsent, and capture never fails (section 8.8).
       const outcome = await recordEntry(contextId, {
-        words: words(),
-        links: picks(),
-        follow_up_to: props.followingUp?.id ?? null,
+        words: sent.words,
+        links: sent.picks,
+        follow_up_to: sent.followingUp?.id ?? null,
       });
-      if (outcome.kind === "refused") return props.onProblem(outcome.message);
+      if (outcome.kind === "refused") {
+        return giveBack({ context: contextId, sent, problem: outcome.message });
+      }
       if (outcome.kind === "made") {
         props.onRecorded(outcome.value);
-        if (aimed) void putTasksMadeIn(callTool, aimed, outcome.value);
-      } else props.onUnsent(outcome.leftOff, aimed?.project ?? null);
-      if (aim() === aimed) setAim(null);
-      setWords("");
-      setPicks([]);
-      leftOff = false;
-      shutPicker();
+        if (sent.aim) void putTasksMadeIn(callTool, sent.aim, outcome.value);
+      } else props.onUnsent(outcome.leftOff, sent.aim?.project ?? null);
     } catch (error) {
-      props.onProblem(unreachableMessage(error));
-    } finally {
-      setSending(false);
+      giveBack({ context: contextId, sent, problem: unreachableMessage(error) });
     }
+  }
+
+  /**
+   * A refused Entry back in the composer, ahead of anything typed since, a blank line between,
+   * each pick kept on its words. Its Follow-up and aim come back unless others were chosen
+   * meanwhile.
+   */
+  function putBack(sent: Sent) {
+    const since = words();
+    const joined = since === "" ? sent.words : `${sent.words}\n\n${since}`;
+    const by = joined.length - since.length;
+    setPicks((kept) => [
+      ...sent.picks,
+      ...kept.map((pick) => ({
+        ...pick,
+        anchor: { start: pick.anchor.start + by, end: pick.anchor.end + by },
+      })),
+    ]);
+    setWords(joined);
+    leftOff ||= sent.leftOff;
+    if (sent.aim && aim() === null) setAim(sent.aim);
+    if (sent.followingUp && !props.followingUp) props.onFollowingUpBack(sent.followingUp);
+    // A picker open on what was typed since is looked for again where its words now are.
+    shutPicker();
+    if (document.activeElement === field) look();
   }
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
-      void record();
+      record();
       return;
     }
     const found = query();
@@ -242,6 +321,7 @@ export function Composer(props: {
           />
         )}
       </Show>
+      <Said words={offerSaid()} />
       <form
         class="composer"
         data-testid="composer"
@@ -253,25 +333,33 @@ export function Composer(props: {
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          // Record is disabled while the Entry is on its way, which would leave the focus on the
-          // page: where the pointer hovers it goes back to the words, as Ctrl or Cmd and Enter
-          // keeps it. On a touch screen it does not, so the keyboard closes.
+          // Record is disabled once its words go with the Entry, which would leave the focus on
+          // the page: where the pointer hovers it goes back to the words, as Ctrl or Cmd and
+          // Enter keeps it. On a touch screen it does not, so the keyboard closes.
           if (pointerHovers()) field.focus();
-          void record();
+          record();
         }}
       >
-        {/* Colour never carries the Context alone: the composer names it. */}
+        {/*
+         * Colour never carries the Context alone: the composer names it, "In <Context>", so a cut
+         * takes the end of a long name and never all of it. The field keeps its whole name.
+         */}
         <label for={JOURNAL_COMPOSER} class="composer-label">
           <span class="composer-label-words">
-            {props.contextName ? `Record an Entry in ${props.contextName}` : "Record an Entry"}
+            {props.contextName ? `In ${props.contextName}` : "Record an Entry"}
           </span>
           <ComposerKey shown={folded()} letter="r" />
         </label>
         <Show when={props.followingUp}>
           {(earlier) => (
             <p class="composer-follow-up">
-              <span>Following up “{earlier().summary}”</span>
-              <button type="button" class="quiet" onClick={() => props.onStopFollowingUp()}>
+              <span id={FOLLOWING_UP}>Following up “{earlier().summary}”</span>
+              <button
+                type="button"
+                class="quiet"
+                // It goes as it is pressed: the focus it held goes to the words.
+                onClick={(event) => handFocus(event.currentTarget, props.onStopFollowingUp, field)}
+              >
                 Not a Follow-up
               </button>
             </p>
@@ -280,8 +368,12 @@ export function Composer(props: {
         <Show when={aim()}>
           {(aimed) => (
             <p class="composer-follow-up">
-              <span>Next Task for {aimed().project.name}</span>
-              <button type="button" class="quiet" onClick={() => setAim(null)}>
+              <span id={AIMED_AT}>Next Task for {aimed().project.name}</span>
+              <button
+                type="button"
+                class="quiet"
+                onClick={(event) => handFocus(event.currentTarget, () => setAim(null), field)}
+              >
                 Not for {aimed().project.name}
               </button>
             </p>
@@ -294,9 +386,12 @@ export function Composer(props: {
               growWithWords(element, () => [words(), props.followingUp, aim()]);
             }}
             id={JOURNAL_COMPOSER}
+            aria-label={named()}
             rows={2}
             aria-keyshortcuts="r"
             value={words()}
+            // Heard with what the Entry follows up and the Project it is for, as both are shown.
+            aria-describedby={described()}
             aria-autocomplete="list"
             aria-controls={open() ? "link-picker" : undefined}
             aria-activedescendant={open() && highlight() >= 0 ? optionId(highlight()) : undefined}
@@ -324,4 +419,33 @@ export function Composer(props: {
       </form>
     </div>
   );
+}
+
+/** The ids of what the composer's field is heard with, beside it. */
+const FOLLOWING_UP = `${JOURNAL_COMPOSER}-following-up`;
+const AIMED_AT = `${JOURNAL_COMPOSER}-aimed-at`;
+
+/** What each picker offers, as its count names it. */
+const PICKED: Record<LinkQuery["kind"], { one: string; many: string }> = {
+  mention: { one: "Person", many: "Persons" },
+  reference: { one: "Task or Project", many: "Tasks and Projects" },
+};
+
+/**
+ * What an open picker says of what it offers for what was typed: how many records, whether a new
+ * one is offered after them, and how to choose; or that none holds what was typed.
+ */
+function offeredSaid(
+  names: { one: string; many: string },
+  records: number,
+  made: boolean,
+  typed: string,
+): string {
+  if (records > 0) {
+    const count = `${records.toLocaleString()} ${records === 1 ? names.one : names.many}`;
+    return `${count}${made ? ", and a new one" : ""}. Up and Down to choose, Enter to pick.`;
+  }
+  const none =
+    typed === "" ? `No ${names.one} to choose.` : `No ${names.one} found for “${typed}”.`;
+  return made ? `${none} Down to choose a new one, Enter to pick.` : none;
 }

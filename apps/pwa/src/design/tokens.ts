@@ -28,10 +28,11 @@ export const colors = {
   /** A hairline border. */
   rule: { light: "#D5D9E0", dark: "#3A3F4A" },
   /**
-   * The edge of a field in Settings, drawn as a 1px inset ring: what says a field is there while it
-   * is empty, so 3:1 at least against surface and inset, where a hairline is not.
+   * The edge of a field in Settings and on an Entry's page, drawn as a 1px inset ring: what says a
+   * field is there while it is empty, so 3:1 at least against what it fills and what is round it,
+   * ground, surface and inset, where a hairline is not.
    */
-  edge: { light: "#868D9A", dark: "#6C7382" },
+  edge: { light: "#7F8695", dark: "#6C7382" },
   /** Text on ground, surface, inset, notice and any accent tint. Also the app icon's tile. */
   ink: { light: "#1A1D23", dark: "#EEF0F4" },
   /** Secondary text on ground, surface and inset, and the border of a Task's round control. */
@@ -170,6 +171,11 @@ export function tokensCss(): string {
     ...Object.entries(typography).flatMap(([name, style]): [string, string][] =>
       "tracking" in style ? [[`tracking-${name}`, `${style.tracking}em`]] : [],
     ),
+    // Each style's line, for what is as tall as a line of it set elsewhere, as a day's caption is.
+    ...Object.entries(typography).map(([name, style]): [string, string] => [
+      `line-${name}`,
+      `${style.line}px`,
+    ]),
     ...Object.entries({ ...spacing, ...radius }).map(([name, px]): [string, string] => [
       name,
       `${px}px`,

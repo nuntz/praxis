@@ -182,7 +182,9 @@ export function Attention(props: {
               .find(Boolean) ??
             keys.slice(0, index).reverse().map(shown).find(Boolean) ??
             columnHeading();
-          to?.focus();
+          // It takes the place of the row the focus was on, which was in view, so the list stays
+          // put: scrolled clear of the said line, the rows under it would move.
+          to?.focus({ preventScroll: true });
           refocused = to ?? null;
           // Once the focus leaves it, the focus put back there is the person's own.
           to?.addEventListener(

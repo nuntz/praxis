@@ -1142,6 +1142,9 @@ function MessageComposer(props: {
   // At rest, with nothing written and the focus elsewhere, it folds to one line (section 8.2).
   const [focused, setFocused] = createSignal(false);
   const folded = () => !focused() && words() === "";
+  // The field's name, which its label shortens to "To the Agent in <Context>" on the screen.
+  const named = () =>
+    props.contextName ? `Message the Agent in ${props.contextName}` : "Message the Agent";
   setComposerShown(true);
   onCleanup(() => setComposerShown(false));
 
@@ -1178,10 +1181,10 @@ function MessageComposer(props: {
           void send();
         }}
       >
-        {/* Colour never carries the Context alone: the composer names it. */}
+        {/* Colour never carries the Context alone: the composer names it, as the Journal's does. */}
         <label for={CONVERSATION_COMPOSER} class="composer-label">
           <span class="composer-label-words">
-            {props.contextName ? `Message the Agent in ${props.contextName}` : "Message the Agent"}
+            {props.contextName ? `To the Agent in ${props.contextName}` : "Message the Agent"}
           </span>
           <ComposerKey shown={folded()} letter="m" />
         </label>
@@ -1189,6 +1192,7 @@ function MessageComposer(props: {
           <textarea
             ref={(element) => growWithWords(element, words)}
             id={CONVERSATION_COMPOSER}
+            aria-label={named()}
             rows={2}
             aria-keyshortcuts="m"
             // Where there is hover Enter sends; on a touch screen Return starts a line and Send

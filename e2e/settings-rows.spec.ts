@@ -174,7 +174,7 @@ test("on a desktop, the section shown is on inset in ink in the sidebar, under a
   const time = settings
     .getByRole("group", { name: "Brief, each day", exact: true })
     .getByLabel("Time", { exact: true });
-  await expect(time).toHaveCSS("box-shadow", "rgb(134, 141, 154) 0px 0px 0px 1px inset");
+  await expect(time).toHaveCSS("box-shadow", "rgb(127, 134, 149) 0px 0px 0px 1px inset");
 });
 
 test("each switch in Brief and Review turns with Space and with a tap", async ({

@@ -48,6 +48,7 @@ import { Dynamic } from "solid-js/web";
 import { type CameUpSaid, cameUpWords, TaskRow } from "./AttentionRows.tsx";
 import { todayIn } from "./days.tsx";
 import { createScrolledAway } from "./design/Peer.tsx";
+import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { latestRead } from "./latest-read.ts";
 import { MoveRecord } from "./Move.tsx";
@@ -202,32 +203,13 @@ export function Inspector(props: {
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (error.code !== "not_found" || named === undefined) return setProblem(error.message);
     if (sending()) return;
-    const trashed = await inTrash(of.id);
+    const trashed = await inTrash(callTool, of.id);
     if (!current() || sending()) return;
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
     if (trashed === null) return setProblem(error.message);
     props.onSaid(goneSaid(of, named, trashed));
     leave();
-  }
-
-  /**
-   * Whether the Trash holds the record, read page by page from its newest delete; null when a page
-   * of it could not be read.
-   */
-  async function inTrash(id: string): Promise<boolean | null> {
-    let cursor: string | null = null;
-    do {
-      const result = await callTool("list_trash", cursor === null ? {} : { cursor });
-      if (!result.ok) return null;
-      const listed: ToolOutput["list_trash"] = result.value;
-      const holds = listed.items.some(
-        (item) => item.record.id === id || item.went_with.some((record) => record.id === id),
-      );
-      if (holds) return true;
-      cursor = listed.next_cursor;
-    } while (cursor !== null);
-    return false;
   }
 
   // Read on opening a page, and again whenever Attention's view is: a change made here or

@@ -38,4 +38,15 @@ describe("shownAboveKeyboard", () => {
       column,
     );
   });
+
+  test("a scale a hair over 1, as WebKit gives after a rotation, is a rounding, not a pinch", () => {
+    // The keyboard up, as in iOS's reading above, with the scale read as 1.005.
+    const shown = shownAboveKeyboard(column, {
+      pageTop: 330,
+      scrollY: 330,
+      height: 384,
+      scale: 1.005,
+    });
+    expect(shown).toEqual({ top: 0, bottom: 384 });
+  });
 });

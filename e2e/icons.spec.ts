@@ -161,16 +161,14 @@ test("Send is a round button with its icon, Record a pill with its icon and its 
 
   if (onPhone(testInfo)) await tabs(page).getByRole("button", { name: "Journal" }).click();
   const journal = page.getByRole("region", { name: "Journal" });
-  await expect(journal.getByText(`Record an Entry in ${name}`, { exact: true })).toBeVisible();
+  await expect(journal.getByText(`In ${name}`, { exact: true })).toBeVisible();
   const record = journal.getByRole("button", { name: "Record", exact: true });
   await expect(record).toHaveText("Record");
   await expect(record.locator("svg")).toBeVisible();
 
   if (onPhone(testInfo)) await tabs(page).getByRole("button", { name: "Agent" }).click();
   const conversation = page.getByRole("region", { name: "Conversation" });
-  await expect(
-    conversation.getByText(`Message the Agent in ${name}`, { exact: true }),
-  ).toBeVisible();
+  await expect(conversation.getByText(`To the Agent in ${name}`, { exact: true })).toBeVisible();
   const send = conversation.getByRole("button", { name: "Send", exact: true });
   await expect(send).toHaveText("");
   await expect(send).toHaveAttribute("title", "Send");
