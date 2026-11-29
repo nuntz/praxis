@@ -89,6 +89,9 @@ test("a long day's caption stays at the top of the Journal while its day is in v
   expect(held.y).toBeGreaterThanOrEqual(column.y);
   expect(held.y).toBeLessThan(column.y + 24);
   expect(await drawnAt(page, held.x + 4, held.y + held.height / 2)).toBe("Yesterday");
+  // Nothing scrolled under it shows above it: from just under the column's top edge down, the
+  // caption is what is drawn, with no strip of the Entries' words over it.
+  expect(await drawnAt(page, held.x + 4, column.y + 2)).toBe("Yesterday");
   expect((await boxOf(first)).y).toBeCloseTo(firstAtTop - 500, 0);
 
   // At the newest, today's caption has taken its place, and yesterday's is under it.

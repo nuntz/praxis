@@ -2599,7 +2599,11 @@ button.call-control {
 .entry-day > .day {
   /* biome-ignore lint/plugin: a caption, not a control: nothing pressed is pinned over what scrolls. */
   position: sticky;
-  top: 0;
+  /*
+   * A sticky box is held inside its scroller's padding, so at 0 the column's 4px above what it
+   * holds stayed open and the Entries showed through over the caption: it is held at the top edge.
+   */
+  top: calc(-1 * var(--space-1));
   z-index: 2;
   background: var(--ground);
 }
