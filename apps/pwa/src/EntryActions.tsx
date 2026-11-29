@@ -1,18 +1,40 @@
 import Ellipsis from "lucide-solid/icons/ellipsis";
-import { Index, Show } from "solid-js";
+import { createSignal, Index, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { type Action, Menu } from "./design/Menu.tsx";
 import { pointerHovers } from "./media.ts";
+
+/** The keys that move the focus along a toolbar, and where each sends it from `at` of `count`. */
+const ALONG: Record<string, (at: number, count: number) => number> = {
+  ArrowRight: (at, count) => (at + 1) % count,
+  ArrowLeft: (at, count) => (at - 1 + count) % count,
+  Home: () => 0,
+  End: (_, count) => count - 1,
+};
 
 /**
  * An Entry's actions, never shown as words with every Entry (section 8.4). Where the Device has a
  * pointer that hovers, the frequent ones are icon buttons in a toolbar at the Entry's top right,
  * each a well-known action, since only those stand as an icon alone (DESIGN.md, Icon button); the
  * rest are behind its More button, by their words, shown while the Entry is hovered or anything in
- * it has the focus, and kept in view while a tall Entry fills the column. On a touch screen all of
- * them are a menu behind one button.
+ * it has the focus, and kept in view while a tall Entry fills the column. The toolbar is one Tab
+ * stop, the button last focused in it, and Left, Right, Home and End move along it, as its role
+ * promises. On a touch screen all of them are a menu behind one button.
  */
-export function EntryActions(props: { frequent: Action[]; rest: Action[] }) {
+export function EntryActions(props: {
+  frequent: Action[];
+  rest: Action[];
+  /** The button the rest are behind, More or a touch screen's one button. */
+  moreRef?: (button: HTMLButtonElement) => void;
+}) {
+  // Which of the toolbar's buttons is its Tab stop: the frequent ones in order, then More.
+  const [stop, setStop] = createSignal(0);
+  let toolbar!: HTMLDivElement;
+  // Its buttons in order, More's last; never those of More's open menu.
+  const buttons = () => [
+    ...toolbar.querySelectorAll<HTMLButtonElement>(":scope > button, :scope > .menu > button"),
+  ];
+
   return (
     <Show
       when={pointerHovers()}
@@ -21,17 +43,38 @@ export function EntryActions(props: { frequent: Action[]; rest: Action[] }) {
           label="Actions for this Entry"
           icon={Ellipsis}
           items={[...props.frequent, ...props.rest]}
+          buttonRef={(button) => props.moreRef?.(button)}
         />
       }
     >
       {/* The toolbar's rail runs down the Entry, so the toolbar stays in view on a tall one. */}
       <div class="entry-actions-rail">
-        <div class="entry-actions" role="toolbar" aria-label="Entry actions">
+        <div
+          ref={toolbar}
+          class="entry-actions"
+          role="toolbar"
+          aria-label="Entry actions"
+          onFocusIn={(event) => {
+            const at = buttons().indexOf(event.target as HTMLButtonElement);
+            if (at !== -1) setStop(at);
+          }}
+          onKeyDown={(event) => {
+            // The open menu's own keys are its own.
+            if ((event.target as Element).closest("[role=menu]")) return;
+            const along = ALONG[event.key];
+            const all = buttons();
+            const at = all.indexOf(event.target as HTMLButtonElement);
+            if (!along || at === -1) return;
+            event.preventDefault();
+            all[along(at, all.length)]?.focus();
+          }}
+        >
           <Index each={props.frequent}>
-            {(action) => (
+            {(action, at) => (
               <button
                 type="button"
                 class="icon-button"
+                tabIndex={stop() === at ? 0 : -1}
                 aria-label={action().label}
                 title={action().label}
                 disabled={action().disabled}
@@ -45,6 +88,8 @@ export function EntryActions(props: { frequent: Action[]; rest: Action[] }) {
             label={`More: ${props.rest.map((action) => action.label).join(", ")}`}
             icon={Ellipsis}
             items={props.rest}
+            buttonRef={(button) => props.moreRef?.(button)}
+            tabIndex={stop() === props.frequent.length ? 0 : -1}
           />
         </div>
       </div>

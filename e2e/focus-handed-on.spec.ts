@@ -1,0 +1,274 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import {
+  boxOf,
+  callContextTool,
+  contextOfOwn,
+  expect,
+  makeContext,
+  onPhone,
+  openJournal,
+  opensPage,
+  test,
+} from "./fixtures.ts";
+
+// In the Journal, what removes or disables itself hands the keyboard's focus on, so the next Tab
+// goes on from where the person was and a screen reader keeps its place (section 8.4). Each act is
+// made from the keyboard, as the person who needs it makes it, then the journey says where the
+// focus is. Each journey has a Context of its own, so the Entries it reads are its own.
+
+/**
+ * A Context of the journey's own holding these Entries, oldest first, each `lines` taller, its
+ * Journal open on them.
+ */
+async function journalWith(
+  page: Page,
+  testInfo: TestInfo,
+  named: string,
+  words: string[],
+  lines = 0,
+) {
+  const context = await contextOfOwn(page, testInfo, named);
+  const tag = crypto.randomUUID().slice(0, 8);
+  const records: { id: string }[] = [];
+  for (const each of words) {
+    records.push(
+      (
+        await callContextTool(page, context.id, "record_entry", {
+          words: tall(`${each} ${tag}`, lines),
+        })
+      ).record,
+    );
+  }
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  const shown = (each: string) =>
+    journal.getByTestId("entry").filter({ hasText: `${each} ${tag}` });
+  const newest = words.at(-1);
+  if (newest) await expect(shown(newest)).toHaveCount(1);
+  return { context, records, tag, journal, composer, shown };
+}
+
+/** The button behind which an Entry's rest of actions are: More, or a touch screen's one button. */
+function moreOf(entry: Locator, testInfo: TestInfo): Locator {
+  return onPhone(testInfo)
+    ? entry.getByRole("button", { name: "Actions for this Entry", exact: true })
+    : entry
+        .getByRole("toolbar", { name: "Entry actions", exact: true })
+        .getByRole("button", { name: /^More: / });
+}
+
+/** Choose an action from an Entry's menu by the keyboard: Enter on its button, Enter on the item. */
+async function chooseFromMore(page: Page, entry: Locator, name: string, testInfo: TestInfo) {
+  await moreOf(entry, testInfo).focus();
+  await page.keyboard.press("Enter");
+  const item = entry.getByRole("menu").getByRole("menuitem", { name, exact: true });
+  await item.focus();
+  await page.keyboard.press("Enter");
+}
+
+/** Words that take several lines, so a column of a few overflows at desktop and phone width. */
+function tall(first: string, lines: number): string {
+  return [first, ...Array.from({ length: lines }, (_, at) => `Line ${at + 1} of ${first}`)].join(
+    "\n\n",
+  );
+}
+
+test("Mark Standing and Unmark Standing leave the focus on the button their menu opened from", async ({
+  page,
+}, testInfo) => {
+  const { shown } = await journalWith(page, testInfo, "Standing focus", ["Keep this in mind"]);
+  const entry = shown("Keep this in mind");
+  const more = moreOf(entry, testInfo);
+
+  const marking = page.waitForResponse(/\/tools\/mark_standing$/);
+  await chooseFromMore(page, entry, "Mark Standing", testInfo);
+  expect((await (await marking).json()).ok).toBe(true);
+  await expect(entry.getByText("Standing", { exact: true })).toBeVisible();
+  await expect(more).toBeFocused();
+
+  const unmarking = page.waitForResponse(/\/tools\/unmark_standing$/);
+  await chooseFromMore(page, entry, "Unmark Standing", testInfo);
+  expect((await (await unmarking).json()).ok).toBe(true);
+  await expect(entry.getByText("Standing", { exact: true })).toHaveCount(0);
+  await expect(more).toBeFocused();
+});
+
+test("Jump to latest puts the focus in the Journal's composer, the window not scrolled", async ({
+  page,
+}, testInfo) => {
+  const words = Array.from({ length: 12 }, (_, at) => `Entry ${at + 1}`);
+  const { context, tag, journal, composer, shown } = await journalWith(
+    page,
+    testInfo,
+    "Jump focus",
+    words,
+    3,
+  );
+  await expect(journal.getByTestId("entry")).toHaveCount(12);
+
+  // Scrolled up, an Entry recorded elsewhere arrives below, and the pill says so.
+  await shown("Entry 1").scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await callContextTool(page, context.id, "record_entry", { words: `Arrived ${tag}` });
+  const pill = journal.getByRole("button", { name: "1 new · Jump to latest", exact: true });
+  await expect(pill).toBeVisible();
+
+  const scrolled = await page.evaluate(() => window.scrollY);
+  await pill.focus();
+  await page.keyboard.press("Enter");
+  await expect(pill).toHaveCount(0);
+  await expect(shown("Arrived")).toBeInViewport();
+  await expect(composer).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+});
+
+test("Not a Follow-up and Not for a Project put the focus in the Journal's composer", async ({
+  page,
+}, testInfo) => {
+  const { context, journal, composer, shown } = await journalWith(page, testInfo, "Unchosen", [
+    "Followed up",
+  ]);
+  const { record: project } = await callContextTool(page, context.id, "create_project", {
+    name: `Garden ${context.id.slice(0, 4)}`,
+  });
+
+  // Follow up chosen from the keyboard, then put away from it.
+  if (onPhone(testInfo)) await chooseFromMore(page, shown("Followed up"), "Follow up", testInfo);
+  else {
+    const toolbar = shown("Followed up").getByRole("toolbar", { name: "Entry actions" });
+    await toolbar.getByRole("button", { name: "Follow up", exact: true }).focus();
+    await page.keyboard.press("Enter");
+  }
+  await expect(composer).toBeFocused();
+  const notFollowUp = journal.getByRole("button", { name: "Not a Follow-up", exact: true });
+  await notFollowUp.focus();
+  await page.keyboard.press("Enter");
+  await expect(notFollowUp).toHaveCount(0);
+  await expect(composer).toBeFocused();
+
+  // Aimed at the Project from its page in Attention, then the aim put away.
+  if (onPhone(testInfo)) {
+    await page
+      .getByRole("navigation", { name: "Columns" })
+      .getByRole("button", { name: /^Attention/ })
+      .click();
+  }
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage(project.name) })
+    .click();
+  await attention
+    .getByRole("dialog", { name: project.name })
+    .getByRole("button", { name: /^Write its next Task/ })
+    .click();
+  await expect(composer).toBeFocused();
+  const notFor = journal.getByRole("button", { name: `Not for ${project.name}`, exact: true });
+  await notFor.focus();
+  await page.keyboard.press("Enter");
+  await expect(notFor).toHaveCount(0);
+  await expect(composer).toBeFocused();
+});
+
+test("the Move form's Keep it here and Escape put the focus back on the button it was opened from, and Move it on the line saying where the Entry went", async ({
+  page,
+}, testInfo) => {
+  // Made first, so the Journal offers it to move to as it opens.
+  const elsewhere = await makeContext(page, {
+    name: `Elsewhere ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`,
+    time_zone: "UTC",
+    accent: "plum",
+  });
+  const { journal, shown } = await journalWith(page, testInfo, "Move focus", ["Mend the fence"]);
+  const entry = shown("Mend the fence");
+  const form = entry.getByRole("form", { name: "Move this Entry to another Context" });
+  const more = moreOf(entry, testInfo);
+
+  await chooseFromMore(page, entry, "Move", testInfo);
+  await expect(form).toBeVisible();
+  await form.getByRole("button", { name: "Keep it here", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(form).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  // Escape closes it as it closes the menu it was opened from.
+  await chooseFromMore(page, entry, "Move", testInfo);
+  const moveTo = form.getByRole("combobox", { name: "Move to" });
+  await moveTo.focus();
+  await page.keyboard.press("Escape");
+  await expect(form).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  await chooseFromMore(page, entry, "Move", testInfo);
+  await moveTo.selectOption({ label: elsewhere.name });
+  await expect(form.getByRole("list", { name: "What moves" }).getByRole("listitem")).toHaveCount(1);
+  const moving = page.waitForResponse(/\/tools\/move_record$/);
+  await form.getByRole("button", { name: "Move it", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  expect((await (await moving).json()).ok).toBe(true);
+  await expect(entry).toHaveCount(0);
+  const line = journal.getByRole("status").filter({ hasText: /moved to|on its way to/ });
+  await expect(line).toContainText(elsewhere.name);
+  await expect(line).toBeFocused();
+});
+
+test("Show earlier Entries puts the focus on the newest of the Entries it loaded, the column where it was", async ({
+  page,
+}, testInfo) => {
+  // A page is 50 Entries, so these five are on the page before the first shown.
+  const words = [
+    ...Array.from({ length: 5 }, (_, at) => `Old ${at + 1}`),
+    ...Array.from({ length: 50 }, (_, at) => `Newer ${at + 1}`),
+  ];
+  const { journal, shown } = await journalWith(page, testInfo, "Earlier focus", words);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(50);
+
+  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+  await earlier.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const oldestShown = shown("Newer 1");
+  const before = (await boxOf(oldestShown)).y;
+  await earlier.focus();
+  await page.keyboard.press("Enter");
+  await expect(entries).toHaveCount(55);
+  await expect(shown("Old 5")).toBeFocused();
+  // Where it was, but for a pixel's rounding as the column keeps its place.
+  expect(Math.abs((await boxOf(oldestShown)).y - before)).toBeLessThanOrEqual(1);
+});
+
+test("an Entry's page closed once its Entry has gone elsewhere puts the focus on the Entry now in its place, else the one before it", async ({
+  page,
+}, testInfo) => {
+  const { context, records, shown } = await journalWith(page, testInfo, "Gone focus", [
+    "First of three",
+    "Second of three",
+    "Third of three",
+  ]);
+  const [, second, third] = records as [{ id: string }, { id: string }, { id: string }];
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+
+  /** Open an Entry's page, send its Entry to the Trash from elsewhere, and go back. */
+  async function goneWhileOpen(entry: Locator, id: string) {
+    if (onPhone(testInfo)) await chooseFromMore(page, entry, "Edit", testInfo);
+    else {
+      const toolbar = entry.getByRole("toolbar", { name: "Entry actions" });
+      await toolbar.getByRole("button", { name: "Edit", exact: true }).focus();
+      await page.keyboard.press("Enter");
+    }
+    await expect(opened).toBeVisible();
+    await callContextTool(page, context.id, "delete_entry", { id });
+    await expect(
+      opened.getByText("Sent to the Trash elsewhere. Your words are kept here."),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(opened).toHaveCount(0);
+  }
+
+  await goneWhileOpen(shown("Second of three"), second.id);
+  await expect(shown("Third of three")).toBeFocused();
+
+  // The newest gone, nothing is in its place, and the one before it takes the focus.
+  await goneWhileOpen(shown("Third of three"), third.id);
+  await expect(shown("First of three")).toBeFocused();
+});

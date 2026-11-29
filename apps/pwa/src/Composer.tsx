@@ -10,6 +10,7 @@ import Check from "lucide-solid/icons/check";
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { keepDraft, type Pick, takeCaret, takeDraft, takeShared, withShared } from "./draft.ts";
 import { growWithWords } from "./grow-with-words.ts";
+import { focusIn } from "./hand-focus.ts";
 import { ComposerKey, JOURNAL_COMPOSER } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { pointerHovers } from "./media.ts";
@@ -335,7 +336,16 @@ export function Composer(props: {
           {(earlier) => (
             <p class="composer-follow-up">
               <span id={FOLLOWING_UP}>Following up “{earlier().summary}”</span>
-              <button type="button" class="quiet" onClick={() => props.onStopFollowingUp()}>
+              <button
+                type="button"
+                class="quiet"
+                onClick={(event) => {
+                  // It goes as it is pressed: the focus it held goes to the words.
+                  const handOn = focusIn(event.currentTarget);
+                  props.onStopFollowingUp();
+                  if (handOn) field.focus();
+                }}
+              >
                 Not a Follow-up
               </button>
             </p>
@@ -345,7 +355,15 @@ export function Composer(props: {
           {(aimed) => (
             <p class="composer-follow-up">
               <span id={AIMED_AT}>Next Task for {aimed().project.name}</span>
-              <button type="button" class="quiet" onClick={() => setAim(null)}>
+              <button
+                type="button"
+                class="quiet"
+                onClick={(event) => {
+                  const handOn = focusIn(event.currentTarget);
+                  setAim(null);
+                  if (handOn) field.focus();
+                }}
+              >
                 Not for {aimed().project.name}
               </button>
             </p>

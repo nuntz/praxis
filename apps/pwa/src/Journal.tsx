@@ -24,6 +24,7 @@ import { EntryActions } from "./EntryActions.tsx";
 import { EntryPage, type Gone } from "./EntryPage.tsx";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
+import { focusIn, focusInOrLost } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { useLive } from "./live-context.ts";
@@ -274,20 +275,29 @@ export function Journal(props: {
 
   /**
    * Shut the Entry's page. The focus goes back to the action that opened it: its button in the
-   * toolbar, or the one button of a touch screen's menu.
+   * toolbar, or the one button of a touch screen's menu. Its row gone, as its Entry went elsewhere,
+   * it goes to the Entry now in its place, else the one before it, else the composer.
    */
   function closePage() {
     const page = opened();
     if (!page) return;
+    const at = pageEntry()?.at;
     setOpened(null);
     const opener = page.start === "task" ? "Add a Task" : "Edit";
     queueMicrotask(() => {
       const item = document.getElementById(recordAnchor("entry", page.id));
-      // #251 hands the focus on where the row has gone, as its Entry went elsewhere.
-      (
-        item?.querySelector<HTMLElement>(
-          `[aria-label="${opener}"], [aria-label="Actions for this Entry"]`,
-        ) ?? item
+      if (item) {
+        return (
+          item.querySelector<HTMLElement>(
+            `[aria-label="${opener}"], [aria-label="Actions for this Entry"]`,
+          ) ?? item
+        ).focus();
+      }
+      const after = at === undefined ? -1 : entries.findIndex((shown) => shown.at > at);
+      const inPlace = after === -1 ? entries.at(-1) : entries[after];
+      (inPlace
+        ? document.getElementById(recordAnchor("entry", inPlace.id))
+        : document.getElementById(JOURNAL_COMPOSER)
       )?.focus();
     });
   }
@@ -394,14 +404,37 @@ export function Journal(props: {
    */
   function deleted(entry: Entry, effects: Effect[]) {
     setProblem(null);
-    const at = document.activeElement;
-    const focused =
-      at === null ||
-      at === document.body ||
-      !!document.getElementById(recordAnchor("entry", entry.id))?.contains(at);
+    const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
     if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
     void patch(effects);
+  }
+
+  /**
+   * An Entry moved from its Move form is said on the status line, which takes the focus from the
+   * Entry going, unless the person has moved on meanwhile.
+   */
+  function moved(entry: Entry, said: string) {
+    setProblem(null);
+    const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
+    setTold({ text: said });
+    if (focused) line.focus();
+  }
+
+  /**
+   * Show the page of Entries before the earliest shown. Pressed with the focus on it, the focus goes
+   * to the newest of those it brought, with no scroll, so the next Tab goes on through them, and
+   * not from where the button was, as it goes once the earliest Entry is shown.
+   */
+  async function showEarlier(button: HTMLElement, cursor: string) {
+    const oldest = entries[0]?.id;
+    await loadPage(cursor);
+    if (!focusInOrLost(button)) return;
+    const at = entries.findIndex((shown) => shown.id === oldest);
+    const newest = at > 0 ? entries[at - 1] : undefined;
+    if (newest) {
+      document.getElementById(recordAnchor("entry", newest.id))?.focus({ preventScroll: true });
+    }
   }
 
   let restoring = false;
@@ -455,6 +488,7 @@ export function Journal(props: {
     anchored: () => !searching(),
     arrivalsSaid: (count) =>
       count === 1 ? "1 new Entry." : `${count.toLocaleString()} new Entries.`,
+    handOnTo: () => document.getElementById(JOURNAL_COMPOSER),
   });
   // Parted into days in the zone its times are shown in, oldest first, each day's caption a heading
   // over a list of its own, so each list counts its Entries alone. A day is told by its date, so
@@ -476,7 +510,11 @@ export function Journal(props: {
         <search.Found />
         <Show when={!searching() && earlierCursor()}>
           {(cursor) => (
-            <button type="button" class="quiet" onClick={() => loadPage(cursor())}>
+            <button
+              type="button"
+              class="quiet"
+              onClick={(event) => void showEarlier(event.currentTarget, cursor())}
+            >
               Show earlier Entries
             </button>
           )}
@@ -519,10 +557,7 @@ export function Journal(props: {
                           onTask={showTask}
                           onShowHeldChange={props.onShowHeldChange}
                           onDeleted={(effects) => deleted(entry, effects)}
-                          onMoved={(said) => {
-                            setProblem(null);
-                            setTold({ text: said });
-                          }}
+                          onMoved={(said) => moved(entry, said)}
                           onProblem={setProblem}
                         />
                       )
@@ -561,7 +596,8 @@ export function Journal(props: {
       </Show>
       <div class="peer-foot">
         <column.JumpToLatest />
-        <p class="moved" role="status" ref={line}>
+        {/* Given the focus once a move it says took the Entry that had it. */}
+        <p class="moved" role="status" ref={line} tabIndex={-1}>
           <Show when={told()}>
             {(said) => (
               <>
@@ -711,6 +747,10 @@ function EntryItem(props: {
   const [deleting, setDeleting] = createSignal(false);
   const [marking, setMarking] = createSignal(false);
   const [moving, setMoving] = createSignal(false);
+  let row!: HTMLLIElement;
+  // The button its More menu opens from, or a touch screen's one button, which the Move form gives
+  // the focus back to as it closes.
+  let more: HTMLButtonElement | undefined;
   // The day an instant falls on in the Context's zone, as a mark gives a day: "28 Nov".
   const dayOf = markDayIn(props.timeZone);
 
@@ -747,6 +787,7 @@ function EntryItem(props: {
   }
   return (
     <li
+      ref={row}
       class="entry"
       id={recordAnchor("entry", props.entry.id)}
       data-testid="entry"
@@ -794,6 +835,9 @@ function EntryItem(props: {
           )}
         </Show>
         <EntryActions
+          moreRef={(button) => {
+            more = button;
+          }}
           frequent={[
             { label: "Edit", icon: Pencil, onSelect: () => props.onOpenPage("words") },
             { label: "Add a Task", icon: ListPlus, onSelect: () => props.onOpenPage("task") },
@@ -821,7 +865,11 @@ function EntryItem(props: {
         <MoveRecord
           record={{ kind: "entry", id: props.entry.id }}
           onMoved={props.onMoved}
-          onClose={() => setMoving(false)}
+          onClose={() => {
+            const handOn = focusIn(row);
+            setMoving(false);
+            if (handOn) more?.focus();
+          }}
         />
       </Show>
       <Show when={props.entry.follow_up_to}>

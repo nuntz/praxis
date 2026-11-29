@@ -1,5 +1,6 @@
 import ArrowDownIcon from "lucide-solid/icons/arrow-down";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { focusIn } from "./hand-focus.ts";
 
 /** Within this many pixels of its end, a column is at its newest. */
 const NEAR_THE_END = 40;
@@ -30,6 +31,11 @@ export function followNewest(options: {
    * pill that shows the count is not.
    */
   arrivalsSaid?: (count: number) => string;
+  /**
+   * Where the focus goes once the pill, pressed with the focus on it, goes: the Journal's composer,
+   * where the newest is written, with no scroll.
+   */
+  handOnTo?: () => HTMLElement | null;
 }) {
   const anchored = options.anchored ?? (() => true);
   let scroller: HTMLElement | undefined;
@@ -123,7 +129,15 @@ export function followNewest(options: {
     return (
       <>
         <Show when={pill()}>
-          <button type="button" class="jump-to-latest" onClick={toNewest}>
+          <button
+            type="button"
+            class="jump-to-latest"
+            onClick={(event) => {
+              const handOn = focusIn(event.currentTarget);
+              toNewest();
+              if (handOn) options.handOnTo?.()?.focus({ preventScroll: true });
+            }}
+          >
             <ArrowDownIcon size={16} aria-hidden="true" />
             {countFormat.format(arrived().size)} new · Jump to latest
           </button>

@@ -73,12 +73,35 @@ test("on a desktop, an Entry's actions are a toolbar of icons, shown on hover or
   const today = await todayOf(page, id);
   await expect(entry).toHaveAccessibleName(`Entry at ${time}, ${markDay(today, today)}`);
 
-  // Tabbing into the Entry reaches each, and shows the toolbar while it has the focus.
-  for (const name of names) {
-    await page.keyboard.press("Tab");
-    await expect(toolbar.getByRole("button", { name, exact: true })).toBeFocused();
-    await expect(toolbar).toHaveCSS("opacity", "1");
+  // The toolbar is one Tab stop, and shown while it has the focus: Tab reaches its first button,
+  // and Right, Left, Home and End move along it, as a toolbar's keys do.
+  const button = (name: string) => toolbar.getByRole("button", { name, exact: true });
+  await page.keyboard.press("Tab");
+  await expect(button("Edit")).toBeFocused();
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  for (const name of names.slice(1)) {
+    await page.keyboard.press("ArrowRight");
+    await expect(button(name)).toBeFocused();
   }
+  await page.keyboard.press("ArrowRight");
+  await expect(button("Edit")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(button(more)).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(button("Edit")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(button(more)).toBeFocused();
+
+  // The next Tab leaves it, for the next Entry's toolbar, and Shift and Tab comes back to the
+  // button it left from.
+  const keptToolbar = shown("Kept actions").getByRole("toolbar", {
+    name: "Entry actions",
+    exact: true,
+  });
+  await page.keyboard.press("Tab");
+  await expect(keptToolbar.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(button(more)).toBeFocused();
 
   // More offers Mark Standing, Move and Delete, and Escape puts its menu away, back on More.
   const moreButton = toolbar.getByRole("button", { name: more, exact: true });
@@ -103,7 +126,6 @@ test("on a desktop, an Entry's actions are a toolbar of icons, shown on hover or
   // The journey ends on the other Entry hovered, its toolbar shown and its More menu open, as the
   // accessibility check sees them.
   const kept = shown("Kept actions");
-  const keptToolbar = kept.getByRole("toolbar", { name: "Entry actions", exact: true });
   await kept.hover();
   await expect(keptToolbar).toHaveCSS("opacity", "1");
   await keptToolbar.getByRole("button", { name: more, exact: true }).click();

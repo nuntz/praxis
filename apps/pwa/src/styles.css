@@ -934,8 +934,12 @@ button.accent-swatch[aria-pressed="true"] {
   overflow-wrap: anywhere;
 }
 
-/* Said to be disabled while a restore is out, so it keeps the focus, and dimmed as one is. */
-.trash-item button[aria-disabled="true"] {
+/*
+ * Said to be disabled, so it keeps the focus, and dimmed as one is: a Trash item's while a restore
+ * is out, and the Move form's while a move is out or it cannot be confirmed.
+ */
+.trash-item button[aria-disabled="true"],
+.move-record button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }

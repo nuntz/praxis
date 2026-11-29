@@ -62,6 +62,8 @@ export function Menu(props: {
   items: Action[];
   /** Its button, for what puts the focus back on it once an action chosen from it is done. */
   buttonRef?: (button: HTMLButtonElement) => void;
+  /** Its button's place in the order of Tab, as a toolbar it is one of sets it. */
+  tabIndex?: number;
 }) {
   const id = createUniqueId();
   const [shown, setShown] = createSignal(false);
@@ -176,6 +178,7 @@ export function Menu(props: {
         }}
         type="button"
         class="icon-button"
+        tabIndex={props.tabIndex}
         aria-label={props.label}
         title={props.label}
         aria-haspopup="menu"
