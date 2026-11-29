@@ -519,6 +519,49 @@ test("from a Task's page the person sets it waiting and stops it, moves it into 
   await expect(attention.getByRole("button", { name: "Confirm the headcount" })).toHaveCount(0);
 });
 
+test("a Task's page never offers a wait on the Project it is in, nor a move into a Project it waits on", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks } = await contextWith(page, testInfo, ["Order the tiles", "Pick a tap"]);
+  const [tiles] = tasks;
+  const { record: kitchen } = await callContextTool(page, id, "create_project", {
+    name: "Kitchen refit",
+  });
+  const { record: garden } = await callContextTool(page, id, "create_project", {
+    name: "Garden shed",
+  });
+  await callContextTool(page, id, "move_task", { id: tiles?.id, project_id: kitchen.id });
+  await callContextTool(page, id, "wait_on", {
+    id: tiles?.id,
+    on: { kind: "project", id: garden.id },
+  });
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const projects = attention.getByRole("region", { name: "Projects", exact: true });
+  await projects.getByRole("button", { name: opensPage("Kitchen refit") }).click();
+  const refit = attention.getByRole("dialog", { name: "Kitchen refit" });
+  await refit.getByRole("button", { name: opensPage("Order the tiles") }).click();
+  const order = attention.getByRole("dialog", { name: "Order the tiles" });
+
+  // Its own Project is not among what it can wait on; another open one is.
+  await order.getByRole("button", { name: /^Waits on Garden shed/ }).click();
+  const waits = order.getByRole("combobox", { name: "Find a Task or Project to wait on" });
+  await waits.fill("Kitchen");
+  await expect(order.getByText("No open Task or Project has that name.")).toBeVisible();
+  await waits.fill("tap");
+  await expect(order.getByRole("option", { name: /^Pick a tap/ })).toBeVisible();
+  await order.getByRole("button", { name: /^Back to Order the tiles/ }).click();
+
+  // The Project it waits on is not among those it can be put in; another is.
+  await order.getByRole("button", { name: /^Project Kitchen refit/ }).click();
+  const places = order.getByRole("combobox", { name: "Find a Project" });
+  await places.fill("Garden");
+  await expect(order.getByText("No Project has that name.")).toBeVisible();
+  await places.fill("Kitchen");
+  await expect(order.getByRole("option", { name: "Kitchen refit" })).toBeVisible();
+});
+
 test("from its page a Task is dropped and reopened, and deleted and restored, from the line that says so", async ({
   page,
 }, testInfo) => {

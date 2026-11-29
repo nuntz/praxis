@@ -3,7 +3,7 @@
  * come back to it once a page it opened closes or a read draws it afresh (section 8.3). A record
  * listed in one place has its own key, "task-<id>" or "project-<id>"; one a place can list twice,
  * as Due lists a Project the Projects section lists too, or the weeks ahead a Task on each of its
- * days, has where it is listed before it: "due-project-<id>", "ahead-due-task-<id>".
+ * days, has where it is listed before it: "due-project-<id>", "ahead-due_date-task-<id>".
  */
 
 /** A Task or a Project, as a row shows it or a page is of it. */

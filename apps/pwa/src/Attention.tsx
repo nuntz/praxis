@@ -115,8 +115,9 @@ export function Attention(props: {
   }
 
   // The row an undo brought back and its own read did not draw, as when a later read, the live
-  // channel's, overtook it: the read that draws it gives it the focus, unless the person has put the
-  // focus somewhere since.
+  // channel's, overtook it: the next read gives it the focus if it draws it, unless the person has
+  // put the focus somewhere since. A row that read does not draw either, as a Task in a Project or
+  // Deferred is not listed, is not waited for any longer.
   let comingBack: string | null = null;
 
   /**
@@ -133,10 +134,10 @@ export function Attention(props: {
         const back = comingBack;
         if (back !== null) {
           queueMicrotask(() => {
-            const row = list && rowOf(list, back);
-            if (!row || comingBack !== back) return;
+            if (comingBack !== back) return;
             comingBack = null;
-            if (focusLost()) row.focus();
+            const row = list && rowOf(list, back);
+            if (row && focusLost()) row.focus();
           });
         }
         const at = document.activeElement;
@@ -163,6 +164,14 @@ export function Attention(props: {
             columnHeading();
           to?.focus();
           refocused = to ?? null;
+          // Once the focus leaves it, the focus put back there is the person's own.
+          to?.addEventListener(
+            "focusout",
+            () => {
+              if (refocused === to) refocused = null;
+            },
+            { once: true },
+          );
         });
       },
       { defer: true },

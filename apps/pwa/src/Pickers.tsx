@@ -82,12 +82,12 @@ export async function referencesOffered(
 
 /**
  * The open Tasks and Projects whose names hold what was typed, as a Task can wait on them (section
- * 3.4): never the Task itself, nor anything closed, which a wait is refused on. It needs the
- * network, as every write but two does (section 8.8).
+ * 3.4): never the Task itself, nor the Project it is in, nor anything closed, which a wait is
+ * refused on. It needs the network, as every write but two does (section 8.8).
  */
 export async function waitTargetsOffered(
   callTool: CallTool,
-  waiting: string,
+  waiting: { id: string; project: string | null },
   typed: string,
 ): Promise<Offered> {
   try {
@@ -99,8 +99,10 @@ export async function waitTargetsOffered(
     if (!tasks.ok) return { problem: tasks.error.message };
     return {
       choices: [
-        ...projects.value.items.map((project) => projectChoice(project, true)),
-        ...tasks.value.items.filter((task) => task.id !== waiting).map(taskChoice),
+        ...projects.value.items
+          .filter((project) => project.id !== waiting.project)
+          .map((project) => projectChoice(project, true)),
+        ...tasks.value.items.filter((task) => task.id !== waiting.id).map(taskChoice),
       ].slice(0, OFFERED),
       held: false,
     };

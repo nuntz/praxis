@@ -54,7 +54,13 @@ import { MoveRecord } from "./Move.tsx";
 import { aimComposer } from "./next-task.ts";
 import { online } from "./online.ts";
 import { type Opened, openKey } from "./open-key.ts";
-import { ChoicePicker, personsOffered, referencesOffered, waitTargetsOffered } from "./Pickers.tsx";
+import {
+  ChoicePicker,
+  type Offered,
+  personsOffered,
+  referencesOffered,
+  waitTargetsOffered,
+} from "./Pickers.tsx";
 import { followPages } from "./place.ts";
 import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
@@ -198,16 +204,22 @@ export function Inspector(props: {
     if (sending()) return;
     const trashed = await inTrash(of.id);
     if (!current() || sending()) return;
+    // The Trash could not be read: where the record went is not known, so the page says what its
+    // read was told and stays, rather than say it left the Context with no Restore.
+    if (trashed === null) return setProblem(error.message);
     props.onSaid(goneSaid(of, named, trashed));
     leave();
   }
 
-  /** Whether the Trash holds the record, read page by page from its newest delete. */
-  async function inTrash(id: string): Promise<boolean> {
+  /**
+   * Whether the Trash holds the record, read page by page from its newest delete; null when a page
+   * of it could not be read.
+   */
+  async function inTrash(id: string): Promise<boolean | null> {
     let cursor: string | null = null;
     do {
       const result = await callTool("list_trash", cursor === null ? {} : { cursor });
-      if (!result.ok) return false;
+      if (!result.ok) return null;
       const listed: ToolOutput["list_trash"] = result.value;
       const holds = listed.items.some(
         (item) => item.record.id === id || item.went_with.some((record) => record.id === id),
@@ -434,6 +446,21 @@ export function Inspector(props: {
     const shown = shownTask();
     if (!shown) return;
     await writeTask("stop_waiting", { id: shown.id, on }, { holds: false });
+  }
+
+  /** The Projects a Task can be put in: never one it waits on, which move_task refuses. */
+  async function placesOffered(task: Task, typed: string): Promise<Offered> {
+    const offered = await referencesOffered(callTool, contextId, typed, "projects");
+    if (!("choices" in offered)) return offered;
+    const waitedOn = new Set(
+      (openState(task)?.waiting ?? [])
+        .filter(({ on }) => on.kind === "project")
+        .map(({ on }) => on.id),
+    );
+    const choices = offered.choices.filter(
+      ({ to }) => to.kind !== "project" || !waitedOn.has(to.id),
+    );
+    return { ...offered, choices };
   }
 
   async function place(projectId: string | null) {
@@ -702,7 +729,7 @@ export function Inspector(props: {
                     fieldLabel="Find a Task or Project to wait on"
                     placeholder="Find a Task or Project to wait on"
                     none="No open Task or Project has that name."
-                    offer={(typed) => waitTargetsOffered(callTool, shown().id, typed)}
+                    offer={(typed) => waitTargetsOffered(callTool, shown(), typed)}
                     onPick={(choice) => {
                       const to = choice.to;
                       if (to.kind === "task" || to.kind === "project") {
@@ -726,7 +753,7 @@ export function Inspector(props: {
                     fieldLabel="Find a Project"
                     placeholder="Find a Project"
                     none="No Project has that name."
-                    offer={(typed) => referencesOffered(callTool, contextId, typed, "projects")}
+                    offer={(typed) => placesOffered(shown(), typed)}
                     onPick={(choice) => {
                       if (choice.to.kind === "project") void place(choice.to.id);
                     }}
