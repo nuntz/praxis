@@ -163,9 +163,17 @@ export function TaskRow(props: {
   // How many words of a Delegated mark's Person's name it shows, all of them when undefined.
   const [kept, keep] = createSignal<number>();
   let body!: HTMLElement;
+  // What the row draws, read field by field: a read is reconciled into the same Task, so a title
+  // or a Person's name changed elsewhere leaves `props.task` itself as it was.
   makesRoom(
     () => body,
-    () => [props.task, props.place],
+    () => [
+      props.task.title,
+      lead(),
+      Boolean(props.task.recurrence),
+      open()?.waiting?.length,
+      Boolean(open()?.delegated),
+    ],
     keep,
   );
   const content = () => (
@@ -304,7 +312,8 @@ export function ProjectRow(props: {
   let button!: HTMLButtonElement;
   makesRoom(
     () => button,
-    () => [props.project, props.actionable, props.noOpenTask, props.dueListed],
+    // Read field by field, as a Task's row does: a read keeps the same Project.
+    () => [props.project.name, lead()],
   );
   return (
     <li class="task attention-row attention-project-row">

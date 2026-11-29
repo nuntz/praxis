@@ -176,6 +176,41 @@ test("a Delegated mark keeps its day and cuts a long name after a whole word, wi
   );
 });
 
+test("a row makes room again when its Person is renamed elsewhere to a long name, though its Task is the same", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Renamed");
+  const title = "Return the hired ladder";
+  const name = "Prof. Dr. Maximiliane Theodora von Hohenzollern-Sigmaringen";
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Ladder",
+    tasks: [{ title }],
+  });
+  const { record: person } = await callContextTool(page, id, "create_person", { name: "Sam" });
+  await callContextTool(page, id, "delegate_task", {
+    id: record.tasks[0].id,
+    person_id: person.id,
+  });
+  const today = await todayOf(page, id);
+  const day = markDay(today, today);
+  const [width] = widths(testInfo).slice(-1);
+  await page.setViewportSize({ width: width ?? 320, height: 800 });
+  await page.goto("/");
+
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const row = rowOf(attention.getByRole("region", { name: "Delegated", exact: true }), title);
+  await expect.poll(async () => (await measured(row)).lead).toBe(`Sam, ${day}`);
+
+  // Renamed through the API, as on another Device: the row's next read cuts the long name.
+  await callContextTool(page, id, "rename_person", { id: person.id, name });
+  await expect(async () => {
+    const shown = await measured(row);
+    expect(shown.lead?.endsWith(`…, ${day}`)).toBe(true);
+    expect(shown.leadCut).toBe(false);
+    expect(shown.spills).toBe(false);
+  }).toPass();
+});
+
 test("a Delegated mark whose Person's name has no room for its first word keeps its day beside the sign for Delegated, and says the name whole", async ({
   page,
 }, testInfo) => {
