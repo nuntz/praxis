@@ -276,7 +276,7 @@ test("an answer being written falls on the day of the Message it answers, as it 
       const heard = JSON.parse(String(message));
       if (heard.kind !== "message" || heard.message.from !== "agent") return socket.send(message);
       held.push(String(message));
-      socket.send(JSON.stringify({ kind: "answer", words: heard.message.words }));
+      socket.send(JSON.stringify({ kind: "answer", words: heard.message.words, from: 0 }));
     });
   });
 

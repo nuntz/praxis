@@ -172,6 +172,24 @@ export function renderMarkdown(words: string): MarkdownBlock[] {
   return blocks(parser.parse(words, {}));
 }
 
+/**
+ * The words' blocks, as `renderMarkdown` gives them, and where in the words the last of them
+ * starts: words added after them change that one block at most, as a paragraph becomes a table
+ * when its delimiter row arrives, and leave the blocks before it as they are.
+ */
+export function renderMarkdownGrowing(words: string): {
+  blocks: MarkdownBlock[];
+  lastFrom: number;
+} {
+  const tokens = parser.parse(words, {});
+  const line = tokens.findLast((token) => token.level === 0 && token.map !== null)?.map?.[0] ?? 0;
+  // markdown-it counts lines however they end, a CR LF as one.
+  const ends = /\r\n|\r|\n/g;
+  let lastFrom = 0;
+  for (let at = 0; at < line && ends.exec(words) !== null; at++) lastFrom = ends.lastIndex;
+  return { blocks: blocks(tokens), lastFrom };
+}
+
 /** The blocks a run of block tokens makes. Each block's tokens, up to its close, are read whole. */
 function blocks(tokens: Token[]): MarkdownBlock[] {
   const shown: MarkdownBlock[] = [];

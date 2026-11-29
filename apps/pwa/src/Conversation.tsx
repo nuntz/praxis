@@ -44,7 +44,7 @@ import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
-import { spokenWords, Words } from "./Words.tsx";
+import { spokenWords, Words, WordsBeingWritten } from "./Words.tsx";
 
 const moneyFormat = new Intl.NumberFormat(undefined, {
   style: "currency",
@@ -925,7 +925,7 @@ function AnswerBeingWritten(props: { words: string }) {
   return (
     <li class="message from-agent writing" aria-busy="true">
       <span class="message-from">Agent</span>
-      <Words words={props.words} images="never" />
+      <WordsBeingWritten words={props.words} />
     </li>
   );
 }

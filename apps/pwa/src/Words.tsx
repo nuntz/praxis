@@ -4,11 +4,12 @@ import {
   type MarkdownBlock,
   type MarkdownInline,
   renderMarkdown,
+  renderMarkdownGrowing,
 } from "@praxis/domain/markdown";
 import type { LucideIcon } from "lucide-solid";
 import ImageIcon from "lucide-solid/icons/image";
 import ImageOffIcon from "lucide-solid/icons/image-off";
-import { createMemo, createSignal, type JSX, Match, onCleanup, Switch } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Match, onCleanup, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 /**
@@ -30,6 +31,53 @@ export function Words(props: { words: string; images: ImageLoading; testId?: str
       {blocks().map((shown) => block(shown, drawn()))}
     </div>
   );
+}
+
+/**
+ * The words of an answer being written, as they grow (section 8.5). The blocks before the last are
+ * kept as drawn, a table scrolled sideways where it was, and only the last is read and drawn again
+ * as words arrive, so drawing a piece costs what the piece does and not the answer so far. Words
+ * that do not go on from those drawn are drawn afresh. A heading takes its element from the levels
+ * used so far; the answer once written is drawn whole by `Words`.
+ */
+export function WordsBeingWritten(props: { words: string }) {
+  // The blocks drawn and kept, the words they are drawn from, and the last block drawn after them.
+  let kept: MarkdownBlock[] = [];
+  let keptWords = "";
+  let last: MarkdownBlock | undefined;
+  let headings: Headings = () => "h4";
+  const drawn: Drawn = { images: "never", headings: (level) => headings(level) };
+  const shown = createMemo(() => {
+    const words = props.words;
+    if (!words.startsWith(keptWords)) {
+      kept = [];
+      keptWords = "";
+      last = undefined;
+    }
+    const growing = renderMarkdownGrowing(words.slice(keptWords.length));
+    // The last block, read again the same, is kept as drawn too.
+    const fresh = growing.blocks.map((each, at) =>
+      at === 0 && last !== undefined && sameBlock(each, last) ? last : each,
+    );
+    if (fresh.length > 1) {
+      kept = [...kept, ...fresh.slice(0, -1)];
+      keptWords = words.slice(0, keptWords.length + growing.lastFrom);
+    }
+    last = fresh.at(-1);
+    const all = last === undefined ? kept : [...kept, last];
+    headings = headingsIn(all);
+    return all;
+  });
+  return (
+    <div class="words">
+      <For each={shown()}>{(each) => block(each, drawn)}</For>
+    </div>
+  );
+}
+
+/** Whether two blocks read from words are the same, so one drawn may stand for the other. */
+function sameBlock(one: MarkdownBlock, other: MarkdownBlock): boolean {
+  return JSON.stringify(one) === JSON.stringify(other);
 }
 
 /** Elements whose text stands apart from what is next to it: each block, cell and line break. */

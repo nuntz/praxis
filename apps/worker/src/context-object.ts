@@ -1607,6 +1607,10 @@ export function contextObject(
       const { 0: screen, 1: held } = new WebSocketPair();
       this.ctx.acceptWebSocket(held);
       held.send(JSON.stringify(changesMessage([], lastChange(this.ctx.storage.sql))));
+      // Opened part-way through an answer, as after a drop or a page read afresh, it is given all
+      // of the answer so far, and what is added after it goes on from there.
+      const writing = this.#agent instanceof ContextAgent ? this.#agent.answerSoFar() : null;
+      if (writing) held.send(JSON.stringify(writing));
       return new Response(null, { status: 101, webSocket: screen });
     }
 

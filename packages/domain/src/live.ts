@@ -6,8 +6,9 @@ import type { Change } from "./effects.ts";
  *
  * - `changes`: changes in the Context, as `list_changes` gives them, with the cursor standing after
  *   them. The first message on opening holds none, and says where the change log stands.
- * - `answer`: the Agent's answer as it is being written in the Run going now: all of it so far,
- *   so a screen that joins part-way shows it whole from then on. It is not kept.
+ * - `answer`: the Agent's answer as it is being written in the Run going now: the words added to
+ *   it, placed `from` that many characters into the answer so far. A channel that opens part-way
+ *   is first given all of it so far, `from` 0, as each Run's answer starts. It is not kept.
  * - `message`: a Message now whole in the Conversation, as `list_messages` would give it, placed by
  *   its id. A Message missed while away is read with `list_messages`.
  * - `gone`: a Message no longer in the Conversation, by its id: a Brief or a Review a newer one of
@@ -16,7 +17,7 @@ import type { Change } from "./effects.ts";
  */
 export type LiveMessage =
   | { kind: "changes"; items: Change[]; cursor: string }
-  | { kind: "answer"; words: string }
+  | { kind: "answer"; words: string; from: number }
   | { kind: "message"; message: Message }
   | { kind: "gone"; message: string }
   | { kind: "cleared" };

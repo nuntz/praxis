@@ -6,7 +6,7 @@ export type LiveListener = {
   changed?(change: Change): Promise<void> | void;
   /** Some changes are gone from the log while the channel was down: read what is shown afresh. */
   readAfresh?(): Promise<void> | void;
-  /** The Agent's answer being written: all of it so far. */
+  /** The Agent's answer being written: all of it so far, the channel's pieces put together. */
   answer?(words: string): void;
   /** A Message now whole in the Conversation, to place by its id. */
   message?(message: Message): void;
@@ -56,6 +56,8 @@ export class Live {
   #becomeReady: () => void = () => {};
   /** Whether the screen was let read before the channel said where the log stood. */
   #readUnheard = false;
+  /** The Agent's answer being written, as the channel's pieces of it have put it together. */
+  #answer = "";
 
   /**
    * Settles once the channel has first said where the change log stands, or first failed to, or
@@ -171,7 +173,11 @@ export class Live {
 
   async #heard(message: LiveMessage): Promise<void> {
     if (message.kind === "answer") {
-      for (const listener of this.#listeners) listener.answer?.(message.words);
+      // Each piece goes on from the answer so far, or starts it afresh `from` 0, as a channel
+      // opened part-way is first given it whole. One past its end cannot be placed: none is sent.
+      if (message.from > this.#answer.length) return;
+      this.#answer = this.#answer.slice(0, message.from) + message.words;
+      for (const listener of this.#listeners) listener.answer?.(this.#answer);
       return;
     }
     if (message.kind === "message") {
