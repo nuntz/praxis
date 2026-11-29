@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220.
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, and for the Journal and its composer in its second review.
 
 ## Attention in between, and the keys
 
@@ -27,8 +27,21 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - The composer drawn as a box inside its panel (`nested-cards` on `form.composer`): DESIGN.md, Composer.
 - A Notice in the Conversation in its bordered box inside the panel (`nested-cards` on `p.notice`): DESIGN.md, A Notice in the Conversation.
 - The app icon's tile with a 9px corner (`design-system-radius` on `.mark`): DESIGN.md, the app icon's tile.
-- Text covered by Attention's layer in between, or by a Task's or a Project's page in Attention (`text-occlusion`): what lies under them is inert (SPEC 8.1).
+- Text covered by Attention's layer in between, by a Task's or a Project's page in Attention, or by an Entry's page in the Journal (`text-occlusion`): what lies under them is inert (SPEC 8.1; an Entry's page opens "over the whole Journal column … as a Task's page opens over Attention", SPEC 8.4).
 - Search's field set off from its panel by its fill alone, about 1.1:1: its icon and placeholder show where it is (DESIGN.md, Search field).
+
+## The Journal and its composer
+
+- `#` alone opens no picker: SPEC 3.2, "The `#` picker opens only when a character follows the `#`."
+- The `@` picker closes past 60 typed characters, so a longer name is found by its start: SPEC 3.2, "A picker looks no further than 60 characters into what is typed".
+- A picker offers "New Person “…”" or "New Project “…”" after one letter, and beside a record of exactly that name: SPEC 3.2, "Either picker offers to make a new Person or Project from what was typed."
+- An Inline Task's line shows in the words and its Task again as a row under them: SPEC 8.4, "An Inline Task's line shows as typed, with no checkbox. Its Task is shown with the Entry."
+- An Entry's page shows a code fence in the words' face, not monospace: SPEC 8.4, "Never rendered: both composers and an Entry's page".
+- An Entry's words, a Task's title and a Person's name have no length limit, so an Entry can be tens of thousands of characters long: SPEC 3.2, "Words: plain text, kept exactly as typed"; #190 adds no limit.
+- A tap on a link to a record in the Trash does nothing: it says so in words (DESIGN.md, Links in an Entry), and no link in an Entry's words is a control.
+- A link in an Entry's words, and the Entry its "Follows up" line names, are shorter than 44px on a touch screen: DESIGN.md, the 44px Rule, "A link within a line of text keeps the line's height".
+- On a phone, a tall Entry's "…" button stays in its head, out of view once the Entry is scrolled into: DESIGN.md, Entry, "on a phone the time lines up with the 44px button at the line's end".
+- Jump to latest covers part of a line above the composer while it shows (`text-occlusion` on `button.jump-to-latest`): DESIGN.md, Buttons, "centred above the composer".
 
 ## Elsewhere
 
