@@ -6,8 +6,8 @@ import { parseArgs } from "node:util";
 /**
  * What a run of the journeys left failed, read from its output folder (a local `test-results/<run>`
  * or a CI run's `playwright-traces` artifact): each failure grouped by journey and first error, with
- * the repeats it failed on, and on asking, the slow actions of one failure's trace
- * (docs/flaky-journeys.md).
+ * the repeats it failed on, and on asking, the slow actions of one failure's trace, or the journeys
+ * that failed on their retry, as CI files them on master (docs/flaky-journeys.md).
  */
 
 /** One failed journey, as its folder and its `error-context.md` tell it. */
@@ -17,13 +17,15 @@ export interface Failure {
   name: string;
   project: string;
   repeat: number;
+  /** Which try it failed on: 0 the first, 1 its retry, which turns the run red. */
+  retry: number;
   /** The first line of the error, its milliseconds kept. */
   error: string;
 }
 
 /** A failure from its folder's name and the `error-context.md` Playwright wrote in it. */
 export function failureOf(folder: string, errorContext: string): Failure {
-  const named = /-(desktop|phone|setup)(?:-repeat(\d+))?$/.exec(folder);
+  const named = /-(desktop|phone|setup)(?:-repeat(\d+))?(?:-retry(\d+))?$/.exec(folder);
   const field = (label: string) =>
     new RegExp(`^- ${label}: (.*)$`, "m").exec(errorContext)?.[1]?.trim() ?? "?";
   const details = errorContext.split("# Error details")[1] ?? "";
@@ -37,6 +39,7 @@ export function failureOf(folder: string, errorContext: string): Failure {
     name: field("Name"),
     project: named?.[1] ?? "?",
     repeat: Number(named?.[2] ?? 0),
+    retry: Number(named?.[3] ?? 0),
     error,
   };
 }
@@ -53,6 +56,30 @@ export function grouped(failures: Failure[]): { key: string; repeats: string[] }
   return [...groups]
     .map(([key, repeats]) => ({ key, repeats: repeats.sort() }))
     .sort((a, b) => b.repeats.length - a.repeats.length);
+}
+
+/**
+ * The journeys that failed on their retry, which turned the run red, as a Markdown list: each
+ * journey once, with the projects it failed on and its first error. Those that passed on their
+ * retry were flaky, and are left out.
+ */
+export function redOnRetry(failures: Failure[]): string {
+  const red = failures.filter((failure) => failure.retry > 0);
+  if (red.length === 0) {
+    return "No journey failed on its retry: the job failed before the journeys ran, or outside them.";
+  }
+  const journeys = new Map<string, { projects: string[]; error: string }>();
+  for (const failure of red) {
+    const journey = journeys.get(failure.location) ?? { projects: [], error: failure.error };
+    journey.projects.push(failure.project);
+    journeys.set(failure.location, journey);
+  }
+  return [...journeys]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([location, { projects, error }]) => {
+      return `- \`${location}\` (${projects.sort().join(", ")}): ${error}`;
+    })
+    .join("\n");
 }
 
 /** One action of a trace: when it started after the first, and how long it took, if it ended. */
@@ -114,12 +141,16 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function printFailures(dir: string) {
-  const failures = readdirSync(dir, { withFileTypes: true })
+function failuresIn(dir: string): Failure[] {
+  return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "error-context.md")))
     .map((entry) =>
       failureOf(entry.name, readFileSync(join(dir, entry.name, "error-context.md"), "utf8")),
     );
+}
+
+function printFailures(dir: string) {
+  const failures = failuresIn(dir);
   console.log(`${failures.length} failed in ${dir}`);
   for (const { key, repeats } of grouped(failures)) {
     console.log(`\n${String(repeats.length).padStart(4)}  ${key}\n      ${repeats.join(" ")}`);
@@ -150,15 +181,21 @@ function printSteps(folder: string, least: number) {
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { steps: { type: "boolean" }, least: { type: "string", default: "800" } },
+    options: {
+      steps: { type: "boolean" },
+      retried: { type: "boolean" },
+      least: { type: "string", default: "800" },
+    },
   });
   const [path] = positionals;
   if (!path) {
     console.error(
-      "bun scripts/journey-failures.ts <run folder>\nbun scripts/journey-failures.ts --steps [--least <ms>] <failure folder>",
+      "bun scripts/journey-failures.ts [--retried] <run folder>\nbun scripts/journey-failures.ts --steps [--least <ms>] <failure folder>",
     );
     process.exit(2);
   }
   if (values.steps) printSteps(path, Number(values.least));
+  // A job that failed before the journeys ran left no folder: none of them was red.
+  else if (values.retried) console.log(redOnRetry(existsSync(path) ? failuresIn(path) : []));
   else printFailures(path);
 }

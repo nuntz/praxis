@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { failureOf, grouped, slowSteps } from "./journey-failures";
+import { failureOf, grouped, redOnRetry, slowSteps } from "./journey-failures";
 
 /** The head of an `error-context.md` as Playwright writes it (as seen in the runs under load). */
 function errorContext(location: string, error: string): string {
@@ -36,6 +36,7 @@ test("a failure is read from its folder's name and its error context", () => {
     name: "held-changes.spec.ts >> the Agent's change to the person's words waits for their tap",
     project: "phone",
     repeat: 5,
+    retry: 0,
     error: "Error: expect(locator).toHaveText(expected) failed",
   });
 });
@@ -43,6 +44,33 @@ test("a failure is read from its folder's name and its error context", () => {
 test("a folder with no repeat in its name is the first repeat", () => {
   const failure = failureOf("spend-the-person-sets-the-desktop", errorContext("a", "b"));
   expect(failure).toMatchObject({ project: "desktop", repeat: 0 });
+});
+
+test("a failure on its retry is read from its folder's name", () => {
+  const failure = failureOf(
+    "attention-on-a-320px-83c28-no-row-phone-retry1",
+    errorContext("a", "b"),
+  );
+  expect(failure).toMatchObject({ project: "phone", repeat: 0, retry: 1 });
+  const repeated = failureOf("spend-desktop-repeat2-retry1", errorContext("a", "b"));
+  expect(repeated).toMatchObject({ project: "desktop", repeat: 2, retry: 1 });
+});
+
+test("the journeys red on their retry are listed once each, those that passed on it left out", () => {
+  const moved = "Error: expect(received).toEqual(expected) // deep equality";
+  const failures = [
+    failureOf("attention-83c28-desktop", errorContext("e2e/attention.spec.ts:825:1", moved)),
+    failureOf("attention-83c28-desktop-retry1", errorContext("e2e/attention.spec.ts:825:1", moved)),
+    failureOf("attention-83c28-phone-retry1", errorContext("e2e/attention.spec.ts:825:1", moved)),
+    failureOf("search-4f1a2-phone", errorContext("e2e/search.spec.ts:123:1", "Test timeout")),
+  ];
+  expect(redOnRetry(failures)).toBe(`- \`e2e/attention.spec.ts:825:1\` (desktop, phone): ${moved}`);
+});
+
+test("a red run with no journey red on its retry says it failed outside them", () => {
+  expect(redOnRetry([failureOf("search-phone", errorContext("a", "b"))])).toMatch(
+    /^No journey failed on its retry/,
+  );
 });
 
 test("failures are grouped by journey and first error, the largest group first", () => {

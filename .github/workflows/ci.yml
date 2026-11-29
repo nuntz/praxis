@@ -48,11 +48,16 @@ jobs:
         run: bun run test:worker
 
   # The browser journeys run beside the checks and do not hold the deploy back: a screen that
-  # breaks is seen on the next visit and mended by the next push, while what a deploy cannot undo,
-  # the upgrade of the stored tables, is held by the checks above (section 13). Each journey runs
-  # once, and once more if it fails, so one that passes on its retry is reported flaky, not red.
+  # breaks is mended by the next push, while what a deploy cannot undo, the upgrade of the stored
+  # tables, is held by the checks above (section 13). Each journey runs once, and once more if it
+  # fails, so one that passes on its retry is reported flaky, not red. One red on master is filed,
+  # since nothing else holds it up to be seen: #245 merged with one red at both widths, and two
+  # merges after it stayed red unseen.
   journeys:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -69,6 +74,29 @@ jobs:
           name: playwright-traces
           path: test-results/
           retention-days: 7
+      # One open issue gathers every red run on master, a comment each, so a red day files one
+      # issue; it is closed once the journeys it names are mended (docs/flaky-journeys.md).
+      - name: File the journeys red on master
+        if: failure() && github.event_name == 'push'
+        run: |
+          title="Journeys red on master"
+          {
+            echo "The journeys failed on their retry on master at $SHA, in run $RUN_URL:"
+            echo
+            bun scripts/journey-failures.ts --retried test-results
+            echo
+            echo "The traces are the run's \`playwright-traces\` artifact, kept 7 days."
+          } > "$RUNNER_TEMP/red.md"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/red.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/red.md"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   # A Deployment's values live in Pulumi ESC (section 12, docs/deployment.md). `bun run wizard` sets
   # up the secrets and variables this job reads; until then, and on a fork, it is skipped. The logs
