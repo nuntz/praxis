@@ -3,11 +3,14 @@ import { createEffect, createSignal, createUniqueId, Index, onCleanup, Show } fr
 import { Dynamic } from "solid-js/web";
 import { spacing } from "./tokens.ts";
 
-/** One action of a menu or a toolbar: its words, its icon, and what choosing it does. */
+/**
+ * One action of a menu or a toolbar: its words, its icon, and what choosing it does, given the
+ * button it was chosen from: the toolbar's own, or the menu's, as its items go once one is chosen.
+ */
 export type Action = {
   label: string;
   icon: LucideIcon;
-  onSelect: () => void;
+  onSelect: (from: HTMLButtonElement) => void;
   disabled?: boolean;
 };
 
@@ -207,7 +210,7 @@ export function Menu(props: {
                 disabled={item().disabled}
                 onClick={() => {
                   putAway();
-                  item().onSelect();
+                  item().onSelect(button);
                 }}
               >
                 <Dynamic component={item().icon} size={16} aria-hidden="true" />

@@ -129,11 +129,18 @@ test("the Journal is parted into days in the Context's time zone, an Entry under
   await expect(entries).toHaveCount(4);
 
   // A day is a caption a screen reader reads, once for each day, oldest first, each over a list
-  // of its own Entries.
+  // of its own Entries, which it names.
   const days = journal.getByRole("heading", { level: 3 });
-  await expect(journal.getByRole("list", { name: "Entries", exact: true })).toHaveCount(3);
   const olderDay = await dated(page, older);
   await expect(days).toHaveText([olderDay, "Yesterday", "Today"]);
+  for (const [day, count] of [
+    [olderDay, 2],
+    ["Yesterday", 1],
+    ["Today", 1],
+  ] as const) {
+    const list = journal.getByRole("list", { name: day, exact: true });
+    await expect(list.getByTestId("entry")).toHaveCount(count);
+  }
   expect(today).not.toBe(dayIn(now, device));
 
   const under = (words: string) => captionOver(days, entries.filter({ hasText: words }));

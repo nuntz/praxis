@@ -14,17 +14,18 @@ import ListPlus from "lucide-solid/icons/list-plus";
 import Pencil from "lucide-solid/icons/pencil";
 import Pin from "lucide-solid/icons/pin";
 import Trash from "lucide-solid/icons/trash";
-import { createComputed, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
 import { Composer } from "./Composer.tsx";
 import { DayCaption, dayAndTimeIn, markDayAndTimeIn, markDayIn } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
+import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
-import { EntryPage, type Gone } from "./EntryPage.tsx";
+import { EntryPage, type Gone, type PageStart, type Restored } from "./EntryPage.tsx";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
-import { focusIn, focusInOrLost } from "./hand-focus.ts";
+import { focusInOrLost, handFocus } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { useLive } from "./live-context.ts";
@@ -101,22 +102,29 @@ export function Journal(props: {
   // Whether the newest page has been read from Praxis, so a Journal with nothing in it can say so,
   // and one not yet read does not.
   const [newestRead, setNewestRead] = createSignal(false);
-  // The Entry's page open, held here and not by its Entry's row, so a row that goes, as its Entry
+  // The Entry's page shown, held here and not by its Entry's row, so a row that goes, as its Entry
   // is deleted or moved elsewhere or the Journal is read afresh, never takes the page and its
   // unsaved words with it (section 8.4).
-  const [opened, setOpened] = createSignal<OpenedPage | null>(null);
-  const onPage = createMemo(() => {
-    const page = opened();
+  const [entryPage, setEntryPage] = createSignal<EntryPageShown | null>(null);
+  // The page's Entry among those the Journal shows, while it is.
+  const pageEntryShown = createMemo(() => {
+    const page = entryPage();
     return page ? entries.find((shown) => shown.id === page.id) : undefined;
   });
-  // The last copy of the page's Entry, which it shows once the Entry is not among those shown.
-  const [lastCopy, setLastCopy] = createSignal<Entry | undefined>();
-  createComputed(() => {
-    const shown = onPage();
-    // Read whole, so each change to it is copied.
-    if (shown) setLastCopy(JSON.parse(JSON.stringify(shown)));
-  });
-  const pageEntry = () => onPage() ?? lastCopy();
+  // The page's Entry as last read, for the page once the Journal no longer shows it.
+  const [pageEntryCopy, setPageEntryCopy] = createSignal<Entry | undefined>();
+  // What the page shows: its Entry as the Journal shows it, else as last read.
+  const pageEntry = () => {
+    const copy = pageEntryCopy();
+    return pageEntryShown() ?? (copy?.id === entryPage()?.id ? copy : undefined);
+  };
+
+  /** The Entries shown changed by `change`: the page's Entry, should it go, is copied first. */
+  function changeEntries(change: (shown: Entry[]) => Entry[]) {
+    const shown = pageEntryShown();
+    if (shown) setPageEntryCopy(structuredClone(unwrap(shown)));
+    setEntries(change);
+  }
 
   async function loadPage(cursor?: string) {
     try {
@@ -145,7 +153,7 @@ export function Journal(props: {
             : needsNetwork(error, "Older Entries need the network."),
         );
       }
-      setEntries(held.entries.toReversed());
+      changeEntries(() => held.entries.toReversed());
       setEarlierCursor(null);
       setFromCopy(true);
       readingCopy(contextId, true);
@@ -214,7 +222,7 @@ export function Journal(props: {
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
   async function readAfresh() {
     const wasFromCopy = fromCopy();
-    setEntries([]);
+    changeEntries(() => []);
     setEarlierCursor(null);
     setFromCopy(false);
     setNewestRead(false);
@@ -222,8 +230,8 @@ export function Journal(props: {
     // Read from Praxis again, the Journal is no longer the copy's.
     if (wasFromCopy && !fromCopy()) readingCopy(contextId, false);
     // An Entry's page whose Entry is not shown now is told what became of it.
-    const page = opened();
-    if (page && !fromCopy() && !onPage()) await refreshEntry(page.id);
+    const page = entryPage();
+    if (page && !fromCopy() && !pageEntryShown()) await refreshEntry(page.id);
   }
 
   /**
@@ -255,44 +263,43 @@ export function Journal(props: {
     const result = await callTool("get_entry", { id });
     if (!result.ok) {
       if (result.error.code === "not_found") {
-        setEntries((shown) => shown.filter((e) => e.id !== id));
-        if (opened()?.id === id && !opened()?.gone) await learnWhereGone(id);
+        changeEntries((shown) => shown.filter((e) => e.id !== id));
+        if (entryPage()?.id === id && !entryPage()?.gone) await learnWhereGone(id);
       }
       return null;
     }
     const entry = result.value;
     showEntry(entry);
-    if (opened()?.id === id) setOpened((page) => page && { ...page, gone: null });
+    if (entryPage()?.id === id) setEntryPage((page) => page && { ...page, gone: null });
     return entry;
   }
 
-  /** The page's Entry is gone from the Context: to the Trash, or another way, as moved. */
+  /**
+   * The page's Entry is gone from the Context: to the Trash, or another way, as moved. Back and
+   * shown again while the Trash is read, as it is once restored, it is gone no longer.
+   */
   async function learnWhereGone(id: string) {
     const trashed = await inTrash(callTool, id);
+    if (pageEntryShown()) return;
     const gone: Gone = trashed === null ? "unknown" : trashed ? "deleted" : "moved";
-    setOpened((page) => (page?.id === id ? { ...page, gone } : page));
+    setEntryPage((page) => (page?.id === id ? { ...page, gone } : page));
   }
 
   /**
-   * Shut the Entry's page. The focus goes back to the action that opened it: its button in the
-   * toolbar, or the one button of a touch screen's menu. Its row gone, as its Entry went elsewhere,
-   * it goes to the Entry now in its place, else the one before it, else the composer.
+   * Shut the Entry's page. The focus goes back to the button that opened it: the action in the
+   * toolbar, or the one button of a touch screen's menu, else, that button drawn afresh, to its
+   * Entry. Its row gone, as its Entry went elsewhere, it goes to the Entry now in its place, else
+   * the one before it, else the composer.
    */
   function closePage() {
-    const page = opened();
+    const page = entryPage();
     if (!page) return;
     const at = pageEntry()?.at;
-    setOpened(null);
-    const opener = page.start === "task" ? "Add a Task" : "Edit";
+    setEntryPage(null);
     queueMicrotask(() => {
+      if (page.opener.isConnected) return page.opener.focus();
       const item = document.getElementById(recordAnchor("entry", page.id));
-      if (item) {
-        return (
-          item.querySelector<HTMLElement>(
-            `[aria-label="${opener}"], [aria-label="Actions for this Entry"]`,
-          ) ?? item
-        ).focus();
-      }
+      if (item) return item.focus();
       const after = at === undefined ? -1 : entries.findIndex((shown) => shown.at > at);
       const inPlace = after === -1 ? entries.at(-1) : entries[after];
       (inPlace
@@ -307,7 +314,7 @@ export function Journal(props: {
    * it too, though it is not shown, as an Entry older than those read is not.
    */
   function showEntry(entry: Entry) {
-    if (opened()?.id === entry.id) setLastCopy(entry);
+    if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
     if (at !== -1) return setEntries(at, reconcile(entry, { key: "id" }));
@@ -437,32 +444,42 @@ export function Journal(props: {
     }
   }
 
-  let restoring = false;
+  const [restoring, setRestoring] = createSignal(false);
   /**
-   * Bring an Entry back from the Trash, with what went with it. Once it is back, the line that said
-   * it went empties, unless another change is said meanwhile, and the focus it had goes to the
-   * Entry. With no network it is refused as any write but recording an Entry is (section 8.8).
+   * Bring an Entry back from the Trash, with what went with it, and show what that changed, from
+   * the status line or from its page. Asked for again while one is on its way, it asks nothing
+   * more. With no network it is refused as any write but recording an Entry is (section 8.8).
    */
-  async function restore(shown: Told, id: string) {
-    // Pressed again while the first is on its way, it asks nothing more.
-    if (restoring) return;
-    restoring = true;
+  async function restoreEntry(id: string): Promise<Restored> {
+    if (restoring()) return { back: false };
+    setRestoring(true);
     try {
       const result = await callTool("restore", { id });
-      if (!result.ok) return setProblem(result.error.message);
-      setProblem(null);
-      if (told() === shown) setTold(null);
-      setHeard({ text: "Restored." });
+      if (!result.ok) return { back: false, problem: result.error.message };
       await patch(result.value.effects);
-      const at = document.activeElement;
-      if (at === null || at === document.body) {
-        document.getElementById(recordAnchor("entry", id))?.focus();
-      }
+      return { back: true };
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      return { back: false, problem: unreachableMessage(error) };
     } finally {
-      restoring = false;
+      setRestoring(false);
     }
+  }
+
+  /**
+   * Restore an Entry the status line says is in the Trash. Once it is back, the line that said it
+   * went empties, unless another change is said meanwhile, and the focus Restore had goes to the
+   * Entry.
+   */
+  async function restoreTold(button: HTMLButtonElement, shown: Told, id: string) {
+    const restored = await restoreEntry(id);
+    if (!restored.back) {
+      if (restored.problem) setProblem(restored.problem);
+      return;
+    }
+    setProblem(null);
+    if (told() === shown) setTold(null);
+    setHeard({ text: "Restored." });
+    if (focusInOrLost(button)) document.getElementById(recordAnchor("entry", id))?.focus();
   }
 
   // What a search found is shown in place of the Entries, which stay as they were under it.
@@ -530,8 +547,9 @@ export function Journal(props: {
           <For each={days()}>
             {(day) => (
               <div class="entry-day">
-                <DayCaption day={day} timeZone={props.timeZone} />
-                <ol class="entry-list" aria-label="Entries">
+                {/* Each day's list is named by its caption. */}
+                <DayCaption day={day} timeZone={props.timeZone} id={`day-${day}`} />
+                <ol class="entry-list" aria-labelledby={`day-${day}`}>
                   <For each={byDay().get(day)}>
                     {(entry) =>
                       isUnsent(entry) ? (
@@ -549,7 +567,9 @@ export function Journal(props: {
                             setProblem(null);
                             showEntry(changed);
                           }}
-                          onOpenPage={(start) => setOpened({ id: entry.id, start, gone: null })}
+                          onOpenPage={(start, opener) =>
+                            setEntryPage({ id: entry.id, start, opener, gone: null })
+                          }
                           onFollowUp={() => {
                             setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
                             document.getElementById(JOURNAL_COMPOSER)?.focus();
@@ -571,23 +591,24 @@ export function Journal(props: {
       </PeerBody>
       {/* Drawn over the whole column, outside the list, so no row's going takes it; keyed by its
           Entry, so a page opened on another starts afresh. */}
-      <Show when={opened()?.id} keyed>
+      <Show when={entryPage()?.id} keyed>
         {(_id) => (
           <Show when={pageEntry()}>
             {(entry) => (
               <EntryPage
                 entry={entry()}
-                gone={opened()?.gone ?? null}
+                gone={entryPage()?.gone ?? null}
                 timeZone={props.timeZone}
                 when={pageWhen(entry().at)}
-                start={opened()?.start ?? "words"}
+                start={entryPage()?.start ?? "words"}
                 column={body.closest<HTMLElement>(".peer") ?? document.body}
                 onSaved={(changed) => {
                   setProblem(null);
                   showEntry(changed);
                 }}
                 onTask={showTask}
-                onRestored={(effects) => patch(effects)}
+                onRestore={() => restoreEntry(entry().id)}
+                restoring={restoring()}
                 onClose={closePage}
               />
             )}
@@ -609,7 +630,7 @@ export function Journal(props: {
                       <button
                         type="button"
                         class="quiet"
-                        onClick={() => void restore(said(), id())}
+                        onClick={(event) => void restoreTold(event.currentTarget, said(), id())}
                       >
                         Restore
                       </button>
@@ -620,15 +641,8 @@ export function Journal(props: {
             )}
           </Show>
         </p>
-        {/*
-         * Said out of sight, politely and whole, as a status is: a live region of its own, so the
-         * line above stays the Journal's one status line.
-         */}
-        <p class="visually-hidden" aria-live="polite" aria-atomic="true">
-          <Show when={heard()} keyed>
-            {(shown) => shown.text}
-          </Show>
-        </p>
+        {/* A live region of its own, so the line above stays the Journal's one status line. */}
+        <Said words={heard()} />
         <Show when={problem()}>
           {(message) => (
             <p class="problem" role="alert">
@@ -671,10 +685,15 @@ export function Journal(props: {
 }
 
 /**
- * The Entry's page open: its Entry, whether it opened on the words or on adding a Task, and where
- * the Entry went if it is gone from the Context meanwhile.
+ * The Entry's page shown: its Entry, whether it opened on the words or on adding a Task, the button
+ * it was opened from, and where the Entry went if it is gone from the Context meanwhile.
  */
-type OpenedPage = { id: string; start: "words" | "task"; gone: Gone | null };
+type EntryPageShown = {
+  id: string;
+  start: PageStart;
+  opener: HTMLButtonElement;
+  gone: Gone | null;
+};
 
 /** What the Journal's status line says, and the Entry its Restore brings back, where it has one. */
 type Told = { text: string; restores?: string };
@@ -725,8 +744,8 @@ function EntryItem(props: {
   timeZone: string;
   /** The Entry as a change to it returned it. */
   onEntry: (entry: Entry) => void;
-  /** The person chose to open the Entry's page, on its words or on adding a Task. */
-  onOpenPage: (start: "words" | "task") => void;
+  /** The person chose to open the Entry's page, on its words or on adding a Task, from a button. */
+  onOpenPage: (start: PageStart, opener: HTMLButtonElement) => void;
   /** The person chose to record a Follow-up to it. */
   onFollowUp: () => void;
   onTask: (task: Task) => void;
@@ -839,8 +858,12 @@ function EntryItem(props: {
             more = button;
           }}
           frequent={[
-            { label: "Edit", icon: Pencil, onSelect: () => props.onOpenPage("words") },
-            { label: "Add a Task", icon: ListPlus, onSelect: () => props.onOpenPage("task") },
+            { label: "Edit", icon: Pencil, onSelect: (from) => props.onOpenPage("words", from) },
+            {
+              label: "Add a Task",
+              icon: ListPlus,
+              onSelect: (from) => props.onOpenPage("task", from),
+            },
             { label: "Follow up", icon: CornerDownRight, onSelect: () => props.onFollowUp() },
           ]}
           // Standing is no well-known action, so it is a word behind More, never an icon alone.
@@ -865,11 +888,7 @@ function EntryItem(props: {
         <MoveRecord
           record={{ kind: "entry", id: props.entry.id }}
           onMoved={props.onMoved}
-          onClose={() => {
-            const handOn = focusIn(row);
-            setMoving(false);
-            if (handOn) more?.focus();
-          }}
+          onClose={() => handFocus(row, () => setMoving(false), more)}
         />
       </Show>
       <Show when={props.entry.follow_up_to}>

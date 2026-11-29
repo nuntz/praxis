@@ -1,10 +1,11 @@
-import { type Effect, type Entry, inlineTasksAdded, isHeld, type Task } from "@praxis/domain";
+import { type Entry, inlineTasksAdded, isHeld, type Task } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import ChevronLeft from "lucide-solid/icons/chevron-left";
 import Plus from "lucide-solid/icons/plus";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
+import { focusIn, focusInOrLost } from "./hand-focus.ts";
 import { TaskItem } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool } from "./tools.ts";
 
@@ -30,13 +31,15 @@ export function EntryPage(props: {
   /** When the Entry was made, with its day, as the page's header says it. */
   when: string;
   /** Where the caret goes on opening: the words, or the field that adds a Task. */
-  start: "words" | "task";
+  start: PageStart;
   /** The Journal column the page is over. */
   column: HTMLElement;
   onSaved: (entry: Entry) => void;
   onTask: (task: Task) => void;
-  /** The Entry is back from the Trash, by the page's Restore: shown once what it changed is read. */
-  onRestored: (effects: Effect[]) => Promise<void>;
+  /** Bring the Entry back from the Trash, by the page's Restore, as the Journal restores one. */
+  onRestore: () => Promise<Restored>;
+  /** Whether an Entry is on its way back from the Trash, which Restore waits for. */
+  restoring: boolean;
   onClose: () => void;
 }) {
   const callTool = useCallTool();
@@ -55,7 +58,6 @@ export function EntryPage(props: {
   // The Entry changed elsewhere since the Version the words were changed from: Save would be
   // refused, and stays off.
   const [stale, setStale] = createSignal(false);
-  const [restoring, setRestoring] = createSignal(false);
   const changed = () => words() !== opened().words;
   const canSave = () =>
     !saving() && !stale() && props.gone === null && changed() && words().trim() !== "";
@@ -160,22 +162,19 @@ export function EntryPage(props: {
     }
   }
 
-  /** Bring the Entry back from the Trash, so the words can be saved against it again. */
-  async function restore() {
-    if (restoring()) return;
-    setRestoring(true);
+  /**
+   * Bring the Entry back from the Trash, so the words can be saved against it again. Restore goes
+   * once the Entry is back: the focus it held goes on to the words.
+   */
+  async function restore(button: HTMLButtonElement) {
     setProblem(null);
-    try {
-      const result = await callTool("restore", { id: props.entry.id });
-      if (!result.ok) return setProblem(result.error.message);
-      await props.onRestored(result.value.effects);
-      // Restore goes once the Entry is back: the focus goes on to the words.
-      field.focus();
-    } catch (error) {
-      setProblem(unreachableMessage(error));
-    } finally {
-      setRestoring(false);
+    const held = focusIn(button);
+    const restored = await props.onRestore();
+    if (!restored.back) {
+      if (restored.problem) setProblem(restored.problem);
+      return;
     }
+    if (held && focusInOrLost(button)) field.focus();
   }
 
   async function addTask() {
@@ -294,8 +293,8 @@ export function EntryPage(props: {
                     <button
                       type="button"
                       class="quiet"
-                      disabled={restoring()}
-                      onClick={() => void restore()}
+                      disabled={props.restoring}
+                      onClick={(event) => void restore(event.currentTarget)}
                     >
                       Restore
                     </button>
@@ -374,6 +373,15 @@ export function EntryPage(props: {
     </Portal>
   );
 }
+
+/** Where an Entry's page puts the caret on opening: in its words, or in the field that adds a Task. */
+export type PageStart = "words" | "task";
+
+/**
+ * What a Restore came to: the Entry back, or not, with the problem that refused it, or with none,
+ * as one already on its way was asked for nothing more.
+ */
+export type Restored = { back: true } | { back: false; problem?: string };
 
 /**
  * Where an Entry went, gone from this Context while its page was open: to the Trash, to another

@@ -92,7 +92,7 @@ test("the clear button clears the words and keeps the chips, and Escape or openi
   await expect(setChip).toHaveCount(0);
   await expect(chips).toBeHidden();
   await expect(found).toHaveCount(0);
-  await expect(journal.getByRole("list", { name: "Entries" }).last()).toBeVisible();
+  await expect(journal.getByRole("list", { name: "Today", exact: true })).toBeVisible();
   await screenOwn(0);
 
   // Pressed on a chip set, with no words, it ends the search too, and the focus the chip held goes
@@ -202,7 +202,8 @@ test("Nothing found names the words and offers to lift each chip set, which read
   await found.getByRole("button", { name: "Search any time" }).click();
   await expect(chips.getByRole("button", { name: "Any time" })).toBeVisible();
   await expect(found).toHaveCount(0);
-  await expect(journal.getByRole("list", { name: "Entries" }).last()).toBeVisible({
+  // The Journal's one day, that of the Entry long ago.
+  await expect(journal.locator(".entry-list")).toBeVisible({
     visible: !onPhone(testInfo),
   });
   await expect(field).toBeFocused();

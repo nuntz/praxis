@@ -90,9 +90,11 @@ const hairlineCases = (["light", "dark"] as Theme[]).flatMap((theme) =>
 
 // An empty field shows nothing but its edge, so the edge is the mark that says a field is there:
 // at least 3:1, WCAG 2.2's bar for a non-text mark, against the surface round it and the inset
-// ground inside it (section 8.11). A field on an Entry's page is one too, on inset or on surface.
+// ground inside it (section 8.11). A field on an Entry's page is one too, its ring between its
+// fill and the page round it: inset within surface from 720px up, and on a phone surface within
+// the ground.
 const fieldEdgeCases = (["light", "dark"] as Theme[]).flatMap((theme) =>
-  (["surface", "inset"] as const).map((ground) => [theme, ground] as const),
+  (["ground", "surface", "inset"] as const).map((ground) => [theme, ground] as const),
 );
 
 describe("a field's edge", () => {

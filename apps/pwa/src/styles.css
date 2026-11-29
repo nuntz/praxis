@@ -2262,11 +2262,12 @@ button.inspector-choice > .inspector-choice-check {
 }
 
 .composer {
+  --composer-border: 1.5px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-  border: 1.5px solid var(--accent);
+  border: var(--composer-border) solid var(--accent);
   border-radius: var(--radius-lg);
   background: var(--accent-tint);
 }
@@ -2588,7 +2589,7 @@ button.call-control {
  * the column.
  */
 .peer.journal {
-  --day-room: calc(var(--space-2) + 16px);
+  --day-room: calc(var(--space-2) + var(--line-caption));
 }
 
 .entry-days {
@@ -2613,7 +2614,7 @@ button.call-control {
  */
 @media (width >= 720px) {
   .peer.journal {
-    --day-room: calc(var(--space-4) + 16px + var(--space-2));
+    --day-room: calc(var(--space-4) + var(--line-caption) + var(--space-2));
   }
 
   .entry-day > .day {
@@ -3204,8 +3205,9 @@ button.chip.set .chip-end {
 
 /*
  * A time zone picked from a list: its field, and under it, once typed in, a `surface` box of the
- * zones that hold what was typed, each with its offset at its end, highlighted on `inset`. It
- * opens in the flow, under its field, since its row's box clips what would be drawn over it.
+ * zones that hold what was typed, each with its offset at its end, highlighted on `inset` within
+ * the ring every picker typed into draws. It opens in the flow, under its field, since its row's
+ * box clips what would be drawn over it.
  */
 .zone-picker {
   display: flex;
@@ -4523,8 +4525,19 @@ a.entry-mark.held-mark {
     height: max(100dvh, 320px);
   }
 
+  /*
+   * Under the field: the gap to the send's row, the send at its tallest, a touch target's 44px,
+   * the composer's padding and border, and the padding of the column's foot round it.
+   */
   .composer textarea {
-    scroll-margin-bottom: calc(var(--space-2) + 44px + var(--space-3) + 2px + 10px);
+    --send-height: 44px;
+    scroll-margin-bottom: calc(
+      var(--space-2) +
+      var(--send-height) +
+      var(--space-3) +
+      var(--composer-border) +
+      var(--foot-padding)
+    );
   }
 }
 
@@ -4810,7 +4823,8 @@ a.entry-mark.held-mark {
   }
 
   .peer-foot {
-    padding: 10px var(--space-4);
+    --foot-padding: 10px;
+    padding: var(--foot-padding) var(--space-4);
   }
 
   .entry {

@@ -19,3 +19,18 @@ export function focusInOrLost(element: Element | null | undefined): boolean {
   const at = document.activeElement;
   return at === null || at === document.body || focusIn(element);
 }
+
+/**
+ * Do what takes `from` away, or turns it off, and hand the focus it held on to `to`: only if the
+ * focus was on or inside `from` as it began, and is still there or lost once it is done.
+ */
+export function handFocus(
+  from: Element | null | undefined,
+  act: () => void,
+  to: HTMLElement | null | undefined,
+  options?: FocusOptions,
+) {
+  const held = focusIn(from);
+  act();
+  if (held && focusInOrLost(from)) to?.focus(options);
+}

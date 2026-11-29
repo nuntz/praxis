@@ -42,7 +42,8 @@ test("Record and Restore are said, a Follow-up is heard with the field, and an E
   });
   await page.goto("/");
   const { journal, composer } = await openJournal(page, testInfo);
-  const entries = journal.getByRole("list", { name: "Entries", exact: true });
+  // Each day's list is named by its caption.
+  const entries = journal.getByRole("list", { name: "Today", exact: true });
   const entry = (words: string) => journal.getByTestId("entry").filter({ hasText: words });
   await expect(entry(`Earlier ${tag}`)).toHaveCount(1);
 
@@ -126,29 +127,30 @@ test("an open picker says how many it offers and how to choose, its highlight ri
   const { journal, composer } = await openJournal(page, testInfo);
   const persons = journal.getByRole("listbox", { name: "Persons" });
 
-  await composer.pressSequentially("Met @Ada");
+  // Nothing it lists holds what was typed, and it says so.
+  const typedOn = `x-${tag}`;
+  await composer.pressSequentially(`Met @Ada${typedOn}`);
+  await expect(persons.getByRole("option")).toHaveCount(1);
+  await expect(
+    said(page, `No Person found for “Ada${typedOn}”. Down to choose a new one, Enter to pick.`),
+  ).toHaveCount(1);
+
+  // Back to what two Persons hold, it says how many it offers.
+  for (const _ of typedOn) await composer.press("Backspace");
   await expect(persons.getByRole("option")).toHaveCount(3);
   await expect(
     said(page, "2 Persons, and a new one. Up and Down to choose, Enter to pick."),
   ).toHaveCount(1);
 
   // The highlighted choice is drawn by a 2px ink ring inside it, beside its tint, as the focus
-  // stays in the field.
+  // stays in the field. The screen is left so, its highlight shown.
   const highlighted = persons.getByRole("option", { selected: true });
   await expect(highlighted).toHaveCount(1);
   await expect(highlighted).toHaveCSS("outline-style", "solid");
   await expect(highlighted).toHaveCSS("outline-width", "2px");
   await expect(highlighted).toHaveCSS("outline-offset", "-2px");
   await expect(highlighted).toHaveCSS("outline-color", INK);
-
-  // Nothing it lists holds what was typed, and it says so.
-  await composer.pressSequentially(`x-${tag}`);
-  await expect(persons.getByRole("option")).toHaveCount(1);
-  await expect(
-    said(page, `No Person found for “Adax-${tag}”. Down to choose a new one, Enter to pick.`),
-  ).toHaveCount(1);
-  await composer.press("Escape");
-  await expect(persons).toHaveCount(0);
+  await expect(composer).toBeFocused();
 });
 
 test("on a touch screen, each Follow-up link is 44px high and they are a target apart", async ({

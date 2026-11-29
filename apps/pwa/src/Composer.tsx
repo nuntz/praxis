@@ -8,9 +8,20 @@ import {
 } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
-import { keepDraft, type Pick, takeCaret, takeDraft, takeShared, withShared } from "./draft.ts";
+import { Said } from "./design/Said.tsx";
+import {
+  giveBack,
+  keepDraft,
+  type Pick,
+  type Sent,
+  takeCaret,
+  takeDraft,
+  takeRefused,
+  takeShared,
+  withShared,
+} from "./draft.ts";
 import { growWithWords } from "./grow-with-words.ts";
-import { focusIn } from "./hand-focus.ts";
+import { handFocus } from "./hand-focus.ts";
 import { ComposerKey, JOURNAL_COMPOSER } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { pointerHovers } from "./media.ts";
@@ -33,7 +44,8 @@ import { recordEntry } from "./unsent.ts";
  * record. The Entry it records may be a Follow-up to one the person chose, and may be aimed at a
  * Project, from its page, for its next Task: the Tasks it makes are put in it once it is recorded.
  * It empties as it sends, so the next Entry can be written while one is on its way; each is sent
- * once the one before it is answered, and one refused comes back (section 8.2).
+ * once the one before it is answered, and one refused comes back, to the composer of its own
+ * Context, though the person switched Context meanwhile (section 8.2).
  */
 export function Composer(props: {
   /** The Context the Entry is recorded in, named on the composer once known. */
@@ -101,6 +113,17 @@ export function Composer(props: {
   createEffect(() => {
     const asked = takeAim(contextId);
     if (asked !== null) setAim(asked);
+  });
+  // An Entry refused comes back, and what refused it is said: at once, or, refused once the
+  // Context was switched, as the person comes back to its own.
+  createEffect(() => {
+    const refused = takeRefused(contextId);
+    untrack(() => {
+      for (const { sent, problem } of refused) {
+        putBack(sent);
+        props.onProblem(problem);
+      }
+    });
   });
   // Opened by the shortcut or the share sheet, the composer has the caret, after what was shared
   // (section 8.9). Nothing is recorded until the person sends it.
@@ -220,24 +243,21 @@ export function Composer(props: {
         follow_up_to: sent.followingUp?.id ?? null,
       });
       if (outcome.kind === "refused") {
-        putBack(sent);
-        return props.onProblem(outcome.message);
+        return giveBack({ context: contextId, sent, problem: outcome.message });
       }
       if (outcome.kind === "made") {
         props.onRecorded(outcome.value);
         if (sent.aim) void putTasksMadeIn(callTool, sent.aim, outcome.value);
       } else props.onUnsent(outcome.leftOff, sent.aim?.project ?? null);
     } catch (error) {
-      putBack(sent);
-      props.onProblem(unreachableMessage(error));
+      giveBack({ context: contextId, sent, problem: unreachableMessage(error) });
     }
   }
 
   /**
    * A refused Entry back in the composer, ahead of anything typed since, a blank line between,
    * each pick kept on its words. Its Follow-up and aim come back unless others were chosen
-   * meanwhile. Refused once the composer is gone, as the Context changed, its words are lost with
-   * the screen, as a draft is.
+   * meanwhile.
    */
   function putBack(sent: Sent) {
     const since = words();
@@ -301,9 +321,7 @@ export function Composer(props: {
           />
         )}
       </Show>
-      <p class="visually-hidden" aria-live="polite" aria-atomic="true">
-        {offerSaid()}
-      </p>
+      <Said words={offerSaid()} />
       <form
         class="composer"
         data-testid="composer"
@@ -339,12 +357,8 @@ export function Composer(props: {
               <button
                 type="button"
                 class="quiet"
-                onClick={(event) => {
-                  // It goes as it is pressed: the focus it held goes to the words.
-                  const handOn = focusIn(event.currentTarget);
-                  props.onStopFollowingUp();
-                  if (handOn) field.focus();
-                }}
+                // It goes as it is pressed: the focus it held goes to the words.
+                onClick={(event) => handFocus(event.currentTarget, props.onStopFollowingUp, field)}
               >
                 Not a Follow-up
               </button>
@@ -358,11 +372,7 @@ export function Composer(props: {
               <button
                 type="button"
                 class="quiet"
-                onClick={(event) => {
-                  const handOn = focusIn(event.currentTarget);
-                  setAim(null);
-                  if (handOn) field.focus();
-                }}
+                onClick={(event) => handFocus(event.currentTarget, () => setAim(null), field)}
               >
                 Not for {aimed().project.name}
               </button>
@@ -439,12 +449,3 @@ function offeredSaid(
     typed === "" ? `No ${names.one} to choose.` : `No ${names.one} found for “${typed}”.`;
   return made ? `${none} Down to choose a new one, Enter to pick.` : none;
 }
-
-/** An Entry sent from the composer, held until its answer: all that comes back if it is refused. */
-type Sent = {
-  words: string;
-  picks: Pick[];
-  followingUp: EntryNamed | null;
-  aim: Aim | null;
-  leftOff: boolean;
-};

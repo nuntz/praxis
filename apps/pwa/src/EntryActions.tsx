@@ -30,10 +30,9 @@ export function EntryActions(props: {
   // Which of the toolbar's buttons is its Tab stop: the frequent ones in order, then More.
   const [stop, setStop] = createSignal(0);
   let toolbar!: HTMLDivElement;
+  let more!: HTMLButtonElement;
   // Its buttons in order, More's last; never those of More's open menu.
-  const buttons = () => [
-    ...toolbar.querySelectorAll<HTMLButtonElement>(":scope > button, :scope > .menu > button"),
-  ];
+  const buttons = () => [...toolbar.querySelectorAll<HTMLButtonElement>(":scope > button"), more];
 
   return (
     <Show
@@ -78,7 +77,7 @@ export function EntryActions(props: {
                 aria-label={action().label}
                 title={action().label}
                 disabled={action().disabled}
-                onClick={() => action().onSelect()}
+                onClick={(event) => action().onSelect(event.currentTarget)}
               >
                 <Dynamic component={action().icon} size={16} aria-hidden="true" />
               </button>
@@ -88,7 +87,10 @@ export function EntryActions(props: {
             label={`More: ${props.rest.map((action) => action.label).join(", ")}`}
             icon={Ellipsis}
             items={props.rest}
-            buttonRef={(button) => props.moreRef?.(button)}
+            buttonRef={(button) => {
+              more = button;
+              props.moreRef?.(button);
+            }}
             tabIndex={stop() === props.frequent.length ? 0 : -1}
           />
         </div>

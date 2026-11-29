@@ -63,12 +63,14 @@ function dayLabel(day: Day, today: Day, weekday: Weekday = "long"): string {
 /**
  * A day's caption, over the list of what was made on it, in a time zone, the Context's: "Today",
  * "Yesterday", or its weekday and date, moving on at midnight there. It is a heading of its own,
- * out of the list, so the list counts its items alone.
+ * out of the list, so the list counts its items alone, and names the list by its `id`.
  */
-export function DayCaption(props: { day: Day; timeZone: string }) {
+export function DayCaption(props: { day: Day; timeZone: string; id: string }) {
   return (
     <div class="day">
-      <h3 class="day-label">{dayLabel(props.day, todayIn(props.timeZone))}</h3>
+      <h3 class="day-label" id={props.id}>
+        {dayLabel(props.day, todayIn(props.timeZone))}
+      </h3>
     </div>
   );
 }

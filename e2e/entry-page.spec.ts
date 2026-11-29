@@ -26,8 +26,8 @@ const SURFACE = "rgb(255, 255, 255)";
 const GROUND = "rgb(236, 238, 242)";
 /** Inset, in light: what sits inside a surface panel. */
 const INSET = "rgb(244, 245, 248)";
-/** Edge, in light: the ring round a field, 3:1 on surface and on inset. */
-const EDGE = "rgb(134, 141, 154)";
+/** Edge, in light: the ring round a field, 3:1 on ground, surface and inset. */
+const EDGE = "rgb(127, 134, 149)";
 /** Teal, in light: the accent of each journey's Context, which only the primary takes. */
 const TEAL = "rgb(14, 107, 102)";
 /** No fill at all: a quiet button's. */
