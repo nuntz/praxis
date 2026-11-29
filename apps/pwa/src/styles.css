@@ -1342,7 +1342,13 @@ button.jump-to-latest {
 }
 
 .words :is(ul, ol) {
-  padding-left: 24px;
+  /* Each level in by a share of the one around it, so ten levels deep still read at 320px. */
+  padding-left: min(24px, 8%);
+}
+
+/* Filled at every level, never the hollow circle a Task's empty control would echo. */
+.words ul {
+  list-style-type: disc;
 }
 
 .words li::marker {
@@ -1388,6 +1394,22 @@ button.jump-to-latest {
 /* A table is hairlines only, with no box and a muted header, and scrolls sideways in place. */
 .words .table-scroll {
   overflow-x: auto;
+}
+
+/*
+ * Code or a table that runs past its box shows a hairline at the edge where it is cut, while more
+ * lies beyond (Words.tsx). The hairline is drawn whether it shows or not, so nothing moves.
+ */
+.words :is(pre, .table-scroll) {
+  border-inline: 1px solid transparent;
+}
+
+.words :is(pre, .table-scroll)[data-cut~="start"] {
+  border-inline-start-color: var(--rule);
+}
+
+.words :is(pre, .table-scroll)[data-cut~="end"] {
+  border-inline-end-color: var(--rule);
 }
 
 .words table {
@@ -2541,10 +2563,45 @@ button.call-control {
   letter-spacing: var(--tracking-caption);
 }
 
-/* Beyond a phone, where no gap parts the Entries, the caption lines up with their words. */
+/*
+ * In the Journal a day's caption stays at the column's top while its day is in view: drawn over the
+ * Entries scrolled under it, on the column's own ground, so nothing moves, until the next day's
+ * caption comes up over it. `--day-room` is how tall it is, which a tall Entry's toolbar stays
+ * under and the focus is scrolled clear of. The list is a layer of its own, so the caption is over
+ * every Entry's toolbar and under whatever opens over the column.
+ */
+.peer.journal {
+  --day-room: calc(var(--space-2) + 16px);
+}
+
+.entry-list {
+  isolation: isolate;
+}
+
+.entry-list .day {
+  /* biome-ignore lint/plugin: a caption, not a control: nothing pressed is pinned over what scrolls. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ground);
+}
+
+.peer.journal .peer-body {
+  scroll-padding-top: calc(var(--day-room) + var(--space-1));
+}
+
+/*
+ * Beyond a phone, where no gap parts the Entries, the caption lines up with their words, and its
+ * hairline ends where theirs do, at the column's edge.
+ */
 @media (width >= 720px) {
+  .peer.journal {
+    --day-room: calc(var(--space-4) + 16px + var(--space-2));
+  }
+
   .entry-list .day {
-    padding: var(--space-4) var(--space-3) var(--space-2);
+    padding: var(--space-4) 0 var(--space-2) var(--space-3);
+    background: var(--surface);
   }
 }
 
@@ -3564,18 +3621,30 @@ button.quiet.entry-mark {
 
 /*
  * An Entry's actions (section 8.4). With a pointer that hovers, a toolbar at the Entry's top right,
- * a surface pill with a hairline, shown while the Entry is hovered or holds the focus: kept in the
- * order of the keyboard, so Tab shows it. On a touch screen, one button at the end of the meta line.
+ * a surface pill with a hairline, shown while the Entry is hovered or holds the focus, and in view
+ * on a tall one: kept in the order of the keyboard, so Tab shows it. On a touch screen, one button
+ * at the end of the meta line, which stays in the head.
  */
 .entry-head > .menu {
   margin-left: auto;
 }
 
-.entry-actions {
+/*
+ * The toolbar rides a rail down the Entry's right side, which takes no room and no press: it stays
+ * at the Entry's top, or in view under the day's caption while the Entry fills the column, and
+ * never leaves the Entry.
+ */
+.entry-actions-rail {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  inset: var(--space-2) var(--space-2) var(--space-2) auto;
   z-index: 1;
+  pointer-events: none;
+}
+
+.entry-actions {
+  /* biome-ignore lint/plugin: held to its own Entry by its rail, shown only while that Entry is hovered or focused, and taking no press while it is not. */
+  position: sticky;
+  top: calc(var(--day-room, 0px) + var(--space-2));
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -3651,7 +3720,9 @@ button.quiet.entry-mark {
     border-top-color: transparent;
   }
 
-  .entry:is(:focus-within, :has(:popover-open)) .task {
+  /* What sits on inset in it turns surface, as inset always sits on surface. */
+  .entry:is(:focus-within, :has(:popover-open))
+    :is(.task, .link.reference, .link.deleted, .code-span, pre) {
     background: var(--surface);
   }
 }
@@ -3668,7 +3739,7 @@ button.quiet.entry-mark {
     border-top-color: transparent;
   }
 
-  .entry:hover .task {
+  .entry:hover :is(.task, .link.reference, .link.deleted, .code-span, pre) {
     background: var(--surface);
   }
 }

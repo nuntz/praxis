@@ -70,17 +70,21 @@ function writtenIn(page: Page, at: number, zone: string, style: Intl.DateTimeFor
   );
 }
 
-/** The day caption something falls under: the last one above it in its list. */
+/**
+ * The day caption something falls under: the last one before it in its list. Its order, not where
+ * it is drawn, since the Journal's caption stays at the column's top while its day is in view.
+ */
 async function captionOver(captions: Locator, item: Locator): Promise<string> {
-  const top = (await item.boundingBox())?.y;
-  if (top === undefined) throw new Error("Not shown, so it falls under no day");
-  const labels = await captions.allTextContents();
-  let over: string | undefined;
-  for (const [at, caption] of (await captions.all()).entries()) {
-    const box = await caption.boundingBox();
-    if (box !== null && box.y < top) over = labels[at];
-  }
-  if (over === undefined) throw new Error("Falls under no day");
+  await expect(item).toBeVisible();
+  const shown = await item.elementHandle();
+  const over = await captions.evaluateAll(
+    (all, at) =>
+      all
+        .filter((caption) => caption.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .at(-1)?.textContent ?? null,
+    shown,
+  );
+  if (over === null) throw new Error("Falls under no day");
   return over;
 }
 

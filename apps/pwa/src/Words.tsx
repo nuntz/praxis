@@ -8,7 +8,7 @@ import {
 import type { LucideIcon } from "lucide-solid";
 import ImageIcon from "lucide-solid/icons/image";
 import ImageOffIcon from "lucide-solid/icons/image-off";
-import { createMemo, createSignal, type JSX, Match, Switch } from "solid-js";
+import { createMemo, createSignal, type JSX, Match, onCleanup, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 /**
@@ -102,16 +102,18 @@ function block(shown: MarkdownBlock, drawn: Drawn): JSX.Element {
       return shown.ordered ? <ol start={shown.start}>{items}</ol> : <ul>{items}</ul>;
     }
     case "code_block":
-      // It scrolls sideways and never wraps, so it is reached by keyboard to be scrolled.
+      // It scrolls sideways and never wraps, so it is reached by keyboard to be scrolled, and
+      // named, so what is reached there is told.
       return (
-        <pre tabindex="0">
+        // biome-ignore lint/a11y/useSemanticElements: the block is its own region, as only a pre keeps its spaces and lines.
+        <pre tabindex="0" role="region" aria-label="Code" ref={showCut}>
           <code>{shown.text}</code>
         </pre>
       );
     case "table":
       // A table wider than its column scrolls sideways inside the Entry, by keyboard too.
       return (
-        <div class="table-scroll" tabindex="0">
+        <section class="table-scroll" tabindex="0" aria-label="Table" ref={showCut}>
           <table>
             <thead>
               <tr>
@@ -130,11 +132,33 @@ function block(shown: MarkdownBlock, drawn: Drawn): JSX.Element {
               ))}
             </tbody>
           </table>
-        </div>
+        </section>
       );
     case "typed":
       return <p class="typed">{shown.text}</p>;
   }
+}
+
+/**
+ * Mark where a box that scrolls sideways cuts what it holds, while more lies beyond that edge:
+ * `data-cut` holds "start", "end" or both, which the stylesheet draws as a hairline there. Read
+ * again as it scrolls and as it changes size.
+ */
+function showCut(box: HTMLElement) {
+  const mark = () => {
+    // Scrolled from its start, whichever way its words run: negative from the right to left.
+    const along = Math.abs(box.scrollLeft);
+    const cut = [
+      along > 0.5 ? "start" : null,
+      along + box.clientWidth < box.scrollWidth - 0.5 ? "end" : null,
+    ].filter((edge) => edge !== null);
+    if (cut.length > 0) box.dataset.cut = cut.join(" ");
+    else delete box.dataset.cut;
+  };
+  box.addEventListener("scroll", mark, { passive: true });
+  const resized = new ResizeObserver(mark);
+  resized.observe(box);
+  onCleanup(() => resized.disconnect());
 }
 
 /** A cell's column aligned as typed, by a class, since the words never set a style. */
