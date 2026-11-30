@@ -1,4 +1,4 @@
-import type { TestInfo } from "@playwright/test";
+import type { Route, TestInfo } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
@@ -328,4 +328,46 @@ test("offline, the search field and its chips are shown but cannot be used, and 
   // Left offline, so the accessibility check sees the field and chips disabled.
   await page.context().setOffline(true);
   await expect(needs).toBeVisible();
+});
+
+test("a search the network drops leaves the list before it dimmed and uncounted, and asks again once the network is back", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Dropped");
+  await callContextTool(page, context.id, "record_entry", { words: `Lantern wick ${tag}` });
+  await callContextTool(page, context.id, "record_entry", { words: `Lantern oil ${tag}` });
+  const { found, field, excerpts } = await openSearch(page, testInfo);
+  const status = found.getByRole("status");
+  const shown = found.locator(".search-shown");
+  const problem = found.getByRole("alert");
+  await field.fill(tag);
+  await expect(status).toHaveText("Found 2");
+
+  // Newer words typed, the network drops before their answer comes.
+  const address = /\/tools\/search$/;
+  const out: Route[] = [];
+  await page.route(address, (route) => {
+    out.push(route);
+  });
+  await field.fill(`wick ${tag}`);
+  await expect.poll(() => out.length).toBeGreaterThan(0);
+  await page.context().setOffline(true);
+  for (const route of out.splice(0)) await route.abort("internetdisconnected");
+  await page.unroute(address);
+
+  // What is shown is for the words before, and says so: dimmed and busy, its count not claimed for
+  // the words in the field.
+  await expect(problem).toHaveText("Search needs the network.");
+  await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(excerpts).toHaveCount(2);
+  await expect(status).not.toContainText("Found");
+
+  // Back, the search asks again by itself, and the red line goes with its answer.
+  await page.context().setOffline(false);
+  await expect(status).toHaveText("Found 1");
+  await expect(excerpts).toHaveText([`Lantern wick ${tag}`]);
+  await expect(shown).toHaveAttribute("aria-busy", "false");
+  await expect(problem).toHaveCount(0);
+  await expect(field).toHaveValue(`wick ${tag}`);
 });

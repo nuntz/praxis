@@ -125,7 +125,7 @@ export function createSearch(props: {
         // Emptied meanwhile, the field asks nothing: its answer would show under no words.
         if (!current() || query() !== asked) return;
         if (!result.ok) {
-          settled(asked);
+          unanswered({ asked, through, again: false });
           return setProblem(result.error.message);
         }
         read.push(...result.value.items);
@@ -140,11 +140,26 @@ export function createSearch(props: {
       settled(asked);
     } catch (error) {
       if (current() && query() === asked) {
-        settled(asked);
+        unanswered({ asked, through, again: true });
         setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
       }
     }
   });
+
+  // A search that failed: what is shown is not its answer. Failed for want of the network, it is
+  // asked again once the network is back, as far as it was to read, and its answer takes the
+  // problem away.
+  const [failed, setFailed] = createSignal<Failed | null>(null);
+  function askFailedAgain() {
+    const again = failed();
+    if (again === null || !again.again || again.asked !== query()) return;
+    sent();
+    void find(again.asked, again.through);
+  }
+  window.addEventListener("online", askFailedAgain);
+  onCleanup(() => window.removeEventListener("online", askFailedAgain));
+  // The browser may not have said it was offline: the live channel open again says it is back.
+  onCleanup(live.listen({ rejoined: askFailedAgain }));
 
   // What is found follows what changes, as the Journal does: a record deleted leaves the list, a
   // Task finished anywhere says so, and the list is read again as far as it is shown.
@@ -179,11 +194,25 @@ export function createSearch(props: {
   }
   /** What is asked is answered, or asks nothing: what is shown is for it, and nothing is out. */
   function settled(asked: Query | null) {
-    clearTimeout(slowly);
-    setSlow(false);
+    stopWaiting();
+    setFailed(null);
     setAnswered(asked);
   }
+  /**
+   * What is asked failed: what is shown stays for what was answered before, dimmed and busy as for
+   * a newer search out, and the status says no more than the problem does.
+   */
+  function unanswered(failure: Failed) {
+    stopWaiting();
+    setFailed(failure);
+  }
+  function stopWaiting() {
+    clearTimeout(slowly);
+    setSlow(false);
+  }
   const searchingSaid = () => slow() && out();
+  // Whether what is shown is not the answer to what is asked, which failed, so nothing counts it.
+  const failedOut = () => out() && failed()?.asked === query();
   // The words and chips of what is shown, which the count and Nothing found say.
   const shownWords = () => answered()?.words ?? words();
   const shownNarrowing = () => answered()?.narrowing ?? narrowing();
@@ -239,7 +268,10 @@ export function createSearch(props: {
       setHits((shown) => [...(shown ?? []), ...result.value.items]);
       setNextCursor(result.value.next_cursor);
     } catch (error) {
-      if (stillAsked()) setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
+      if (!stillAsked()) return;
+      // Asked again once the network is back, the list is read as far as it is shown.
+      unanswered({ asked, through: hits()?.length ?? 0, again: true });
+      setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
     }
   }
 
@@ -495,19 +527,20 @@ export function createSearch(props: {
   );
 
   // Whether what is shown found nothing, so Nothing found says so and offers to lift each chip.
-  const nothingFound = () => !searchingSaid() && hits()?.length === 0;
+  const nothingFound = () => !searchingSaid() && !failedOut() && hits()?.length === 0;
   const chipsKept = () => chipsSaid(shownNarrowing(), todayIn(props.timeZone));
 
   /**
    * The status: Searching… while an answer is slow, the count, or Nothing found, the words named,
-   * so a typo shows, and for each chip set what it keeps out. Its offers to lift each chip follow
+   * so a typo shows, and for each chip set what it keeps out; nothing while what is asked failed,
+   * as the list shown is not its answer and the problem says why. Its offers to lift each chip follow
    * it, outside it, so a screen reader hears no button's word read into a sentence; each is drawn
    * beside what it lifts, on the row after it (styles.css, `.search-said`).
    */
   const Status = () => (
     <div class="search-status" role="status">
       <Show when={!searchingSaid()} fallback={<p class="search-count">Searching…</p>}>
-        <Show when={hits()}>
+        <Show when={!failedOut() && hits()}>
           {(found) => (
             <Show
               when={found().length > 0}
@@ -644,3 +677,6 @@ export function createSearch(props: {
 
 /** What a search asks: its words, and what its chips narrow it to. */
 type Query = { words: string; narrowing: Narrowing };
+
+/** A search that failed: what it asked, how far it was to read, and whether to ask it again. */
+type Failed = { asked: Query; through: number; again: boolean };
