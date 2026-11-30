@@ -99,6 +99,23 @@ export async function accepted(page: Page, tool: string, act: () => Promise<void
   expect((await (await answer).json()).ok).toBe(true);
 }
 
+/**
+ * What the Conversation says out of sight, through the screen's one region (section 8.11), found
+ * only where a screen reader hears it: drawn, and under nothing made inert, so words in a column
+ * hidden behind a phone's tab, or under Attention in between, are never found. Words given as a
+ * string are the region's whole; as a pattern, any of it.
+ */
+export function heard(page: Page, words: string | RegExp): Locator {
+  const whole =
+    typeof words === "string"
+      ? new RegExp(`^${words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)
+      : words;
+  return page
+    .locator("[aria-live]:not([inert] *)")
+    .filter({ visible: true })
+    .filter({ hasText: whole });
+}
+
 /** Whether a journey runs on a phone, which shows one column at a time behind three tabs. */
 export function onPhone(testInfo: TestInfo): boolean {
   return testInfo.project.name === "phone";
@@ -504,7 +521,7 @@ export async function installedApp(page: Page) {
 export async function holdAgentMessages(page: Page) {
   const held: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {
@@ -516,9 +533,12 @@ export async function holdAgentMessages(page: Page) {
   return {
     /** How many of the Agent's Messages are held. */
     held: () => held.length,
-    /** Let every held Message through to the screen, in the order they came. */
-    release: () => {
-      for (const message of held.splice(0)) toScreen?.(message);
+    /**
+     * Let the held Messages through to the screen, in the order they came: every one, or as many
+     * as `count` of the first held, the rest still held.
+     */
+    release: (count = held.length) => {
+      for (const message of held.splice(0, count)) toScreen?.(message);
     },
   };
 }

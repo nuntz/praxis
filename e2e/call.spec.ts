@@ -2,6 +2,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   type MessagesPage,
   SIGN_OF_LIFE_EVERY,
+  SIGN_OF_LIFE_LAPSE,
   SILENCE_ENDS_CALL,
   SPOKEN_PART,
   type Spend,
@@ -9,6 +10,7 @@ import {
 import {
   callContextTool,
   expect,
+  heard,
   holdAgentMessages,
   holdNext,
   test as journey,
@@ -77,6 +79,17 @@ async function reasonShown(conversation: Locator, reason: string) {
   expect(box.height).toBeGreaterThan(1);
 }
 
+/**
+ * Why a Call ended, by some of its words: shown in the Conversation's foot, and said once through
+ * the screen's one region (section 8.11). The Notice shown.
+ */
+async function endSaid(page: Page, conversation: Locator, words: string): Promise<Locator> {
+  const notice = conversation.getByText(words);
+  await expect(notice).toBeVisible();
+  await expect(heard(page, new RegExp(words))).toBeVisible();
+  return notice;
+}
+
 /** Start a Call from the Conversation, once the object has set it up. */
 async function startCall(page: Page, conversation: Locator, name: string) {
   const started = page.waitForResponse(/\/tools\/start_call$/);
@@ -95,11 +108,12 @@ test("the person speaks in a Call, the Agent records it as their Entry and its a
   const voice = await fakeVoice(page);
   const { tag, id, name, conversation } = await inContext(page, testInfo, "Call");
   const controls = await startCall(page, conversation, name);
-  // Started by a tap, the focus stays where the tap left it: only the keyboard's moves to Mute.
-  await expect(controls.getByRole("button", { name: "Mute", exact: true })).not.toBeFocused();
+  // Wherever the press left the focus, it is never lost to the page as the Call button goes.
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   // The header says so, with the time so far, and the Call button is gone from it.
-  const header = conversation.getByRole("status").filter({ hasText: `On a Call in ${name}` });
+  const header = conversation.getByText(`On a Call in ${name}`, { exact: true });
   await expect(header).toBeVisible();
+  await expect(heard(page, `On a Call in ${name}`)).toBeVisible();
   const timer = conversation.getByRole("timer");
   await expect(timer).toHaveText(/^00:0\d$/);
   await page.clock.fastForward("01:05");
@@ -300,9 +314,7 @@ test("the provider ending a Call by its safety filter ends it with a Notice, whi
     provider_reason: "content",
     end_heard_by: "device",
   });
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "safety filter ended it" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "safety filter ended it");
   await expect(
     conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
   ).toHaveCount(0);
@@ -324,11 +336,7 @@ test("a connection lost ends the Call with a Notice, and the object closes the s
     provider_reason: "close_requested",
     end_heard_by: "object",
   });
-  await expect(
-    conversation
-      .getByRole("status")
-      .filter({ hasText: "connection to the voice provider was lost" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "connection to the voice provider was lost");
   await expect(callButton(conversation, name)).toBeEnabled();
 });
 
@@ -356,9 +364,7 @@ test("starting a Call elsewhere ends this one: the object ends it at the provide
     ended: "replaced",
     end_heard_by: "object",
   });
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "another Call was started" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "another Call was started");
   await expect(callButton(conversation, name)).toBeEnabled();
   // The object ended the session itself: the Device sent the provider nothing.
   expect(await voice.sent()).toEqual([]);
@@ -387,9 +393,7 @@ test("about two minutes in which nothing is said end the Call, with a Notice", a
     provider_reason: "close_requested",
     end_heard_by: "device",
   });
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "two minutes in which nothing was said" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "two minutes in which nothing was said");
   expect((await voice.sent()).map(({ type }) => type)).toEqual([
     "session.commentary.append",
     "session.close",
@@ -470,9 +474,68 @@ test("leaving Praxis ends the Call at the provider", async ({ page }, testInfo) 
   });
   expect((await voice.sent()).map(({ type }) => type)).toEqual(["session.close"]);
   await voice.hide(false);
-  await expect(
-    conversation.getByRole("status").filter({ hasText: "ended when Praxis was left" }),
-  ).toBeVisible();
+  await endSaid(page, conversation, "ended when Praxis was left");
+});
+
+test("a Call ended with no network keeps its end until the network is back, and is recorded as left, for its own time", async ({
+  page,
+}, testInfo) => {
+  const voice = await fakeVoice(page);
+  const { name, conversation } = await inContext(page, testInfo, "Offline");
+  await startCall(page, conversation, name);
+  let unsent = 0;
+  page.on("requestfailed", (request) => {
+    if (request.url().endsWith("/tools/end_call")) unsent += 1;
+  });
+
+  // The network gone is leaving Praxis: the Device ends the Call, and its end cannot be sent.
+  await page.context().setOffline(true);
+  await endSaid(page, conversation, "ended when Praxis was left");
+  await expect(conversation.getByRole("region", { name: `Call in ${name}` })).toHaveCount(0);
+  await expect.poll(() => unsent).toBeGreaterThan(0);
+
+  // Back online, the end kept is sent: the object records it as the Device saw it, not as a
+  // Device gone silent, and counts the Call only until then.
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await page.context().setOffline(false);
+  const record = (await (await ended).json()).value.call;
+  expect(record).toMatchObject({ ended: "left", end_heard_by: "device" });
+  expect(record.seconds).toBeLessThan(45);
+  await endSaid(page, conversation, "ended when Praxis was left");
+  expect(await voice.faults()).toEqual([]);
+});
+
+test("a Call ended with no network for longer than the object waits for a sign of life is recorded as left once the network is back, for its own time", async ({
+  page,
+}, testInfo) => {
+  // The object's alarm goes by its own clock, which the journey cannot move on: it waits for it,
+  // on top of its time, which runs from when it held the Call.
+  testInfo.setTimeout(testInfo.timeout + SIGN_OF_LIFE_LAPSE + 30_000);
+  const voice = await fakeVoice(page);
+  const { id, name, conversation } = await inContext(page, testInfo, "Long gone");
+  const setUp = page.waitForResponse(/\/tools\/start_call$/);
+  await startCall(page, conversation, name);
+  const call: string = (await (await setUp).json()).value.call.id;
+
+  await page.context().setOffline(true);
+  await endSaid(page, conversation, "ended when Praxis was left");
+  // Heard from no more, the object ends the Call by its alarm, as a Device gone silent, counted to
+  // then. Read once, as a sign of life would keep a Call going.
+  await new Promise((later) => setTimeout(later, SIGN_OF_LIFE_LAPSE + 15_000));
+  const byAlarm = (await callContextTool(page, id, "note_call_alive", { call })).call;
+  expect(byAlarm).toMatchObject({ ended: "no_sign_of_life" });
+  expect(byAlarm.seconds).toBeGreaterThanOrEqual(45);
+
+  // Back online, the end kept is sent: the record says the Call ended when Praxis was left, then,
+  // and counts it until then.
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await page.context().setOffline(false);
+  const record = (await (await ended).json()).value.call;
+  expect(record).toMatchObject({ id: call, ended: "left" });
+  expect(record.seconds).toBeLessThan(15);
+  expect(record.cost).toBeLessThan(byAlarm.cost);
+  await endSaid(page, conversation, "ended when Praxis was left");
+  expect(await voice.faults()).toEqual([]);
 });
 
 test("when a Run fails in a Call, the voice says so and the usual Notice sits under the Message", async ({
@@ -488,7 +551,9 @@ test("when a Run fails in a Call, the voice says so and the usual Notice sits un
   await expect.poll(voice.spoken).toEqual([{ delegation_id: handover, content: said }]);
   const message = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
   await expect(message).toHaveCount(1);
-  await expect(message.getByRole("status")).toContainText("could not be reached");
+  await expect(message.getByText(/could not be reached/)).toBeVisible();
+  // The voice said it: the screen's region does not say it again.
+  await expect(heard(page, /could not be reached/)).toHaveCount(0);
   expect(await voice.faults()).toEqual([]);
 });
 
@@ -534,9 +599,47 @@ test("from the keyboard, starting a Call gives Mute the focus and ending it give
   await expect(callButton(conversation, name)).toBeFocused();
 });
 
-test("while a Call is set up, the Call button says it is starting", async ({ page }, testInfo) => {
+test("a click on Call that gave the Call button the focus hands it to Mute", async ({
+  page,
+}, testInfo) => {
+  await fakeVoice(page);
+  const { name, conversation } = await inContext(page, testInfo, "Clicked");
+  const controls = await startCall(page, conversation, name);
+  await expect(controls.getByRole("button", { name: "Mute", exact: true })).toBeFocused();
+});
+
+test("the composer's draft comes back with it once the Call ends, and nothing of it was sent", async ({
+  page,
+}, testInfo) => {
+  await fakeVoice(page);
+  const { tag, name, conversation } = await inContext(page, testInfo, "Draft");
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
+  });
+  const draft = `Say: Ask about the ferry ${tag}`;
+  await composer.fill(draft);
+
+  const controls = await startCall(page, conversation, name);
+  await expect(composer).toHaveCount(0);
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await controls.getByRole("button", { name: "End Call", exact: true }).click();
+  await ended;
+  await expect(composer).toHaveValue(draft);
+  await expect(
+    conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
+  ).toHaveCount(0);
+});
+
+test("while a Call is set up, the Call button says it is starting, at full strength, and ignores a press", async ({
+  page,
+}, testInfo) => {
   await fakeVoice(page);
   const { name, conversation } = await inContext(page, testInfo, "Starting");
+  const starts: string[] = [];
+  page.on("request", (request) => {
+    if (/\/tools\/start_call$/.test(request.url())) starts.push(request.url());
+  });
   const setUp = await holdNext(page, /\/tools\/start_call$/);
   await callButton(conversation, name).click();
   await setUp.asked();
@@ -546,6 +649,16 @@ test("while a Call is set up, the Call button says it is starting", async ({ pag
   });
   await expect(starting).toHaveText("Starting…");
   await expect(starting).toHaveAttribute("aria-busy", "true");
+  // Busy, not unavailable: drawn as a Call that can start is, never at the half strength of one
+  // that cannot, which would read as broken.
+  await expect(starting).not.toHaveAttribute("aria-disabled");
+  await expect(starting).toHaveCSS("opacity", "1");
+  await starting.click();
+  await setUp.release();
+  await expect(
+    conversation.getByRole("region", { name: `Call in ${name}`, exact: true }),
+  ).toBeVisible();
+  expect(starts).toHaveLength(1);
 });
 
 test("the Call bar says the Agent is at work from a handover to its answer, and says when the microphone is off", async ({
@@ -556,9 +669,15 @@ test("the Call bar says the Agent is at work from a handover to its answer, and 
   const { tag, name, conversation } = await inContext(page, testInfo, "What holds");
   const controls = await startCall(page, conversation, name);
 
+  // Two handovers wait: answered the first, the Agent is still at work on the second.
   await voice.say(`Record: Oars ${tag}`);
   await expect(conversation.getByText(/^\d\d:\d\d · Agent working$/)).toBeVisible();
-  await expect.poll(agent.held).toBe(1);
+  await voice.say(`Say: Life jackets ${tag}`);
+  await expect.poll(agent.held).toBe(2);
+  agent.release(1);
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  await expect(messages).toHaveCount(3);
+  await expect(conversation.getByText(/^\d\d:\d\d · Agent working$/)).toBeVisible();
   agent.release();
   await expect(
     conversation.getByText(/^\d\d:\d\d · what you say is kept as Messages$/),
@@ -666,8 +785,7 @@ test("a Call's ending Notice stays with no network, and goes once the next Messa
   const ended = page.waitForResponse(/\/tools\/end_call$/);
   await voice.end("content");
   await ended;
-  const notice = conversation.getByRole("status").filter({ hasText: "safety filter ended it" });
-  await expect(notice).toBeVisible();
+  const notice = await endSaid(page, conversation, "safety filter ended it");
 
   await page.context().setOffline(true);
   await expect(conversation.getByText(/^No network: the Conversation needs one\./)).toBeVisible();

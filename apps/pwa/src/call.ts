@@ -9,6 +9,7 @@ import {
   SIGN_OF_LIFE_EVERY,
   SILENCE_ENDS_CALL,
   spokenParts,
+  type ToolError,
 } from "@praxis/domain";
 import type { CallTool } from "./tools.ts";
 
@@ -55,6 +56,11 @@ export type CallHooks = {
    * and the Call's record as the object answered, or null when it could not be reached.
    */
   ended(end: { ended: DeviceCallEnd; reason: string | null; record: CallRecord | null }): void;
+  /**
+   * The end of a Call the object could not be reached for has reached it once the network was
+   * back: the Call's record, as it now stands.
+   */
+  recorded(record: CallRecord): void;
 };
 
 /** One fragment of the text of what the person said, and when in the session it began. */
@@ -138,9 +144,12 @@ export class DeviceCall {
   /**
    * Start a Call in the Context these tools reach: take the microphone, offer the provider a
    * connection, and have the Context's object set the Call up with it. The Call, or why there is
-   * none, in words for the person.
+   * none: in words for the person, or as the object refused it, as at the cap.
    */
-  static async start(callTool: CallTool, hooks: CallHooks): Promise<DeviceCall | string> {
+  static async start(
+    callTool: CallTool,
+    hooks: CallHooks,
+  ): Promise<DeviceCall | string | ToolError> {
     let microphone: MediaStream;
     try {
       microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -170,7 +179,7 @@ export class DeviceCall {
       since = Date.now();
       if (!result.ok) {
         stop();
-        return result.error.message;
+        return result.error;
       }
       started = result.value.call;
       await connection.setRemoteDescription({ type: "answer", sdp: started.answer });
@@ -391,6 +400,8 @@ export class DeviceCall {
     ended: Extract<DeviceCallEnd, "hung_up" | "switched" | "left" | "silence">,
   ): Promise<void> {
     if (this.#ended || this.#ending) return;
+    // Ended now, however long the provider takes to say so.
+    const at = Date.now();
     let heard: (end: ProviderEnd) => void = () => {};
     const heardEnd = new Promise<ProviderEnd>((resolve) => {
       const timer = setTimeout(() => resolve(null), END_WAIT);
@@ -402,7 +413,7 @@ export class DeviceCall {
     this.#ending = heard;
     if (this.#channel.readyState === "open") this.#send({ type: "session.close" });
     else heard(null);
-    await this.#finish(ended, await heardEnd);
+    await this.#finish(ended, await heardEnd, undefined, at);
   }
 
   /**
@@ -423,9 +434,15 @@ export class DeviceCall {
   /**
    * End the Call on this Device, once: stop listening, let go of the microphone and the connection,
    * and report the end to the object, which ends the session itself when the Device did not hear it
-   * end; unless the object ended it, and its record is given.
+   * end, then or, with no network, once it is back; unless the object ended it, and its record is
+   * given. The report says when it ended here, `at`, so a Call reported late is counted until then.
    */
-  async #finish(ended: DeviceCallEnd, heard: ProviderEnd, given?: CallRecord): Promise<void> {
+  async #finish(
+    ended: DeviceCallEnd,
+    heard: ProviderEnd,
+    given?: CallRecord,
+    at = Date.now(),
+  ): Promise<void> {
     if (this.#ended) return;
     this.#ended = true;
     clearInterval(this.#signOfLife);
@@ -437,21 +454,48 @@ export class DeviceCall {
     for (const track of this.#microphone.getTracks()) track.stop();
     this.#audio.srcObject = null;
     this.#connection.close();
-    let record = given ?? null;
-    if (given === undefined) {
-      try {
-        const result = await this.#callTool("end_call", {
-          call: this.id,
-          ended,
-          provider_end: heard,
-        });
-        if (result.ok) record = result.value.call;
-      } catch {
-        // Not reached, as when the network is gone: the object ends the Call once it has heard no
-        // sign of life for long enough.
-      }
+    if (given !== undefined) {
+      this.#hooks.ended({ ended, reason: heard?.reason ?? null, record: given });
+      return;
     }
+    const endedAt = new Date(at).toISOString();
+    const report = () =>
+      this.#callTool("end_call", {
+        call: this.id,
+        ended,
+        ended_at: endedAt,
+        provider_end: heard,
+      }).then((result) => (result.ok ? result.value.call : null));
+    let reached = true;
+    const record = await report().catch(() => {
+      reached = false;
+      return null;
+    });
     this.#hooks.ended({ ended, reason: heard?.reason ?? null, record });
+    if (reached) return;
+    // Not reached, as when the network is gone: the Call has ended here all the same, and its end
+    // is kept and sent once the network is back, so it is recorded as it ended here and counted
+    // until then, even should the object have ended it meanwhile for want of a sign of life.
+    const late = await reportedOnceReached(report);
+    if (late !== null) this.#hooks.recorded(late);
+  }
+}
+
+/**
+ * Send a report until it reaches Praxis: once the Device is back online, or, when it says it is
+ * online and was not reached all the same, at the next sign of life's time. What it answered.
+ */
+async function reportedOnceReached<T>(report: () => Promise<T>): Promise<T> {
+  for (;;) {
+    await new Promise<void>((back) => {
+      if (!navigator.onLine) window.addEventListener("online", () => back(), { once: true });
+      else setTimeout(back, SIGN_OF_LIFE_EVERY);
+    });
+    try {
+      return await report();
+    } catch {
+      // Not reached yet.
+    }
   }
 }
 

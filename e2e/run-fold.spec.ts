@@ -1,0 +1,196 @@
+import type { Page } from "@playwright/test";
+import type { Effect, MessagesPage, RunCall } from "@praxis/domain";
+import {
+  callContextTool,
+  closeSettings,
+  expect,
+  heard,
+  lastShown,
+  makeContext,
+  showTab,
+  test,
+} from "./fixtures.ts";
+
+// A Run's fold (section 8.5): each change leads to its record, a deleted one to the Trash, where
+// its Restore is; its tools and their answers are said in words, calls of one tool in a row one
+// line; and its list is never named as calls, since a Call is spoken (GLOSSARY.md). The Run is
+// given through the server's answer, its changes made for real first, so each link has a record.
+
+/** The Conversation read with one Message of the person's and the Agent's answer, made these calls. */
+async function answeredWith(page: Page, calls: RunCall[]) {
+  await page.route(/\/tools\/list_messages$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    const at = new Date().toISOString();
+    const items = [
+      {
+        id: "agent-message",
+        from: "agent",
+        words: "Done.",
+        run: { id: "run", calls, ended: "answered", cost: 0.01 },
+        answers: "person-message",
+        clock: null,
+      },
+      { id: "person-message", from: "person", words: "Tidy up.", at, spoken: false, notice: null },
+    ];
+    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
+  });
+}
+
+/** The Agent's answer, its fold opened. */
+async function openFold(page: Page, testInfo: Parameters<typeof showTab>[1], named: string) {
+  await showTab(page, testInfo, "Agent");
+  const answer = page
+    .getByRole("region", { name: "Conversation" })
+    .getByRole("list", { name: "Messages" })
+    .getByTestId("message")
+    .last();
+  const fold = answer.getByRole("group");
+  if (!(await fold.evaluate((details) => (details as HTMLDetailsElement).open))) {
+    await answer.getByText(named, { exact: true }).click();
+  }
+  return answer;
+}
+
+test("a Run's fold leads to a Task it deleted in the Trash and to the page of a Project it made", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Fold ${tag}`,
+    time_zone: "UTC",
+    accent: "moss",
+  });
+  const title = `Return the drill ${tag}`;
+  const { record } = await callContextTool(page, context.id, "record_entry", {
+    words: `Borrowed a drill ${tag}`,
+    tasks: [{ title }],
+  });
+  const deleted = await callContextTool(page, context.id, "delete_task", {
+    id: record.tasks[0].id,
+  });
+  const name = `Garage ${tag}`;
+  const made = await callContextTool(page, context.id, "create_project", { name });
+  await answeredWith(page, [
+    { tool: "delete_task", result: "ok", effects: deleted.effects as Effect[] },
+    { tool: "create_project", result: "ok", effects: made.effects as Effect[] },
+  ]);
+  await lastShown(page, context.id);
+  await page.goto("/");
+
+  const answer = await openFold(page, testInfo, "2 tools used");
+  // Never named as calls: what it lists is the tools used.
+  await expect(answer.getByRole("list", { name: "Calls" })).toHaveCount(0);
+  const tools = answer.getByRole("list", { name: "Tools used", exact: true });
+  await expect(tools.getByText("Deleted a Task", { exact: true })).toBeVisible();
+  await expect(tools.getByText("Made a Project", { exact: true })).toBeVisible();
+  await expect(tools.getByRole("list", { name: "Changes" }).first()).toHaveText(
+    `Deleted: ${title}`,
+  );
+  // A change reads as what happened to the record, never as the tool's verb.
+  await expect(tools.getByRole("list", { name: "Changes" }).last()).toHaveText(`Added: ${name}`);
+  // Drawn with no bullets, each list says it is one, or Safari and VoiceOver stop calling it so.
+  // Chromium keeps the role either way, so the journey holds the attribute that keeps it there.
+  await expect(tools).toHaveAttribute("role", "list");
+  await expect(tools.getByRole("list", { name: "Changes" }).first()).toHaveAttribute(
+    "role",
+    "list",
+  );
+
+  // The Task deleted is in the Trash, its Restore taking the focus, and nothing restores it here.
+  await expect(answer.getByRole("button", { name: "Restore" })).toHaveCount(0);
+  await tools.getByRole("link", { name: title, exact: true }).click();
+  const trash = page.getByRole("region", { name: "Trash", exact: true });
+  await expect(trash).toBeVisible();
+  const item = trash.getByTestId("trash-item").filter({ hasText: title });
+  await expect(item.getByRole("button", { name: "Restore" })).toBeFocused();
+
+  // The Project made opens its page in Attention.
+  await closeSettings(page);
+  await openFold(page, testInfo, "2 tools used");
+  await tools.getByRole("link", { name, exact: true }).click();
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await expect(attention.getByRole("dialog", { name })).toBeVisible();
+});
+
+test("a Run's fold says its tools and their answers in words, calls of one tool in a row one line, and a record since gone from the Trash says so", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Words ${tag}`,
+    time_zone: "UTC",
+    accent: "plum",
+  });
+  const first = await callContextTool(page, context.id, "record_entry", { words: `Oil ${tag}` });
+  const second = await callContextTool(page, context.id, "record_entry", { words: `Tyres ${tag}` });
+  const gone = await callContextTool(page, context.id, "record_entry", { words: `Wipers ${tag}` });
+  const deleted = await callContextTool(page, context.id, "delete_entry", { id: gone.record.id });
+  // Removed for good since the Run deleted it: it has left the Trash.
+  await callContextTool(page, context.id, "remove_for_good", { id: gone.record.id });
+  const ana = `Ana ${tag}`;
+  const person = await callContextTool(page, context.id, "create_person", { name: ana });
+  const changed = (entry: { record: { id: string } }, words: string): Effect[] => [
+    { kind: "entry", id: entry.record.id, what: "changed", summary: words, by: "call" },
+  ];
+  await answeredWith(page, [
+    { tool: "record_entry", result: "ok", effects: first.effects as Effect[] },
+    { tool: "edit_entry", result: "ok", effects: changed(first, `Oil ${tag}`) },
+    { tool: "edit_entry", result: "ok", effects: changed(second, `Tyres ${tag}`) },
+    { tool: "edit_entry", result: "not_found", effects: [] },
+    { tool: "search", result: "invalid_input", effects: [] },
+    { tool: "delete_entry", result: "ok", effects: deleted.effects as Effect[] },
+    { tool: "create_person", result: "ok", effects: person.effects as Effect[] },
+  ]);
+  await lastShown(page, context.id);
+  // The Journal is read only once a link to its Entry is followed, as under load: the Entry is
+  // brought into view once it is read.
+  let readJournal = () => {};
+  const journalHeld = new Promise<void>((go) => {
+    readJournal = go;
+  });
+  await page.route(/\/tools\/list_entries$/, async (route) => {
+    await journalHeld;
+    await route.continue();
+  });
+  await page.goto("/");
+
+  const answer = await openFold(page, testInfo, "5 tools used");
+  const tools = answer.getByRole("list", { name: "Tools used", exact: true });
+  // Each tool in words, never its name; three edits in a row one line, with their count.
+  await expect(tools.locator(":scope > li")).toHaveCount(5);
+  await expect(answer.getByText("edit_entry")).toHaveCount(0);
+  await expect(answer.getByText("not_found")).toHaveCount(0);
+  const edits = tools.locator(":scope > li").nth(1);
+  await expect(edits).toContainText("Edited an Entry · 3 times · 1 not found");
+  await expect(edits.getByRole("listitem")).toHaveCount(2);
+  await expect(edits.getByRole("listitem").first()).toHaveText(`Changed: Oil ${tag}`);
+  await expect(tools.locator(":scope > li").nth(0)).toContainText(`Recorded: Oil ${tag}`);
+  await expect(tools.locator(":scope > li").nth(2)).toHaveText("Searched · malformed");
+
+  // A changed Entry opens in the Journal.
+  await edits.getByRole("link", { name: `Tyres ${tag}`, exact: true }).click();
+  readJournal();
+  const journal = page.getByRole("region", { name: "Journal" });
+  await expect(journal.getByTestId("entry").filter({ hasText: `Tyres ${tag}` })).toBeFocused();
+
+  // An Entry since removed for good says it is no longer in the Trash, and the screen stays.
+  await openFold(page, testInfo, "5 tools used");
+  const deletion = tools.locator(":scope > li").nth(3);
+  await deletion.getByRole("link", { name: `Wipers ${tag}`, exact: true }).click();
+  await expect(deletion).toContainText(`Deleted: Wipers ${tag}, no longer in the Trash`);
+  await expect(heard(page, `Wipers ${tag} is no longer in the Trash.`)).toBeVisible();
+  await expect(deletion.getByRole("link", { name: `Wipers ${tag}`, exact: true })).toBeFocused();
+
+  // A Person made, who has no page of their own, leads to the search narrowed to them.
+  await expect(tools.locator(":scope > li").nth(4)).toContainText(`Added: ${ana}`);
+  await tools.getByRole("link", { name: ana, exact: true }).click();
+  await expect(
+    journal
+      .getByRole("group", { name: "Narrow the search" })
+      .getByRole("button", { name: `Person: ${ana}, remove` }),
+  ).toBeVisible();
+  await expect(
+    journal.getByRole("searchbox", { name: "Search this Context", exact: true }),
+  ).toBeFocused();
+});

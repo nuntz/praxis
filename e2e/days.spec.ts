@@ -269,14 +269,18 @@ test("an answer being written falls on the day of the Message it answers, as it 
   // whole of it at once, so the Worker sends none of what is being written.
   const held: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  // Whether the channel has said where the change log stands: a screen that read before it did, as
+  // under load, reads the Conversation again then, and would find the answer whole if sent sooner.
+  let opened = false;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {
       const heard = JSON.parse(String(message));
+      opened = true;
       if (heard.kind !== "message" || heard.message.from !== "agent") return socket.send(message);
       held.push(String(message));
-      socket.send(JSON.stringify({ kind: "answer", words: heard.message.words }));
+      socket.send(JSON.stringify({ kind: "answer", words: heard.message.words, from: 0 }));
     });
   });
 
@@ -287,6 +291,7 @@ test("an answer being written falls on the day of the Message it answers, as it 
   await conversation
     .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
     .fill(`Say: Being written ${tag}`);
+  await expect.poll(() => opened).toBe(true);
   await conversation.getByRole("button", { name: "Send", exact: true }).click();
 
   const writing = list.locator("li[aria-busy=true]").filter({ hasText: `Being written ${tag}` });

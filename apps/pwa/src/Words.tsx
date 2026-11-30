@@ -4,11 +4,12 @@ import {
   type MarkdownBlock,
   type MarkdownInline,
   renderMarkdown,
+  renderMarkdownGrowing,
 } from "@praxis/domain/markdown";
 import type { LucideIcon } from "lucide-solid";
 import ImageIcon from "lucide-solid/icons/image";
 import ImageOffIcon from "lucide-solid/icons/image-off";
-import { createMemo, createSignal, type JSX, Match, onCleanup, Switch } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Match, onCleanup, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 /**
@@ -32,25 +33,88 @@ export function Words(props: { words: string; images: ImageLoading; testId?: str
   );
 }
 
-/** Elements whose text stands apart from what is next to it: each block, cell and line break. */
-const APART = new Set(["P", "H4", "H5", "H6", "LI", "BLOCKQUOTE", "PRE", "TH", "TD", "BR"]);
+/**
+ * The words of an answer being written, as they grow (section 8.5). The blocks before the last are
+ * kept as drawn, a table scrolled sideways where it was, and only the last is read and drawn again
+ * as words arrive, so drawing a piece costs what the piece does and not the answer so far. Words
+ * that do not go on from those drawn are drawn afresh. A heading takes its element from the levels
+ * used so far; the answer once written is drawn whole by `Words`.
+ */
+export function WordsBeingWritten(props: { words: string }) {
+  // The blocks drawn and kept, the words they are drawn from, and the last block drawn after them.
+  let kept: MarkdownBlock[] = [];
+  let keptWords = "";
+  let last: MarkdownBlock | undefined;
+  let headings: Headings = () => "h4";
+  const drawn: Drawn = { images: "never", headings: (level) => headings(level) };
+  const shown = createMemo(() => {
+    const words = props.words;
+    if (!words.startsWith(keptWords)) {
+      kept = [];
+      keptWords = "";
+      last = undefined;
+    }
+    const growing = renderMarkdownGrowing(words.slice(keptWords.length));
+    // The last block, read again the same, is kept as drawn too.
+    const fresh = growing.blocks.map((each, at) =>
+      at === 0 && last !== undefined && sameBlock(each, last) ? last : each,
+    );
+    if (fresh.length > 1) {
+      kept = [...kept, ...fresh.slice(0, -1)];
+      keptWords = words.slice(0, keptWords.length + growing.lastFrom);
+    }
+    last = fresh.at(-1);
+    const all = last === undefined ? kept : [...kept, last];
+    headings = headingsIn(all);
+    return all;
+  });
+  return (
+    <div class="words">
+      <For each={shown()}>{(each) => block(each, drawn)}</For>
+    </div>
+  );
+}
+
+/** Whether two blocks read from words are the same, so one drawn may stand for the other. */
+function sameBlock(one: MarkdownBlock, other: MarkdownBlock): boolean {
+  return JSON.stringify(one) === JSON.stringify(other);
+}
+
+/** Blocks whose words are said as a sentence of their own: each paragraph, heading, item and code. */
+const SENTENCE = new Set(["P", "H4", "H5", "H6", "LI", "PRE"]);
 
 /**
- * The words drawn in `shown` as a screen reader is told them in one go: their text, with no two
- * blocks, cells or lines run together, which `textContent` would do, since nothing is drawn
- * between them.
+ * The words drawn in `shown` as a screen reader is told them in one go: their text, with a pause
+ * between blocks, cells and lines, never run together as `textContent` runs them, since nothing is
+ * drawn between them. A paragraph, a heading or an item that does not end in punctuation ends with
+ * ". ", a table's cell with ", " and its row with ". " (section 8.11).
  */
 export function spokenWords(shown: Element): string {
-  const parts: string[] = [];
-  const visit = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) parts.push(node.textContent ?? "");
-    const apart = node instanceof Element && APART.has(node.tagName);
-    if (apart) parts.push(" ");
-    node.childNodes.forEach(visit);
-    if (apart) parts.push(" ");
-  };
-  visit(shown);
-  return parts.join("").replace(/\s+/g, " ").trim();
+  return tidy(spoken(shown));
+}
+
+function spoken(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (!(node instanceof Element)) return "";
+  if (node.tagName === "BR") return " ";
+  if (node.tagName === "TR") {
+    const cells = [...node.children].map((cell) => tidy(spoken(cell))).filter((cell) => cell);
+    const row = cells.map((cell, at) => (at < cells.length - 1 ? paused(cell, ", ") : cell));
+    return ` ${paused(row.join(""), ". ")}`;
+  }
+  const words = [...node.childNodes].map(spoken).join("");
+  return SENTENCE.has(node.tagName) ? ` ${paused(words, ". ")}` : words;
+}
+
+/** Words that end in a pause: their own punctuation, or else `pause`. */
+function paused(words: string, pause: string): string {
+  const tidied = tidy(words);
+  if (tidied === "") return " ";
+  return /\p{P}$/u.test(tidied) ? `${tidied} ` : `${tidied}${pause}`;
+}
+
+function tidy(words: string): string {
+  return words.replace(/\s+/g, " ").trim();
 }
 
 /** How the words' blocks are drawn: how each image loads, and each heading's element. */
@@ -126,7 +190,7 @@ function block(shown: MarkdownBlock, drawn: Drawn): JSX.Element {
               {shown.rows.map((row) => (
                 <tr>
                   {row.map((cell, column) => (
-                    <td class={aligned(shown.align[column])}>{inlines(cell, images)}</td>
+                    <td class={cellClass(shown.align[column], cell)}>{inlines(cell, images)}</td>
                   ))}
                 </tr>
               ))}
@@ -164,6 +228,44 @@ function showCut(box: HTMLElement) {
 /** A cell's column aligned as typed, by a class, since the words never set a style. */
 function aligned(align: Alignment | undefined): string | undefined {
   return align ? `align-${align}` : undefined;
+}
+
+/** A body cell's classes: its column's alignment, and `figure` when it holds one. */
+function cellClass(align: Alignment | undefined, cell: MarkdownInline[]): string | undefined {
+  return [aligned(align), isFigure(cell) ? "figure" : null].filter(Boolean).join(" ") || undefined;
+}
+
+/** The names of the months, whole or short, and a time's AM and PM: the only words a figure holds. */
+const FIGURE_WORDS =
+  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|[ap]\.?m)\b\.?/gi;
+
+/**
+ * Whether a table's cell holds a figure: a number, an amount or a date, short, with digits and no
+ * letters but a month's or a time's, as "$1,500.00", "12%", "3 Dec 2026" or "4:00 PM". A figure
+ * split over two lines misreads, so it keeps to one while the words round it wrap.
+ */
+function isFigure(cell: MarkdownInline[]): boolean {
+  const text = plainText(cell).trim();
+  return text.length <= 40 && /\d/.test(text) && !/\p{L}/u.test(text.replace(FIGURE_WORDS, ""));
+}
+
+/** What a cell's inlines say, as plain text. */
+function plainText(all: MarkdownInline[]): string {
+  return all
+    .map((shown) => {
+      switch (shown.kind) {
+        case "text":
+        case "code":
+          return shown.text;
+        case "image":
+          return shown.description;
+        case "break":
+          return " ";
+        default:
+          return plainText(shown.children);
+      }
+    })
+    .join("");
 }
 
 function inline(shown: MarkdownInline, images: ImageLoading): JSX.Element {

@@ -331,16 +331,93 @@ describe("send_message on the live channel", () => {
       kind: "message",
       message: { from: "person", words: "Count" },
     });
-    const written = carried.flatMap((message) =>
-      message.kind === "answer" ? [message.words] : [],
-    );
+    const written = carried.flatMap((message) => (message.kind === "answer" ? [message] : []));
     const whole = "One two three four five six seven eight";
     expect(written.length).toBeGreaterThan(1);
-    // Each carries all of the answer so far.
-    written.forEach((words, at) => {
-      expect(written[at + 1] ?? whole).toContain(words);
-    });
+    // Each carries only what was added, placed where the answer so far ends.
+    let soFar = "";
+    for (const piece of written) {
+      expect(piece.from).toBe(soFar.length);
+      soFar += piece.words;
+    }
+    // The Message whole follows what was carried of it, which need not have reached its end.
+    expect(whole.startsWith(soFar)).toBe(true);
     expect(carried.at(-1)).toMatchObject({ kind: "message", message: { words: whole } });
+    channel.close();
+  });
+
+  test("a channel opened part-way is given the answer so far whole, then what is added", async () => {
+    const whole = "One two three four five six seven eight nine ten";
+    scriptModel(answering(whole), { wordsPerSecond: 20 });
+    const context = newContext();
+    const first = await context.listen();
+    await first.next();
+
+    await context.callAny(hand, "send_message", { words: "Count" });
+    let heard = "";
+    while (heard.length < 5) {
+      const message = await first.next();
+      if (message.kind === "answer") heard = heard.slice(0, message.from) + message.words;
+    }
+    const joining = await context.listen();
+    expect(await joining.next()).toMatchObject({ kind: "changes" });
+    const joined = await joining.next();
+    expect(joined).toMatchObject({ kind: "answer", from: 0 });
+    let soFar = joined.kind === "answer" ? joined.words : "";
+    expect(soFar.startsWith(heard)).toBe(true);
+    for (;;) {
+      const message = await joining.next();
+      if (message.kind === "message" && message.message.from === "agent") break;
+      if (message.kind !== "answer") continue;
+      expect(message.from).toBe(soFar.length);
+      soFar += message.words;
+    }
+    expect(soFar.length).toBeGreaterThan(heard.length);
+    expect(whole.startsWith(soFar)).toBe(true);
+    first.close();
+    joining.close();
+  });
+
+  test("a channel opened by a screen of the release before, which asks for no pieces, is given the answer so far whole at every piece, as that screen draws it", async () => {
+    const whole = "One two three four five six seven eight";
+    scriptModel(answering(whole), { wordsPerSecond: 20 });
+    const context = newContext();
+    const earlier = await context.listen("https://praxis.test/live");
+    await earlier.next();
+
+    await context.callAny(hand, "send_message", { words: "Count" });
+    const written: LiveMessage[] = [];
+    for (;;) {
+      const message = await earlier.next();
+      if (message.kind === "message" && message.message.from === "agent") break;
+      if (message.kind === "answer") written.push(message);
+    }
+
+    expect(written.length).toBeGreaterThan(1);
+    let before = "";
+    for (const piece of written) {
+      expect(piece).not.toHaveProperty("from");
+      const words = piece.kind === "answer" ? piece.words : "";
+      expect(words.startsWith(before)).toBe(true);
+      expect(whole.startsWith(words)).toBe(true);
+      before = words;
+    }
+    earlier.close();
+  });
+
+  test("a channel opened once the Run has ended is given no answer being written", async () => {
+    const context = newContext();
+    await context.callAny(hand, "send_message", { words: "Hello" });
+    await context.runsEnded();
+
+    const channel = await context.listen();
+    expect(await channel.next()).toMatchObject({ kind: "changes" });
+    await context.callAny(hand, "send_message", { words: "Again" });
+    expect(await channel.next()).toMatchObject({
+      kind: "message",
+      message: { from: "person", words: "Again" },
+    });
+    await context.runsEnded();
     channel.close();
   });
 });
@@ -366,7 +443,7 @@ describe("send_message on the live channel, over rounds", () => {
     let last = "";
     for (;;) {
       const message = await channel.next();
-      if (message.kind === "answer") last = message.words;
+      if (message.kind === "answer") last = last.slice(0, message.from) + message.words;
       if (message.kind === "message" && message.message.from === "agent") break;
     }
     expect(last).toContain("Let me look.");

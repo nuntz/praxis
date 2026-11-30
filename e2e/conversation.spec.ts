@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import type { WebSocketRoute } from "@playwright/test";
 import type { MessagesPage } from "@praxis/domain";
 import {
   callContextTool,
@@ -156,7 +155,7 @@ test("a Run whose request the provider refused says so under the Message, not th
 
   const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
   const sent = messages.filter({ hasText: words });
-  await expect(sent.getByRole("status")).toHaveText(
+  await expect(sent.getByText(/^The model's provider refused/)).toHaveText(
     "The model's provider refused Praxis's request, so the Agent did not answer. Your Message is kept.",
   );
   await expect(sent.getByText(/could not be reached|tried again/)).toHaveCount(0);
@@ -326,92 +325,130 @@ test("between a Message sent and its answer, the Agent is said to be at work whe
   await expect(list.getByTestId("message")).toHaveCount(1);
   await expect.poll(agent.held).toBe(1);
   await expect(list.getByText("Agent working", { exact: true })).toBeVisible();
+  // Drawn with no bullets, the list says it is one, or Safari and VoiceOver stop calling it so.
+  // Chromium keeps the role either way, so the journey holds the attribute that keeps it there.
+  await expect(list).toHaveAttribute("role", "list");
 });
 
-test("an answer to the person's Message is read out once whole, as shown, with no Markdown", async ({
+test("with several Messages waiting, each answer shows under the one it answers, and the Agent is at work until the last is answered", async ({
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
-  const name = `Read out ${tag}`;
+  const name = `Queued ${tag}`;
   const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
   await lastShown(page, context.id);
   const agent = await holdAgentMessages(page);
   await page.goto("/");
   await showTab(page, testInfo, "Agent");
   const conversation = page.getByRole("region", { name: "Conversation" });
-  await conversation
-    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
-    .fill(`Say: The **boathouse** is booked ${tag}.`);
-  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
+  });
+  const list = conversation.getByRole("list", { name: "Messages" });
+  const working = list.getByText("Agent working", { exact: true });
+  /** Who said each Message shown and what, and where the Agent is at work, in the order shown. */
+  const shown = () =>
+    list.locator(":scope > li").evaluateAll((items) =>
+      items.flatMap((item) => {
+        if (item.querySelector("h3")) return [];
+        if (item.classList.contains("from-person")) {
+          return [`You: ${item.querySelector(".message-words")?.textContent}`];
+        }
+        const words = item.querySelector("[data-testid=words]")?.textContent;
+        return [words === undefined ? "Agent working" : `Agent: ${words}`];
+      }),
+    );
+  const sent = [1, 2, 3, 4, 5].map((at) => `Answer ${at} ${tag}`);
+  for (const [at, words] of sent.entries()) {
+    await composer.fill(`Say: ${words}`);
+    await conversation.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(list.getByTestId("message")).toHaveCount(at + 1);
+    // The words sent leave the composer once their Message is accepted, so the next is typed then.
+    await expect(composer).toHaveValue("");
+  }
+  // The Agent is at work under the first, where its answer will appear.
+  await expect.poll(agent.held).toBe(5);
+  const asked = sent.map((words) => `You: Say: ${words}`);
+  await expect.poll(shown).toEqual([asked[0], "Agent working", ...asked.slice(1)]);
+  await expect(working).toBeVisible();
 
-  const readOut = conversation.getByRole("status").filter({ hasText: /^The Agent answered: / });
-  await expect.poll(agent.held).toBe(1);
-  await expect(readOut).toHaveCount(0);
+  // The first answer goes under the first Message, and the Agent is at work on the other four,
+  // under the next.
+  agent.release(1);
+  await expect
+    .poll(shown)
+    .toEqual([asked[0], `Agent: ${sent[0]}`, asked[1], "Agent working", ...asked.slice(2)]);
+  await expect(working).toBeVisible();
+
+  // Every one answered, each under its own, as a reload shows it, and the Agent is at work on none.
   agent.release();
-  await expect(readOut).toHaveText(`The Agent answered: The boathouse is booked ${tag}.`);
-  await expect(
-    conversation.getByRole("list", { name: "Messages" }).getByText("Agent working"),
-  ).toHaveCount(0);
-});
-
-test("an answer read out keeps its paragraphs and list items apart", async ({ page }, testInfo) => {
-  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
-  const name = `Apart ${tag}`;
-  const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
-  await lastShown(page, context.id);
-  await page.goto("/");
+  const interleaved = sent.flatMap((words, at) => [asked[at], `Agent: ${words}`]);
+  await expect.poll(shown).toEqual(interleaved);
+  await expect(working).toHaveCount(0);
+  await page.reload();
   await showTab(page, testInfo, "Agent");
-  const conversation = page.getByRole("region", { name: "Conversation" });
-  await conversation
-    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
-    .fill(`Say: Booked ${tag}.\n\n- milk\n- eggs`);
-  await conversation.getByRole("button", { name: "Send", exact: true }).click();
-
-  const readOut = conversation.getByRole("status").filter({ hasText: /^The Agent answered: / });
-  await expect(readOut).toHaveText(`The Agent answered: Booked ${tag}. milk eggs`);
+  await expect.poll(shown).toEqual(interleaved);
+  await expect(working).toHaveCount(0);
 });
 
-test("an answer is read out once, and not again when the newest Messages are read afresh", async ({
+test("a Run that fails part way through its answer takes what it had written with it, and the next Message is waited on as any", async ({
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
-  const name = `Once ${tag}`;
+  const name = `Cut short ${tag}`;
   const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
   await lastShown(page, context.id);
-  // The live channel as it goes, so the journey can drop it.
-  let channel: WebSocketRoute | undefined;
-  await page.routeWebSocket(/\/live$/, (socket) => {
-    socket.connectToServer();
-    channel = socket;
+  // The live channel as it goes: the journey writes part of an answer itself, and holds the
+  // failed Run's Notice and the Agent's Messages until it lets them through.
+  let toScreen: ((message: string) => void) | undefined;
+  const failed: string[] = [];
+  const answers: string[] = [];
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    const server = socket.connectToServer();
+    toScreen = (message) => socket.send(message);
+    server.onMessage((message) => {
+      const heard = JSON.parse(String(message));
+      if (heard.kind === "answer") return;
+      if (heard.kind === "message" && heard.message.from === "agent") answers.push(String(message));
+      else if (heard.kind === "message" && heard.message.notice) failed.push(String(message));
+      else socket.send(message);
+    });
   });
   await page.goto("/");
   await showTab(page, testInfo, "Agent");
   const conversation = page.getByRole("region", { name: "Conversation" });
-  await conversation
-    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
-    .fill(`Say: Booked ${tag}.`);
-  await conversation.getByRole("button", { name: "Send", exact: true }).click();
-  const readOut = conversation.getByRole("status").filter({ hasText: /^The Agent answered: / });
-  await expect(readOut).toHaveText(`The Agent answered: Booked ${tag}.`);
-
-  // From here, each time the answer is read out again is counted.
-  await readOut.evaluate((element) => {
-    const counted = window as unknown as { readOutAgain: number };
-    counted.readOutAgain = 0;
-    new MutationObserver(() => {
-      if (element.textContent?.startsWith("The Agent answered: ")) counted.readOutAgain++;
-    }).observe(element, { childList: true, characterData: true, subtree: true });
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
   });
-  // The live channel drops and rejoins, and the newest page is read afresh.
-  const readAfresh = page.waitForResponse(/\/tools\/list_messages$/);
-  await channel?.close();
-  await readAfresh;
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-  expect(
-    await page.evaluate(() => (window as unknown as { readOutAgain: number }).readOutAgain),
-  ).toBe(0);
+  const send = conversation.getByRole("button", { name: "Send", exact: true });
+  const list = conversation.getByRole("list", { name: "Messages" });
+  const messages = list.getByTestId("message");
+  const halfWritten = list.getByText(`Half written ${tag}`, { exact: true });
+  const working = list.getByText("Agent working", { exact: true });
+
+  await composer.fill(`Unreachable once: first ${tag}`);
+  await send.click();
+  await expect.poll(() => failed.length).toBe(1);
+  toScreen?.(JSON.stringify({ kind: "answer", words: `Half written ${tag}`, from: 0 }));
+  await expect(halfWritten).toBeVisible();
+
+  // The Run fails: its Notice comes on the Message, and what it had written goes with it.
+  for (const message of failed.splice(0)) toScreen?.(message);
+  await expect(messages.first().getByText(/The model could not be reached/)).toBeVisible();
+  await expect(halfWritten).toHaveCount(0);
+
+  // The next Message is waited on where its own answer will appear, under it.
+  await composer.fill(`Say: second ${tag}`);
+  await send.click();
+  await expect(messages).toHaveCount(2);
+  await expect(halfWritten).toHaveCount(0);
+  await expect(working).toBeVisible();
+  await expect.poll(() => answers.length).toBe(1);
+  for (const message of answers.splice(0)) toScreen?.(message);
+  await expect(messages.last().getByText(`second ${tag}`, { exact: true })).toBeVisible();
+  await expect(working).toHaveCount(0);
 });
 
 test("Return in the Conversation's composer sends where there is hover, and on a touch screen starts a new line", async ({

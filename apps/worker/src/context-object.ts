@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Wake } from "@earendil-works/pi-durable";
 import {
+  ANSWER_IN_PIECES,
   type CallEnd,
   type Caller,
   type CallRecord,
@@ -21,6 +22,7 @@ import {
   isToolName,
   isWrite,
   type LiveMessage,
+  monthBounds,
   monthOf,
   NOTHING_GOES_UP,
   type NoAgent,
@@ -50,6 +52,7 @@ import {
   callRecord,
   callsGoing,
   endCall,
+  endCallUnheard,
   insertCall,
   keepEndHeardByObject,
   noteAlive,
@@ -234,6 +237,9 @@ const VOICE_REFUSED: Record<VoiceRefusal, string> = {
   unavailable:
     "The voice provider could not be reached, so no Call was started. Try again in a while.",
 };
+
+/** The tag of a live channel that asked for an answer being written a piece at a time. */
+const IN_PIECES = "pieces";
 
 /** A Call `end_call` names that this Context never set up. */
 const NO_SUCH_CALL = "There is no such Call in this Context.";
@@ -1225,18 +1231,34 @@ export function contextObject(
     }
 
     /**
-     * `end_call` (section 6): the Device reports a Call has ended, how, and what it heard of the
-     * provider ending its session. When it heard nothing, the object ends the session on the
-     * provider's side channel itself. One already ended is answered as it is.
+     * `end_call` (section 6): the Device reports a Call has ended, how, when, and what it heard of
+     * the provider ending its session. When it heard nothing, the object ends the session on the
+     * provider's side channel itself. The Device's time is taken only between the Device's last
+     * sign of life, the Call's start if none, and the report's arrival, the object's clock being
+     * the one that counts, so a Device's clock running slow never counts a Call short. One the
+     * object ended for want of a sign of life, the Device gone from the network, is recorded as the
+     * Device ended it, and counted until then, in every month its two ends fall in: the month the
+     * object's end fell in counted the time after the Device's. One ended otherwise is answered as
+     * it is.
      */
     private async endCall(
       input: ConversationToolInput<"end_call">,
-      at: number,
+      arrivedAt: number,
     ): Promise<ToolResult<unknown>> {
       const sql = this.ctx.storage.sql;
-      if (callById(sql, input.call) === null) return failure("not_found", NO_SUCH_CALL);
-      const end = { at, ended: input.ended };
-      if (input.provider_end === null) await this.endAtProvider(input.call, end);
+      const call = callById(sql, input.call);
+      if (call === null) return failure("not_found", NO_SUCH_CALL);
+      const told = input.ended_at === undefined ? arrivedAt : Date.parse(input.ended_at);
+      const end = {
+        at: Math.min(Math.max(told, call.alive_at, call.at), arrivedAt),
+        ended: input.ended,
+      };
+      if (endCallUnheard(sql, input.call, { ...end, heard: input.provider_end })) {
+        // Each month as it stands once the report came, or at its end for one gone by.
+        const asAt = (at: number) => Math.min(arrivedAt, monthBounds(at).end - 1);
+        const months = new Set([asAt(end.at), asAt(call.ended_at ?? end.at)]);
+        await this.reportCallEnded(input.call, [...months], { corrects: true });
+      } else if (input.provider_end === null) await this.endAtProvider(input.call, end);
       else if (endCall(sql, input.call, { ...end, heard: input.provider_end })) {
         await this.reportCallEnded(input.call, end);
       }
@@ -1301,10 +1323,18 @@ export function contextObject(
      * taken its place. A failure to reach it is counted with the next report, and the next Call to
      * start finds this one ended.
      */
-    private async reportCallEnded(id: string, end: { at: number; ended: CallEnd }): Promise<void> {
+    private async reportCallEnded(
+      id: string,
+      end: { at: number; ended: CallEnd } | number[],
+      correction: { corrects?: true } = {},
+    ): Promise<void> {
       const deployment = this.deployment();
+      // A correction names each month it changes, as at when each is reported.
+      const months = Array.isArray(end) ? end : [end.at];
       try {
-        await deployment.takeSpendReport(this.spendReport(end.at));
+        for (const at of months) {
+          await deployment.takeSpendReport({ ...this.spendReport(at), ...correction });
+        }
         await deployment.callEnded(this.contextId(), id);
       } catch {
         console.error(JSON.stringify({ call: "untold", told: "ended" }));
@@ -1572,12 +1602,28 @@ export function contextObject(
       this.send(changesMessage(items, last));
     }
 
-    /** Carry a message down every live channel open on this Context. */
+    /**
+     * Carry a message down every live channel open on this Context: an answer being written in
+     * pieces to a channel that asked for them, and whole so far to one that did not, a screen of
+     * the release before, still open, which draws each answer it is given as the whole of it.
+     */
     private send(message: LiveMessage): void {
       const text = JSON.stringify(message);
+      // Made only for a channel that asked for no pieces, since the whole answer grows with each.
+      let whole: string | undefined;
+      const wholeSoFar = () => {
+        if (message.kind !== "answer") return text;
+        whole ??= JSON.stringify({
+          kind: "answer",
+          words:
+            (this.#agent instanceof ContextAgent ? this.#agent.answerSoFar()?.words : null) ??
+            message.words,
+        });
+        return whole;
+      };
       for (const channel of this.ctx.getWebSockets()) {
         try {
-          channel.send(text);
+          channel.send(this.ctx.getTags(channel).includes(IN_PIECES) ? text : wholeSoFar());
         } catch {
           // A channel closing as this was sent; the screen catches up when it opens another.
         }
@@ -1605,8 +1651,13 @@ export function contextObject(
         });
       }
       const { 0: screen, 1: held } = new WebSocketPair();
-      this.ctx.acceptWebSocket(held);
+      const inPieces = new URL(request.url).search === `?${ANSWER_IN_PIECES}`;
+      this.ctx.acceptWebSocket(held, inPieces ? [IN_PIECES] : []);
       held.send(JSON.stringify(changesMessage([], lastChange(this.ctx.storage.sql))));
+      // Opened part-way through an answer, as after a drop or a page read afresh, it is given all
+      // of the answer so far, and what is added after it goes on from there.
+      const writing = this.#agent instanceof ContextAgent ? this.#agent.answerSoFar() : null;
+      if (writing) held.send(JSON.stringify(writing));
       return new Response(null, { status: 101, webSocket: screen });
     }
 

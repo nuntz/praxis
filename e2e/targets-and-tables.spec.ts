@@ -1,0 +1,274 @@
+import type { Locator, Page } from "@playwright/test";
+import type { MessagesPage, Spend } from "@praxis/domain";
+import {
+  boxOf,
+  callContextTool,
+  contextOfOwn,
+  expect,
+  onPhone,
+  openJournal,
+  showTab,
+  test,
+} from "./fixtures.ts";
+
+// What the Conversation's second review found too small for a finger or cut on a phone: a
+// Run's fold's links and the cap's link are 44px targets on a touch screen (DESIGN.md, the 44px
+// Rule), Jump to latest is 40px with a mouse, a table's body cells wrap so a phone shows it whole,
+// and where a table or a code block is still cut, the edge is drawn in `edge`, 3:1 or more.
+
+/** A phone held sideways: wider than 720px, so in between, on the phone's touch screen. */
+const SIDEWAYS = { width: 844, height: 390 };
+
+/** The narrowest width the screen reflows to (SPEC 8.11, WCAG 2.2 AA). */
+const NARROWEST = { width: 320, height: 640 };
+
+/** `edge`, in each theme, as the browser gives a colour (design/tokens.ts). */
+const EDGE = { light: "rgb(127, 134, 149)", dark: "rgb(108, 115, 130)" };
+
+/** The Conversation, in view: on a phone, by its tab. */
+async function conversationOf(page: Page, testInfo: Parameters<typeof onPhone>[0]) {
+  await showTab(page, testInfo, "Agent");
+  return page.getByRole("region", { name: "Conversation" });
+}
+
+/** Each target at least 44px high, and none reaching into the next one's, top to bottom. */
+async function apartAt44(targets: Locator, named: string) {
+  const boxes = [];
+  for (const target of await targets.all()) boxes.push(await boxOf(target));
+  expect(boxes.length, named).toBeGreaterThanOrEqual(2);
+  for (const [at, box] of boxes.entries()) {
+    expect(box.height, `${named} ${at + 1}`).toBeGreaterThanOrEqual(44);
+    const before = boxes[at - 1];
+    if (before)
+      expect(box.y, `${named} ${at + 1}`).toBeGreaterThanOrEqual(before.y + before.height - 0.5);
+  }
+}
+
+test("on a touch screen, each change's link in a Run's fold is a 44px target, apart from the next, at any width", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
+  const { id } = await contextOfOwn(page, testInfo, "Fold targets");
+  await callContextTool(page, id, "send_message", { words: "Record: Errands" });
+  // The scripted model's call makes one record, so the screen is told it made a second as well:
+  // a real Entry, so its link leads somewhere.
+  const { record: second } = await callContextTool(page, id, "record_entry", { words: "Parcels" });
+  await page.route(/\/tools\/list_messages$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    const items = value.items.map((message) => {
+      if (message.from !== "agent") return message;
+      const calls = message.run.calls.map((call) => ({
+        ...call,
+        effects: [
+          ...call.effects,
+          { kind: "entry", id: second.id, what: "made", summary: "Parcels", by: "call" },
+        ],
+      }));
+      return { ...message, run: { ...message.run, calls } };
+    });
+    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
+  });
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const answer = conversation.getByRole("list", { name: "Messages" }).getByTestId("message").last();
+  await answer.locator("summary").click();
+  const links = answer.locator("details").getByRole("link");
+  await expect(links).toHaveCount(2);
+  await apartAt44(links, "a change's link on a phone");
+
+  await page.setViewportSize(SIDEWAYS);
+  await expect(links.first()).toBeVisible();
+  await apartAt44(links, "a change's link on a phone held sideways");
+});
+
+test("on a touch screen, the Conversation's Raise the cap in settings is a 44px target grown round its line, so nothing moves", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
+  await contextOfOwn(page, testInfo, "Cap target");
+  // The shared Deployment is never at the cap, so this screen is told it is (e2e/spend.spec.ts).
+  await page.route(/\/get_spend$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: Spend };
+    await route.fulfill({
+      response: answer,
+      json: { ok: true, value: { ...value, spent: value.cap, notice: "cap_reached" } },
+    });
+  });
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const link = conversation.getByRole("link", { name: "Raise the cap in settings", exact: true });
+  await expect(link).toBeVisible();
+
+  for (const viewport of [null, SIDEWAYS]) {
+    if (viewport) await page.setViewportSize(viewport);
+    await expect(link).toBeVisible();
+    expect((await boxOf(link)).height).toBeGreaterThanOrEqual(44);
+    // Its words sit space-2 under the Notice above, and the foot holds only their line: the target
+    // grows round them and moves nothing.
+    const placed = await link.evaluate((shown) => {
+      const notice = shown.parentElement?.querySelector(".notice");
+      const foot = shown.parentElement;
+      if (!notice || !foot || !shown.firstChild) throw new Error("The cap's Notice and its link");
+      const range = document.createRange();
+      range.selectNodeContents(shown.firstChild);
+      const words = range.getBoundingClientRect();
+      const line = Number.parseFloat(getComputedStyle(shown).lineHeight);
+      const above = notice.getBoundingClientRect();
+      return {
+        centre: (words.top + words.bottom) / 2 - above.bottom,
+        expected: 8 + line / 2,
+        foot: foot.getBoundingClientRect().height - above.height,
+        footExpected: 8 + line,
+      };
+    });
+    expect(placed.centre).toBeCloseTo(placed.expected, 0);
+    expect(placed.foot).toBeCloseTo(placed.footExpected, 0);
+  }
+  // Held sideways, the empty column above the Notice scrolls with nothing in it to focus: it takes
+  // the focus itself, so the keyboard scrolls it, and the screen is checked as the journey left it.
+  await expect(conversation.getByRole("group", { name: "Messages", exact: true })).toHaveAttribute(
+    "tabindex",
+    "0",
+  );
+});
+
+test("Jump to latest is 40px high with a mouse, and 44px on a touch screen", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Jump height");
+  const tall = (first: string) =>
+    [first, ...Array.from({ length: 6 }, (_, at) => `Line ${at + 1} of ${first}`)].join("\n\n");
+  for (let at = 1; at <= 4; at++) {
+    await callContextTool(page, id, "send_message", { words: `Say: ${tall(`Answer ${at}`)}` });
+  }
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  await expect(messages).toHaveCount(8);
+  await messages.first().scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await callContextTool(page, id, "send_message", { words: "Say: From elsewhere" });
+  const pill = conversation.getByRole("button", { name: /^\d+ new · Jump to latest$/ });
+  await expect(pill).toBeVisible();
+  expect((await boxOf(pill)).height).toBe(onPhone(testInfo) ? 44 : 40);
+});
+
+/** A four-column table, its first column words that wrap, then a number, an amount and a date. */
+const FOUR_COLUMNS = [
+  "| Venue | Seats | Cost | Date |",
+  "|---|--:|--:|---|",
+  "| The boathouse on the lake | 40 | $1,500 | 3 Dec |",
+  "| The old print works by the canal | 120 | $4,250 | 12 Jan |",
+].join("\n");
+
+/** The words of a table's cells drawn over two lines, split where they stand. */
+function wordsSplit(table: Locator) {
+  return table.evaluate((shown) =>
+    [...shown.querySelectorAll("td")].flatMap((cell) => {
+      const text = cell.firstChild;
+      if (!text || text.nodeType !== Node.TEXT_NODE) return [];
+      return [...(text.textContent ?? "").matchAll(/\S+/g)].flatMap((word) => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+        return tops.size > 1 ? [word[0]] : [];
+      });
+    }),
+  );
+}
+
+/** How many lines each cell of each row is drawn on, header first. */
+function linesOf(table: Locator) {
+  return table.evaluate((shown) =>
+    [...shown.querySelectorAll("tr")].map((row) =>
+      [...row.children].map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+        return tops.size;
+      }),
+    ),
+  );
+}
+
+/** A four-column table shown whole at 320px: nothing cut, its body's words wrapped, its figures not. */
+async function wholeAt320(words: Locator) {
+  const scroll = words.locator(".table-scroll");
+  await expect(scroll).toBeVisible();
+  await expect(scroll).not.toHaveAttribute("data-cut");
+  const sizes = await scroll.evaluate((box) => [box.scrollWidth, box.clientWidth]);
+  expect(sizes[0]).toBeLessThanOrEqual(sizes[1] as number);
+  const table = words.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveCount(4);
+  for (const header of await table.getByRole("columnheader").all()) {
+    await expect(header).toBeInViewport({ ratio: 1 });
+  }
+  const lines = await linesOf(table);
+  // The header and every figure on one line; the venues' words wrap to fit, between words only.
+  expect(lines[0]).toEqual([1, 1, 1, 1]);
+  for (const row of lines.slice(1)) {
+    expect(row.slice(1)).toEqual([1, 1, 1]);
+    expect(row[0]).toBeGreaterThan(1);
+  }
+  expect(await wordsSplit(table)).toEqual([]);
+}
+
+test("at 320px a four-column table is shown whole in the Conversation and the Journal, its body's words wrapped and its header, numbers and dates not", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The phone's Device shows one column at a time behind its tabs.");
+  const { id } = await contextOfOwn(page, testInfo, "Tables");
+  await callContextTool(page, id, "send_message", { words: `Say: Venues\n\n${FOUR_COLUMNS}` });
+  await callContextTool(page, id, "record_entry", { words: `Venues\n\n${FOUR_COLUMNS}` });
+  await page.setViewportSize(NARROWEST);
+  await page.goto("/");
+
+  const conversation = await conversationOf(page, testInfo);
+  await wholeAt320(
+    conversation
+      .getByRole("list", { name: "Messages" })
+      .getByTestId("message")
+      .last()
+      .getByTestId("words"),
+  );
+
+  const { journal } = await openJournal(page, testInfo);
+  await wholeAt320(journal.getByTestId("entry").filter({ hasText: "Venues" }).getByTestId("words"));
+});
+
+test("a code block or a table cut at its edge draws that edge in edge, in light and in dark", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The phone's Device shows one column at a time behind its tabs.");
+  const { id } = await contextOfOwn(page, testInfo, "Cut edges");
+  const code = `const deposit = { venue: "The boathouse on the lake", amount: 1500, due: "2026-12-03" };`;
+  const wide = [
+    "| Venue | Travel from the office | Deposit due | Catering included | Accessible entrance |",
+    "|---|---|---|---|---|",
+    "| The boathouse | Fifty minutes | 3 Dec 2026 | Lunch | Yes |",
+  ].join("\n");
+  await callContextTool(page, id, "send_message", {
+    words: `Say: Notes\n\n\`\`\`\n${code}\n\`\`\`\n\n${wide}`,
+  });
+  await page.setViewportSize(NARROWEST);
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const words = conversation
+    .getByRole("list", { name: "Messages" })
+    .getByTestId("message")
+    .last()
+    .getByTestId("words");
+  const cut = [words.getByRole("region", { name: "Code" }), words.locator(".table-scroll")];
+  for (const box of cut) {
+    await expect(box).toHaveAttribute("data-cut", "end");
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(box).toHaveCSS("border-right-color", EDGE[theme]);
+      await expect(box).toHaveCSS("border-left-color", "rgba(0, 0, 0, 0)");
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+});

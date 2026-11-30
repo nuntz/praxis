@@ -62,8 +62,16 @@ export function Journal(props: {
   contextName: string | undefined;
   /** Bring a Held Change into view in Attention, by its anchor there. */
   onShowHeldChange: (anchor: string) => void;
-  /** Hands over the way to bring an Entry into view, for one opened from elsewhere on the screen. */
-  giveToEntry: (toEntry: (id: string) => void) => void;
+  /**
+   * Hands over the way to bring a record into view by its anchor, for one opened from elsewhere on
+   * the screen: an Entry, by its id, or a Task, whose Entry may not be known.
+   */
+  giveToEntry: (toEntry: (entry: string | null, anchor: string) => void) => void;
+  /**
+   * Hands over the way to search for a Person, who has no place of their own on the screen, as a
+   * Run's fold leads there (section 8.5).
+   */
+  giveToPerson: (toPerson: (person: { id: string; name: string }) => void) => void;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
@@ -102,6 +110,16 @@ export function Journal(props: {
   // Whether the newest page has been read from Praxis, so a Journal with nothing in it can say so,
   // and one not yet read does not.
   const [newestRead, setNewestRead] = createSignal(false);
+  // Settles once the Journal's first read has, so a record shown from elsewhere before it, as a
+  // Run's fold leads to one while the Journal is still being read, is looked for among what it read.
+  // Once it has, a record is brought at once, in the same turn as what asked, as a search hit's is.
+  let firstReadDone: () => void = () => {};
+  let firstRead: Promise<void> | null = new Promise<void>((done) => {
+    firstReadDone = () => {
+      firstRead = null;
+      done();
+    };
+  });
   // The Entry's page shown, held here and not by its Entry's row, so a row that goes, as its Entry
   // is deleted or moved elsewhere or the Journal is read afresh, never takes the page and its
   // unsaved words with it (section 8.4).
@@ -183,6 +201,7 @@ export function Journal(props: {
   onMount(async () => {
     await live.ready;
     await loadPage();
+    firstReadDone();
   });
   onCleanup(live.listen({ changed: (change) => patch(change.effects), readAfresh }));
   // An Unsent write accepted is shown as the server keeps it, as its Unsent copy leaves.
@@ -336,11 +355,13 @@ export function Journal(props: {
   }
 
   /**
-   * Bring a record into view: an Entry, or a Task on the Entry it hangs off, reading earlier pages
-   * until that Entry is shown. One gone meanwhile is never shown, and nothing is brought.
+   * Bring a record into view: an Entry, or a Task on the Entry it hangs off, once the Journal is
+   * first read, then reading earlier pages until that Entry, when known, is shown. One gone
+   * meanwhile is never shown, and nothing is brought.
    */
-  async function bringIntoView(entry: string, anchor: string) {
-    for (;;) {
+  async function bringIntoView(entry: string | null, anchor: string) {
+    if (firstRead) await firstRead;
+    for (; entry !== null; ) {
       if (entries.some((shown) => shown.id === entry)) break;
       const cursor = earlierCursor();
       if (cursor === null) return;
@@ -509,10 +530,12 @@ export function Journal(props: {
   const searching = search.shown;
   // An Entry opened from elsewhere on the screen is shown as a hit opened is: the search ends, and
   // earlier Entries are read until it is shown.
-  props.giveToEntry((id) => {
+  props.giveToEntry((entry, anchor) => {
     if (searching()) search.end();
-    void bringIntoView(id, recordAnchor("entry", id));
+    void bringIntoView(entry, anchor);
   });
+  // A Person is shown as their hit found leads: the search narrowed to them alone.
+  props.giveToPerson((person) => search.narrowToPerson(person));
   let body!: HTMLDivElement;
   // The Entries open at their newest, beside the composer; what was found keeps its own order.
   const column = followNewest({

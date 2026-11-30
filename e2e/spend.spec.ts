@@ -1,4 +1,4 @@
-import type { Spend, StandingNotice } from "@praxis/domain";
+import { capInTheWay, dollars, type Spend, type StandingNotice } from "@praxis/domain";
 import {
   closeSettings,
   expect,
@@ -156,4 +156,92 @@ test("at the cap, the Conversation's composer gives way to a Notice that opens t
   await notice.getByRole("link", { name: "Raise the cap in settings", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/spend$/);
   await expect(capField).toBeFocused();
+});
+
+test("a Message refused at the cap is said once, by the cap's Notice in the composer's place, and Attention's Notice of it shows at once", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Refused ${tag}`,
+    time_zone: "UTC",
+    accent: "rust",
+  });
+  await lastShown(page, context.id);
+  // The shared Deployment is never at the cap, so the screen is told it reached it as the Message
+  // is sent: refused as the object refuses at the cap, the spend and the Notices saying so after.
+  let capped = false;
+  await page.route(/\/send_message$/, async (route) => {
+    const spend = await page.request.post("/api/deployment/tools/get_spend", { data: {} });
+    const { cap } = ((await spend.json()) as { value: Spend }).value;
+    capped = true;
+    await route.fulfill({
+      json: {
+        ok: false,
+        error: {
+          code: "refused",
+          message: `This month's spend has reached the cap of ${dollars(cap)}, so no new Run starts. Raising the cap in the Deployment's settings lets one start at once; otherwise Runs start again when the month turns.`,
+          in_the_way: [capInTheWay(cap)],
+        },
+      },
+    });
+  });
+  await page.route(/\/get_spend$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: Spend };
+    const shown = capped ? { ...value, spent: value.cap, notice: "cap_reached" } : value;
+    await route.fulfill({ response: answer, json: { ok: true, value: shown } });
+  });
+  let noticesRead = 0;
+  await page.route(/\/list_notices$/, async (route) => {
+    const answer = await route.fetch();
+    if (!capped) return route.fulfill({ response: answer });
+    noticesRead += 1;
+    const { value } = (await answer.json()) as { value: { items: StandingNotice[] } };
+    const spend = await page.request.post("/api/deployment/tools/get_spend", { data: {} });
+    const { cap } = ((await spend.json()) as { value: Spend }).value;
+    const items = [
+      ...value.items.filter((notice) => notice.kind !== "cap_reached"),
+      { kind: "cap_reached", spent: cap, cap },
+    ];
+    await route.fulfill({ response: answer, json: { ok: true, value: { items } } });
+  });
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in Refused ${tag}`, exact: true })
+    .fill(`Say: Over the cap ${tag}`);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+
+  // The cap's Notice takes the composer's place, and nothing else says it: no red problem line,
+  // nor the refusal's own words, in their other way of writing an amount.
+  await expect(conversation.getByTestId("spend-notice")).toHaveText(capReached);
+  await expect(conversation.getByRole("textbox", { name: /^Message the Agent/ })).toHaveCount(0);
+  await expect(conversation.getByRole("alert")).toHaveCount(0);
+  await expect(conversation.getByText(/US dollars/)).toHaveCount(0);
+  await expect(conversation.getByText(capReached)).toHaveCount(1);
+
+  // Attention's Notice of the cap is read as the Message is refused, with no Run to end first.
+  await expect.poll(() => noticesRead).toBeGreaterThan(0);
+  await showTab(page, testInfo, "Attention");
+  await expect(
+    page
+      .getByRole("region", { name: "Attention", exact: true })
+      .getByTestId("standing-notice")
+      .filter({ has: page.getByTestId("standing-notice-words").filter({ hasText: capReached }) }),
+  ).toBeVisible();
+
+  // The cap raised elsewhere is read as the screen comes back into view, and the composer comes
+  // back with the words refused, to be sent again by the person, never by itself.
+  capped = false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await showTab(page, testInfo, "Agent");
+  await expect(
+    conversation.getByRole("textbox", { name: `Message the Agent in Refused ${tag}`, exact: true }),
+  ).toHaveValue(`Say: Over the cap ${tag}`);
+  await expect(
+    conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
+  ).toHaveCount(0);
 });

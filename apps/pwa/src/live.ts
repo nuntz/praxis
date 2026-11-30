@@ -6,7 +6,7 @@ export type LiveListener = {
   changed?(change: Change): Promise<void> | void;
   /** Some changes are gone from the log while the channel was down: read what is shown afresh. */
   readAfresh?(): Promise<void> | void;
-  /** The Agent's answer being written: all of it so far. */
+  /** The Agent's answer being written: all of it so far, the channel's pieces put together. */
   answer?(words: string): void;
   /** A Message now whole in the Conversation, to place by its id. */
   message?(message: Message): void;
@@ -56,6 +56,8 @@ export class Live {
   #becomeReady: () => void = () => {};
   /** Whether the screen was let read before the channel said where the log stood. */
   #readUnheard = false;
+  /** The Agent's answer being written, as the channel's pieces of it have put it together. */
+  #answer = "";
 
   /**
    * Settles once the channel has first said where the change log stands, or first failed to, or
@@ -112,7 +114,7 @@ export class Live {
           .then(() =>
             isFirst && message.kind === "changes"
               ? this.#opened(message.cursor)
-              : this.#heard(message),
+              : this.#heard(message, opening),
           )
           // What could not be handled is caught up on once the channel opens again.
           .catch(() => this.#drop(opening));
@@ -120,6 +122,17 @@ export class Live {
       closed: () => this.#drop(opening),
     });
     return opening;
+  }
+
+  /**
+   * Be done with a channel that missed something it cannot catch up on by itself, and open another
+   * at once: it is given what it needs as it opens, as the answer being written, whole so far.
+   */
+  #reopen(opening: Opening): void {
+    if (opening.ended) return;
+    opening.ended = true;
+    opening.handle?.close();
+    if (!this.#closed) this.#channel = this.#open();
   }
 
   /** Be done with a channel, closed by either end, and open another after a pause. */
@@ -169,9 +182,17 @@ export class Live {
     }
   }
 
-  async #heard(message: LiveMessage): Promise<void> {
+  async #heard(message: LiveMessage, opening: Opening): Promise<void> {
     if (message.kind === "answer") {
-      for (const listener of this.#listeners) listener.answer?.(message.words);
+      // Each piece goes on from the answer so far, or starts it afresh `from` 0, as a channel
+      // opened part-way is first given it whole; a Worker of the release before gives no `from`,
+      // and the whole answer so far each time. One past its end cannot be placed, as what came
+      // between was missed: the channel is opened afresh, and gives the whole of it, and the
+      // pieces the one done with carried after it are as far past.
+      const from = typeof message.from === "number" ? message.from : 0;
+      if (from > this.#answer.length) return this.#reopen(opening);
+      this.#answer = this.#answer.slice(0, from) + message.words;
+      for (const listener of this.#listeners) listener.answer?.(this.#answer);
       return;
     }
     if (message.kind === "message") {

@@ -40,13 +40,14 @@ export function followSpend(): () => void {
 
 /**
  * The cap's Notice in the Conversation, in place of its composer at the cap, as the spend last
- * read says. Attention shows it among the standing Notices, from `list_notices`.
+ * read says, and said as it comes by the Conversation's one region. Attention shows it among the
+ * standing Notices, from `list_notices`.
  */
 export function CapNotice() {
   return (
     <Show when={spend()?.notice ? spend() : null}>
       {(shown) => (
-        <p class="notice" role="status" data-testid="spend-notice">
+        <p class="notice" data-testid="spend-notice">
           {capWords({ ...shown(), notice: shown().notice ?? "nearing_cap" })}
         </p>
       )}

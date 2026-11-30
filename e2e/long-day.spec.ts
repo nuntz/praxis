@@ -18,8 +18,8 @@ import {
 
 /** Surface, in light: the panel, and what sits on `inset` turns to on a hovered Entry. */
 const SURFACE = "rgb(255, 255, 255)";
-/** Rule, in light: a hairline's colour. */
-const RULE = "rgb(213, 217, 224)";
+/** Edge, in light: the hairline where code or a table is cut, at a control's contrast. */
+const EDGE = "rgb(127, 134, 149)";
 /** A hairline drawn whether it shows or not, while it does not. */
 const NONE = "rgba(0, 0, 0, 0)";
 
@@ -311,13 +311,13 @@ test("wide code and a 12-column table are named, and show a hairline where they 
     const region = entry.getByRole("region", { name, exact: true });
     await expect(region).toBeVisible();
     // At its start, more lies at its end, where it is cut.
-    await expect(region).toHaveCSS("border-right-color", RULE);
+    await expect(region).toHaveCSS("border-right-color", EDGE);
     await expect(region).toHaveCSS("border-left-color", NONE);
     // Scrolled to its end, it is cut at its start instead.
     await region.evaluate((box) => {
       box.scrollLeft = box.scrollWidth;
     });
-    await expect(region).toHaveCSS("border-left-color", RULE);
+    await expect(region).toHaveCSS("border-left-color", EDGE);
     await expect(region).toHaveCSS("border-right-color", NONE);
   }
 });

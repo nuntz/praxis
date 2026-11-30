@@ -418,6 +418,16 @@ function standingPresented(standing: StandingEntry[]): string {
 
 const context = BACKGROUND_CONTEXT;
 
+/** The answer of a Run, `run` naming it, before it has said anything. */
+function noAnswer(run?: unknown): {
+  run: unknown;
+  said: string[];
+  saying: string;
+  carried: string;
+} {
+  return { run, said: [], saying: "", carried: "" };
+}
+
 /** The Agent of a Context, opened on first use and kept while the object is. */
 export class ContextAgent {
   readonly #host: AgentHost;
@@ -425,13 +435,9 @@ export class ContextAgent {
   #opened: Promise<{ harness: Harness; root: Conversation }> | null = null;
   /**
    * The answer of the Run going now, as carried down the live channel: what earlier rounds said,
-   * and what this one is saying so far.
+   * what this one is saying so far, and all of it as carried so far.
    */
-  #answer: { run: unknown; said: string[]; saying: string } = {
-    run: undefined,
-    said: [],
-    saying: "",
-  };
+  #answer = noAnswer();
   /** The Runs being waited on to end, so their records say how. */
   readonly #settling = new Set<Promise<void>>();
   /** The limit of model rounds the Conversation was last configured with. */
@@ -820,6 +826,8 @@ export class ContextAgent {
     // A Message sent meanwhile may already be newer than this Run's.
     const recent = (await this.page(root, undefined, RECENT_MESSAGES)).items;
     const answer = recent.find((message) => message.from === "agent" && message.run.id === run.id);
+    // Its answer is no longer being written: a channel opening from now on reads it whole.
+    if (this.#answer.run === run.submission) this.#answer.carried = "";
     if (answer) this.#host.send({ kind: "message", message: answer });
     const noticed = recent.find(
       (message) => message.from === "person" && message.notice?.run === run.id,
@@ -904,7 +912,8 @@ export class ContextAgent {
   }
 
   /**
-   * Carry the answer being written down the live channel, all of it so far, as it grows. A Run
+   * Carry the answer being written down the live channel as it grows: only what was added to it,
+   * so what travels and what the screen draws grow with the answer and not with its square. A Run
    * may answer over several rounds of the model, between its calls: what an earlier round said
    * is kept before what this one is saying.
    */
@@ -913,15 +922,28 @@ export class ContextAgent {
     const run = live.run?.inputs[0];
     // A Brief or a Review arrives whole, once it is known to have something to raise.
     if (byClock(runAnswering(this.#host.sql, run))) return;
-    if (run !== this.#answer.run) this.#answer = { run, said: [], saying: "" };
+    if (run !== this.#answer.run) this.#answer = noAnswer(run);
     const message = live.generation?.message as AssistantMessage | undefined;
     const words = message ? textOf(message) : "";
-    const { said, saying } = this.#answer;
+    const { said, saying, carried } = this.#answer;
     // A round that ended, or a new one that does not go on from it.
     if (saying !== "" && !words.startsWith(saying)) said.push(saying);
     this.#answer.saying = words;
     if (words === "" || words === saying) return;
-    this.#host.send({ kind: "answer", words: [...said, words].join("\n\n") });
+    const whole = [...said, words].join("\n\n");
+    this.#answer.carried = whole;
+    // Each piece goes on from the last, but should one not, the answer is carried whole again.
+    const from = whole.startsWith(carried) ? carried.length : 0;
+    this.#host.send({ kind: "answer", words: whole.slice(from), from });
+  }
+
+  /**
+   * The answer being written in the Run going now, all of it so far, for a live channel opening
+   * part-way: what is added after it goes on from it. Null when nothing of one is being written.
+   */
+  answerSoFar(): Extract<LiveMessage, { kind: "answer" }> | null {
+    const { carried } = this.#answer;
+    return carried === "" ? null : { kind: "answer", words: carried, from: 0 };
   }
 
   /**

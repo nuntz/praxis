@@ -186,7 +186,7 @@ test("a tap on a Held Change that lapsed before the screen heard says it no long
   const { record: entry } = await callContextTool(page, id, "record_entry", { words: before });
   // The live channel passes on what the server says until the journey stops hearing it.
   let hearing = true;
-  await page.routeWebSocket(/\/live$/, (socket) => {
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
     server.onMessage((message) => {
       if (hearing) socket.send(message);

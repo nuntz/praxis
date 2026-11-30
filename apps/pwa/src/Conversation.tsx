@@ -1,21 +1,30 @@
 import type {
   AgentMessage,
+  Anchor,
   CallEnd,
   ClockFold,
-  Effect,
   Message,
   MessagesPage,
   PersonMessage,
-  RunCall,
   RunFailure,
+  ToolError,
 } from "@praxis/domain";
-import { runTranscriptName } from "@praxis/domain";
+import { followEdit, runTranscriptName } from "@praxis/domain";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import MicIcon from "lucide-solid/icons/mic";
 import MicOffIcon from "lucide-solid/icons/mic-off";
 import PhoneIcon from "lucide-solid/icons/phone";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { DeviceCall } from "./call.ts";
 import { partIntoDays } from "./days.tsx";
@@ -24,18 +33,19 @@ import { download } from "./Export.tsx";
 import { followNewest } from "./follow-newest.tsx";
 import { growWithWords } from "./grow-with-words.ts";
 import { HeldChangeItem, useHeldChanges } from "./HeldChanges.tsx";
-import { recordAnchor } from "./Journal.tsx";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { pointerHovers } from "./media.ts";
-import { readNotices } from "./Notices.tsx";
+import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
+import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
-import { spokenWords, Words } from "./Words.tsx";
+import { spokenWords, Words, WordsBeingWritten } from "./Words.tsx";
 
 const moneyFormat = new Intl.NumberFormat(undefined, {
   style: "currency",
@@ -68,6 +78,16 @@ const [callGoing, setCallGoing] = createSignal(false);
 export { callGoing as conversationCallGoing };
 
 /**
+ * What the Conversation says out of sight (section 8.11), each time once: through one region the
+ * screen keeps at its own level, outside the Conversation's column, so it is heard while the column
+ * is hidden behind a phone's tab or inert under Attention in between. The same words said again,
+ * as a second Message's "Agent working", are said again.
+ */
+const [said, setSaid] = createSignal<{ text: string } | null>(null);
+
+export { said as conversationSaid };
+
+/**
  * The Conversation with the Agent in the current Context (section 8.5): every Message, scrollable
  * to the start, and the composer that sends one. The Agent's answer is shown as it is written, and
  * a Run's calls fold under the Message it left. Without the model's key there is no Agent, and the
@@ -87,7 +107,7 @@ export function Conversation(props: {
    */
   timeZone: string | undefined;
   /** Bring a record a Run changed into view, wherever it is shown. */
-  onShowRecord: (anchor: string) => void;
+  onShowRecord: (shown: RecordShown) => void;
   /** Out of reach under Attention opened in between (section 8.1). */
   inert?: boolean;
 }) {
@@ -110,24 +130,35 @@ export function Conversation(props: {
   const [callEnded, setCallEnded] = createSignal<string | null>(null);
   createEffect(() => setCallGoing(call() !== null));
   onCleanup(() => setCallGoing(false));
-  // What a screen reader is told of an answer once it is whole (section 8.11), and the answer whose
-  // item, once shown, tells it: an answer to the person's own Message, outside a Call.
-  const [announcement, setAnnouncement] = createSignal("");
+  const say = (text: string) => setSaid({ text });
+  onCleanup(() => setSaid(null));
+  // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
+  // Message, outside a Call.
   const [toAnnounce, setToAnnounce] = createSignal<string | null>(null);
   function announce(words: string) {
-    // Once only: its item is drawn again whenever the newest page is read afresh.
+    // Once only, should its item be drawn again.
     setToAnnounce(null);
-    // Emptied first, so an answer worded as the last one is read out too.
-    setAnnouncement("");
-    requestAnimationFrame(() => setAnnouncement(`The Agent answered: ${words}`));
+    say(`The Agent answered: ${words}`);
   }
   // The Call's controls and its button, which take the focus as a Call starts and ends.
   let muteButton: HTMLButtonElement | undefined;
   let callButton: HTMLButtonElement | undefined;
   let callControls: HTMLElement | undefined;
   // The Messages open at their newest, beside the composer (section 8.1). With no network none
-  // is shown, and the column is back where it was once one is.
-  const column = followNewest({ items: () => messages, anchored: online });
+  // is shown, and the column is back where it was once one is. Jump to latest says how many
+  // arrived and hands the focus it held to the composer, as the Journal's does.
+  const column = followNewest({
+    items: () => messages,
+    anchored: online,
+    arrivalsSaid: (count) =>
+      count === 1 ? "1 new Message." : `${count.toLocaleString()} new Messages.`,
+    handOnTo: () => document.getElementById(CONVERSATION_COMPOSER),
+    // An answer placed under the Message it answers, above the newest, has arrived too.
+    countPlacedAmong: true,
+  });
+  // The ids of the Agent's Messages that arrived on the live channel, each read from its top once
+  // shown, unlike those read with a page, as the Conversation opens at its end (section 8.1).
+  const arrivedLive = new Set<string>();
   // Parted into days in the Context's zone, each caption inside the list so the column sees it
   // change size.
   const { DayStart } = partIntoDays(() => props.timeZone);
@@ -161,11 +192,16 @@ export function Conversation(props: {
       setVoice(result.value.voice);
       const page = result.value.items.toReversed();
       if (cursor === undefined) {
-        // The newest page, read afresh: what the live channel brought meanwhile is kept once.
-        setMessages((shown) => [
-          ...page,
-          ...shown.filter((message) => !page.some((read) => read.id === message.id)),
-        ]);
+        // The newest page, read afresh, reconciled by id into what is shown, so each Message still
+        // there keeps its item: the focus stays in it, and an open fold stays open. Earlier pages
+        // shown stay above it, and what the live channel brought meanwhile is kept once, after it.
+        const read = (message: Message) => page.some((each) => each.id === message.id);
+        const first = messages.findIndex(read);
+        const above = first === -1 ? [] : messages.slice(0, first).filter((each) => !read(each));
+        const after = messages.slice(Math.max(first, 0)).filter((each) => !read(each));
+        setMessages(reconcile([...above, ...page, ...after], { key: "id" }));
+        // Earlier Messages kept above go on from where they were read to.
+        if (above.length === 0) setEarlierCursor(result.value.next_cursor);
       } else {
         // An earlier page goes above, keeping what is in view where it was.
         column.keepPlace(() =>
@@ -174,19 +210,26 @@ export function Conversation(props: {
             ...shown,
           ]),
         );
+        setEarlierCursor(result.value.next_cursor);
       }
-      setEarlierCursor(result.value.next_cursor);
     } catch (error) {
       setProblem(unreachableMessage(error));
     }
   }
 
   /**
-   * A Message now whole: in its place by its id, or after the others as the newest. A new Brief
-   * or Review replaces one of its kind not yet read (section 5.4).
+   * A Message now whole: in its place by its id, or where a reload would show it. An answer goes
+   * under the person's Message it answers, after any answer already there for it, since Messages
+   * sent in quick succession wait for their Runs one after another (section 5.2); anything else,
+   * or an answer to a Message not shown, goes after the others as the newest. A new Brief or
+   * Review replaces one of its kind not yet read (section 5.4).
    */
   function place(message: Message) {
-    if (message.from === "agent") setWriting(null);
+    // What was being written is the answer to the oldest Message waiting: its answer, or its Run
+    // failing, ends it. A failure read again, of a Message answered long ago, leaves it be.
+    if (message.from === "agent" || (message.notice !== null && waiting()[0]?.id === message.id)) {
+      setWriting(null);
+    }
     // A Run that ended counts what it spent, which may bring the warning or the cap, and may have
     // found the key refused or taken: a failed one's Notice comes on the person's Message.
     if (
@@ -197,12 +240,25 @@ export function Conversation(props: {
       void readNotices();
     }
     const at = messages.findIndex((shown) => shown.id === message.id);
+    // A failed Run's Notice is said as it comes, once: never as the newest page is read again, and
+    // not in a Call, where the voice says it.
+    const before = messages[at];
+    if (
+      message.from === "person" &&
+      message.notice !== null &&
+      !call() &&
+      (before?.from !== "person" || before.notice?.run !== message.notice.run)
+    ) {
+      say(FAILED[message.notice.failure]);
+    }
     if (at !== -1) return setMessages(at, reconcile(message, { key: "id" }));
     // Read out once shown, unless a Brief or a Review, or in a Call, where the voice speaks it.
     if (message.from === "agent" && message.clock === null && !call()) setToAnnounce(message.id);
+    if (message.from === "agent") arrivedLive.add(message.id);
     const replacing = message.from === "agent" ? message.clock : null;
-    setMessages((shown) => [
-      ...shown.filter(
+    const answered = message.from === "agent" ? message.answers : null;
+    setMessages((shown) => {
+      const kept = shown.filter(
         (placed) =>
           !(
             replacing &&
@@ -210,9 +266,16 @@ export function Conversation(props: {
             placed.clock?.kind === replacing.kind &&
             !placed.clock.read
           ),
-      ),
-      message,
-    ]);
+      );
+      const after =
+        answered === null
+          ? -1
+          : kept.findLastIndex(
+              (placed) =>
+                placed.id === answered || (placed.from === "agent" && placed.answers === answered),
+            );
+      return after === -1 ? [...kept, message] : kept.toSpliced(after + 1, 0, message);
+    });
   }
 
   /**
@@ -255,41 +318,111 @@ export function Conversation(props: {
   }
 
   /**
-   * Whether the Agent is at work on the person's newest Message: it was sent and its Run has
-   * neither failed nor been answered, its answer being written or not. A Brief or a Review left
-   * meanwhile answers nothing, so it is passed over, and one being written is no work on it.
+   * The person's Messages the Agent is still at work on, oldest first: each sent, with neither an
+   * answer naming it nor a Notice. Runs go one after another (section 5.2), so once a Message has
+   * either, every one before it has had its Run, answered or not, and only those after it wait. A
+   * Brief or a Review answers none, so it is passed over. The oldest is the one being answered,
+   * its answer being written or not.
    */
-  const agentWorking = () => {
-    for (let at = messages.length - 1; at >= 0; at--) {
-      const message = messages[at];
-      if (message?.from === "person") return message.notice === null;
-      if (message?.clock === null) return false;
-    }
-    return false;
-  };
+  const waiting = createMemo(() => {
+    const answered = new Set(
+      messages.flatMap((message) => (message.from === "agent" ? [message.answers] : [])),
+    );
+    const settled = messages.findLastIndex(
+      (message) =>
+        message.from === "person" && (message.notice !== null || answered.has(message.id)),
+    );
+    return messages.slice(settled + 1).filter((message) => message.from === "person");
+  });
+  const agentWorking = () => waiting().length > 0;
+  /**
+   * Where "Agent working" stands: under the oldest Message waiting, where its answer will appear,
+   * or once that answer is being written, under the next.
+   */
+  const workingUnder = () => waiting()[writing() === null ? 0 : 1]?.id;
+  /** Where the answer being written shows: under the Message it answers, the oldest waiting. */
+  const writingUnder = () => (writing() === null ? undefined : waiting()[0]?.id);
 
   /** The newest of the person's Messages: only its Run can be tried again. */
   const newestOfPerson = createMemo(() =>
     messages.findLast((message) => message.from === "person"),
   );
 
-  /** Try the failed Run under the person's Message again. */
-  async function retry(message: PersonMessage): Promise<void> {
+  /** Try the failed Run under the person's Message again: whether it was. */
+  async function retry(message: PersonMessage): Promise<boolean> {
     // Read before the call: the Message is the one shown, which the live channel may change
     // while the call is out, as when the Run tried again fails before its answer arrives.
     const failed = message.notice?.run;
-    if (failed === undefined) return;
+    if (failed === undefined) return false;
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
-        readSpendIfCapped(result.error);
-        setProblem(result.error.message);
-        return;
+        setProblem(readSpendAndNoticesIfRefusedAtCap(result.error) ? null : result.error.message);
+        return false;
       }
       setProblem(null);
       placeAnswered(result.value.message, failed);
+      return true;
     } catch (error) {
       setProblem(unreachableMessage(error));
+      return false;
+    }
+  }
+
+  // The composer's draft, held here and not by the composer, so it comes back as the composer does
+  // after the network, a Call or the cap. It is held in memory only, never stored, and never sent
+  // by itself (section 8.8).
+  const [draft, setDraft] = createSignal("");
+  const [sending, setSending] = createSignal(false);
+  // The words on their way as a Message, followed through what is typed meanwhile, so that once it
+  // is accepted only they leave the draft: none, once the person typed into them.
+  let sent: Anchor | null = null;
+
+  /** The draft changed by the person: the words on their way follow the edit. */
+  function changeDraft(after: string) {
+    if (sent) sent = followEdit(draft(), after, [sent])[0] ?? null;
+    setDraft(after);
+  }
+
+  /**
+   * Take the words of a Message accepted out of the draft. The composer, if shown and typed in
+   * meanwhile, keeps its caret by what it was typing, not at the end the field's new words put it.
+   */
+  function takeOut(span: Anchor) {
+    const { words, cut } = withoutSent(draft(), span);
+    const field = document.getElementById(CONVERSATION_COMPOSER);
+    const typing = field instanceof HTMLTextAreaElement && field === document.activeElement;
+    const [start, end] = typing ? [field.selectionStart, field.selectionEnd] : [0, 0];
+    setDraft(words);
+    if (typing) field.setSelectionRange(pastCut(start, cut), pastCut(end, cut));
+  }
+
+  /** Send the draft as a Message. It stays editable while on its way, and keeps what is typed. */
+  async function send() {
+    const words = draft();
+    if (sending() || words.trim() === "") return;
+    setSending(true);
+    sent = { start: 0, end: words.length };
+    try {
+      const result = await callTool("send_message", { words });
+      if (!result.ok) {
+        // Refused at the cap, the draft waits whole for the composer's return as the cap is raised.
+        if (!readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(result.error.message);
+        return;
+      }
+      if (sent) takeOut(sent);
+      setProblem(null);
+      setCallEnded(null);
+      placeAnswered(result.value.message);
+      column.toNewest();
+      // Said once sent, unless the live channel brought its answer or its Notice first.
+      const message = result.value.message.id;
+      if (waiting().some((waits) => waits.id === message)) say("Agent working");
+    } catch (error) {
+      setProblem(unreachableMessage(error));
+    } finally {
+      sent = null;
+      setSending(false);
     }
   }
 
@@ -308,6 +441,48 @@ export function Conversation(props: {
     if (there !== "available") return there;
     return capReached() ? "cap_reached" : "composer";
   };
+
+  // A Notice that takes the composer's place takes the focus the composer held, and the composer
+  // takes it back as it returns, so the next Tab goes on from where the person was (section 8.5):
+  // only while the focus is still in the foot, or lost with what held it there.
+  let footArea: HTMLDivElement | undefined;
+  let footNotice: HTMLElement | undefined;
+  const holdNotice = (element: HTMLElement) => {
+    footNotice = element;
+  };
+  let noticeHeldFocus = false;
+  createEffect(
+    on(
+      foot,
+      (now, before) => {
+        if (noticeHeldFocus && !focusInOrLost(footArea)) noticeHeldFocus = false;
+        if (noticeHeldFocus && now !== "composer") {
+          // Read out as the focus comes to it, so it is said no more than that.
+          footNotice?.focus({ preventScroll: true });
+        } else if (noticeHeldFocus && !call()) {
+          noticeHeldFocus = false;
+          focusComposer();
+        } else if (before !== null && before !== undefined) {
+          // Come while the person was elsewhere, it is said, once (section 8.11).
+          const words = footSaid(now);
+          if (words !== null) say(words);
+        }
+      },
+      { defer: true },
+    ),
+  );
+  /**
+   * What the network gone or the cap reached is said in, as they take the composer's place; never
+   * in a Call, whose end says why it ended, nor after one ended at the cap, which said so.
+   */
+  function footSaid(now: ReturnType<typeof foot>): string | null {
+    if (call() || calling()) return null;
+    if (now === "offline") return NO_NETWORK;
+    const spent = spend();
+    if (now !== "cap_reached" || spent === null) return null;
+    if (callEnded() === callEndedWords("cap_reached", null)) return null;
+    return capWords({ ...spent, notice: "cap_reached" });
+  }
 
   /**
    * What the Call button in the header shows (section 8.5): nothing without the voice key or an
@@ -331,8 +506,9 @@ export function Conversation(props: {
    */
   async function startCall(): Promise<void> {
     if (calling() || call()) return;
-    // Started from the keyboard, the Call's Mute takes the focus once its controls show.
-    const fromKeyboard = callButton?.matches(":focus-visible") ?? false;
+    // A start that gave the Call button the focus, by the keyboard, a click or a tap, hands it to
+    // the Call's Mute once its controls show; a Safari tap, which gives it none, leaves it be.
+    const held = focusIn(callButton);
     setCalling(true);
     setCallEnded(null);
     setProblem(null);
@@ -342,8 +518,9 @@ export function Conversation(props: {
           try {
             const result = await callTool("send_message", { words, spoken: true });
             if (!result.ok) {
-              readSpendIfCapped(result.error);
-              setProblem(result.error.message);
+              // The voice says why under its handover; on the screen, the cap's Notice alone does.
+              if (!readSpendAndNoticesIfRefusedAtCap(result.error))
+                setProblem(result.error.message);
               return { refused: result.error.message };
             }
             placeAnswered(result.value.message);
@@ -361,27 +538,43 @@ export function Conversation(props: {
           const fromControls = callControls?.contains(document.activeElement) ?? false;
           setCall(null);
           setMuted(false);
-          if (fromControls) callButton?.focus();
-          setCallEnded(callEndedWords(record?.ended ?? ended, record?.provider_reason ?? reason));
+          if (fromControls) callButton?.focus({ preventScroll: true });
+          const why = callEndedWords(record?.ended ?? ended, record?.provider_reason ?? reason);
+          setCallEnded(why);
+          if (why !== null) say(why);
           // A Call counts toward the month's spend, which may now near or reach the cap.
           void readSpend();
           void readNotices();
         },
+        // Its end reported once the network was back: its Notice, while it still shows, says why
+        // from its record, which the object may have made meanwhile, and the Call is counted.
+        recorded: (record) => {
+          if (record.ended !== null && callEnded() !== null && !call() && !calling()) {
+            // Said again only when the record tells of another end than this Device saw.
+            const why = callEndedWords(record.ended, record.provider_reason);
+            if (why !== null && why !== callEnded()) say(why);
+            setCallEnded(why);
+          }
+          void readSpend();
+          void readNotices();
+        },
       });
-      if (typeof started !== "string" && switched) {
+      if (started instanceof DeviceCall && switched) {
         // Switched away while it was being set up: it ended with the Context it was started in.
         void started.switchedAway();
       } else if (typeof started === "string") {
         setProblem(started);
-        // Refused at the cap, whose Notice then takes the composer's place, or for the voice key,
-        // whose standing Notice the Deployment now holds.
-        void readSpend();
+      } else if (!(started instanceof DeviceCall)) {
+        // Refused at the cap, whose Notice alone says so, or for the voice key, whose standing
+        // Notice the Deployment now holds.
+        if (!readSpendAndNoticesIfRefusedAtCap(started)) setProblem(started.message);
         void readNotices();
       } else {
         // Read before the Call's controls take the button's place: the focus may have moved on.
-        const stillOnButton = document.activeElement === callButton;
+        const handOn = held && focusInOrLost(callButton);
         setCall(started);
-        if (fromKeyboard && stillOnButton) muteButton?.focus();
+        if (handOn) muteButton?.focus({ preventScroll: true });
+        say(onACall(props.contextName));
       }
     } catch (error) {
       setProblem(unreachableMessage(error));
@@ -472,7 +665,7 @@ export function Conversation(props: {
           />
         )}
       </Show>
-      <PeerBody ref={column.scroller}>
+      <PeerBody ref={column.scroller} reachedAs="Messages">
         <Show when={online() && earlierCursor()}>
           {(cursor) => (
             <button type="button" class="quiet" onClick={() => loadPage(cursor())}>
@@ -495,7 +688,14 @@ export function Conversation(props: {
           </p>
         </Show>
         {/* With no network nothing of the Conversation is shown, an unread Brief included. */}
-        <ol class="message-list" aria-label="Messages" hidden={!online()} ref={column.content}>
+        <ol
+          class="message-list"
+          // biome-ignore lint/a11y/noRedundantRoles: drawn with no numbers, a list is no longer one to Safari and VoiceOver unless it says so.
+          role="list"
+          aria-label="Messages"
+          hidden={!online()}
+          ref={column.content}
+        >
           <For each={messages}>
             {(message, index) => (
               <>
@@ -511,46 +711,52 @@ export function Conversation(props: {
                     />
                   }
                 >
-                  {(said) => (
+                  {(answer) => (
                     <AgentMessageItem
                       contextId={props.contextId}
-                      message={said()}
-                      announce={toAnnounce() === said().id}
+                      message={answer()}
+                      announce={toAnnounce() === answer().id}
                       onAnnounce={announce}
+                      onSay={say}
                       timeZone={props.timeZone}
                       onShowRecord={props.onShowRecord}
                       onShown={shown}
+                      onArrived={(element) => {
+                        if (arrivedLive.delete(answer().id))
+                          column.readFromTop(element, answer().id);
+                      }}
+                      onFold={column.keepStill}
                     />
                   )}
+                </Show>
+                {/* Under the Message it answers, on its day, where it will stand once written. */}
+                <Show when={writingUnder() === message.id && writing()}>
+                  {(words) => <AnswerBeingWritten words={words()} ref={column.readFromTop} />}
+                </Show>
+                {/* Sent, and nothing of its answer yet: where the answer will appear, the Agent is at work. */}
+                <Show when={workingUnder() === message.id}>
+                  <AgentWorking />
                 </Show>
               </>
             )}
           </For>
-          <Show when={writing()}>
+          {/* Being written with no Message shown waiting for it: after the others, on the last one's day. */}
+          <Show when={waiting().length === 0 && writing()}>
             {(words) => (
               <>
-                {/* Being written, it falls on the day of what it answers, as it will once written. */}
                 <DayStart at={madeAt(messages.length)} before={madeAt(messages.length - 1)} />
-                <li class="message from-agent writing" aria-busy="true">
-                  <span class="message-from">Agent</span>
-                  <Words words={words()} images="never" />
-                </li>
+                <AnswerBeingWritten words={words()} ref={column.readFromTop} />
               </>
             )}
           </Show>
-          {/* Sent, and nothing of its answer yet: where the answer will appear, the Agent is at work. */}
-          <Show when={writing() === null && agentWorking()}>
-            <li class="message from-agent agent-working">
-              <span class="message-from">Agent</span>
-              <p class="agent-working-words">Agent working</p>
-            </li>
-          </Show>
         </ol>
-        <p class="visually-hidden" role="status">
-          {announcement()}
-        </p>
       </PeerBody>
-      <div class="peer-foot">
+      <div
+        class="peer-foot"
+        ref={(element) => {
+          footArea = element;
+        }}
+      >
         <column.JumpToLatest />
         {/* With no network the notice below says what a call that could not be made would. */}
         <Show when={foot() !== "offline" && problem()}>
@@ -561,44 +767,38 @@ export function Conversation(props: {
           )}
         </Show>
         <Show when={foot() === "no_key"}>
-          <p class="notice" role="status">
+          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration gives no key for its model. The
             Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "model_has_no_price"}>
-          <p class="notice" role="status">
+          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration names a model Praxis ships no
             price for. The Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "unavailable"}>
-          <p class="notice" role="status">
+          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
             This Conversation cannot be opened under this release of Praxis, so the Agent answers
             nothing here. Nothing in the Journal is touched, and it works as ever. Clearing the
             Conversation in this Context's settings starts it afresh.
           </p>
         </Show>
         <Show when={foot() === "offline"}>
-          <p class="notice" role="status">
-            No network: the Conversation needs one. The Agent can be reached again once this Device
-            is back online.
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
+            {NO_NETWORK}
           </p>
         </Show>
         <Show when={foot() === "cap_reached"}>
-          <div class="cap-reached">
+          <div class="cap-reached" tabIndex={-1} ref={holdNotice}>
             <CapNotice />
             <CapLink />
           </div>
         </Show>
-        <Show when={callEnded()}>
-          {(why) => (
-            <p class="notice" role="status">
-              {why()}
-            </p>
-          )}
-        </Show>
-        {/* A Call going keeps its controls, offline or at the cap too, so it can always be ended. */}
+        <Show when={callEnded()}>{(why) => <p class="notice">{why()}</p>}</Show>
+        {/* A Call going keeps its controls at the cap too, so it can always be ended. With no
+            network it has ended (section 6). */}
         <Show when={call()}>
           {(going) => (
             <CallControls
@@ -621,13 +821,13 @@ export function Conversation(props: {
         <Show when={foot() === "composer" && !call()}>
           <MessageComposer
             contextName={props.contextName}
-            onSent={(message) => {
-              setProblem(null);
-              setCallEnded(null);
-              placeAnswered(message);
-              column.toNewest();
+            words={draft()}
+            sending={sending()}
+            onWords={changeDraft}
+            onSend={() => void send()}
+            onLeave={(heldFocus) => {
+              noticeHeldFocus = heldFocus && foot() !== "composer";
             }}
-            onProblem={setProblem}
           />
         </Show>
       </div>
@@ -670,6 +870,15 @@ function callEndedWords(ended: CallEnd, reason: string | null): string | null {
   }
 }
 
+/** What the Call's status bar says it is, and the screen says as it starts. */
+function onACall(contextName: string | undefined): string {
+  return contextName ? `On a Call in ${contextName}` : "On a Call";
+}
+
+/** What the Conversation says in place of its composer with no network (section 8.8). */
+const NO_NETWORK =
+  "No network: the Conversation needs one. The Agent can be reached again once this Device is back online.";
+
 /** What the Call button offers where it shows: a Call, or why none can start. */
 type CallOffer = "ready" | keyof typeof NO_CALL;
 
@@ -686,6 +895,8 @@ const CALL_UNAVAILABLE = "call-unavailable";
  * The Call button in the Conversation's header (section 8.5): the phone icon and "Call", on a phone
  * too. Offline or at the cap it is shown but cannot be pressed, and is described by
  * why, in the words shown under it: it stays focusable, so the reason is heard as well as seen.
+ * While a Call is set up it is busy, not unavailable: drawn at full strength, named "Starting a
+ * Call", and a press does nothing.
  */
 function CallButton(props: {
   ref: (element: HTMLButtonElement) => void;
@@ -706,7 +917,7 @@ function CallButton(props: {
       class="call-button"
       aria-label={name()}
       title={why() ?? name()}
-      aria-disabled={why() !== null || props.starting ? "true" : undefined}
+      aria-disabled={why() !== null ? "true" : undefined}
       aria-busy={props.starting ? "true" : undefined}
       aria-describedby={why() === null ? undefined : CALL_UNAVAILABLE}
       onClick={() => {
@@ -746,9 +957,7 @@ function CallBar(props: {
     <div class="call-bar">
       <span class="call-dot" aria-hidden="true" />
       <div class="call-bar-words">
-        <p class="call-bar-title" role="status">
-          {props.contextName ? `On a Call in ${props.contextName}` : "On a Call"}
-        </p>
+        <p class="call-bar-title">{onACall(props.contextName)}</p>
         <p class="call-bar-meta">
           {/* A timer is not read out as it changes, so the second hand says nothing. */}
           <span role="timer">{timeSoFar(now() - props.since)}</span> ·{" "}
@@ -808,11 +1017,21 @@ function CallControls(props: {
   );
 }
 
+/** Put the focus in the Conversation's composer, with no scroll. */
+function focusComposer(): void {
+  document.getElementById(CONVERSATION_COMPOSER)?.focus({ preventScroll: true });
+}
+
 /**
- * A call refused for the spend cap: read the spend, so the cap's Notice takes the composer's place.
+ * Whether a call was refused for the spend cap. If so the spend and the Notices are read, so the
+ * cap's Notice takes the composer's place and shows in Attention at once, and it alone says so:
+ * the refusal's own words go in no problem line (section 8.5).
  */
-function readSpendIfCapped(error: { in_the_way?: { kind: string }[] }): void {
-  if (error.in_the_way?.some((thing) => thing.kind === "spend_cap")) void readSpend();
+function readSpendAndNoticesIfRefusedAtCap(error: ToolError): boolean {
+  if (!error.in_the_way?.some((thing) => thing.kind === "spend_cap")) return false;
+  void readSpend();
+  void readNotices();
+  return true;
 }
 
 /** Why a Run failed, as the Notice under the person's Message says it. */
@@ -826,6 +1045,29 @@ const FAILED: Record<RunFailure, string> = {
 };
 
 /**
+ * The Agent's answer as it is being written, all of it so far, an image not loaded: its item, as
+ * `ref`, is read from its top as it grows (section 8.1).
+ */
+function AnswerBeingWritten(props: { words: string; ref: (element: HTMLLIElement) => void }) {
+  return (
+    <li ref={props.ref} class="message from-agent writing" aria-busy="true">
+      <span class="message-from">Agent</span>
+      <WordsBeingWritten words={props.words} />
+    </li>
+  );
+}
+
+/** Where an answer will appear while nothing of it is written yet: the Agent is at work. */
+function AgentWorking() {
+  return (
+    <li class="message from-agent agent-working">
+      <span class="message-from">Agent</span>
+      <p class="agent-working-words">Agent working</p>
+    </li>
+  );
+}
+
+/**
  * A Message from the person, shown as typed. While its Run has failed, a Notice under it, outside
  * its bubble, says why, which is not a Message, with a way to try again on the newest (section
  * 8.5), and after it a way to save the failed Run's transcript, for debugging.
@@ -834,7 +1076,8 @@ function PersonMessageItem(props: {
   contextId: string;
   message: PersonMessage;
   canRetry: boolean;
-  onRetry: (message: PersonMessage) => Promise<void>;
+  /** Try its failed Run again: whether it was. */
+  onRetry: (message: PersonMessage) => Promise<boolean>;
 }) {
   const [retrying, setRetrying] = createSignal(false);
   return (
@@ -855,18 +1098,23 @@ function PersonMessageItem(props: {
       <Show when={props.message.notice}>
         {(notice) => (
           <div class="run-notice">
-            <p class="notice" role="status">
-              {FAILED[notice().failure]}
-            </p>
+            <p class="notice">{FAILED[notice().failure]}</p>
             <Show when={props.canRetry}>
               <button
                 type="button"
                 class="quiet"
                 disabled={retrying()}
-                onClick={async () => {
+                onClick={async (event) => {
+                  // Tried again, it takes its Notice away, and the focus it held goes to the
+                  // composer (section 8.5).
                   setRetrying(true);
                   try {
-                    await props.onRetry(props.message);
+                    await handFocus(
+                      event.currentTarget,
+                      () => props.onRetry(props.message),
+                      document.getElementById(CONVERSATION_COMPOSER),
+                      { preventScroll: true },
+                    );
                   } finally {
                     setRetrying(false);
                   }
@@ -935,18 +1183,40 @@ function ClockHeading(props: { clock: ClockFold; timeZone: string | undefined })
   );
 }
 
+/** The most words of an answer read out (section 8.11): a longer one is read as its opening. */
+const READ_OUT_WORDS = 40;
+
+/**
+ * What a screen reader is told of an answer drawn in `shown`: all of it, with its pauses, when it
+ * is short; else its first paragraph, cut at 40 words, and that there is more, so a long answer
+ * never queues an hour of speech.
+ */
+function readOut(shown: Element): string {
+  const whole = spokenWords(shown);
+  if (whole.split(" ").length <= READ_OUT_WORDS) return whole;
+  const first = shown.firstElementChild;
+  const opening = (first ? spokenWords(first) : whole).split(" ").slice(0, READ_OUT_WORDS);
+  return `${opening.join(" ")} … and more in the Conversation.`;
+}
+
 /** A Message from the Agent, shown as an Entry's words are, with its Run's calls folded under it. */
 function AgentMessageItem(props: {
   contextId: string;
   message: AgentMessage;
   /** The zone the Context's times are shown in. */
   timeZone: string | undefined;
-  onShowRecord: (anchor: string) => void;
+  onShowRecord: (shown: RecordShown) => void;
   /** A Brief or Review not yet read has been shown in a focused window. */
   onShown: (message: AgentMessage) => void;
   /** A new answer, to be read out once shown (section 8.11). */
   announce: boolean;
   onAnnounce: (words: string) => void;
+  /** Its item is shown, to be read from its top if it arrived on the live channel (section 8.1). */
+  onArrived: (item: HTMLLIElement) => void;
+  /** Its fold is about to open or close, which keeps the column where it is. */
+  onFold: () => void;
+  /** Say words through the screen's one region, as its fold does of a record gone. */
+  onSay: (words: string) => void;
 }) {
   const run = () => props.message.run;
   const heldChanges = useHeldChanges();
@@ -959,10 +1229,11 @@ function AgentMessageItem(props: {
       .flatMap((effect) => heldChanges.find(effect.id) ?? []);
   let item!: HTMLLIElement;
   onMount(() => {
+    props.onArrived(item);
     // Read out as rendered, so a screen reader hears the words and not their Markdown.
     if (props.announce) {
       const shown = item.querySelector(":scope > .words");
-      const words = shown ? spokenWords(shown) : "";
+      const words = shown ? readOut(shown) : "";
       if (words) props.onAnnounce(words);
     }
     if (props.message.clock?.read !== false) return;
@@ -988,17 +1259,14 @@ function AgentMessageItem(props: {
       {/* Opened, it shows the Run's calls, and once it has ended, what it cost. */}
       <Show when={run().calls.length > 0 || run().cost !== null}>
         <details class="run-calls">
-          <summary>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is the fold's own button; its click, from a pointer, a tap, Return or Space, comes before the fold opens or closes. */}
+          <summary onClick={() => props.onFold()}>
             <ChevronRight size={14} aria-hidden="true" />
             {toolsUsed(run().calls)}
             <Show when={run().ended === null}> so far</Show>
           </summary>
           <Show when={run().calls.length > 0}>
-            <ul aria-label="Calls">
-              <For each={run().calls}>
-                {(call) => <CallItem call={call} onShowRecord={props.onShowRecord} />}
-              </For>
-            </ul>
+            <ToolsUsed calls={run().calls} onShowRecord={props.onShowRecord} onSay={props.onSay} />
           </Show>
           <Show when={run().cost !== null}>
             <p class="run-cost">Cost {moneyFormat.format(run().cost ?? 0)}</p>
@@ -1057,118 +1325,76 @@ function SaveTranscript(props: { contextId: string; run: string }) {
 }
 
 /**
- * What a Run's fold is named by: how many tools it used, each counted once however often it was
- * called, never its calls, since a Call is spoken (GLOSSARY.md).
+ * The draft once a Message sent from it is accepted: the words sent taken out, wherever the person
+ * typed meanwhile, with the space that parted them from what was typed before or after them.
  */
-function toolsUsed(calls: RunCall[]): string {
-  const count = new Set(calls.map((call) => call.tool)).size;
-  if (count === 0) return "No tools used";
-  return count === 1 ? "1 tool used" : `${count} tools used`;
+function withoutSent(draft: string, sent: Anchor): { words: string; cut: Anchor } {
+  const before = draft.slice(0, sent.start);
+  const after = draft.slice(sent.end);
+  const cut =
+    before.trim() === ""
+      ? { start: 0, end: draft.length - after.trimStart().length }
+      : after.trim() === ""
+        ? { start: before.trimEnd().length, end: draft.length }
+        : sent;
+  return { words: draft.slice(0, cut.start) + draft.slice(cut.end), cut };
 }
 
-/** What each kind of thing a change can touch is called, in the glossary's words. */
-const KIND: Record<Effect["kind"], string> = {
-  entry: "Entry",
-  task: "Task",
-  project: "Project",
-  person: "Person",
-  context: "Context",
-  held_change: "Held Change",
-  connection: "Connection",
-  device: "Device",
-  spend_cap: "Spend cap",
-};
-
-/** What each way a change touched a record is called. */
-const DID: Record<Effect["what"], string> = {
-  made: "Made",
-  changed: "Changed",
-  deleted: "Deleted",
-};
-
-/** One call of a Run: the tool, how it went, and each change it made, linked to its record. */
-function CallItem(props: { call: RunCall; onShowRecord: (anchor: string) => void }) {
-  return (
-    <li class="run-call">
-      <code>{props.call.tool}</code>
-      <Show when={props.call.result !== "ok"}>
-        <span class="call-result">{props.call.result}</span>
-      </Show>
-      <Show when={props.call.effects.length > 0}>
-        <ul aria-label="Changes">
-          <For each={props.call.effects}>
-            {(effect) => (
-              <li>
-                {DID[effect.what]} {KIND[effect.kind]}:{" "}
-                <Show
-                  when={
-                    effect.what !== "deleted" && (effect.kind === "entry" || effect.kind === "task")
-                      ? recordAnchor(effect.kind, effect.id)
-                      : null
-                  }
-                  fallback={<span>{effect.summary}</span>}
-                >
-                  {(anchor) => (
-                    <a
-                      href={`#${anchor()}`}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        props.onShowRecord(anchor());
-                      }}
-                    >
-                      {effect.summary}
-                    </a>
-                  )}
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
-      </Show>
-    </li>
-  );
+/** Where a place in the draft is once a stretch of it is cut out: one inside it goes to its start. */
+function pastCut(at: number, cut: Anchor): number {
+  if (at <= cut.start) return at;
+  return at >= cut.end ? at - (cut.end - cut.start) : cut.start;
 }
 
-/** The Conversation's composer, which sends a Message to the Agent and nothing else (ADR 0022). */
+/**
+ * How long after an input method's composition ends a Return is still its own: desktop Safari ends
+ * the composition before the keydown of the Return that confirmed it.
+ */
+const JUST_COMPOSED = 100;
+
+/**
+ * The Conversation's composer, which sends a Message to the Agent and nothing else (ADR 0022). Its
+ * words are the Conversation's draft, which outlives it.
+ */
 function MessageComposer(props: {
   contextName: string | undefined;
-  onSent: (message: PersonMessage) => void;
-  onProblem: (message: string) => void;
+  words: string;
+  /** A Message is on its way: Send is off, and the words can still be changed. */
+  sending: boolean;
+  onWords: (words: string) => void;
+  onSend: () => void;
+  /** It goes, given way to a Notice or a Call: whether the focus was in it as it went. */
+  onLeave: (heldFocus: boolean) => void;
 }) {
-  const callTool = useCallTool();
-  const [words, setWords] = createSignal("");
-  const [sending, setSending] = createSignal(false);
-  const canSend = () => !sending() && words().trim() !== "";
+  const canSend = () => !props.sending && props.words.trim() !== "";
   // At rest, with nothing written and the focus elsewhere, it folds to one line (section 8.2).
   const [focused, setFocused] = createSignal(false);
-  const folded = () => !focused() && words() === "";
+  const folded = () => !focused() && props.words === "";
   // The field's name, which its label shortens to "To the Agent in <Context>" on the screen.
   const named = () =>
     props.contextName ? `Message the Agent in ${props.contextName}` : "Message the Agent";
   setComposerShown(true);
   onCleanup(() => setComposerShown(false));
-
-  async function send() {
-    if (!canSend()) return;
-    setSending(true);
-    try {
-      const result = await callTool("send_message", { words: words() });
-      if (!result.ok) {
-        readSpendIfCapped(result.error);
-        return props.onProblem(result.error.message);
-      }
-      setWords("");
-      props.onSent(result.value.message);
-    } catch (error) {
-      props.onProblem(unreachableMessage(error));
-    } finally {
-      setSending(false);
-    }
+  // Read as it goes, before it is taken off the screen, while the focus is still where it was.
+  let form!: HTMLFormElement;
+  let field!: HTMLTextAreaElement;
+  onCleanup(() => props.onLeave(focusIn(form)));
+  // When the last composition ended, on the events' clock, until the next keydown.
+  let composedAt = Number.NEGATIVE_INFINITY;
+  /**
+   * Whether a keydown is an input method's: while it composes, as `isComposing` says, or `keyCode`
+   * 229 where that is not set, and the first in the moment after the composition ends.
+   */
+  function composing(event: KeyboardEvent): boolean {
+    const justEnded = event.timeStamp - composedAt < JUST_COMPOSED;
+    composedAt = Number.NEGATIVE_INFINITY;
+    return event.isComposing || event.keyCode === 229 || justEnded;
   }
 
   return (
     <div class="composer-area">
       <form
+        ref={form}
         class="composer"
         data-folded={folded() ? "" : undefined}
         onFocusIn={() => setFocused(true)}
@@ -1178,7 +1404,11 @@ function MessageComposer(props: {
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          void send();
+          // Send is off while its Message is on its way, which would leave the focus on the page:
+          // where the pointer hovers it goes back to the words, ready for the next Message, as
+          // Enter keeps it. On a touch screen it does not, so the keyboard closes (section 8.2).
+          if (pointerHovers()) field.focus();
+          props.onSend();
         }}
       >
         {/* Colour never carries the Context alone: the composer names it, as the Journal's does. */}
@@ -1190,7 +1420,10 @@ function MessageComposer(props: {
         </label>
         <div class="composer-row">
           <textarea
-            ref={(element) => growWithWords(element, words)}
+            ref={(element) => {
+              field = element;
+              growWithWords(element, () => props.words);
+            }}
             id={CONVERSATION_COMPOSER}
             aria-label={named()}
             rows={2}
@@ -1198,18 +1431,19 @@ function MessageComposer(props: {
             // Where there is hover Enter sends; on a touch screen Return starts a line and Send
             // sends, so a Message typed on a phone can hold several (section 8.1).
             enterkeyhint={pointerHovers() ? "send" : "enter"}
-            value={words()}
-            onInput={(event) => setWords(event.currentTarget.value)}
+            // biome-ignore lint/plugin: the draft, not a record read again: it changes only as the person types and as a Message sent from it is taken out, the caret kept.
+            value={props.words}
+            onInput={(event) => props.onWords(event.currentTarget.value)}
+            onCompositionEnd={(event) => {
+              composedAt = event.timeStamp;
+            }}
             onKeyDown={(event) => {
-              // Not while an input method composes, where Return picks what is being composed.
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.isComposing &&
-                pointerHovers()
-              ) {
+              // Not an input method's Return, which confirms what is being composed. Asked of
+              // every keydown, so only the first after a composition is passed over.
+              const composed = composing(event);
+              if (event.key === "Enter" && !event.shiftKey && !composed && pointerHovers()) {
                 event.preventDefault();
-                void send();
+                props.onSend();
               }
             }}
           />
@@ -1220,7 +1454,7 @@ function MessageComposer(props: {
             aria-label="Send"
             title="Send"
             disabled={!canSend()}
-            data-nothing-to-send={words().trim() === "" ? "" : undefined}
+            data-nothing-to-send={props.words.trim() === "" ? "" : undefined}
           >
             <ArrowUp size={20} aria-hidden="true" />
           </button>

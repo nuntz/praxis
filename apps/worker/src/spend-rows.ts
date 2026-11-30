@@ -34,21 +34,28 @@ export function writeCap(sql: SqlStorage, dollars: number): void {
   );
 }
 
-/** What a Context reports it has spent in a calendar month (YYYY-MM, UTC), in all, in US dollars. */
-export type SpendReport = { context: string; month: string; spent: number };
+/**
+ * What a Context reports it has spent in a calendar month (YYYY-MM, UTC), in all, in US dollars;
+ * `corrects` when it counted too much before, as for a Call whose end the Device reported once the
+ * network was back, after the object had ended it for want of a sign of life.
+ */
+export type SpendReport = { context: string; month: string; spent: number; corrects?: true };
 
 /**
  * Take a Context's report of what it has spent in a month, in all. A report is the Context's whole
  * total for the month, never an amount to add, so one sent twice or overtaken by a later one
- * counts once, and the month's count never goes down.
+ * counts once, and the Context's count never goes down, unless the report corrects it. A
+ * correction overtaken by an earlier report counts that one's more, never less than was spent.
  */
 export function takeSpendReport(sql: SqlStorage, report: SpendReport): void {
   sql.exec(
     `INSERT INTO spend (month, context_id, dollars) VALUES (?, ?, ?)
-     ON CONFLICT (month, context_id) DO UPDATE SET dollars = max(dollars, excluded.dollars)`,
+     ON CONFLICT (month, context_id) DO UPDATE SET dollars =
+       CASE WHEN ? THEN excluded.dollars ELSE max(dollars, excluded.dollars) END`,
     report.month,
     report.context,
     report.spent,
+    report.corrects === true ? 1 : 0,
   );
 }
 

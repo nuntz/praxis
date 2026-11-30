@@ -1,9 +1,19 @@
 import type { RecordKind, RecordNamed, TrashItem } from "@praxis/domain";
-import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { Problem, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { latestRead } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
 import { useLive } from "./live-context.ts";
+import { openSettings } from "./place.ts";
 import { SettingsSection, sectionChanges } from "./SettingsSection.tsx";
 import { type CallTool, needsNetwork, useCallTool } from "./tools.ts";
 
@@ -44,6 +54,18 @@ type Mark = "emptying" | "one" | null;
 
 /** What a restore said, standing where its item was: before the item that followed it, or last. */
 type Said = { said: string; before: string | null };
+
+/** The record the Trash is to show once read, by itself or gone with another, by its id. */
+const [toShow, setToShow] = createSignal<string | null>(null);
+
+/**
+ * Open the Trash at a record deleted, by itself or with another, as a Run's fold leads there: its
+ * item's Restore takes the focus, the earlier items read until it is shown.
+ */
+export function showInTrash(id: string) {
+  setToShow(id);
+  openSettings("trash");
+}
 
 /**
  * The current Context's Trash (section 8.6): each item, what went with it and when it will be
@@ -132,6 +154,25 @@ export function Trash(props: {
   onMount(async () => {
     await live.ready;
     await listed.read(false);
+  });
+  // The item a record shown from elsewhere is in, its Restore taking the focus once drawn.
+  const [shownItem, setShownItem] = createSignal<string | null>(null);
+  createEffect(() => {
+    const id = toShow();
+    const read = items();
+    if (id === null || read === null) return;
+    const item = read.find(
+      (each) => each.record.id === id || each.went_with.some((record) => record.id === id),
+    );
+    if (item) {
+      setToShow(null);
+      setShownItem(item.record.id);
+      // Once only: a row drawn afresh by a later read leaves the focus where it is.
+      return queueMicrotask(() => setShownItem(null));
+    }
+    // Not among those shown: read on until it is, or until there is nothing earlier.
+    if (earlierFrom() !== null) void listed.read(true);
+    else setToShow(null);
   });
   onCleanup(
     live.listen({ changed: () => listed.read(false), readAfresh: () => listed.read(false) }),
@@ -230,6 +271,7 @@ export function Trash(props: {
                       dates={dates}
                       mark={markOf(row)}
                       restoring={restoring() === row.record.id}
+                      shown={shownItem() === row.record.id}
                       onRestore={() => void restore(row)}
                       onMark={(on) => setMark(row.record.id, on)}
                     />
@@ -289,11 +331,19 @@ function TrashRow(props: {
   mark: Mark;
   /** Whether this item's restore is out. */
   restoring: boolean;
+  /** Whether the Trash was opened at it, its Restore taking the focus. */
+  shown: boolean;
   onRestore: () => void;
   onMark: (on: boolean) => void;
 }) {
   const recordId = createUniqueId();
   let removeButton: HTMLButtonElement | undefined;
+  let restoreButton!: HTMLButtonElement;
+  createEffect(() => {
+    if (!props.shown) return;
+    restoreButton.scrollIntoView({ block: "center" });
+    restoreButton.focus();
+  });
   // Marked by itself, the focus goes to its Keep it, which gives it back to Remove for good.
   const keepRef = focusOnMarking(() => props.mark === "one");
   return (
@@ -303,6 +353,7 @@ function TrashRow(props: {
           <span class="trash-kind">{KIND[props.item.record.kind]}</span> {props.item.record.summary}
         </p>
         <button
+          ref={restoreButton}
           type="button"
           class="quiet"
           // Only said to be disabled while a restore is out, so it keeps the focus.

@@ -22,15 +22,34 @@ export function focusInOrLost(element: Element | null | undefined): boolean {
 
 /**
  * Do what takes `from` away, or turns it off, and hand the focus it held on to `to`: only if the
- * focus was on or inside `from` as it began, and is still there or lost once it is done.
+ * focus was on or inside `from` as it began, and is still there or lost once it is done. What is
+ * done once an answer comes, as Try again is, hands it on once it has, and only if it was done.
  */
 export function handFocus(
   from: Element | null | undefined,
   act: () => void,
   to: HTMLElement | null | undefined,
   options?: FocusOptions,
-) {
+): void;
+export function handFocus(
+  from: Element | null | undefined,
+  act: () => Promise<boolean>,
+  to: HTMLElement | null | undefined,
+  options?: FocusOptions,
+): Promise<void>;
+export function handFocus(
+  from: Element | null | undefined,
+  act: () => unknown,
+  to: HTMLElement | null | undefined,
+  options?: FocusOptions,
+): void | Promise<void> {
   const held = focusIn(from);
-  act();
-  if (held && focusInOrLost(from)) to?.focus(options);
+  const handOn = () => {
+    if (held && focusInOrLost(from)) to?.focus(options);
+  };
+  const done = act();
+  if (!(done instanceof Promise)) return handOn();
+  return done.then((acted) => {
+    if (acted) handOn();
+  });
 }

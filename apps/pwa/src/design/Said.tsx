@@ -1,16 +1,41 @@
-import { Show } from "solid-js";
+import { createEffect, createSignal, on, Show, untrack } from "solid-js";
 
 /**
  * Said out of sight, politely and whole, as a status is: what the screen shows and does not say in
  * words, as an Entry recorded or a picker's choices. It is always on the page, a live region of its
  * own, so each change of its words is announced, and a screen's one status line stays its own.
  * Words given as a string are said as they change; given as `{ text }`, each time they are given,
- * the same words too.
+ * the same words too. While `held`, as while a page the person is in leaves the region out of
+ * hearing, nothing is said, and the latest words given are said once it is not.
  */
-export function Said(props: { words: string | { text: string } | null }) {
+export function Said(props: { words: string | { text: string } | null; held?: boolean }) {
+  const [shown, setShown] = createSignal(untrack(() => props.words));
+  // Whether words were given while held, to say once it is not.
+  let waiting = false;
+  createEffect(
+    on(
+      () => props.words,
+      (words) => {
+        if (untrack(() => props.held)) waiting = true;
+        else setShown(() => words);
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => props.held,
+      (held) => {
+        if (held || !waiting) return;
+        waiting = false;
+        setShown(() => untrack(() => props.words));
+      },
+      { defer: true },
+    ),
+  );
   return (
     <p class="visually-hidden" aria-live="polite" aria-atomic="true">
-      <Show when={props.words} keyed>
+      <Show when={shown()} keyed>
         {(said) => (typeof said === "string" ? said : said.text)}
       </Show>
     </p>

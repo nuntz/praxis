@@ -625,6 +625,18 @@ export function createSearch(props: {
     shown,
     /** End the search, its words and its chips, as opening a hit does. */
     end,
+    /**
+     * Search for everything about a Person alone, from elsewhere on the screen, as a Run's fold
+     * leads to one, who has no page of their own: the search entered, its Person chip set to them
+     * and no other, and the caret in the field.
+     */
+    narrowToPerson(person: { id: string; name: string }) {
+      setEntered(true);
+      setWords("");
+      setMeaningUnfolded(false);
+      narrow({ ...NOT_NARROWED, person });
+      field?.focus();
+    },
     Field,
     Found,
   };

@@ -69,6 +69,15 @@ describe("a composer's send with nothing to send", () => {
   });
 });
 
+// A composer's 1.5px border and its focus ring are the accent, and on a phone the composer stands
+// on the ground, so the accent there is a mark the person must see: at least 3:1, WCAG 2.2's bar
+// for a non-text mark. Each accent measures 5.03:1 at least today; this is its own bar.
+describe("a composer's border and focus ring on a phone", () => {
+  test.each(atRestCases)("in %s, %s on ground is at least 3:1", (theme, accent) => {
+    expect(contrast(colors[accent][theme], colors.ground[theme])).toBeGreaterThanOrEqual(3);
+  });
+});
+
 test("a known pairing measures as WCAG gives it", () => {
   // Black on white is 21:1 and a colour on itself 1:1, by the formula's own ends.
   expect(contrast("#000000", "#FFFFFF")).toBeCloseTo(21);
@@ -92,12 +101,14 @@ const hairlineCases = (["light", "dark"] as Theme[]).flatMap((theme) =>
 // at least 3:1, WCAG 2.2's bar for a non-text mark, against the surface round it and the inset
 // ground inside it (section 8.11). A field on an Entry's page is one too, its ring between its
 // fill and the page round it: inset within surface from 720px up, and on a phone surface within
-// the ground.
+// the ground. The same `edge` draws where a table or a code block in the words is cut: a code
+// block's inset on one side of it, and the surface or the phone's ground round the words on the
+// other, so a cut is seen and never read as the whole.
 const fieldEdgeCases = (["light", "dark"] as Theme[]).flatMap((theme) =>
   (["ground", "surface", "inset"] as const).map((ground) => [theme, ground] as const),
 );
 
-describe("a field's edge", () => {
+describe("a field's edge, and a cut table's or code block's", () => {
   test.each(fieldEdgeCases)("in %s, against %s, is at least 3:1", (theme, ground) => {
     expect(contrast(colors.edge[theme], colors[ground][theme])).toBeGreaterThanOrEqual(3);
   });

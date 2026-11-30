@@ -310,6 +310,133 @@ describe("end_call", () => {
     expect(voiceSessions()[0]?.endedByObject).toBe(false);
   });
 
+  test("reported once the network is back, before the object's alarm, is recorded as ended when the Device ended it, and counted until then", async () => {
+    const { deployment, context } = await contextWithItsDeployment();
+    const call = await started(context);
+    const { at } = await alive(context, call.id);
+    deployment.advance(60_000);
+    // Gone from the network as the Device ended it, for the next 30 seconds.
+    const left = new Date(Date.parse(at) + 60_000).toISOString();
+    deployment.advance(30_000);
+
+    const record = await ended(context, {
+      call: call.id,
+      ended: "left",
+      ended_at: left,
+      provider_end: null,
+    });
+
+    expect(record).toMatchObject({ ended: "left", ended_at: left, seconds: 60 });
+    expect(record.cost).toBeCloseTo(0.05, 10);
+    expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.05, 10);
+  });
+
+  test("reported once the network is back, after the object ended it for want of a sign of life, is recorded as ended when the Device ended it, and counted only until then", async () => {
+    const { deployment, context } = await contextWithItsDeployment();
+    const call = await started(context);
+    const { at } = await alive(context, call.id);
+    deployment.advance(45_000);
+    await context.fireAlarm();
+    expect(await alive(context, call.id)).toMatchObject({ ended: "no_sign_of_life", seconds: 45 });
+    deployment.advance(10 * 60_000);
+
+    const late = await ended(context, {
+      call: call.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(at) + 12_000).toISOString(),
+      provider_end: null,
+    });
+
+    expect(late).toMatchObject({ ended: "left", seconds: 12 });
+    expect(late.cost).toBeCloseTo(0.01, 10);
+    expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+    // Answered as it now stands, reported again.
+    expect(
+      await ended(context, { call: call.id, ended: "left", ended_at: at, provider_end: null }),
+    ).toEqual(late);
+  });
+
+  test("never trusts the Device's clock past what the object knows: an end before the Call started is its start, and one after the report came, or after the object ended it, is then", async () => {
+    const context = newContext();
+    const early = await started(context);
+    const { at } = await alive(context, early.id);
+    context.advance(30_000);
+    const before = await ended(context, {
+      call: early.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(at) - 60_000).toISOString(),
+      provider_end: null,
+    });
+    expect(before).toMatchObject({ ended_at: at, seconds: 0, cost: 0 });
+
+    const ahead = await started(context);
+    const since = (await alive(context, ahead.id)).at;
+    context.advance(30_000);
+    const after = await ended(context, {
+      call: ahead.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(since) + 3_600_000).toISOString(),
+      provider_end: null,
+    });
+    expect(after).toMatchObject({ seconds: 30 });
+
+    const unheard = await started(context);
+    const from = (await alive(context, unheard.id)).at;
+    context.advance(45_000);
+    await context.fireAlarm();
+    context.advance(60_000);
+    const late = await ended(context, {
+      call: unheard.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(from) + 100_000).toISOString(),
+      provider_end: null,
+    });
+    expect(late).toMatchObject({ ended: "left", seconds: 45 });
+  });
+
+  test("a Device whose clock is slow never counts a Call short of its last sign of life", async () => {
+    const context = newContext();
+    const call = await started(context);
+    const { at } = await alive(context, call.id);
+    context.advance(5 * 60_000);
+    await alive(context, call.id);
+    context.advance(60_000);
+
+    const record = await ended(context, {
+      call: call.id,
+      ended: "hung_up",
+      ended_at: new Date(Date.parse(at) - 10 * 60_000).toISOString(),
+      provider_end: null,
+    });
+
+    expect(record).toMatchObject({ ended: "hung_up", seconds: 300 });
+  });
+
+  test("a late end that moves a Call back into the month before takes what it counted out of the new month too", async () => {
+    const { deployment, context } = await contextWithItsDeployment("2026-11-30T23:59:00.000Z");
+    const call = await started(context);
+    deployment.advance(20_000);
+    const { at } = await alive(context, call.id);
+    deployment.advance(45_000);
+    await context.fireAlarm();
+    expect(await alive(context, call.id)).toMatchObject({ ended: "no_sign_of_life" });
+    expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeGreaterThan(0);
+    deployment.advance(10 * 60_000);
+
+    const late = await ended(context, {
+      call: call.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(at) + 40_000).toISOString(),
+      provider_end: null,
+    });
+
+    expect(late).toMatchObject({ ended: "left", seconds: 40 });
+    expect(value(await deployment.call(hand, "get_spend", {}))).toMatchObject({
+      month: "2026-12",
+      spent: 0,
+    });
+  });
+
   test("a Call this Context never set up is not found", async () => {
     const result = await newContext().callAny(hand, "end_call", {
       call: "no-such-call",

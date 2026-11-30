@@ -2,6 +2,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   type Accent,
+  ANSWER_IN_PIECES,
   type Caller,
   type ContextMade,
   type DeploymentToolName,
@@ -200,7 +201,7 @@ export function newContext(
     callAny(caller: Caller, tool: string, input: unknown) {
       return context.then((reached) => reached.callAny(caller, tool, input));
     },
-    listen: () => context.then((reached) => reached.listen()),
+    listen: (address?: string) => context.then((reached) => reached.listen(address)),
     runsEnded: () => context.then((reached) => reached.runsEnded()),
     meaningSettled: () => context.then((reached) => reached.meaningSettled()),
   };
@@ -285,18 +286,22 @@ function contextHandle(time: { now: number }, reach: () => ReturnType<typeof rea
       return (await stub()).meaningSettled();
     },
     /** Open a live channel to the Context's object, as the screen does (section 9.5). */
-    async listen() {
-      return listenTo(await stub());
+    /** Open a live channel as the screen does, or at another address, as an earlier screen's. */
+    async listen(address?: string) {
+      return listenTo(await stub(), address);
     },
   };
 }
+
+/** Where the screen opens a Context's live channel, asking for an answer a piece at a time. */
+const LIVE_ADDRESS = `/live?${ANSWER_IN_PIECES}`;
 
 /**
  * A live channel open on a Context's object. What it carries is read in order with `next`, and
  * `closed` settles with the code and reason when the object closes it.
  */
-async function listenTo(stub: DurableObjectStub) {
-  const response = await stub.fetch("https://praxis.test/live", {
+async function listenTo(stub: DurableObjectStub, address = `https://praxis.test${LIVE_ADDRESS}`) {
+  const response = await stub.fetch(address, {
     headers: { upgrade: "websocket" },
   });
   const socket = response.webSocket;

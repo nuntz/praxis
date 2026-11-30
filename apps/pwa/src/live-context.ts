@@ -1,9 +1,13 @@
+import { ANSWER_IN_PIECES } from "@praxis/domain";
 import { createContext, useContext } from "solid-js";
 import type { LiveListener } from "./live.ts";
 
 /** The address of a Context's live channel, a WebSocket on the screen's own origin. */
 export function liveAddress(contextId: string): string {
-  const address = new URL(`/api/contexts/${encodeURIComponent(contextId)}/live`, location.href);
+  const address = new URL(
+    `/api/contexts/${encodeURIComponent(contextId)}/live?${ANSWER_IN_PIECES}`,
+    location.href,
+  );
   address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
   return address.href;
 }

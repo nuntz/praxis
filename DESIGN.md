@@ -115,6 +115,7 @@ typography:
     fontWeight: 400
     lineHeight: "22px"
 rounded:
+  radius-xs: "6px"
   radius-sm: "10px"
   radius-md: "14px"
   radius-lg: "20px"
@@ -282,7 +283,7 @@ An accent is used three ways. Solid, under `on-accent`, for the one primary butt
 - **Surface** (`surface`): a panel (Attention, the Journal, the Conversation), a card on the phone, the tab bar, a menu or picker.
 - **Inset** (`inset`): what sits inside a panel: a Task row, the search field, a Reference, the current tab, the person's own Message, code. It always sits on `surface`.
 - **Rule** (`rule`): a hairline border or divider, and the edge of a chip, a menu or a picker. When the Device asks for more contrast, it takes `muted`'s value, so every edge stands out at 3:1 or more.
-- **Edge** (`edge`): the 1px inset ring round a field in Settings and on an Entry's page, so an empty field shows where it is. Held to 3:1 on `ground`, on `surface` and on `inset` in both themes by `apps/pwa/test/tokens.test.ts`, against the fill inside the ring and the tone round it, a phone's ground among them, where a `rule` hairline is not.
+- **Edge** (`edge`): the 1px inset ring round a field in Settings and on an Entry's page, so an empty field shows where it is, and the 1px line at the edge where a table or a code block in the words is cut, while more lies beyond, so a cut is never read as the whole. Held to 3:1 on `ground`, on `surface` and on `inset` in both themes by `apps/pwa/test/tokens.test.ts`, against the fill inside the ring and the tone round it, a phone's ground among them, where a `rule` hairline is not.
 - **Ink** (`ink`): text on every neutral, on `notice` and on any tint. Also the app icon's tile, the focus ring, a chip that is set, and the Jump to latest pill.
 - **Muted** (`muted`): secondary text (times, meta, notes, an inactive tab, a field's placeholder at full opacity on `surface` or `inset`) and the border of a Task's empty control.
 
@@ -341,7 +342,7 @@ The Journal and the Conversation keep time order, oldest first, and open at thei
 
 **The Newest Beside the Composer Rule.** Where the person types is the bottom of the column, and the newest is just above it. Never invert a column or put a composer at the top.
 
-**The 44px Rule.** It follows the finger. On a touch screen, at any width, every touch target is at least 44px, and on a phone too: buttons, icon buttons, the switcher, an Entry's Edited mark, the field that adds a Task on an Entry's page, a Task's label, a Task's dates, a standing Notice's link (its target grown round its text, which stays where it is). A link within a line of text keeps the line's height, as WCAG 2.5.8 allows a target in a sentence: a link in an Entry's words, and the Entry its "Follows up" line names. A link in a list of links is not in a line of text, so each of an Entry's Follow-ups is a 44px target. A phone held sideways is wider than 720px, so it takes the in-between layout with these targets: the layout still changes by width. With a mouse or a trackpad alone, a desktop's controls are 40px, or 36px for a row's own icon button.
+**The 44px Rule.** It follows the finger. On a touch screen, at any width, every touch target is at least 44px, and on a phone too: buttons, icon buttons, the switcher, an Entry's Edited mark, the field that adds a Task on an Entry's page, a Task's label, a Task's dates, a standing Notice's link and the Conversation's "Raise the cap in settings" (each target grown round its text, which stays where it is). A link within a line of text keeps the line's height, as WCAG 2.5.8 allows a target in a sentence: a link in an Entry's words, and the Entry its "Follows up" line names. A link in a list of links is not in a line of text, so each of an Entry's Follow-ups is a 44px target, and so is each change's link in a Run's fold, on a line of its own. A phone held sideways is wider than 720px, so it takes the in-between layout with these targets: the layout still changes by width. With a mouse or a trackpad alone, a desktop's controls are 40px, or 36px for a row's own icon button.
 
 ## Elevation & Depth
 
@@ -351,7 +352,8 @@ Praxis is flat, by rule. Depth is told by tone: the `ground` behind, a `surface`
 
 ## Shapes
 
-Round throughout, in four radii:
+Round throughout, in five radii:
+- **Key** (6px, `radius-xs`): a key cap, search's `/` and a composer's key.
 - **Small** (10px, `radius-sm`): a Task row, a Mention or Reference, a box inside a card, a Held Change, code in an Entry's words.
 - **Medium** (14px, `radius-md`): a card, a menu, a picker, an Entry hovered on a desktop, an Entry's card on a phone, an Unsent Entry's box.
 - **Large** (20px, `radius-lg`): a panel, a composer, the person's own Message, a Call's bar.
@@ -369,12 +371,12 @@ The controls are **soft and certain**: round and gentle in form, with one solid 
 - **Shape:** a pill (999px), 40px high on a desktop and 44px on a phone, with its icon and word `space-2` apart.
 - **Primary:** the solid accent with `on-accent` text, 20px each side. The Journal's **Record** is a pill with the check icon and its word. The Conversation's **Send** is a 40px round button (44px on a phone) with the arrow-up icon.
 - **A send with nothing to send:** while its composer is empty, Record or Send is the accent's icon (and Record's word) on the composer's tint, at full opacity with no fill of its own, and is still disabled, so it is announced as unavailable. It is at rest, not broken, so it is never washed out. With something to send it turns the solid accent.
-- **Call:** a `surface` pill with a `rule` edge, the Lucide `phone` icon and the word "Call" in `ink` at 700, at the button's height, the word kept on a phone. It is the Conversation's rarest act, so it never takes the accent from its Send.
+- **Call:** a `surface` pill with a `rule` edge, the Lucide `phone` icon and the word "Call" in `ink` at 700, at the button's height, the word kept on a phone. It is the Conversation's rarest act, so it never takes the accent from its Send. While a Call is set up it says "Starting…" at full strength and is busy, not disabled: it is at work, not broken, so it is never washed out, and a press does nothing.
 - **Quiet:** words in `ink` at 600, underlined 3px below, with no fill. It is every secondary action, because nothing but the primary takes the accent.
 - **Icon button:** a 40px circle (44px on a phone), `surface` with a `muted` icon. Used alone only on a well-known action (Edit, Add a Task, Follow up, Dates, Send, Search, Close, More), with an accessible name and a tooltip. Any other action, such as Mark Standing, is a word in a menu.
-- **Jump to latest:** an `ink` pill with `surface` text, the arrow-down icon and a count, centred above the composer.
+- **Jump to latest:** an `ink` pill with `surface` text in `button` type, the arrow-down icon and a count, centred above the composer, at the button's height: 40px with a mouse, 44px on a touch screen.
 - **End Call:** a 60px circle of solid `warn` under `on-accent`, the phone icon turned 135°, its word underneath. Mute beside it is the same circle on `inset` with the Lucide `mic` icon; muted, it turns `ink` under `surface` with `mic-off`, and keeps its word, since the Call bar says "Muted".
-- **Disabled:** 50% opacity, for every control but a composer's send with nothing to send. A Call that cannot start stays focusable and says why in `meta` under it, since a touch screen has no tooltip.
+- **Disabled:** 50% opacity, for every control but a composer's send with nothing to send and the Call button while it starts. A Call that cannot start stays focusable and says why in `meta` under it, since a touch screen has no tooltip.
 - **Pressed:** a button, a link, a disclosure or a picker's choice that can be pressed is dimmed to 70% the moment the press lands, and back over 160ms on `ease-out` once it lifts, as a native control answers a finger; with reduced motion, back at once. A link that is a row, such as a section of Settings, sits on `inset` while pressed instead, as it does when hovered. The browser's grey tap box is never drawn.
 - **Focus:** a 2px `ink` outline, 2px off, on everything.
 
@@ -416,8 +418,11 @@ In Attention the title leads: it keeps about 7em of the part of the row that ope
 ### Links in an Entry
 A Mention is the accent on its tint, a Reference is `ink` on `inset`, both at 600 with `radius-sm`. A link to a record in the Trash is `muted` on `inset` at 400, and says so in words.
 
+### Tables and code in the words
+A table is hairlines only, its header `label` in `muted`, its columns `space-4` apart with nothing after the last. Its body cells wrap between words, never inside one; its header cells and its figures (a number, an amount or a date) keep to one line, so at 320px a table of four short columns is whole, in the Journal and in the Conversation. A table still wider than its column, and a code block, which never wraps, scroll sideways in place, and the edge where either is cut is a 1px line in `edge`, drawn only while more lies beyond it.
+
 ### Conversation
-The person's Message sits on the right, no wider than 85%, on `inset` with `radius-lg`. The Agent's words sit on the panel with no box, under a `meta` line naming who spoke. A Call going replaces the header with a bar on the accent's tint, at the column's 20px inset: an accent dot, "On a Call in" the Context in `button` type at the accent, and a `meta` line of the time in tabular figures and what holds ("Muted", "Agent working"). The header's title stays in the outline for a screen reader. Between a Message sent and its answer's first words, "Agent working" sits where the answer will appear, in `meta` and `muted`, still. A Run's calls fold under its Message as a `meta` disclosure with a `muted` chevron, named by the tools it used; inside, its tools and changes are plain indented lines with no bullets, and a change's link is drawn as an Entry's link is, in `ink`.
+The person's Message sits on the right, no wider than 85%, on `inset` with `radius-lg`. The Agent's words sit on the panel with no box, under a `meta` line naming who spoke. A Call going replaces the header with a bar on the accent's tint, at the column's 20px inset: an accent dot, "On a Call in" the Context in `button` type at the accent, and a `meta` line of the time in tabular figures and what holds ("Muted", "Agent working"). The header's title stays in the outline for a screen reader. Between a Message sent and its answer's first words, "Agent working" sits where the answer will appear, in `meta` and `muted`, still. A Run's calls fold under its Message as a `meta` disclosure with a `muted` chevron, named by the tools it used; inside, its tools and changes are plain indented lines with no bullets, each tool in words and never in monospace, its count and how it was answered after it, set off by " · ", and a change's link is drawn as an Entry's link is, in `ink`.
 
 On a phone, while a Call goes on, the Agent tab carries the Call's mark: the Lucide `phone` at 12px in the accent, on a `surface` ring, at the icon's other shoulder from the unread dot, so the two are never taken for each other. In Settings the top bar carries the Call bar's dot beside "On a Call", a quiet button back to the Conversation; on a phone, short of room beside the switcher, it takes a line of its own under it.
 

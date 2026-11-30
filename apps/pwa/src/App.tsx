@@ -27,16 +27,19 @@ import {
   Conversation,
   conversationCallGoing,
   conversationComposerShown,
+  conversationSaid,
   unreadBriefs,
 } from "./Conversation.tsx";
 import { Badge } from "./design/Badge.tsx";
 import { Mark } from "./design/Mark.tsx";
 import { Peer, type PeerId } from "./design/Peer.tsx";
+import { Said } from "./design/Said.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { receiveShared, wantComposer } from "./draft.ts";
+import { inEntryPage } from "./EntryPage.tsx";
 import { RestoreExport } from "./Export.tsx";
 import { CurrentHeldChanges, followHeldChanges } from "./HeldChanges.tsx";
-import { Journal } from "./Journal.tsx";
+import { Journal, recordAnchor } from "./Journal.tsx";
 import {
   CONVERSATION_COMPOSER,
   followScreenKeys,
@@ -54,9 +57,11 @@ import { contextCopy, copyFetchedAt, fetchIfMissing, keepCopyFresh } from "./off
 import { online } from "./online.ts";
 import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
+import type { RecordShown } from "./RunFold.tsx";
 import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { readStored, store } from "./stored.ts";
+import { showInTrash } from "./Trash.tsx";
 import {
   CurrentContextId,
   CurrentContextTools,
@@ -149,8 +154,12 @@ export function App() {
   let attentionHeading: HTMLHeadingElement | undefined;
   // Attention's way back to its list, every page over it closed.
   let attentionToList: (() => void) | undefined;
-  // The Journal's way to bring an Entry into view, reading earlier ones until it is shown.
-  let journalToEntry: ((id: string) => void) | undefined;
+  // The Journal's way to bring a record into view, once it is read, reading earlier Entries until
+  // an Entry is shown.
+  let journalToEntry: ((entry: string | null, anchor: string) => void) | undefined;
+  // Attention's way to open a Project's page, and the Journal's to search for a Person.
+  let attentionToProject: ((id: string) => void) | undefined;
+  let journalToPerson: ((person: { id: string; name: string }) => void) | undefined;
 
   /**
    * Open an Entry in the Journal, from a Task's page, as a search hit opens: on a phone the
@@ -159,7 +168,7 @@ export function App() {
   function toJournalEntry(id: string) {
     setTab("journal");
     setAttentionOpen(false);
-    journalToEntry?.(id);
+    journalToEntry?.(id, recordAnchor("entry", id));
   }
 
   /**
@@ -265,16 +274,22 @@ export function App() {
   onMount(() => followScreenKeys(keyTargets, () => current() !== null && !inSettings()));
 
   /**
-   * Bring a record shown in the Journal into view, from a change a Run made: on a phone, the
-   * Journal's tab first.
+   * Show a record a Run named, from the change it made (section 8.5): an Entry or a Task brought
+   * into view in the Journal, a Project's page opened in Attention, the search narrowed to a
+   * Person, and a record deleted in the Trash. On a phone its column's tab first, and in between
+   * Attention's layer opened for a Project and shut for the Journal.
    */
-  function showRecord(anchor: string) {
+  function showRecord(shown: RecordShown) {
+    if (shown.in === "trash") return showInTrash(shown.id);
+    if (shown.in === "project") {
+      setTab("attention");
+      if (inBetween()) setAttentionOpen(true);
+      return attentionToProject?.(shown.id);
+    }
     setTab("journal");
-    requestAnimationFrame(() => {
-      const shown = document.getElementById(anchor);
-      shown?.scrollIntoView({ block: "center" });
-      shown?.focus();
-    });
+    setAttentionOpen(false);
+    if (shown.in === "person") return journalToPerson?.(shown);
+    journalToEntry?.(shown.entry, shown.anchor);
   }
 
   /**
@@ -701,6 +716,9 @@ export function App() {
                                 giveToList={(toList) => {
                                   attentionToList = toList;
                                 }}
+                                giveToProject={(toProject) => {
+                                  attentionToProject = toProject;
+                                }}
                                 toJournalEntry={toJournalEntry}
                               />
                             )}
@@ -718,6 +736,9 @@ export function App() {
                                 onShowHeldChange={showHeldChange}
                                 giveToEntry={(toEntry) => {
                                   journalToEntry = toEntry;
+                                }}
+                                giveToPerson={(toPerson) => {
+                                  journalToPerson = toPerson;
                                 }}
                               />
                             )}
@@ -758,6 +779,10 @@ export function App() {
           );
         }}
       </Show>
+      {/* What the Conversation says, at the screen's level, so it is heard wherever the person is:
+          on another tab, under Attention in between, or in Settings (section 8.11); and, from an
+          Entry's page, which leaves nothing else in reach, once they leave it. */}
+      <Said words={conversationSaid()} held={inEntryPage()} />
     </div>
   );
 }
