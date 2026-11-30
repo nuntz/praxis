@@ -251,9 +251,12 @@ export function ChoicePicker(props: {
         optionId={optionId}
         onChoose={props.onPick}
       />
-      <Show when={choices()?.length === 0}>
-        <p class="choice-none">{props.none}</p>
-      </Show>
+      {/* A status there from the first, so the line is heard once as it shows. */}
+      <div class="choice-said" role="status">
+        <Show when={choices()?.length === 0}>
+          <p class="choice-none">{props.none}</p>
+        </Show>
+      </div>
       <Show when={problem()}>
         {(message) => (
           <p class="problem" role="alert">

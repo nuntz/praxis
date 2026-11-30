@@ -74,6 +74,12 @@ test("the Project chip picks a Project as `#` does, closed ones marked, and list
   await finder.fill("kitch");
   await expect(projects.getByRole("option")).toHaveText([kitchen]);
   await expect(projects.getByText(/New Project/)).toHaveCount(0);
+  // Holding nothing for what is typed, it says so in a status, heard once as it shows.
+  await finder.fill(`nowhere ${tag}`);
+  await expect(picker.getByRole("status")).toHaveText("No Project is named so.");
+  await finder.fill("kitch");
+  await expect(projects.getByRole("option")).toHaveText([kitchen]);
+  await expect(picker.getByText("No Project is named so.")).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(picker).toHaveCount(0);
 
@@ -104,7 +110,7 @@ test("the Project chip picks a Project as `#` does, closed ones marked, and list
     `Everything from today in ${kitchen}, newest first`,
   );
   await expect(excerpts).toHaveText(["Order the tap", `Things to order ${tag}`]);
-  await chips.getByRole("button", { name: "Today, remove" }).click();
+  await chips.getByRole("button", { name: "Time: Today, remove" }).click();
 
   // Lifted, with no words, nothing is asked, and on a desktop the Entries are shown again; a
   // phone keeps the search's screen until its back arrow.
@@ -129,7 +135,8 @@ test("tapping a Project found narrows the search to it and clears the words, a F
   await field.fill(tag);
   await projectsFound.getByRole("button", { name: new RegExp(kitchen) }).click();
   await expect(field).toHaveValue("");
-  await expect(chips.getByRole("button", { name: `Project: ${kitchen}, remove` })).toBeVisible();
+  // The hit leaves the list, and the focus it held is on the chip it set.
+  await expect(chips.getByRole("button", { name: `Project: ${kitchen}, remove` })).toBeFocused();
   await expect(found.getByRole("status")).toHaveText(`Everything in ${kitchen}, newest first`);
   await expect(excerpts).toHaveCount(3);
 

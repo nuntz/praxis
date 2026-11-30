@@ -57,7 +57,7 @@ test("the clear button clears the words and keeps the chips, and Escape or openi
     words: `Long ago ${tag}`,
     made_at: new Date(Date.now() - 20 * DAY).toISOString(),
   });
-  const { journal, field, chips, found, excerpts } = await openSearch(page, testInfo);
+  const { journal, composer, field, chips, found, excerpts } = await openSearch(page, testInfo);
   const clear = journal.getByRole("button", { name: "Clear the words" });
   // On a phone the search is a screen of its own, with a back arrow, until it ends.
   const back = journal.getByRole("button", { name: "Back to the Journal" });
@@ -75,7 +75,7 @@ test("the clear button clears the words and keeps the chips, and Escape or openi
   await expect(field).toHaveValue("");
   await expect(field).toBeFocused();
   await expect(clear).toHaveCount(0);
-  const setChip = chips.getByRole("button", { name: "Last 7 days, remove" });
+  const setChip = chips.getByRole("button", { name: "Time: Last 7 days, remove" });
   await expect(setChip).toBeVisible();
   await expect(found.getByRole("status")).toHaveText(
     "Everything from the last 7 days, newest first",
@@ -106,6 +106,35 @@ test("the clear button clears the words and keeps the chips, and Escape or openi
       ? journal.getByRole("button", { name: "Open the search", exact: true })
       : field,
   ).toBeFocused();
+
+  // A click on words that take no focus, as the count, leaves the focus on the page, outside the
+  // search: while it asks, Escape there ends it all the same, the focus where Escape from a chip
+  // leaves it.
+  await pickTime(page, "Last 7 days");
+  await field.fill(tag);
+  await expect(excerpts).toHaveText([`Just now ${tag}`]);
+  await found.getByRole("status").click();
+  await expect(field).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(found).toHaveCount(0);
+  await expect(chips).toBeHidden();
+  await expect(
+    onPhone(testInfo)
+      ? journal.getByRole("button", { name: "Open the search", exact: true })
+      : field,
+  ).toBeFocused();
+
+  // A field outside the search keeps its Escape, as the composer does beside it on a desktop.
+  if (!onPhone(testInfo)) {
+    await pickTime(page, "Last 7 days");
+    await expect(excerpts).toHaveText([`Just now ${tag}`]);
+    await composer.focus();
+    await page.keyboard.press("Escape");
+    await expect(composer).toBeFocused();
+    await expect(excerpts).toHaveText([`Just now ${tag}`]);
+    await field.press("Escape");
+    await expect(found).toHaveCount(0);
+  }
 
   // Opening a hit ends the search, the chips with it.
   await pickTime(page, "Last 7 days");
@@ -249,7 +278,7 @@ test("Nothing found names the words and offers to lift each chip set, which read
   await expect(status).toContainText(`Only what is in ${shed} is searched.`);
   await found.getByRole("button", { name: "Search every Project" }).click();
   await expect(chips.getByRole("button", { name: "Project", exact: true })).toBeVisible();
-  await expect(chips.getByRole("button", { name: "Today, remove" })).toBeVisible();
+  await expect(chips.getByRole("button", { name: "Time: Today, remove" })).toBeVisible();
   await expect(status).toContainText("Nothing before today is searched.");
   await expect(status).not.toContainText("Only what is in");
   await expect(offers).toHaveText(["Search any time"]);

@@ -30,6 +30,8 @@ export function SearchChips(props: {
   timeZone: string;
   /** Shown but not usable, as offline. */
   disabled: boolean;
+  /** Given each chip's button, which a hit found that sets the chip hands the focus on to. */
+  chipRef?: (chip: keyof Narrowing, button: HTMLButtonElement) => void;
 }) {
   return (
     <fieldset class="search-chips" aria-label="Narrow the search" disabled={props.disabled}>
@@ -40,6 +42,7 @@ export function SearchChips(props: {
             narrowing={props.narrowing}
             onNarrow={props.onNarrow}
             timeZone={props.timeZone}
+            buttonRef={(button) => props.chipRef?.(chip, button)}
           />
         )}
       </For>
@@ -88,6 +91,7 @@ function NarrowingChip<C extends keyof Narrowing>(props: {
   narrowing: Narrowing;
   onNarrow: (narrowing: Narrowing) => void;
   timeZone: string;
+  buttonRef: (button: HTMLButtonElement) => void;
 }) {
   const drawn = DRAWN[props.chip];
   const today = () => todayIn(props.timeZone);
@@ -98,6 +102,7 @@ function NarrowingChip<C extends keyof Narrowing>(props: {
       label={drawn.label}
       icon={said() === null ? undefined : drawn.icon}
       held={said()}
+      buttonRef={props.buttonRef}
       onLift={() => props.onNarrow(lifted(props.narrowing, props.chip))}
       picker={(putAway) =>
         drawn.picker({

@@ -3221,6 +3221,11 @@ button.chip.set .chip-end {
   display: none;
 }
 
+/* The status that holds the line: it draws no box, so empty it takes no gap of the picker's. */
+.choice-said {
+  display: contents;
+}
+
 .choice-none {
   margin: 0;
   padding: 6px 10px;
@@ -4824,9 +4829,23 @@ a.entry-mark.held-mark {
    * title and its composer give it their room (section 8.4).
    */
   .screen[data-tab="journal"]:has(.peers:not([hidden]) .journal-search.shown) > .top-bar,
-  .peer.journal:has(.journal-search.shown) > .peer-header,
   .peer.journal:has(.journal-search.shown) .composer-area {
     display: none;
+  }
+
+  /*
+   * The Journal's header is hidden as .visually-hidden is, so its title stays in the outline for a
+   * screen reader, above the groups' headings.
+   */
+  .peer.journal:has(.journal-search.shown) > .peer-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* The chips' pickers open under their row, across the screen, outside its sideways scroll. */

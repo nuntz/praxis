@@ -105,7 +105,7 @@ test("the Person chip picks a Person as `@` does and lists everything about them
     `Everything from the last 7 days about ${ana}, newest first`,
   );
   await expect(excerpts).toHaveText(["Send the plans", `Called Ana ${tag}`]);
-  await chips.getByRole("button", { name: "Last 7 days, remove" }).click();
+  await chips.getByRole("button", { name: "Time: Last 7 days, remove" }).click();
   await chips.getByRole("button", { name: "Project", exact: true }).click();
   await journal
     .getByRole("dialog", { name: "Project" })
@@ -137,8 +137,9 @@ test("tapping a Person found narrows the search to them and clears the words", a
   await field.fill(tag);
   await personsFound.getByRole("button", { name: new RegExp(ana) }).click();
   await expect(field).toHaveValue("");
+  // The hit leaves the list, and the focus it held is on the chip it set.
   const anaChip = chips.getByRole("button", { name: `Person: ${ana}, remove` });
-  await expect(anaChip).toBeVisible();
+  await expect(anaChip).toBeFocused();
   await expect(found.getByRole("status")).toHaveText(`Everything about ${ana}, newest first`);
   await expect(excerpts).toHaveCount(3);
 

@@ -118,7 +118,10 @@ type ChipSaid = {
   chip: keyof Narrowing;
   /** What the chip itself says: "By Claude Code". */
   shown: string;
-  /** What a screen reader hears the chip named before "remove": "Author: Claude Code". */
+  /**
+   * What a screen reader hears the chip named before "remove", its kind and the words it shows, so
+   * a voice saying those words presses it: "Time: Today", "Project: Garden", "By Claude Code".
+   */
   named: string;
   /** Under Nothing found, what it keeps out of the search. */
   kept: string;
@@ -144,7 +147,7 @@ const SAID: {
   time: (time, today) => {
     const said =
       time.kind === "last" ? LAST_DAYS_SAID[time.days] : rangeSaid(time.from, time.to, today);
-    return { ...said, named: said.shown, offer: "Search any time" };
+    return { ...said, named: `Time: ${said.shown}`, offer: "Search any time" };
   },
   project: (project) => ({
     shown: project.name,
@@ -162,9 +165,11 @@ const SAID: {
   }),
   author: (author) => {
     const said = authorSaid(author);
+    // "By" says its kind already.
+    const shown = `By ${said}`;
     return {
-      shown: `By ${said}`,
-      named: `Author: ${said}`,
+      shown,
+      named: shown,
       kept: `Only what ${said} made is searched.`,
       offer: "Search every Author",
       everything: `by ${said}`,

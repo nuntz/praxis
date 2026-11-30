@@ -45,6 +45,19 @@ export type HitActions = {
   onProblem: (message: string) => void;
 };
 
+/** The rows of the records found inside `within`, in the order the list shows them. */
+export function hitRows(within: Element | undefined): Element[] {
+  return [...(within?.querySelectorAll(".search-hit") ?? [])];
+}
+
+/**
+ * What opens a record found, in its row: an Entry's link, a Task's title, a Project's or a
+ * Person's button. A Task's round control, before its title, finishes it rather than opening it.
+ */
+export function hitOpener(row: Element): HTMLElement | null {
+  return row.querySelector<HTMLElement>(":is(a, button).search-hit-body, .search-task-link");
+}
+
 /**
  * One record found, its excerpt and when it was made in the order shown: an Entry's time over
  * its words, a Task's, a Project's and a Person's under its title, after its kind for a screen

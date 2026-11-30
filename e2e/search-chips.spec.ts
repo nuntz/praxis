@@ -143,8 +143,9 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
   ]);
   await picker.getByRole("button", { name: "Last 7 days" }).click();
   await expect(picker).toHaveCount(0);
-  // Set, it is ink with surface text, says what it holds, and is named for lifting it.
-  const lastWeek = chips.getByRole("button", { name: "Last 7 days, remove" });
+  // Set, it is ink with surface text, says what it holds, and is named for lifting it by its kind
+  // and its words, as every chip set is.
+  const lastWeek = chips.getByRole("button", { name: "Time: Last 7 days, remove", exact: true });
   await expect(lastWeek).toHaveText("Last 7 days");
   await expect(lastWeek).toBeFocused();
   await expect(lastWeek).toHaveCSS("background-color", "rgb(26, 29, 35)");
@@ -175,7 +176,7 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
 
   await anyTime.click();
   await picker.getByRole("button", { name: "Last 30 days" }).click();
-  await expect(chips.getByRole("button", { name: "Last 30 days, remove" })).toBeVisible();
+  await expect(chips.getByRole("button", { name: "Time: Last 30 days, remove" })).toBeVisible();
   await foundWords().toEqual([`Four days ago ${tag}`, `Just now ${tag}`, `Twenty days ago ${tag}`]);
   // Clearing the words goes back to everything from those days.
   await field.fill("");
@@ -187,7 +188,7 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
   ]);
   await field.fill(tag);
 
-  await chips.getByRole("button", { name: "Last 30 days, remove" }).click();
+  await chips.getByRole("button", { name: "Time: Last 30 days, remove" }).click();
   await anyTime.click();
   await picker.getByRole("button", { name: "Today" }).click();
   await expect(excerpts).toHaveText([`Just now ${tag}`]);
@@ -237,7 +238,7 @@ test("the time chip reckons its days in the Context's zone, a range of days held
   await page.keyboard.press("Tab");
   await expect(picker.getByRole("button", { name: "Today" })).toBeFocused();
   await page.keyboard.press("Enter");
-  const todayChip = chips.getByRole("button", { name: "Today, remove" });
+  const todayChip = chips.getByRole("button", { name: "Time: Today, remove" });
   await expect(todayChip).toBeFocused();
   await expect(excerpts).toHaveText([`Today ${tag}`]);
   await page.keyboard.press("Enter");
@@ -254,7 +255,7 @@ test("the time chip reckons its days in the Context's zone, a range of days held
   await to.fill(last);
   await page.keyboard.press("Enter");
   const range = await rangeWritten(page, first, last, today);
-  const rangeChip = chips.getByRole("button", { name: `${range}, remove` });
+  const rangeChip = chips.getByRole("button", { name: `Time: ${range}, remove`, exact: true });
   await expect(rangeChip).toHaveText(range);
   await foundWords().toEqual([`First day ${tag}`, `Last day ${tag}`]);
   // With no words, the range lists what was made in its days, the count naming them as the chip.
@@ -370,4 +371,9 @@ test("chips holding long names stay one line, their pickers stay inside the Jour
     });
     expect(scrolled).toBeGreaterThan(0);
   }
+
+  // Left with an Author set beside them, so the accessibility check sees a set Author chip's name.
+  await chips.getByRole("button", { name: "Author", exact: true }).click();
+  await authors.getByRole("button", { name: "You" }).click();
+  await expect(chips.getByRole("button", { name: "By you, remove", exact: true })).toBeFocused();
 });

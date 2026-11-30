@@ -13,6 +13,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 import { createStore, reconcile } from "solid-js/store";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { screenKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
@@ -29,7 +30,13 @@ import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { SearchChips } from "./SearchChips.tsx";
 import { SearchGroups } from "./SearchGroups.tsx";
-import type { HitActions, JournalPlace, NarrowsTo } from "./SearchHit.tsx";
+import {
+  type HitActions,
+  hitOpener,
+  hitRows,
+  type JournalPlace,
+  type NarrowsTo,
+} from "./SearchHit.tsx";
 import { CapLink } from "./SettingsLink.tsx";
 import { needsNetwork, useCallTool } from "./tools.ts";
 import { askOnPause } from "./typing-pause.ts";
@@ -263,7 +270,11 @@ export function createSearch(props: {
     void find(query(), 0);
   }
 
-  async function showMore(cursor: string) {
+  /**
+   * The next page, joined to its kinds' groups. The last one takes the button away, so the focus it
+   * held goes to the first hit it brought, in the list's order, and the next Tab goes on from there.
+   */
+  async function showMore(button: HTMLElement, cursor: string) {
     const asked = query();
     const after = answers;
     const stillAsked = () => query() === asked && answers === after;
@@ -271,8 +282,18 @@ export function createSearch(props: {
       const result = await callTool("search", { ...inputOf(asked), cursor });
       if (!stillAsked()) return;
       if (!result.ok) return setProblem(result.error.message);
+      const held = focusIn(button);
+      const before = new Set(hitRows(foundElement));
       setHits((shown) => [...(shown ?? []), ...result.value.items]);
       setNextCursor(result.value.next_cursor);
+      // While more remain, the button stays, the focus on it.
+      if (result.value.next_cursor !== null || !held || !focusInOrLost(button)) return;
+      const brought = hitRows(foundElement).find(
+        (row) => !before.has(row) && row.checkVisibility(),
+      );
+      // Scrolled to only where it is out of view, in an earlier group; in the button's place, as at
+      // the end of the last group, it is in view and nothing moves.
+      if (brought) hitOpener(brought)?.focus();
     } catch (error) {
       if (!stillAsked()) return;
       // Asked again once the network is back, the list is read as far as it is shown.
@@ -313,11 +334,18 @@ export function createSearch(props: {
     },
     /**
      * Narrow the search to a Project found, a closed one too, or a Person found, in place of the
-     * words: the chip of its kind is set to it.
+     * words: the chip of its kind is set to it. The hit leaves the list, so the focus it held goes
+     * to that chip.
      */
     onNarrowTo(hit: NarrowsTo) {
-      setNarrowing({ ...narrowing(), [hit.kind]: { id: hit.id, name: hit.summary } });
-      ask("");
+      handFocus(
+        foundElement,
+        () => {
+          setNarrowing({ ...narrowing(), [hit.kind]: { id: hit.id, name: hit.summary } });
+          ask("");
+        },
+        chipButtons[hit.kind],
+      );
     },
     // The live channel may bring the Task, newer, before the write's answer: a list read since the
     // write was sent shows it as it now is, so the answer is placed only while none was (as
@@ -348,7 +376,42 @@ export function createSearch(props: {
     return true;
   }
 
+  /** Whether a press or a focus landed in the search: its field and chips, or what is found. */
+  const inSearch = (target: EventTarget | null) =>
+    target instanceof Node && !!(searchElement?.contains(target) || foundElement?.contains(target));
+
+  // While the search asks, Escape ends it from outside it too, unless something took it first, a
+  // field or an open menu has it, or the search is out of reach, as under Attention in between.
+  // From the page, where a press on words that take no focus, as the count, leaves the focus, it is
+  // the search's only when the search is where the person was last, as a record's page's own
+  // Escape from nowhere is (Inspector.tsx), and the focus then goes where Escape from the search
+  // leaves it; from anywhere else, the focus stays where it is.
+  let lastInSearch = false;
+  const where = (event: Event) => {
+    lastInSearch = inSearch(event.target);
+  };
+  const strayEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !screenKey(event) || !asking()) return;
+    if (!field?.checkVisibility() || field.closest("[inert]")) return;
+    const at = document.activeElement;
+    if (at !== null && at !== document.body) {
+      event.preventDefault();
+      end();
+    } else if (lastInSearch) endOnEscape(event);
+  };
+  document.addEventListener("keydown", strayEscape);
+  document.addEventListener("pointerdown", where, true);
+  document.addEventListener("focusin", where, true);
+  onCleanup(() => {
+    document.removeEventListener("keydown", strayEscape);
+    document.removeEventListener("pointerdown", where, true);
+    document.removeEventListener("focusin", where, true);
+  });
+
   let field: HTMLInputElement | undefined;
+  let foundElement: HTMLElement | undefined;
+  // Each chip's button, by the chip, which a Project or a Person found hands the focus on to.
+  const chipButtons: Partial<Record<keyof Narrowing, HTMLButtonElement>> = {};
   const [focused, setFocused] = createSignal(false);
   const context = () => props.contextName ?? "this Context";
 
@@ -519,6 +582,9 @@ export function createSearch(props: {
             onNarrow={narrow}
             timeZone={props.timeZone}
             disabled={!online()}
+            chipRef={(chip, button) => {
+              chipButtons[chip] = button;
+            }}
           />
           <p id="journal-search-covers" class="search-note" hidden={!(focused() && words() === "")}>
             Searches the Entries, Tasks, Projects and Persons of {context()}, by their words and by
@@ -603,6 +669,7 @@ export function createSearch(props: {
   const Found = () => (
     <Show when={asking()}>
       <section
+        ref={foundElement}
         class="search-found"
         aria-label="Found"
         onKeyDown={(event) => {
@@ -655,7 +722,11 @@ export function createSearch(props: {
               {/* One for the whole list: what it brings joins its kind's group, so none is cut short. */}
               <Show when={nextCursor()}>
                 {(cursor) => (
-                  <button type="button" class="quiet" onClick={() => void showMore(cursor())}>
+                  <button
+                    type="button"
+                    class="quiet"
+                    onClick={(event) => void showMore(event.currentTarget, cursor())}
+                  >
                     Show more found
                   </button>
                 )}

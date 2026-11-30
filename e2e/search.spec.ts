@@ -400,10 +400,18 @@ test("one Show more found ends the list, and what it brings joins its kind's gro
   // One button, after every group.
   await expect(found.locator("section:last-of-type ~ button")).toHaveText(["Show more found"]);
 
+  const before = await found.getByTestId("search-excerpt").allTextContents();
   await more.click();
   await expect(hits).toHaveCount(52);
   await expect(found.getByRole("heading")).toHaveText(["Projects 1", "Tasks 51"]);
   await expect(more).toHaveCount(0);
+  // The last page brought, the button goes, and the focus it held is on the first hit it brought,
+  // in the list's order, on what opens it: so the next Tab goes on from there.
+  const after = await found.getByTestId("search-excerpt").allTextContents();
+  const brought = hits.nth(after.findIndex((excerpt) => !before.includes(excerpt)));
+  await expect(
+    brought.getByRole("link").or(brought.getByRole("button", { name: /^Project, / })),
+  ).toBeFocused();
 
   // A Task finished from the page Show more brought keeps that page shown: the list follows the
   // change where it stands, and never goes back to its first page. The last Task in the tool's

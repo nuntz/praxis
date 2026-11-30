@@ -104,7 +104,8 @@ test("the Author chip offers you, the Agent, any Connection and each of the Cont
 
   // A Connection by name: everything it made, newest first, with no words.
   await pick(scribe);
-  const scribeChip = chips.getByRole("button", { name: `Author: ${scribe}, remove` });
+  // Named by the words it shows, so a voice saying them presses it.
+  const scribeChip = chips.getByRole("button", { name: `By ${scribe}, remove`, exact: true });
   await expect(scribeChip).toHaveText(`By ${scribe}`);
   await expect(scribeChip).toBeFocused();
   await expect(found.getByRole("status")).toHaveText(`Everything by ${scribe}, newest first`);
@@ -140,15 +141,15 @@ test("the Author chip offers you, the Agent, any Connection and each of the Cont
 
   // An ended Connection by name: what it made before it ended.
   await pick(`${helper} · Ended`);
-  await expect(chips.getByRole("button", { name: `Author: ${helper}, remove` })).toHaveText(
+  await expect(chips.getByRole("button", { name: `By ${helper}, remove` })).toHaveText(
     `By ${helper}`,
   );
   await expect(excerpts).toHaveText([`Watering rota ${tag}`]);
-  await chips.getByRole("button", { name: `Author: ${helper}, remove` }).click();
+  await chips.getByRole("button", { name: `By ${helper}, remove` }).click();
 
   // Any Connection: what every Connection made, ended or not, and nothing the person wrote.
   await pick("Any Connection");
-  await expect(chips.getByRole("button", { name: "Author: any Connection, remove" })).toHaveText(
+  await expect(chips.getByRole("button", { name: "By any Connection, remove" })).toHaveText(
     "By any Connection",
   );
   await expect(found.getByRole("status")).toHaveText("Everything by any Connection, newest first");
@@ -158,13 +159,13 @@ test("the Author chip offers you, the Agent, any Connection and each of the Cont
     `Watering rota ${tag}`,
     `Planting plan ${tag}`,
   ]);
-  await chips.getByRole("button", { name: "Author: any Connection, remove" }).click();
+  await chips.getByRole("button", { name: "By any Connection, remove" }).click();
 
   // You: what the person wrote.
   await pick("You");
   await expect(found.getByRole("status")).toHaveText("Everything by you, newest first");
   await expect(excerpts).toHaveText([`Pruned the roses ${tag}`]);
-  await chips.getByRole("button", { name: "Author: you, remove" }).click();
+  await chips.getByRole("button", { name: "By you, remove" }).click();
 
   // Left open, so the accessibility check sees the picker and its choices.
   await authorChip.click();
