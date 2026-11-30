@@ -1,12 +1,15 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { Locator } from "@playwright/test";
 import type { SearchHit } from "@praxis/domain";
 import {
+  boxOf,
   callContextTool,
   callDeploymentTool,
   contextOfOwn,
   enterSearch,
   entryAction,
   expect,
+  heard,
   onPhone,
   openJournal,
   showTab,
@@ -36,6 +39,11 @@ test("the person searches the Journal, sees the excerpt as typed, opens the Entr
   await expect(hit.locator("mark")).toHaveText(["storage", tag]);
   await expect(hit.locator("strong")).toHaveCount(0);
   await expect(entry).toBeHidden();
+  // It is spaced as the Journal's Entry is at each width, so its words wrap where they do there:
+  // 16px by 12px on a desktop and 12px by 16px on a phone, its time 8px over its words.
+  const body = hit.locator(".search-hit-body");
+  await expect(body).toHaveCSS("padding", onPhone(testInfo) ? "12px 16px" : "16px 12px");
+  await expect(body).toHaveCSS("row-gap", "8px");
 
   // Opening it ends the search and brings the Entry into view in the Journal.
   await hit.getByRole("link").click();
@@ -287,6 +295,9 @@ async function connectTo(address: string): Promise<Client> {
   return client;
 }
 
+/** The `muted` colour, in the light the journeys run in. */
+const MUTED = "rgb(89, 96, 112)";
+
 /** A time of day as the Device's locale writes it, en-US in the journeys. */
 const TIME = /\d{1,2}:\d{2}\s[AP]M/.source;
 
@@ -496,11 +507,31 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await expect(shedHit).toContainText("Finished");
   await expect(shedHit).not.toContainText("actionable");
 
-  // Its round control finishes it, and the Task waiting on it is released.
+  // Its round control is the Task row's: a 20px circle with a 2px `muted` border, on a 44px
+  // target on a phone, and once Finished an `ink` dot inside it, never a check.
   const finish = found.getByRole("button", { name: `Finish “${titles.open}”`, exact: true });
   const reopen = found.getByRole("button", { name: `Reopen “${titles.open}”`, exact: true });
+  const circle = (control: Locator) => control.locator(".search-tick-circle");
+  expect(await boxOf(circle(finish))).toMatchObject({ width: 20, height: 20 });
+  await expect(circle(finish)).toHaveCSS("border-top-width", "2px");
+  await expect(circle(finish)).toHaveCSS("border-top-color", MUTED);
+  await expect(circle(finish)).toHaveCSS("background-image", "none");
+  if (onPhone(testInfo)) {
+    const target = await boxOf(finish);
+    expect(target.width).toBe(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+  }
+
+  // It finishes it, said once in Attention's words, and the Task waiting on it is released.
   await finish.click();
   await expect(reopen).toBeFocused();
+  await expect(heard(page, `Finished “${titles.open}”.`)).toHaveCount(1);
+  expect(await boxOf(circle(reopen))).toMatchObject({ width: 20, height: 20 });
+  await expect(circle(reopen)).toHaveCSS(
+    "background-image",
+    /^radial-gradient\(rgb\(26, 29, 35\) /,
+  );
+  await expect(reopen.locator("svg")).toHaveCount(0);
   await expect(link(titles.open)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.open} ${made} · Finished$`),
   );
@@ -518,9 +549,12 @@ test("a Task found says where it stands as Attention does, is finished and reope
   ).toContainText(titles.waiting);
   await showTab(page, testInfo, "Journal");
 
-  // On a finished one it reopens it.
+  // On a finished one it reopens it, said as Attention says it.
   await reopen.click();
   await expect(finish).toBeFocused();
+  await expect(heard(page, `Reopened “${titles.open}”.`)).toHaveCount(1);
+  await expect(heard(page, `Finished “${titles.open}”.`)).toHaveCount(0);
+  await expect(circle(finish)).toHaveCSS("background-image", "none");
   await expect(link(titles.open)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.open} ${made}$`),
   );

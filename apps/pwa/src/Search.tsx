@@ -9,9 +9,10 @@ import {
 import ArrowLeft from "lucide-solid/icons/arrow-left";
 import SearchIcon from "lucide-solid/icons/search";
 import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { todayIn } from "./days.tsx";
+import { Said } from "./design/Said.tsx";
 import { screenKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
@@ -89,6 +90,10 @@ export function createSearch(props: {
   const [answered, setAnswered] = createSignal<Query | null>(null);
   const [wordsOnly, setWordsOnly] = createSignal<WordsOnly | null>(null);
   const [problem, setProblem] = createSignal<string | null>(null);
+  // What a Task found's round control last did, said out of sight as Attention says it, the same
+  // words again too; a new search says nothing of it.
+  const [said, setSaid] = createSignal<{ text: string } | null>(null);
+  createEffect(on(query, () => setSaid(null), { defer: true }));
   // Whether the person entered the search: its field focused, or on a phone its button tapped. On a
   // phone it is then a screen of its own until it ends; wider, its chips show until the person
   // leaves it having asked nothing (section 8.4).
@@ -322,6 +327,7 @@ export function createSearch(props: {
         if (answers === after) patchTask(task);
       };
     },
+    onSaid: (text) => setSaid({ text }),
     onProblem: setProblem,
   };
 
@@ -613,6 +619,7 @@ export function createSearch(props: {
             <Offers />
           </Show>
         </div>
+        <Said words={said()} />
         <Show when={hits() && wordsOnly()}>
           {(why) => <p class="search-words-only">{wordsOnlySaying(why())}</p>}
         </Show>

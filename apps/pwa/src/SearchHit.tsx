@@ -1,9 +1,8 @@
 import type { Excerpt, ProjectState, SearchHit, Task } from "@praxis/domain";
-import Check from "lucide-solid/icons/check";
 import { For, Index, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { recordAnchor } from "./Journal.tsx";
-import { createFinishing, DueMark, TaskMarks } from "./TaskItem.tsx";
+import { createFinishing, DueMark, finishedSaid, reopenedSaid, TaskMarks } from "./TaskItem.tsx";
 
 /** What each kind of record a search finds is called. */
 const KIND: Record<SearchHit["kind"], string> = {
@@ -41,6 +40,8 @@ export type HitActions = {
    * read since shows the Task as it now is.
    */
   answering: () => (task: Task) => void;
+  /** A Task was finished or reopened from its round control: said out of sight, as these words. */
+  onSaid: (words: string) => void;
   onProblem: (message: string) => void;
 };
 
@@ -97,9 +98,10 @@ function Made(props: { hit: SearchHit; actions: HitActions }) {
 }
 
 /**
- * A Task found: its round control, which finishes it or reopens a finished one as Attention's
- * does (section 8.3), and beside it a link that brings it into view in the Journal, named by its
- * kind, its title, its time and its marks. Its title alone never finishes it.
+ * A Task found: its round control, the Task row's, which finishes it or reopens a finished one as
+ * Attention's does (section 8.3), each said in Attention's words once it holds, and beside it a
+ * link that brings it into view in the Journal, named by its kind, its title, its time and its
+ * marks. Its title alone never finishes it.
  */
 function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: HitActions }) {
   const hit = props.hit;
@@ -134,14 +136,18 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
           onClick={() => {
             if (finishing.sending()) return;
             answered = props.actions.answering();
-            void finishing.setFinished(!finishing.shownFinished());
+            const finish = !finishing.shownFinished();
+            const title = hit.summary;
+            void finishing.setFinished(finish).then((finished) => {
+              // A write refused says its problem instead, and leaves the Task as it was.
+              if (finished) props.actions.onSaid(finishedSaid(finished, props.actions.timeZone));
+              else if (!finish && !finishing.shownFinished()) {
+                props.actions.onSaid(reopenedSaid(title));
+              }
+            });
           }}
         >
-          <span class="search-tick-circle">
-            <Show when={finishing.shownFinished()}>
-              <Check size={14} stroke-width={3} aria-hidden="true" />
-            </Show>
-          </span>
+          <span class="search-tick-circle" />
         </button>
         <a
           class="search-task-link"
