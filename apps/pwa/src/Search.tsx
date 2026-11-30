@@ -21,6 +21,7 @@ import { onPhone } from "./media.ts";
 import {
   chipsSaid,
   everythingSaid,
+  foundSaid,
   lifted,
   type Narrowing,
   NOT_NARROWED,
@@ -56,7 +57,8 @@ const SEARCHING_AFTER = 300;
  * when it was made as the Journal's days do, and by whom when not by the person (SearchHit.tsx).
  *
  * It says what to do and gets out of the way: the field's clear button clears the words alone,
- * Escape or opening a hit ends the search, chips and all, and on a desktop `/` reaches the field.
+ * Escape or opening a hit ends the search, chips and all, and on a desktop `/` reaches the field,
+ * the field showing each key where it is of use.
  * Empty and focused, the field says what it searches; Nothing found names the words and offers to
  * lift each chip set. Offline, the field and chips are shown but cannot be used, and say why.
  *
@@ -541,7 +543,7 @@ export function createSearch(props: {
                   narrowing().project ? "Search within this Project" : `Search ${context()}`
                 }
                 autocomplete="off"
-                aria-keyshortcuts={onPhone() ? undefined : "/"}
+                aria-keyshortcuts={onPhone() ? undefined : asking() ? "/ Escape" : "/"}
                 aria-describedby={describedBy()}
                 disabled={!online()}
                 value={words()}
@@ -573,6 +575,20 @@ export function createSearch(props: {
                 {/* Drawn as a key; the field's own name says it is reached by `/`. */}
                 <span class="search-key" aria-hidden="true">
                   /
+                </span>
+              </Show>
+              {/*
+               * While it asks, Escape ends it, which nothing else wider than a phone shows: drawn as
+               * the `/` is, where it sits, and named by the field's shortcuts. Empty, it shows only
+               * while the field has the focus, the `/` taking its place at rest.
+               */}
+              <Show when={asking() && !onPhone() && online()}>
+                <span
+                  class="search-escape-key"
+                  classList={{ "while-focused": words() === "" }}
+                  aria-hidden="true"
+                >
+                  Esc
                 </span>
               </Show>
             </div>
@@ -637,7 +653,12 @@ export function createSearch(props: {
             >
               <p class="search-count">
                 {hasWords({ words: shownWords() })
-                  ? `Found ${found().length}${nextCursor() === null ? "" : " and more"}`
+                  ? foundSaid(
+                      found().length,
+                      nextCursor() !== null,
+                      shownNarrowing(),
+                      todayIn(props.timeZone),
+                    )
                   : everythingSaid(shownNarrowing(), todayIn(props.timeZone))}
               </p>
             </Show>

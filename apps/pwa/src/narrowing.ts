@@ -128,7 +128,7 @@ type ChipSaid = {
   /** Under Nothing found, its offer: a button that lifts it. */
   offer: string;
   /**
-   * What the count of a list with no words says of it, with its own "from", "in", "about" or
+   * What the count says of it, with words or with none, with its own "from", "in", "about" or
    * "by": "from today", "by Claude Code".
    */
   everything: string;
@@ -201,6 +201,19 @@ export function chipsSaid(narrowing: Narrowing, today: Day): ChipSaid[] {
  * newest first: "Everything from the last 7 days in Garden about Ana by Claude Code, newest first".
  */
 export function everythingSaid(narrowing: Narrowing, today: Day): string {
+  return `${heldSaid("Everything", narrowing, today)}, newest first`;
+}
+
+/**
+ * What the count of a list found by words says, each chip set named as with no words, in the
+ * chips' order: "Found 2 from the last 30 days in Garden", "Found 20 and more".
+ */
+export function foundSaid(found: number, more: boolean, narrowing: Narrowing, today: Day): string {
+  return heldSaid(`Found ${found}${more ? " and more" : ""}`, narrowing, today);
+}
+
+/** A count's start followed by what each chip set holds, in the chips' order. */
+function heldSaid(start: string, narrowing: Narrowing, today: Day): string {
   const held = chipsSaid(narrowing, today).map(({ everything }) => everything);
-  return `${["Everything", ...held].join(" ")}, newest first`;
+  return [start, ...held].join(" ");
 }

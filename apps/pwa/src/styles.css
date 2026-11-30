@@ -3008,7 +3008,8 @@ button.search-clear {
   color: var(--muted);
 }
 
-.search-key {
+/* The keys that reach the field and end the search, drawn as keys. */
+:is(.search-key, .search-escape-key) {
   flex: none;
   min-width: 20px;
   margin-right: 8px;
@@ -3024,6 +3025,14 @@ button.search-clear {
 
 /* The `/` that reaches the field, said only while the field does not have the focus. */
 .search-field:focus-within .search-key {
+  display: none;
+}
+
+/*
+ * The Esc that ends the search while it asks, in the `/`'s place: with words, after the clear
+ * button, and empty only while the field has the focus, the `/` showing at rest (Search.tsx).
+ */
+.search-field:not(:focus-within) .search-escape-key.while-focused {
   display: none;
 }
 
@@ -3393,7 +3402,16 @@ button.chip.set .chip-end {
   gap: var(--space-3);
 }
 
+/*
+ * The words it names take two lines at most, cut with an ellipsis, so a pasted query never fills
+ * the screen: the field holds them all, and a screen reader hears them whole (#289).
+ */
 .search-nothing-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font: var(--type-words);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -4887,9 +4905,34 @@ a.entry-mark.held-mark {
   }
 
   .search-chips {
+    --fade-start: 0px;
+    --fade-end: 0px;
     flex-wrap: nowrap;
     padding: 0 var(--space-4);
     overflow-x: auto;
+  }
+
+  /*
+   * Where a chip lies past an edge of the row, that edge fades across the gutter and as far again
+   * (SearchChips.tsx), so the row is seen to go on; scrolled to it, it fades no more. An open
+   * picker, drawn from inside the row, is never faded with it.
+   */
+  .search-chips[data-cut]:not(:has(.chip-picker)) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    );
+  }
+
+  .search-chips[data-cut~="start"] {
+    --fade-start: calc(2 * var(--space-4));
+  }
+
+  .search-chips[data-cut~="end"] {
+    --fade-end: calc(2 * var(--space-4));
   }
 
   .search-note {

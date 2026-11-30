@@ -359,6 +359,127 @@ test("offline, the search field and its chips are shown but cannot be used, and 
   await expect(needs).toBeVisible();
 });
 
+test("on a desktop, while the search asks something, the field shows an Esc key where its `/` key sits, and its name says Escape ends it", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone draws no key: its back arrow shows the way out.");
+  const tag = tagOf(testInfo);
+  await contextOfOwn(page, testInfo, "Esc key");
+  const { journal, field } = await openSearch(page, testInfo);
+  const slash = field.locator("..").locator(".search-key");
+  const escKey = field.locator("..").locator(".search-escape-key");
+  const heading = journal.getByRole("heading", { name: "Journal" });
+
+  // Asking nothing, there is no way out to show: focused, no key; at rest, the `/` alone.
+  await expect(escKey).toBeHidden();
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/");
+  await heading.click();
+  await expect(slash).toBeVisible();
+  await expect(escKey).toBeHidden();
+  const slashBox = await slash.boundingBox();
+  const drawn = (element: Element) => {
+    const style = getComputedStyle(element);
+    return [
+      style.borderTopColor,
+      style.borderTopWidth,
+      style.borderTopLeftRadius,
+      style.backgroundColor,
+      style.color,
+      style.font,
+    ].join(" ");
+  };
+  const slashDrawn = await slash.evaluate(drawn);
+
+  // Holding words, it shows Esc after the clear button, focused or not, and only the field's name
+  // says it to a screen reader.
+  await field.fill(tag);
+  await expect(escKey).toBeVisible();
+  await expect(escKey).toHaveText("Esc");
+  await expect(escKey).toHaveAttribute("aria-hidden", "true");
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/ Escape");
+  const clearBox = await journal.getByRole("button", { name: "Clear the words" }).boundingBox();
+  const escBox = await escKey.boundingBox();
+  if (!slashBox || !clearBox || !escBox) throw new Error("Each is shown");
+  expect(escBox.x).toBeGreaterThanOrEqual(clearBox.x + clearBox.width);
+  // Drawn as the `/` key is, and where it sits.
+  expect(Math.abs(escBox.x + escBox.width - (slashBox.x + slashBox.width))).toBeLessThan(1);
+  expect(await escKey.evaluate(drawn)).toBe(slashDrawn);
+  await heading.click();
+  await expect(escKey).toBeVisible();
+
+  // A chip alone, with no words, asks too: Esc while the field has the focus, and at rest the `/`
+  // in its place, which reaches the field again.
+  await field.fill("");
+  await pickTime(page, "Today");
+  await expect(escKey).toBeHidden();
+  await expect(slash).toBeVisible();
+  await field.focus();
+  await expect(escKey).toBeVisible();
+  await expect(slash).toBeHidden();
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/ Escape");
+
+  // Escape ends it, and with nothing asked the Esc key goes.
+  await page.keyboard.press("Escape");
+  await expect(escKey).toBeHidden();
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/");
+});
+
+test("with words, the count names each chip set as the count with no words does, in the chips' order", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Count");
+  const shed = (await callContextTool(page, context.id, "create_project", { name: "Garden shed" }))
+    .record;
+  await callContextTool(page, context.id, "record_entry", {
+    words: `New roof ${tag}`,
+    links: [{ to: { kind: "project", id: shed.id } }],
+  });
+  const { journal, field, chips, found } = await openSearch(page, testInfo);
+  const status = found.getByRole("status");
+  await field.fill(tag);
+  await expect(status).toHaveText("Found 1");
+
+  // Set before the time chip or after it, the Project is named after the time, as the row has them.
+  await chips.getByRole("button", { name: "Project", exact: true }).click();
+  await journal
+    .getByRole("dialog", { name: "Project" })
+    .getByRole("option", { name: "Garden shed" })
+    .click();
+  await expect(status).toHaveText("Found 1 in Garden shed");
+  await pickTime(page, "Last 30 days");
+  await expect(status).toHaveText("Found 1 from the last 30 days in Garden shed");
+
+  // Lifted, a chip is no longer named.
+  await chips.getByRole("button", { name: "Project: Garden shed, remove" }).click();
+  await expect(status).toHaveText("Found 1 from the last 30 days");
+});
+
+test("Nothing found names a long query in two lines at most, cut, while the field and a screen reader keep it whole", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  await contextOfOwn(page, testInfo, "Long query");
+  const { found, field } = await openSearch(page, testInfo);
+  // A pasted query of 515 characters, in words nothing in a Context of its own holds.
+  const words = `nowhere${tag} `.repeat(40).slice(0, 515).trim();
+  await field.fill(words);
+  const status = found.getByRole("status");
+  // The status, which a screen reader hears, holds every word.
+  await expect(status).toHaveText(`Nothing found for “${words}”`);
+  await expect(field).toHaveValue(words);
+
+  const title = status.locator(".search-nothing-title");
+  const { height, line, cut } = await title.evaluate((element) => ({
+    height: element.getBoundingClientRect().height,
+    line: Number.parseFloat(getComputedStyle(element).lineHeight),
+    cut: element.scrollHeight > element.clientHeight,
+  }));
+  expect(height).toBeGreaterThan(line);
+  expect(height).toBeLessThanOrEqual(2 * line + 0.5);
+  expect(cut).toBe(true);
+});
+
 test("a search the network drops leaves the list before it dimmed and uncounted, and asks again once the network is back", async ({
   page,
 }, testInfo) => {
