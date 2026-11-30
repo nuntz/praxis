@@ -16,7 +16,11 @@ import type { ServerWebSocket } from "bun";
  * or the element `--watch` names, is in view above the on-screen keyboard or covered by it.
  *
  *   bun scripts/phone-loop.ts [--commit REV] [--patch FILE] [--replay DIR] [--port 8787]
- *     [--count SELECTOR] [--watch SELECTOR]
+ *     [--count SELECTOR] [--watch SELECTOR] [--scripted]
+ *
+ * `--scripted` runs the journeys' Worker (apps/worker/test/journey-worker.ts): the Agent on its
+ * scripted model, which answers "Say: <words>" with those words, and needs no key. Without it the
+ * Agent and Calls need the person's keys in apps/worker/.dev.vars (docs/phone-pages.md).
  *
  * One run serves one build: to bisect, stop it and run it again on the next commit.
  */
@@ -396,6 +400,7 @@ if (import.meta.main) {
       "worker-port": { type: "string", default: "8830" },
       count: { type: "string", default: ".attention-list li" },
       watch: { type: "string" },
+      scripted: { type: "boolean", default: false },
       store: { type: "string", default: join(repo, ".wrangler/phone-loop") },
     },
   });
@@ -421,6 +426,7 @@ if (import.meta.main) {
       String(options.workerPort),
       "--persist-to",
       options.store,
+      ...(values.scripted ? ["test/journey-worker.ts"] : []),
     ],
     { cwd: join(checkout, "apps/worker"), stdio: ["ignore", "ignore", "inherit"] },
   );
