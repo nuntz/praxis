@@ -2919,7 +2919,11 @@ button.call-control {
     /* Its 44px centred on the title's 40px line. */
     top: calc(var(--space-5) - 2px);
     right: var(--space-5);
-    width: min(260px, calc(100% - 150px));
+    /*
+     * Wide enough that "Search within this Project" is whole beside the `/` key cap at rest, with
+     * room for a browser that draws it a little wider (#285). #289's Esc cap shares this room.
+     */
+    width: min(280px, calc(100% - 150px));
   }
 
   .journal-search .search-field input {

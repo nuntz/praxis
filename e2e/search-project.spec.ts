@@ -151,3 +151,42 @@ test("tapping a Project found narrows the search to it and clears the words, a F
   await expect(chips).toBeHidden();
   await expect(journal.getByRole("list", { name: "Today", exact: true })).toBeVisible();
 });
+
+test("on a desktop the field says “Search within this Project” whole beside its `/` key, focused or not", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone draws no `/` key, and the widths are the desktop's.");
+  const { kitchen } = await contextWithProjects(page, testInfo);
+  const { journal, field, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Project", exact: true }).click();
+  await journal
+    .getByRole("dialog", { name: "Project" })
+    .getByRole("option", { name: kitchen })
+    .click();
+  const kitchenChip = chips.getByRole("button", { name: `Project: ${kitchen}, remove` });
+  await expect(field).toHaveAttribute("placeholder", "Search within this Project");
+  const keycap = field.locator("..").locator(".search-key");
+  // A placeholder is drawn where a script cannot measure it, so its words are measured as the
+  // field's value, in the same font, and taken out again before anything is drawn or asked.
+  const fits = async (when: string) => {
+    const { scrollWidth, clientWidth } = await field.evaluate((input: HTMLInputElement) => {
+      input.value = input.placeholder;
+      const widths = { scrollWidth: input.scrollWidth, clientWidth: input.clientWidth };
+      input.value = "";
+      return widths;
+    });
+    expect(scrollWidth, when).toBeLessThanOrEqual(clientWidth);
+  };
+
+  for (const width of [1280, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await field.focus();
+    await expect(keycap).toBeHidden();
+    await fits(`focused at ${width}px`);
+    // At rest, as the person reads it, the key cap shows beside it.
+    await kitchenChip.focus();
+    await expect(field).not.toBeFocused();
+    await expect(keycap).toBeVisible();
+    await fits(`at rest at ${width}px`);
+  }
+});
