@@ -61,7 +61,7 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
       <li class="search-hit search-person" data-testid="search-hit">
         <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
           {kind}
-          <ExcerptShown excerpt={hit.excerpt} />
+          <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
           <Made hit={hit} actions={props.actions} />
         </button>
       </li>
@@ -80,7 +80,7 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
       >
         {kind}
         <Made hit={hit} actions={props.actions} />
-        <ExcerptShown excerpt={hit.excerpt} />
+        <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
       </a>
     </li>
   );
@@ -152,7 +152,7 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
           }}
         >
           <span class="visually-hidden">{KIND.task}, </span>
-          <ExcerptShown excerpt={hit.excerpt} />
+          <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
           <span class="search-hit-meta">
             <Made hit={hit} actions={props.actions} />
             <TaskMarks
@@ -183,7 +183,7 @@ function ProjectFound(props: {
     <li class="search-hit search-project" data-testid="search-hit">
       <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
         <span class="visually-hidden">{KIND.project}, </span>
-        <ExcerptShown excerpt={hit.excerpt} />
+        <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
         <span class="search-hit-meta">
           {/* Heard before its marks, as a Task's time is, and not drawn. */}
           <span class="visually-hidden">
@@ -221,8 +221,26 @@ function authorShown(hit: SearchHit): string | null {
   return hit.author.kind === "person" ? null : authorName(hit.author);
 }
 
-/** An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). */
-function ExcerptShown(props: { excerpt: Excerpt }) {
+/** A letter of a script written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and the like. */
+const RIGHT_TO_LEFT = /[֐-ࣿיִ-﷿ﹰ-﻿\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+/**
+ * The direction of words the person typed, as their first letter sets it: "auto" when they hold
+ * none, so what is shown with them finds its own.
+ */
+function directionOf(words: string): "ltr" | "rtl" | "auto" {
+  const first = /\p{L}/u.exec(words)?.[0];
+  if (first === undefined) return "auto";
+  return RIGHT_TO_LEFT.test(first) ? "rtl" : "ltr";
+}
+
+/**
+ * An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). It
+ * takes the direction of the record it is cut from, `of` being the start of its words or its
+ * title or name, since one cut at a name in Arabic inside an English Entry still reads left to
+ * right.
+ */
+function ExcerptShown(props: { excerpt: Excerpt; of: string }) {
   const parts = () => {
     const { text, matches } = props.excerpt;
     const cut: { text: string; matched: boolean }[] = [];
@@ -236,11 +254,11 @@ function ExcerptShown(props: { excerpt: Excerpt }) {
     return cut;
   };
   return (
-    // Typed by the person, it takes its own direction, as an Arabic sentence ends at its left: taken
-    // anew as its words change, since a browser keeps the direction it first found.
+    // Typed by the person, it takes its record's direction, as an Arabic sentence ends at its left:
+    // made anew as its words change, since a browser keeps the direction "auto" first found.
     <For each={[props.excerpt.text]}>
       {() => (
-        <span class="search-excerpt" data-testid="search-excerpt" dir="auto">
+        <span class="search-excerpt" data-testid="search-excerpt" dir={directionOf(props.of)}>
           {/* Each part follows its place as the excerpt changes, from first words to marked words. */}
           <Index each={parts()}>
             {(part) => (

@@ -151,6 +151,16 @@ test("an excerpt, a name in a chip and a picker take their own direction, so Ara
   await expect(status).toHaveText("Found 2");
   expect(await direction(status)).toBe("ltr");
 
+  // An English Entry naming someone in Arabic, its excerpt cut where the Arabic begins, still
+  // reads in the Entry's own direction, its full stop at the right end.
+  const english =
+    "Called أحمد الحربي about the شقة lease — 3 rooms, 4,200 ر.س a month, viewing on Thursday.";
+  await call("record_entry", { words: english });
+  await search.fill("lease");
+  const cut = entries.getByTestId("search-excerpt").filter({ hasText: "Thursday" });
+  await expect(cut).toHaveText(/^…أحمد الحربي about the/);
+  expect(await direction(cut)).toBe("ltr");
+
   // Set from its picker, the Project's chip says its name right to left, and the picker did too.
   await search.fill("");
   const chips = journal.getByRole("group", { name: "Narrow the search" });
