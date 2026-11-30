@@ -602,10 +602,12 @@ test("a long answer being written stays at its top as it grows, and once whole i
   await expect.poll(() => held.length).toBe(1);
 
   // Written a piece at a time, it is followed in until its top is beside the column's top, and
-  // stays there as it grows.
+  // stays there as it grows: a line at a time through where it grows past the column, so one
+  // piece leaves the end only a line below what is shown, then by more.
   const writing = list.locator(".writing");
   const first = list.getByText(words, { exact: true }).last();
-  for (const lines of [4, 30, 60, 90, 120]) {
+  const lineByLine = Array.from({ length: 57 }, (_, at) => at + 4);
+  for (const lines of [...lineByLine, 90, 120]) {
     toScreen?.(JSON.stringify({ kind: "answer", words: tall(words, lines), from: 0 }));
     await expect(writing.getByText(`Line ${lines} of ${words}`, { exact: true })).toHaveCount(1);
     await page.evaluate(() => new Promise(requestAnimationFrame));

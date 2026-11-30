@@ -225,7 +225,11 @@ export function Conversation(props: {
    * Review replaces one of its kind not yet read (section 5.4).
    */
   function place(message: Message) {
-    if (message.from === "agent") setWriting(null);
+    // What was being written is the answer to the oldest Message waiting: its answer, or its Run
+    // failing, ends it. A failure read again, of a Message answered long ago, leaves it be.
+    if (message.from === "agent" || (message.notice !== null && waiting()[0]?.id === message.id)) {
+      setWriting(null);
+    }
     // A Run that ended counts what it spent, which may bring the warning or the cap, and may have
     // found the key refused or taken: a failed one's Notice comes on the person's Message.
     if (

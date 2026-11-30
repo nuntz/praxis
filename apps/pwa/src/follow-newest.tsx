@@ -116,7 +116,12 @@ export function followNewest(options: {
   function scrolled() {
     if (!scroller || scroller.clientHeight === 0 || !anchored()) return;
     const up = scroller.scrollTop < left;
+    const moved = scroller.scrollTop !== left;
     left = scroller.scrollTop;
+    // toEnd leaving the column at an answer's top is heard here too, where it left it: the end may
+    // be near, only a piece past, but the person has not moved, and the answer is still read from
+    // its top.
+    if (reading && !atNewest() && !moved) return;
     const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= NEAR_THE_END;
     // Left at an answer's top, the person scrolled on from it, up or to the end: what they read is
     // theirs, and the column follows its end from there.

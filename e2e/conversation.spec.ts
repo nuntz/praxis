@@ -392,6 +392,65 @@ test("with several Messages waiting, each answer shows under the one it answers,
   await expect(working).toHaveCount(0);
 });
 
+test("a Run that fails part way through its answer takes what it had written with it, and the next Message is waited on as any", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Cut short ${tag}`;
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
+  await lastShown(page, context.id);
+  // The live channel as it goes: the journey writes part of an answer itself, and holds the
+  // failed Run's Notice and the Agent's Messages until it lets them through.
+  let toScreen: ((message: string) => void) | undefined;
+  const failed: string[] = [];
+  const answers: string[] = [];
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    const server = socket.connectToServer();
+    toScreen = (message) => socket.send(message);
+    server.onMessage((message) => {
+      const heard = JSON.parse(String(message));
+      if (heard.kind === "answer") return;
+      if (heard.kind === "message" && heard.message.from === "agent") answers.push(String(message));
+      else if (heard.kind === "message" && heard.message.notice) failed.push(String(message));
+      else socket.send(message);
+    });
+  });
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
+  });
+  const send = conversation.getByRole("button", { name: "Send", exact: true });
+  const list = conversation.getByRole("list", { name: "Messages" });
+  const messages = list.getByTestId("message");
+  const halfWritten = list.getByText(`Half written ${tag}`, { exact: true });
+  const working = list.getByText("Agent working", { exact: true });
+
+  await composer.fill(`Unreachable once: first ${tag}`);
+  await send.click();
+  await expect.poll(() => failed.length).toBe(1);
+  toScreen?.(JSON.stringify({ kind: "answer", words: `Half written ${tag}`, from: 0 }));
+  await expect(halfWritten).toBeVisible();
+
+  // The Run fails: its Notice comes on the Message, and what it had written goes with it.
+  for (const message of failed.splice(0)) toScreen?.(message);
+  await expect(messages.first().getByText(/The model could not be reached/)).toBeVisible();
+  await expect(halfWritten).toHaveCount(0);
+
+  // The next Message is waited on where its own answer will appear, under it.
+  await composer.fill(`Say: second ${tag}`);
+  await send.click();
+  await expect(messages).toHaveCount(2);
+  await expect(halfWritten).toHaveCount(0);
+  await expect(working).toBeVisible();
+  await expect.poll(() => answers.length).toBe(1);
+  for (const message of answers.splice(0)) toScreen?.(message);
+  await expect(messages.last().getByText(`second ${tag}`, { exact: true })).toBeVisible();
+  await expect(working).toHaveCount(0);
+});
+
 test("Return in the Conversation's composer sends where there is hover, and on a touch screen starts a new line", async ({
   page,
 }, testInfo) => {

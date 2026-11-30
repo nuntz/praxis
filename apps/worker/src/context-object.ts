@@ -22,6 +22,7 @@ import {
   isToolName,
   isWrite,
   type LiveMessage,
+  monthBounds,
   monthOf,
   NOTHING_GOES_UP,
   type NoAgent,
@@ -1232,10 +1233,13 @@ export function contextObject(
     /**
      * `end_call` (section 6): the Device reports a Call has ended, how, when, and what it heard of
      * the provider ending its session. When it heard nothing, the object ends the session on the
-     * provider's side channel itself. The Device's time is taken only between the Call's start and
-     * the report's arrival, the object's clock being the one that counts. One the object ended for
-     * want of a sign of life, the Device gone from the network, is recorded as the Device ended it,
-     * and counted until then; one ended otherwise is answered as it is.
+     * provider's side channel itself. The Device's time is taken only between the Device's last
+     * sign of life, the Call's start if none, and the report's arrival, the object's clock being
+     * the one that counts, so a Device's clock running slow never counts a Call short. One the
+     * object ended for want of a sign of life, the Device gone from the network, is recorded as the
+     * Device ended it, and counted until then, in every month its two ends fall in: the month the
+     * object's end fell in counted the time after the Device's. One ended otherwise is answered as
+     * it is.
      */
     private async endCall(
       input: ConversationToolInput<"end_call">,
@@ -1245,9 +1249,15 @@ export function contextObject(
       const call = callById(sql, input.call);
       if (call === null) return failure("not_found", NO_SUCH_CALL);
       const told = input.ended_at === undefined ? arrivedAt : Date.parse(input.ended_at);
-      const end = { at: Math.min(Math.max(told, call.at), arrivedAt), ended: input.ended };
+      const end = {
+        at: Math.min(Math.max(told, call.alive_at, call.at), arrivedAt),
+        ended: input.ended,
+      };
       if (endCallUnheard(sql, input.call, { ...end, heard: input.provider_end })) {
-        await this.reportCallEnded(input.call, end, { corrects: true });
+        // Each month as it stands once the report came, or at its end for one gone by.
+        const asAt = (at: number) => Math.min(arrivedAt, monthBounds(at).end - 1);
+        const months = new Set([asAt(end.at), asAt(call.ended_at ?? end.at)]);
+        await this.reportCallEnded(input.call, [...months], { corrects: true });
       } else if (input.provider_end === null) await this.endAtProvider(input.call, end);
       else if (endCall(sql, input.call, { ...end, heard: input.provider_end })) {
         await this.reportCallEnded(input.call, end);
@@ -1315,12 +1325,16 @@ export function contextObject(
      */
     private async reportCallEnded(
       id: string,
-      end: { at: number; ended: CallEnd },
+      end: { at: number; ended: CallEnd } | number[],
       correction: { corrects?: true } = {},
     ): Promise<void> {
       const deployment = this.deployment();
+      // A correction names each month it changes, as at when each is reported.
+      const months = Array.isArray(end) ? end : [end.at];
       try {
-        await deployment.takeSpendReport({ ...this.spendReport(end.at), ...correction });
+        for (const at of months) {
+          await deployment.takeSpendReport({ ...this.spendReport(at), ...correction });
+        }
         await deployment.callEnded(this.contextId(), id);
       } catch {
         console.error(JSON.stringify({ call: "untold", told: "ended" }));
@@ -1595,18 +1609,21 @@ export function contextObject(
      */
     private send(message: LiveMessage): void {
       const text = JSON.stringify(message);
-      const whole =
-        message.kind === "answer"
-          ? JSON.stringify({
-              kind: "answer",
-              words:
-                (this.#agent instanceof ContextAgent ? this.#agent.answerSoFar()?.words : null) ??
-                message.words,
-            })
-          : text;
+      // Made only for a channel that asked for no pieces, since the whole answer grows with each.
+      let whole: string | undefined;
+      const wholeSoFar = () => {
+        if (message.kind !== "answer") return text;
+        whole ??= JSON.stringify({
+          kind: "answer",
+          words:
+            (this.#agent instanceof ContextAgent ? this.#agent.answerSoFar()?.words : null) ??
+            message.words,
+        });
+        return whole;
+      };
       for (const channel of this.ctx.getWebSockets()) {
         try {
-          channel.send(this.ctx.getTags(channel).includes(IN_PIECES) ? text : whole);
+          channel.send(this.ctx.getTags(channel).includes(IN_PIECES) ? text : wholeSoFar());
         } catch {
           // A channel closing as this was sent; the screen catches up when it opens another.
         }
