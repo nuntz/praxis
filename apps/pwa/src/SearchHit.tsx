@@ -75,7 +75,7 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
       <li class="search-hit search-person" data-testid="search-hit">
         <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
           {kind}
-          <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
+          <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
           <Made hit={hit} actions={props.actions} />
         </button>
       </li>
@@ -94,7 +94,7 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
       >
         {kind}
         <Made hit={hit} actions={props.actions} />
-        <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
+        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
       </a>
     </li>
   );
@@ -171,7 +171,7 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
           }}
         >
           <span class="visually-hidden">{KIND.task}, </span>
-          <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
+          <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
           <span class="search-hit-meta">
             <Made hit={hit} actions={props.actions} />
             <TaskMarks
@@ -202,7 +202,7 @@ function ProjectFound(props: {
     <li class="search-hit search-project" data-testid="search-hit">
       <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
         <span class="visually-hidden">{KIND.project}, </span>
-        <ExcerptShown excerpt={hit.excerpt} of={hit.summary} />
+        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
         <span class="search-hit-meta">
           {/* Heard before its marks, as a Task's time is, and not drawn. */}
           <span class="visually-hidden">
@@ -255,11 +255,11 @@ function directionOf(words: string): "ltr" | "rtl" | "auto" {
 
 /**
  * An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). It
- * takes the direction of the record it is cut from, `of` being the start of its words or its
- * title or name, since one cut at a name in Arabic inside an English Entry still reads left to
+ * takes the direction of the record it is cut from, `directionFrom` being the start of its words or
+ * its title or name, since one cut at a name in Arabic inside an English Entry still reads left to
  * right.
  */
-function ExcerptShown(props: { excerpt: Excerpt; of: string }) {
+function ExcerptShown(props: { excerpt: Excerpt; directionFrom: string }) {
   const parts = () => {
     const { text, matches } = props.excerpt;
     const cut: { text: string; matched: boolean }[] = [];
@@ -277,7 +277,11 @@ function ExcerptShown(props: { excerpt: Excerpt; of: string }) {
     // made anew as its words change, since a browser keeps the direction "auto" first found.
     <For each={[props.excerpt.text]}>
       {() => (
-        <span class="search-excerpt" data-testid="search-excerpt" dir={directionOf(props.of)}>
+        <span
+          class="search-excerpt"
+          data-testid="search-excerpt"
+          dir={directionOf(props.directionFrom)}
+        >
           {/* Each part follows its place as the excerpt changes, from first words to marked words. */}
           <Index each={parts()}>
             {(part) => (

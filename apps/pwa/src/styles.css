@@ -111,15 +111,6 @@ a {
   clip-path: inset(50%);
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* Controls are round. A primary button is the solid accent. */
 
 button {
@@ -1135,6 +1126,23 @@ button.accent-swatch[aria-pressed="true"] {
   box-sizing: content-box;
 }
 
+/*
+ * Kept for a screen reader, with nothing drawn. On a phone the search's screen, its back arrow
+ * shown, hides the Journal's header so, its title kept in the outline above the groups' headings
+ * (section 8.4): after the header's own rule, whose height and padding it takes away.
+ */
+.visually-hidden,
+.peer.journal:has(.search-back) > .peer-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .peer-title {
   font: var(--type-column-title);
   letter-spacing: var(--tracking-column-title);
@@ -1596,17 +1604,30 @@ button.jump-to-latest {
  */
 .task input[type="checkbox"] {
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
   margin: 0;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
   background: transparent;
   appearance: none;
   cursor: pointer;
 }
 
-.task input[type="checkbox"]:checked {
+/*
+ * The circle, wherever a Task's round control is drawn: in its row, for a Task found (its tick in
+ * a wider target), and on a phone inside Attention's 44px target, where it is drawn after the
+ * control (`::after`, which has no box elsewhere). Its border turns `ink` once Finished, an `ink`
+ * dot in it.
+ */
+.task input[type="checkbox"],
+.search-tick-circle,
+.attention-row-control input[type="checkbox"]::after {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.task input[type="checkbox"]:checked,
+.search-task.finished .search-tick-circle,
+.attention-row-control input[type="checkbox"]:checked::after {
   border-color: var(--ink);
   background: radial-gradient(var(--ink) 0 4px, transparent 5px);
 }
@@ -2920,8 +2941,9 @@ button.call-control {
     top: calc(var(--space-5) - 2px);
     right: var(--space-5);
     /*
-     * Wide enough that "Search within this Project" is whole beside the `/` key cap at rest, with
-     * room for a browser that draws it a little wider (#285). #289's Esc cap shares this room.
+     * Wide enough that "Search within this Project" is whole beside the Esc key cap, the wider of
+     * the field's two, which a Project chip set shows, with room for a browser that draws it a
+     * little wider (#285).
      */
     width: min(280px, calc(100% - 150px));
   }
@@ -3023,16 +3045,11 @@ button.search-clear {
   text-align: center;
 }
 
-/* The `/` that reaches the field, said only while the field does not have the focus. */
-.search-field:focus-within .search-key {
-  display: none;
-}
-
 /*
- * The Esc that ends the search while it asks, in the `/`'s place: with words, after the clear
- * button, and empty only while the field has the focus, the `/` showing at rest (Search.tsx).
+ * The `/` that reaches the field, said only while the field does not have the focus; while the
+ * search asks, the Esc that ends it takes its place (Search.tsx).
  */
-.search-field:not(:focus-within) .search-escape-key.while-focused {
+.search-field:focus-within .search-key {
   display: none;
 }
 
@@ -3044,7 +3061,6 @@ button.search-clear {
   margin: 10px 0 0;
   color: var(--muted);
   font: var(--type-meta);
-  text-wrap: pretty;
 }
 
 .search-note[hidden] {
@@ -3230,9 +3246,13 @@ button.chip.set .chip-end {
   display: none;
 }
 
-/* The status that holds the line: it draws no box, so empty it takes no gap of the picker's. */
-.choice-said {
-  display: contents;
+/*
+ * The status that holds the line: a box of its own, which WebKit keeps for a screen reader as it may
+ * not keep one drawn as its contents, taken out of the flow while empty, so it takes no gap of the
+ * picker's.
+ */
+.choice-said:empty {
+  position: absolute;
 }
 
 .choice-none {
@@ -3312,7 +3332,9 @@ button.chip.set .chip-end {
   display: none;
 }
 
-/* Search's lines, as its notes, never end on one word. */
+/* Search's notes and lines never end on one word. */
+.search-note,
+.search-meaning-note,
 .search-count,
 .search-words-only,
 .search-nothing-title,
@@ -3515,20 +3537,6 @@ button.search-tick {
   background: none;
 }
 
-.search-tick-circle {
-  display: block;
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.search-task.finished .search-tick-circle {
-  border-color: var(--ink);
-  background: radial-gradient(var(--ink) 0 4px, transparent 5px);
-}
-
 /* A Project found is a button, which narrows the search to it, drawn as the other hits are. */
 button.search-hit-body {
   align-items: stretch;
@@ -3561,7 +3569,6 @@ button.search-hit-body {
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);
-  text-wrap: pretty;
 }
 
 /* Its fold is a quiet button in `meta`, as every secondary action is, its chevron after its words. */
@@ -4604,19 +4611,13 @@ a.entry-mark.held-mark {
     outline-offset: -10px;
   }
 
+  /* The circle, drawn as the Task row's (`.task input[type="checkbox"]`). */
   .attention-row-control input[type="checkbox"]::after {
     content: "";
     position: absolute;
     /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
     inset: 12px;
     box-sizing: border-box;
-    border: 2px solid var(--muted);
-    border-radius: 50%;
-  }
-
-  .attention-row-control input[type="checkbox"]:checked::after {
-    border-color: var(--ink);
-    background: radial-gradient(var(--ink) 0 4px, transparent 5px);
   }
 }
 
@@ -4849,21 +4850,6 @@ a.entry-mark.held-mark {
   .screen[data-tab="journal"]:has(.peers:not([hidden]) .journal-search.shown) > .top-bar,
   .peer.journal:has(.journal-search.shown) .composer-area {
     display: none;
-  }
-
-  /*
-   * The Journal's header is hidden as .visually-hidden is, so its title stays in the outline for a
-   * screen reader, above the groups' headings.
-   */
-  .peer.journal:has(.journal-search.shown) > .peer-header {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-height: 0;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   /* The chips' pickers open under their row, across the screen, outside its sideways scroll. */

@@ -540,10 +540,12 @@ export function Inspector(props: {
 
   const onKeyDown = (event: KeyboardEvent) => {
     // A field that took the Escape for itself, as a title putting back what was typed, keeps it.
-    if (event.key !== "Escape" || event.defaultPrevented || sending()) return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    // While a write is out the page stays, as Back does nothing then: the Escape is spent on it,
+    // so nothing under it, Attention's layer or the search, takes it instead.
     event.preventDefault();
     event.stopPropagation();
-    back();
+    if (!sending()) back();
   };
 
   onMount(focusPage);

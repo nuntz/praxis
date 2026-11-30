@@ -159,7 +159,7 @@ test("tapping a Project found narrows the search to it and clears the words, a F
   await expect(journal.getByRole("list", { name: "Today", exact: true })).toBeVisible();
 });
 
-test("on a desktop the field says “Search within this Project” whole beside its `/` key, focused or not", async ({
+test("on a desktop the field says “Search within this Project” whole beside its Esc key, focused or not", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "A phone draws no `/` key, and the widths are the desktop's.");
@@ -172,7 +172,9 @@ test("on a desktop the field says “Search within this Project” whole beside 
     .click();
   const kitchenChip = chips.getByRole("button", { name: `Project: ${kitchen}, remove` });
   await expect(field).toHaveAttribute("placeholder", "Search within this Project");
-  const keycap = field.locator("..").locator(".search-key");
+  // The Project chip set, the search asks, so the key shown is the Esc that ends it, where the `/`
+  // sits, the wider of the two.
+  const keycap = field.locator("..").locator(".search-escape-key");
   // A placeholder is drawn where a script cannot measure it, so its words are measured as the
   // field's value, in the same font, and taken out again before anything is drawn or asked.
   const fits = async (when: string) => {
@@ -188,12 +190,27 @@ test("on a desktop the field says “Search within this Project” whole beside 
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 800 });
     await field.focus();
-    await expect(keycap).toBeHidden();
+    await expect(keycap).toBeVisible();
     await fits(`focused at ${width}px`);
-    // At rest, as the person reads it, the key cap shows beside it.
+    // At rest, as the person reads it, the key cap shows beside it all the same.
     await kitchenChip.focus();
     await expect(field).not.toBeFocused();
     await expect(keycap).toBeVisible();
     await fits(`at rest at ${width}px`);
   }
+});
+
+test("the Project picker holding no Project for what is typed says so in a status", async ({
+  page,
+}, testInfo) => {
+  const { tag } = await contextWithProjects(page, testInfo);
+  const { journal, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Project", exact: true }).click();
+  const picker = journal.getByRole("dialog", { name: "Project" });
+  await expect(picker.getByRole("option")).toHaveCount(3);
+  await picker.getByRole("combobox", { name: "Find a Project" }).fill(`nowhere ${tag}`);
+
+  // Left so, so the accessibility check sees the line, and no choice.
+  await expect(picker.getByRole("status")).toHaveText("No Project is named so.");
+  await expect(picker.getByRole("option")).toHaveCount(0);
 });

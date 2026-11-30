@@ -1,5 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { Locator } from "@playwright/test";
+import type { Locator, Route } from "@playwright/test";
 import type { SearchHit } from "@praxis/domain";
 import {
   boxOf,
@@ -430,6 +430,52 @@ test("one Show more found ends the list, and what it brings joins its kind's gro
     found.getByRole("button", { name: `Reopen “${chore} again”`, exact: true }),
   ).toBeVisible();
   await expect(hits).toHaveCount(52);
+});
+
+test("Show more found that brings nothing to show leaves the focus on the last hit shown, never on the page", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Paged out");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  // Fifty-one Tasks, one more than a page's fifty.
+  const { record: chores } = await call("record_entry", {
+    words: "Chores",
+    tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hits = found.getByTestId("search-hit");
+  await expect(hits).toHaveCount(50);
+
+  // The one Task the first page left out is deleted before the next page is asked for, and the
+  // list read again for it is held, so the next page brings nothing.
+  const shown = await found.getByTestId("search-excerpt").allTextContents();
+  const left = (chores.tasks as { id: string; title: string }[]).find(
+    (task) => !shown.includes(task.title),
+  );
+  if (!left) throw new Error("One Task is on the next page");
+  const address = /\/tools\/search$/;
+  const reads: Route[] = [];
+  await page.route(address, (route) => {
+    if ("cursor" in (route.request().postDataJSON() ?? {})) return route.continue();
+    reads.push(route);
+  });
+  await call("delete_task", { id: left.id });
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  const more = found.getByRole("button", { name: "Show more found" });
+  await more.click();
+  await expect(more).toHaveCount(0);
+  const last = hits.last().getByRole("link");
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+
+  for (const route of reads.splice(0)) await route.continue();
+  await page.unroute(address);
+  await expect(hits).toHaveCount(50);
 });
 
 test("a Task found says where it stands as Attention does, is finished and reopened from its round control, and opens from its title", async ({

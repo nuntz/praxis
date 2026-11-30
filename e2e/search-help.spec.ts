@@ -5,8 +5,10 @@ import {
   enterSearch,
   expect,
   holdAnswers,
+  holdCall,
   onPhone,
   openJournal,
+  opensPage,
   pickTime,
   test,
 } from "./fixtures.ts";
@@ -359,6 +361,30 @@ test("offline, the search field and its chips are shown but cannot be used, and 
   await expect(needs).toBeVisible();
 });
 
+test("offline on a desktop, the field's clear button and the chips cannot be used, and Escape from the page the focus fell to ends the search", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone's back arrow ends the search offline too.");
+  const tag = tagOf(testInfo);
+  await contextOfOwn(page, testInfo, "Offline way out");
+  const { journal, field, chips, found } = await openSearch(page, testInfo);
+  await pickTime(page, "Today");
+  await field.fill(tag);
+  await expect(found.getByRole("status")).toHaveText(/^Nothing found/);
+
+  // The field turned off as the network goes, the focus it held falls to the page.
+  await page.context().setOffline(true);
+  await expect(field).toBeDisabled();
+  await expect(journal.getByRole("button", { name: "Clear the words" })).toBeDisabled();
+  await expect(chips.getByRole("button", { name: "Time: Today, remove" })).toBeDisabled();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(found).toHaveCount(0);
+  await expect(chips).toBeHidden();
+  await expect(field).toHaveValue("");
+  await expect(journal.getByText("Search needs the network.")).toBeVisible();
+});
+
 test("on a desktop, while the search asks something, the field shows an Esc key where its `/` key sits, and its name says Escape ends it", async ({
   page,
 }, testInfo) => {
@@ -407,12 +433,16 @@ test("on a desktop, while the search asks something, the field shows an Esc key 
   await heading.click();
   await expect(escKey).toBeVisible();
 
-  // A chip alone, with no words, asks too: Esc while the field has the focus, and at rest the `/`
-  // in its place, which reaches the field again.
+  // A chip alone, with no words, asks too: Esc where the `/` sits, at rest and focused, so the way
+  // back to the Journal shows without lifting each chip.
   await field.fill("");
   await pickTime(page, "Today");
-  await expect(escKey).toBeHidden();
-  await expect(slash).toBeVisible();
+  await expect(field).not.toBeFocused();
+  await expect(escKey).toBeVisible();
+  await expect(slash).toBeHidden();
+  const restingBox = await escKey.boundingBox();
+  if (!restingBox) throw new Error("The Esc key is shown");
+  expect(Math.abs(restingBox.x + restingBox.width - (slashBox.x + slashBox.width))).toBeLessThan(1);
   await field.focus();
   await expect(escKey).toBeVisible();
   await expect(slash).toBeHidden();
@@ -520,4 +550,96 @@ test("a search the network drops leaves the list before it dimmed and uncounted,
   await expect(shown).toHaveAttribute("aria-busy", "false");
   await expect(problem).toHaveCount(0);
   await expect(field).toHaveValue(`wick ${tag}`);
+});
+
+test("a newer search the network drops is left dimmed and uncounted under its red line, offering no more of the list before", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Dropped paged");
+  // Fifty-one Tasks, one more than a page's fifty, so the list before offers more.
+  await callContextTool(page, context.id, "record_entry", {
+    words: `Chores ${tag}`,
+    tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+  const { found, field } = await openSearch(page, testInfo);
+  const status = found.getByRole("status");
+  const shown = found.locator(".search-shown");
+  const more = found.getByRole("button", { name: "Show more found" });
+  await field.fill(tag);
+  await expect(status).toHaveText("Found 50 and more");
+  await expect(more).toBeVisible();
+
+  // Newer words typed, the network drops before their answer comes.
+  const address = /\/tools\/search$/;
+  const out: Route[] = [];
+  await page.route(address, (route) => {
+    out.push(route);
+  });
+  await field.fill(`Chore 1 ${tag}`);
+  await expect.poll(() => out.length).toBeGreaterThan(0);
+  await page.context().setOffline(true);
+  for (const route of out.splice(0)) await route.abort("internetdisconnected");
+  await page.unroute(address);
+
+  // Left so, so the accessibility check sees it: the list before dimmed and busy, no count claimed
+  // for the words in the field, the red line saying why, and no page of the list before offered,
+  // which would be asked with the newer words.
+  await expect(found.getByRole("alert")).toHaveText("Search needs the network.");
+  await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(found.getByTestId("search-hit")).toHaveCount(50);
+  await expect(status).toHaveText("");
+  await expect(more).toHaveCount(0);
+});
+
+test("in between, Escape in Attention puts Attention away and leaves the search as it was, and a Task's page there sending keeps its Escape", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The width in between is set on the desktop's Device.");
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Under Attention");
+  const title = `Call the plumber ${tag}`;
+  await callContextTool(page, context.id, "record_entry", {
+    words: `Errands ${tag}`,
+    tasks: [{ title }],
+  });
+  // In between, Attention is a layer over the Journal, opened from the top bar.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const { field, chips, found } = await openSearch(page, testInfo);
+  await pickTime(page, "Today");
+  await field.fill(`Errands ${tag}`);
+  const chip = chips.getByRole("button", { name: "Time: Today, remove" });
+  await expect(found.getByRole("status")).toHaveText(/^Found /);
+  /** The search as it was left: its words, its chip and what it found. */
+  const kept = async () => {
+    await expect(field).toHaveValue(`Errands ${tag}`);
+    await expect(chip).toBeVisible();
+    await expect(found.getByRole("status")).toHaveText(/^Found /);
+  };
+
+  const button = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(button).toBeFocused();
+  await kept();
+
+  // While a write from a Task's page there is out, the page stays and so does Attention, and the
+  // search with them.
+  await button.click();
+  await attention.getByRole("button", { name: opensPage(title) }).click();
+  const taskPage = attention.getByRole("dialog", { name: title });
+  const dropping = await holdCall(page, /\/tools\/drop_task$/);
+  await taskPage.getByRole("button", { name: /^Drop/ }).click();
+  await dropping.asked();
+  await page.keyboard.press("Escape");
+  await expect(taskPage).toBeVisible();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  dropping.send();
+  await expect(taskPage).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await kept();
 });

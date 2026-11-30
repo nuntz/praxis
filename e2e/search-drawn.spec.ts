@@ -90,9 +90,8 @@ test("Close in meaning alone has no hairline above it", async ({ page }, testInf
   expect(await hairlineAbove(close)).toBe("0px");
 });
 
-test("answered from words alone at the cap, the line saying so leads to the cap in settings", async ({
-  page,
-}, testInfo) => {
+/** A search answered from words alone at the cap, and the line saying so, with its link. */
+async function answeredAtCap(page: Page, testInfo: TestInfo) {
   const tag = tagOf(testInfo);
   const context = await contextOfOwn(page, testInfo, "Words only");
   await callContextTool(page, context.id, "record_entry", { words: `Capped ${tag}` });
@@ -109,11 +108,26 @@ test("answered from words alone at the cap, the line saying so leads to the cap 
   const { found, field } = await openSearch(page, testInfo);
   await field.fill(tag);
   await expect(found.getByTestId("search-excerpt")).toHaveText([`Capped ${tag}`]);
+  return {
+    found,
+    link: found.getByRole("link", { name: "Raise the cap in settings", exact: true }),
+  };
+}
+
+test("answered from words alone at the cap, a line says so, with a link to the cap", async ({
+  page,
+}, testInfo) => {
+  const { found, link } = await answeredAtCap(page, testInfo);
+  // Left so, so the accessibility check sees the line and its link.
   await expect(found).toContainText(
     "Found by words only: this month's spend has reached the cap, and search by meaning stops there.",
   );
-  const link = found.getByRole("link", { name: "Raise the cap in settings", exact: true });
+  await expect(link).toBeVisible();
   if (onPhone(testInfo)) expect((await boxOf(link)).height).toBeGreaterThanOrEqual(44);
+});
+
+test("the cap's line leads to the cap in settings", async ({ page }, testInfo) => {
+  const { link } = await answeredAtCap(page, testInfo);
   await link.click();
   await expect(page).toHaveURL(/\/settings\/spend$/);
   await expect(page.getByLabel("Monthly cap, US dollars", { exact: true })).toBeFocused();
