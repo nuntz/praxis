@@ -3027,11 +3027,15 @@ button.search-clear {
   display: none;
 }
 
-/* What the empty field searches, and offline why it cannot be used, under the chips. */
+/*
+ * What the empty field searches, and offline why it cannot be used, under the chips, starting where
+ * they do.
+ */
 .search-note {
-  margin: 10px var(--space-1) 0;
+  margin: 10px 0 0;
   color: var(--muted);
   font: var(--type-meta);
+  text-wrap: pretty;
 }
 
 .search-note[hidden] {
@@ -3294,6 +3298,26 @@ button.chip.set .chip-end {
   display: none;
 }
 
+/* Search's lines, as its notes, never end on one word. */
+.search-count,
+.search-words-only,
+.search-nothing-title,
+.search-nothing-kept {
+  text-wrap: pretty;
+}
+
+/* Why the list is from words alone, and at the cap the way to it under the line. */
+.search-words-only {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.search-words-only > p {
+  margin: 0;
+}
+
 /*
  * Under a group's box: what went wrong with a change made in it, and what an act in it did, as
  * a rebuild of the search index says what it rebuilds from.
@@ -3504,24 +3528,24 @@ button.search-hit-body {
   border-top: 1px solid var(--rule);
 }
 
+/* The only group, it has nothing above it to be parted from. */
+.search-group-meaning:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
 .search-meaning-note {
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);
+  text-wrap: pretty;
 }
 
-.search-fold {
-  display: inline-flex;
-  align-items: center;
+/* Its fold is a quiet button in `meta`, as every secondary action is, its chevron after its words. */
+button.quiet.search-fold {
   align-self: flex-start;
   gap: 6px;
-  height: 32px;
   margin-top: var(--space-1);
-  padding: 0 var(--space-3);
-  border: none;
-  border-radius: var(--radius-pill);
-  background: var(--inset);
-  color: var(--ink);
   font: var(--type-meta);
   font-weight: 600;
 }
@@ -4407,6 +4431,7 @@ a.entry-mark.held-mark {
   button.entry-page-save,
   button.entry-page-discard,
   button.entry-page-add-button,
+  .chip-range input,
   .task.entry-page-add input,
   .task label,
   .settings-back,
@@ -4503,11 +4528,12 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * The Conversation's link to the cap, under the cap's Notice, grown round its line the same way,
-   * by half of what it adds on each side, so its words stay where they were and the foot keeps its
-   * height.
+   * The Conversation's link to the cap, under the cap's Notice, and search's, under its line saying
+   * it answered from words alone at the cap, grown round its line the same way, by half of what it
+   * adds on each side, so its words stay where they were and the foot keeps its height.
    */
-  .cap-reached .settings-link {
+  .cap-reached .settings-link,
+  .search-words-only .settings-link {
     display: inline-flex;
     align-items: center;
     min-height: 44px;

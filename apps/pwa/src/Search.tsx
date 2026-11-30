@@ -30,6 +30,7 @@ import { afterPress } from "./press.ts";
 import { SearchChips } from "./SearchChips.tsx";
 import { SearchGroups } from "./SearchGroups.tsx";
 import type { HitActions, JournalPlace, NarrowsTo } from "./SearchHit.tsx";
+import { CapLink } from "./SettingsLink.tsx";
 import { needsNetwork, useCallTool } from "./tools.ts";
 import { askOnPause } from "./typing-pause.ts";
 
@@ -490,7 +491,8 @@ export function createSearch(props: {
                 onClick={() => setEntered(true)}
                 onBlur={blurred}
               />
-              <Show when={words() !== ""}>
+              {/* Shown while the field holds words: spaces alone are none (section 8.4). */}
+              <Show when={hasWords({ words: words() })}>
                 <button
                   type="button"
                   class="search-clear"
@@ -620,8 +622,16 @@ export function createSearch(props: {
           </Show>
         </div>
         <Said words={said()} />
+        {/* At the cap, the line leads to it, as the cap's Notices do. */}
         <Show when={hits() && wordsOnly()}>
-          {(why) => <p class="search-words-only">{wordsOnlySaying(why())}</p>}
+          {(why) => (
+            <div class="search-words-only">
+              <p>{wordsOnlySaying(why())}</p>
+              <Show when={why() === "cap_reached"}>
+                <CapLink />
+              </Show>
+            </div>
+          )}
         </Show>
         <Show when={problem()}>
           {(message) => (
