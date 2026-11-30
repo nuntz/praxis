@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, and for the Conversation and the Call in theirs (#263).
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), and for Search in its second review (#292).
 
 ## Attention in between, and the keys
 
@@ -58,6 +58,24 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - A press from the keyboard fades back over 160ms as a tap does: DESIGN.md, Buttons, Pressed, "back over 160ms on `ease-out` once it lifts".
 - Below 320 CSS px, as a phone at 200% zoom is, the Call button is cut at the header's edge and the open switcher scrolls sideways: SPEC 8.11, "WCAG 2.2 AA", whose reflow is held at 320 CSS px.
 - A 1280px window at 200% zoom leaves about 135px for the Messages: SPEC 8.2, a screen scrolls as a page only "under 370px tall".
+
+## Search
+
+- Wider than a phone, a press outside the search does not end it while it asks something: SPEC 8.4, "a press or the focus going anywhere outside the search, with nothing asked, or Escape, folds it back to its field."
+- A Project or a Person found sets its chip and clears the words, and does not open: SPEC 8.4, "A Project found … sets the Project chip to it and clears the words, so it leads to everything in it".
+- "Open" leads every open Project found: SPEC 8.4, "A Project found says it is Open, Finished or Dropped".
+- A Person found shows when it was made: SPEC 8.4, "A hit's time reads as the Journal's days do".
+- A hit's time reads "Fri, Nov 27 · 1:50 AM" beside marks that give a day as "25 Nov": SPEC 8.4 gives the hit's time, "Wed, Nov 18 · 7:55 PM"; DESIGN.md, Task row, "A mark gives a day as "3 Dec"".
+- On a phone the back arrow, the field and the chips sit at the top of the search's screen, out of a thumb's reach: SPEC 8.4, "a back arrow beside the field, the chips in one row that scrolls sideways, what is found, and the tab bar".
+- Nothing found offers to lift each chip set, one at a time, and never all at once: SPEC 8.4, "for each chip set says what it keeps out and offers to lift it".
+- The time picker shows seven controls, Any time, three days back and a range of two fields with its button: SPEC 8.4, "The time chip offers Any time, Today, Last 7 days, Last 30 days and a range of days, its two ends named fields".
+- A Task found is two Tab stops, its round control and its title: SPEC 8.4, "A Task found keeps its round control, which finishes it, … and its title opens it in the Journal."
+- "Found N" counts the Entries folded under Close in meaning: SPEC 9.4, "One `search` tool returns one ranked list."
+- While a newer search is out, the count shown keeps its number for the words before until "Searching…" after 300ms: DESIGN.md, Search field, "what is shown for the one before is dimmed and busy … and after 300ms with no answer the status says "Searching…"".
+- Close in meaning's line does not name the words its Entries are close to: SPEC 8.4, "with a line saying these hold none of the words but are about something close".
+- Offline on a desktop the field's × and the chips cannot be used, so Escape is the way out: SPEC 8.4, "Offline, the field is shown but cannot be used".
+- Text covered by an open chip's picker (`text-occlusion` under `div.chip-picker`): DESIGN.md, Chips, "Its picker is a `surface` box … It opens inside its column".
+- With many pages shown, each change reads every page shown again, ten `search` calls with five hundred found: SPEC 8.4, what is found "follows each change as the Journal does", and "what it brings joins its kind's group, so no group is cut short".
 
 ## Elsewhere
 
