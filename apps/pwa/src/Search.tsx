@@ -168,6 +168,9 @@ export function createSearch(props: {
   function askFailedAgain() {
     const failure = failed();
     if (failure === null || !failure.askAgainOnline || failure.asked !== query()) return;
+    // Out again, not failed: the network's return and the live channel's both say so, and only the
+    // first asks.
+    setFailed(null);
     sent();
     void find(failure.asked, failure.atLeast);
   }
@@ -235,6 +238,9 @@ export function createSearch(props: {
   const searchingSaid = () => slow() && out();
   // Whether what is shown is not the answer to what is asked, which failed, so nothing counts it.
   const newerFailed = () => out() && failed()?.asked === query();
+  // Whether what is asked was refused, so nothing is out or will be asked again: what is shown stays
+  // dimmed, but is not said to be busy.
+  const newerRefused = () => newerFailed() && failed()?.askAgainOnline === false;
   // The words and chips of what is shown, which the count and Nothing found say.
   const shownWords = () => answered()?.words ?? words();
   const shownNarrowing = () => answered()?.narrowing ?? narrowing();
@@ -738,7 +744,11 @@ export function createSearch(props: {
         <Show when={hits()}>
           {(found) => (
             // While a newer search is out, what is shown is for the words before, and says so.
-            <div class="search-shown" classList={{ stale: out() }} aria-busy={out()}>
+            <div
+              class="search-shown"
+              classList={{ stale: out() }}
+              aria-busy={out() && !newerRefused()}
+            >
               <SearchGroups
                 hits={found()}
                 words={shownWords()}

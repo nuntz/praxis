@@ -120,6 +120,8 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
   const hit = props.hit;
   // Where the answer to the write the round control sent goes, given as it is pressed.
   let answered = (_task: Task) => {};
+  // Whether the write the round control last sent was refused or never reached the server.
+  let failed = false;
   const finishing = createFinishing({
     task: () => ({
       id: hit.id,
@@ -129,7 +131,10 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
       due_date: hit.due_date,
     }),
     onTask: (task) => answered(task),
-    onProblem: props.actions.onProblem,
+    onProblem: (message) => {
+      failed = true;
+      props.actions.onProblem(message);
+    },
   });
   const place = { entry: hit.origin_entry, anchor: recordAnchor("task", hit.id) };
   return (
@@ -151,12 +156,13 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
             answered = props.actions.answering();
             const finish = !finishing.shownFinished();
             const title = hit.summary;
+            failed = false;
             void finishing.setFinished(finish).then((finished) => {
-              // A write refused says its problem instead, and leaves the Task as it was.
+              // A write refused says its problem instead, and leaves the Task as it was. A reopen
+              // made is said even when a list read since overtook its answer and the row is yet to
+              // show it open.
               if (finished) props.actions.onSaid(finishedSaid(finished, props.actions.timeZone));
-              else if (!finish && !finishing.shownFinished()) {
-                props.actions.onSaid(reopenedSaid(title));
-              }
+              else if (!finish && !failed) props.actions.onSaid(reopenedSaid(title));
             });
           }}
         >
