@@ -74,6 +74,12 @@ test("the Project chip picks a Project as `#` does, closed ones marked, and list
   await finder.fill("kitch");
   await expect(projects.getByRole("option")).toHaveText([kitchen]);
   await expect(projects.getByText(/New Project/)).toHaveCount(0);
+  // Holding nothing for what is typed, it says so in a status, heard once as it shows.
+  await finder.fill(`nowhere ${tag}`);
+  await expect(picker.getByRole("status")).toHaveText("No Project is named so.");
+  await finder.fill("kitch");
+  await expect(projects.getByRole("option")).toHaveText([kitchen]);
+  await expect(picker.getByText("No Project is named so.")).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(picker).toHaveCount(0);
 
@@ -104,7 +110,7 @@ test("the Project chip picks a Project as `#` does, closed ones marked, and list
     `Everything from today in ${kitchen}, newest first`,
   );
   await expect(excerpts).toHaveText(["Order the tap", `Things to order ${tag}`]);
-  await chips.getByRole("button", { name: "Today, remove" }).click();
+  await chips.getByRole("button", { name: "Time: Today, remove" }).click();
 
   // Lifted, with no words, nothing is asked, and on a desktop the Entries are shown again; a
   // phone keeps the search's screen until its back arrow.
@@ -129,7 +135,8 @@ test("tapping a Project found narrows the search to it and clears the words, a F
   await field.fill(tag);
   await projectsFound.getByRole("button", { name: new RegExp(kitchen) }).click();
   await expect(field).toHaveValue("");
-  await expect(chips.getByRole("button", { name: `Project: ${kitchen}, remove` })).toBeVisible();
+  // The hit leaves the list, and the focus it held is on the chip it set.
+  await expect(chips.getByRole("button", { name: `Project: ${kitchen}, remove` })).toBeFocused();
   await expect(found.getByRole("status")).toHaveText(`Everything in ${kitchen}, newest first`);
   await expect(excerpts).toHaveCount(3);
 
@@ -150,4 +157,60 @@ test("tapping a Project found narrows the search to it and clears the words, a F
   ).toHaveCount(0);
   await expect(chips).toBeHidden();
   await expect(journal.getByRole("list", { name: "Today", exact: true })).toBeVisible();
+});
+
+test("on a desktop the field says “Search within this Project” whole beside its Esc key, focused or not", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone draws no `/` key, and the widths are the desktop's.");
+  const { kitchen } = await contextWithProjects(page, testInfo);
+  const { journal, field, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Project", exact: true }).click();
+  await journal
+    .getByRole("dialog", { name: "Project" })
+    .getByRole("option", { name: kitchen })
+    .click();
+  const kitchenChip = chips.getByRole("button", { name: `Project: ${kitchen}, remove` });
+  await expect(field).toHaveAttribute("placeholder", "Search within this Project");
+  // The Project chip set, the search asks, so the key shown is the Esc that ends it, where the `/`
+  // sits, the wider of the two.
+  const keycap = field.locator("..").locator(".search-escape-key");
+  // A placeholder is drawn where a script cannot measure it, so its words are measured as the
+  // field's value, in the same font, and taken out again before anything is drawn or asked.
+  const fits = async (when: string) => {
+    const { scrollWidth, clientWidth } = await field.evaluate((input: HTMLInputElement) => {
+      input.value = input.placeholder;
+      const widths = { scrollWidth: input.scrollWidth, clientWidth: input.clientWidth };
+      input.value = "";
+      return widths;
+    });
+    expect(scrollWidth, when).toBeLessThanOrEqual(clientWidth);
+  };
+
+  for (const width of [1280, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await field.focus();
+    await expect(keycap).toBeVisible();
+    await fits(`focused at ${width}px`);
+    // At rest, as the person reads it, the key cap shows beside it all the same.
+    await kitchenChip.focus();
+    await expect(field).not.toBeFocused();
+    await expect(keycap).toBeVisible();
+    await fits(`at rest at ${width}px`);
+  }
+});
+
+test("the Project picker holding no Project for what is typed says so in a status", async ({
+  page,
+}, testInfo) => {
+  const { tag } = await contextWithProjects(page, testInfo);
+  const { journal, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Project", exact: true }).click();
+  const picker = journal.getByRole("dialog", { name: "Project" });
+  await expect(picker.getByRole("option")).toHaveCount(3);
+  await picker.getByRole("combobox", { name: "Find a Project" }).fill(`nowhere ${tag}`);
+
+  // Left so, so the accessibility check sees the line, and no choice.
+  await expect(picker.getByRole("status")).toHaveText("No Project is named so.");
+  await expect(picker.getByRole("option")).toHaveCount(0);
 });

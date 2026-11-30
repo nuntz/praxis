@@ -208,7 +208,7 @@ export function ChoicePicker(props: {
     if (!current()) return;
     if ("problem" in offered) return setProblem(offered.problem);
     setProblem(null);
-    setChoices(offered.choices);
+    setChoices((shown) => keptChoices(shown, offered.choices));
     setHighlight(offered.choices.length > 0 ? 0 : -1);
   });
   onMount(() => void offer(""));
@@ -251,9 +251,12 @@ export function ChoicePicker(props: {
         optionId={optionId}
         onChoose={props.onPick}
       />
-      <Show when={choices()?.length === 0}>
-        <p class="choice-none">{props.none}</p>
-      </Show>
+      {/* A status there from the first, so the line is heard once as it shows. */}
+      <div class="choice-said" role="status">
+        <Show when={choices()?.length === 0}>
+          <p class="choice-none">{props.none}</p>
+        </Show>
+      </div>
       <Show when={problem()}>
         {(message) => (
           <p class="problem" role="alert">
@@ -263,6 +266,19 @@ export function ChoicePicker(props: {
       </Show>
     </div>
   );
+}
+
+/**
+ * The choices offered, each one already shown kept as it was, so its row stays the same row and is
+ * not drawn again: the answer to what was first typed, offering what a later answer offers too,
+ * would otherwise redraw every row under the pointer or a screen reader.
+ */
+function keptChoices(shown: Choice[] | null, offered: Choice[]): Choice[] {
+  const same = (one: Choice, other: Choice) =>
+    one.name === other.name &&
+    one.detail === other.detail &&
+    JSON.stringify(one.to) === JSON.stringify(other.to);
+  return offered.map((choice) => shown?.find((was) => same(was, choice)) ?? choice);
 }
 
 function ChoiceLabel(props: { choice: Choice }) {

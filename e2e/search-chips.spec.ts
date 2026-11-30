@@ -143,8 +143,9 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
   ]);
   await picker.getByRole("button", { name: "Last 7 days" }).click();
   await expect(picker).toHaveCount(0);
-  // Set, it is ink with surface text, says what it holds, and is named for lifting it.
-  const lastWeek = chips.getByRole("button", { name: "Last 7 days, remove" });
+  // Set, it is ink with surface text, says what it holds, and is named for lifting it by its kind
+  // and its words, as every chip set is.
+  const lastWeek = chips.getByRole("button", { name: "Time: Last 7 days, remove", exact: true });
   await expect(lastWeek).toHaveText("Last 7 days");
   await expect(lastWeek).toBeFocused();
   await expect(lastWeek).toHaveCSS("background-color", "rgb(26, 29, 35)");
@@ -175,7 +176,7 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
 
   await anyTime.click();
   await picker.getByRole("button", { name: "Last 30 days" }).click();
-  await expect(chips.getByRole("button", { name: "Last 30 days, remove" })).toBeVisible();
+  await expect(chips.getByRole("button", { name: "Time: Last 30 days, remove" })).toBeVisible();
   await foundWords().toEqual([`Four days ago ${tag}`, `Just now ${tag}`, `Twenty days ago ${tag}`]);
   // Clearing the words goes back to everything from those days.
   await field.fill("");
@@ -187,7 +188,7 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
   ]);
   await field.fill(tag);
 
-  await chips.getByRole("button", { name: "Last 30 days, remove" }).click();
+  await chips.getByRole("button", { name: "Time: Last 30 days, remove" }).click();
   await anyTime.click();
   await picker.getByRole("button", { name: "Today" }).click();
   await expect(excerpts).toHaveText([`Just now ${tag}`]);
@@ -237,7 +238,7 @@ test("the time chip reckons its days in the Context's zone, a range of days held
   await page.keyboard.press("Tab");
   await expect(picker.getByRole("button", { name: "Today" })).toBeFocused();
   await page.keyboard.press("Enter");
-  const todayChip = chips.getByRole("button", { name: "Today, remove" });
+  const todayChip = chips.getByRole("button", { name: "Time: Today, remove" });
   await expect(todayChip).toBeFocused();
   await expect(excerpts).toHaveText([`Today ${tag}`]);
   await page.keyboard.press("Enter");
@@ -254,7 +255,7 @@ test("the time chip reckons its days in the Context's zone, a range of days held
   await to.fill(last);
   await page.keyboard.press("Enter");
   const range = await rangeWritten(page, first, last, today);
-  const rangeChip = chips.getByRole("button", { name: `${range}, remove` });
+  const rangeChip = chips.getByRole("button", { name: `Time: ${range}, remove`, exact: true });
   await expect(rangeChip).toHaveText(range);
   await foundWords().toEqual([`First day ${tag}`, `Last day ${tag}`]);
   // With no words, the range lists what was made in its days, the count naming them as the chip.
@@ -370,4 +371,79 @@ test("chips holding long names stay one line, their pickers stay inside the Jour
     });
     expect(scrolled).toBeGreaterThan(0);
   }
+
+  // Left with an Author set beside them, so the accessibility check sees a set Author chip's name.
+  await chips.getByRole("button", { name: "Author", exact: true }).click();
+  await authors.getByRole("button", { name: "You" }).click();
+  await expect(chips.getByRole("button", { name: "By you, remove", exact: true })).toBeFocused();
+});
+
+test("on a phone, the chip row fades at each edge a chip lies past, and is back at its start once a chip is set or lifted", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Wider than a phone, the row wraps and never scrolls.");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const context = await contextOfOwn(page, testInfo, "Chip row");
+  const personName = `Maximiliane Alexandra von Hohenzollern-Sigmaringen ${tag}`;
+  await callContextTool(page, context.id, "create_person", { name: personName });
+  const { journal, chips } = await openSearch(page, testInfo);
+  const along = () => chips.evaluate((row) => row.scrollLeft);
+  const fadesAt = async (edges: "start" | "end" | "start end") => {
+    await expect(chips).toHaveAttribute("data-cut", edges);
+    await expect(chips).toHaveCSS("mask-image", /gradient/);
+  };
+  const toEnd = () =>
+    chips.evaluate((row) => {
+      row.scrollLeft = row.scrollWidth;
+    });
+
+  for (const width of [412, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    // A Person set with a long name pushes the chips after it past the row's end.
+    await chips.getByRole("button", { name: "Person", exact: true }).click();
+    const picker = journal.getByRole("dialog", { name: "Person" });
+    await picker.getByRole("combobox", { name: "Find a Person" }).fill(tag);
+    await expect(picker.getByRole("option", { name: personName })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // While a picker is open it is drawn whole, under the row, with no fade over it.
+    await expect(chips).toHaveCSS("mask-image", "none");
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(0);
+    expect(await along()).toBe(0);
+    await fadesAt("end");
+
+    // Scrolled along, both edges fade; at the row's end, the start alone.
+    await chips.evaluate((row) => {
+      row.scrollLeft = 40;
+    });
+    await fadesAt("start end");
+    await toEnd();
+    await fadesAt("start");
+
+    // Set from the row's end, the Author chip leaves the row back at its start.
+    await chips.getByRole("button", { name: "Author", exact: true }).click();
+    await journal
+      .getByRole("dialog", { name: "Author" })
+      .getByRole("button", { name: "You" })
+      .click();
+    await expect(chips.getByRole("button", { name: "By you, remove" })).toBeVisible();
+    await expect.poll(along).toBe(0);
+    await fadesAt("end");
+
+    // And lifted from there, too.
+    await toEnd();
+    await fadesAt("start");
+    await chips.getByRole("button", { name: "By you, remove" }).click();
+    await expect(chips.getByRole("button", { name: "Author", exact: true })).toBeVisible();
+    await expect.poll(along).toBe(0);
+    await chips.getByRole("button", { name: `Person: ${personName}, remove` }).click();
+    await expect.poll(along).toBe(0);
+  }
+  // With nothing set, the row holds its four chips whole at 412px, its gutter alone past its end:
+  // no edge fades.
+  await page.setViewportSize({ width: 412, height: 800 });
+  await expect(chips).not.toHaveAttribute("data-cut");
+  await expect(chips).toHaveCSS("mask-image", "none");
 });

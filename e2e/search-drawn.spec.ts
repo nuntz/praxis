@@ -1,0 +1,248 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { SearchResults } from "@praxis/domain";
+import {
+  boxOf,
+  callContextTool,
+  contextOfOwn,
+  enterSearch,
+  expect,
+  onPhone,
+  openJournal,
+  pickTime,
+  test,
+} from "./fixtures.ts";
+
+// Search drawn by DESIGN.md's rules (section 8.4): Close in meaning's fold a quiet button, the cap's
+// line leading to the cap, a finger's size for the range's fields on a phone, the note under the
+// field aligned with the chips, and none of its notes ending on one word.
+
+/** The words this run records, its own since other runs share the screen. */
+function tagOf(testInfo: TestInfo): string {
+  return `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+}
+
+/** The Journal opened, the search entered, and its parts. */
+async function openSearch(page: Page, testInfo: TestInfo) {
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const field = await enterSearch(page);
+  const chips = journal.getByRole("group", { name: "Narrow the search" });
+  const found = journal.getByRole("region", { name: "Found" });
+  return { journal, field, chips, found };
+}
+
+/** What meaning alone found, an Entry holding the words beside it unless `alone`. */
+async function closeInMeaning(page: Page, testInfo: TestInfo, { alone = false } = {}) {
+  const context = await contextOfOwn(page, testInfo, "Close");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  // The journeys' meaning index says a lantern, a lamp, a torch and a beacon mean alike
+  // (journey-worker.ts).
+  await call("record_entry", { words: "Bought a lantern for the shed" });
+  await call("record_entry", { words: "The lamp flickers at night" });
+  await call("record_entry", { words: "Packed a torch and spare batteries" });
+  const { found, field, ...rest } = await openSearch(page, testInfo);
+  const headings = found.getByRole("heading");
+  const words = alone ? "beacon" : "lantern";
+  const groups = alone ? ["Close in meaning 3"] : ["Entries 1", "Close in meaning 2"];
+  // Found by meaning shortly after they are saved, not at once: each try asks afresh.
+  await expect(async () => {
+    await field.fill("");
+    await field.fill(words);
+    await expect(headings).toHaveText(groups, { timeout: 1000 });
+  }).toPass();
+  const close = found.getByRole("region", { name: /^Close in meaning / });
+  return { found, field, close, ...rest };
+}
+
+/** The width of the border drawn above something, in pixels. */
+function hairlineAbove(locator: Locator): Promise<string> {
+  return locator.evaluate((element) => getComputedStyle(element).borderTopWidth);
+}
+
+test("Close in meaning's fold is a quiet button with its chevron, and its hairline parts it from the Entries", async ({
+  page,
+}, testInfo) => {
+  const { close } = await closeInMeaning(page, testInfo);
+  const fold = close.getByRole("button", { name: "Show 2 Entries" });
+  // Words in ink at 600, underlined, with no fill, on a phone's ground too (DESIGN.md, Buttons).
+  const drawn = await fold.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      fill: style.backgroundColor,
+      underline: style.textDecorationLine,
+      weight: style.fontWeight,
+      chevrons: element.querySelectorAll("svg").length,
+    };
+  });
+  expect(drawn).toEqual({
+    fill: "rgba(0, 0, 0, 0)",
+    underline: "underline",
+    weight: "600",
+    chevrons: 1,
+  });
+  if (onPhone(testInfo)) expect((await boxOf(fold)).height).toBeGreaterThanOrEqual(44);
+  // The Entries above it, it is set apart from them by a hairline.
+  expect(await hairlineAbove(close)).toBe("1px");
+});
+
+test("Close in meaning alone has no hairline above it", async ({ page }, testInfo) => {
+  const { close } = await closeInMeaning(page, testInfo, { alone: true });
+  expect(await hairlineAbove(close)).toBe("0px");
+});
+
+/** A search answered from words alone at the cap, and the line saying so, with its link. */
+async function answeredAtCap(page: Page, testInfo: TestInfo) {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Words only");
+  await callContextTool(page, context.id, "record_entry", { words: `Capped ${tag}` });
+  // The shared Deployment is never at the cap, so the search is told it answered from words alone
+  // because it is: reaching it for real would stop every other journey's Runs.
+  await page.route(/\/tools\/search$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: SearchResults };
+    await route.fulfill({
+      response: answer,
+      json: { ok: true, value: { ...value, words_only: "cap_reached" } },
+    });
+  });
+  const { found, field } = await openSearch(page, testInfo);
+  await field.fill(tag);
+  await expect(found.getByTestId("search-excerpt")).toHaveText([`Capped ${tag}`]);
+  return {
+    found,
+    link: found.getByRole("link", { name: "Raise the cap in settings", exact: true }),
+  };
+}
+
+test("answered from words alone at the cap, a line says so, with a link to the cap", async ({
+  page,
+}, testInfo) => {
+  const { found, link } = await answeredAtCap(page, testInfo);
+  // Left so, so the accessibility check sees the line and its link.
+  await expect(found).toContainText(
+    "Found by words only: this month's spend has reached the cap, and search by meaning stops there.",
+  );
+  await expect(link).toBeVisible();
+  if (onPhone(testInfo)) expect((await boxOf(link)).height).toBeGreaterThanOrEqual(44);
+});
+
+test("the cap's line leads to the cap in settings", async ({ page }, testInfo) => {
+  const { link } = await answeredAtCap(page, testInfo);
+  await link.click();
+  await expect(page).toHaveURL(/\/settings\/spend$/);
+  await expect(page.getByLabel("Monthly cap, US dollars", { exact: true })).toBeFocused();
+});
+
+test("on a phone the range's From and To fields are each a finger's size", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The 44px Rule on a phone");
+  await contextOfOwn(page, testInfo, "Range");
+  const { journal, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Any time" }).click();
+  const picker = journal.getByRole("dialog", { name: "Time" });
+  for (const end of ["From", "To"]) {
+    const field = picker.getByLabel(end, { exact: true });
+    expect((await boxOf(field)).height, end).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("on a desktop the note under the empty field starts where the chips and the count do", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Wider than a phone");
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Aligned");
+  await callContextTool(page, context.id, "record_entry", { words: `Lately ${tag}` });
+  const { journal, field, chips, found } = await openSearch(page, testInfo);
+  await pickTime(page, "Last 7 days");
+  await field.focus();
+  const note = journal.getByText(/^Searches the Entries, Tasks, Projects and Persons of /);
+  const count = found.getByText("Everything from the last 7 days, newest first", { exact: true });
+  await expect(note).toBeVisible();
+  await expect(count).toBeVisible();
+  const left = (await boxOf(chips)).x;
+  expect((await boxOf(note)).x).toBe(left);
+  expect((await boxOf(count)).x).toBe(left);
+});
+
+/** The words on the last line something is drawn in. */
+function lastLine(locator: Locator): Promise<string> {
+  return locator.evaluate((element) => {
+    const words: { word: string; top: number }[] = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const match of (node.textContent ?? "").matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const rects = range.getClientRects();
+        const last = rects[rects.length - 1];
+        if (last) words.push({ word: match[0], top: last.top });
+      }
+    }
+    const bottom = words.at(-1)?.top ?? 0;
+    return words
+      .filter((word) => Math.abs(word.top - bottom) < 2)
+      .map((word) => word.word)
+      .join(" ");
+  });
+}
+
+/**
+ * Each of these notes, at every width it is checked at, ends on two words or more: from 960px to
+ * 1100px on a desktop, as at 1000px, and from 320px to the phone's own width.
+ */
+async function noneEndsOnOneWord(page: Page, testInfo: TestInfo, notes: Locator[]) {
+  const { width, height } = page.viewportSize() ?? { width: 1280, height: 800 };
+  const [from, to] = onPhone(testInfo) ? [320, width] : [960, 1100];
+  for (let at = from; at <= to; at += 7) {
+    await page.setViewportSize({ width: at, height });
+    for (const note of notes) {
+      await expect(note).toBeVisible();
+      expect(
+        (await lastLine(note)).split(" ").length,
+        `at ${at}px: ${await note.textContent()}`,
+      ).toBeGreaterThan(1);
+    }
+  }
+  await page.setViewportSize({ width, height });
+}
+
+test("none of Search's notes ends on one word", async ({ page }, testInfo) => {
+  const { journal, field, chips, found, close } = await closeInMeaning(page, testInfo, {
+    alone: true,
+  });
+  // What meaning alone found says why it is there.
+  await noneEndsOnOneWord(page, testInfo, [close.getByText(/^These hold none of the words/)]);
+
+  // What the empty field searches.
+  await field.fill("");
+  await field.focus();
+  await noneEndsOnOneWord(page, testInfo, [
+    journal.getByText(/^Searches the Entries, Tasks, Projects and Persons of /),
+  ]);
+
+  // What each chip set keeps out, under Nothing found.
+  await pickTime(page, "Last 7 days");
+  await expect(chips.getByRole("button", { name: "Last 7 days, remove" })).toBeVisible();
+  await field.fill("quokka");
+  await expect(found.getByText("Nothing found for “quokka”")).toBeVisible();
+  await noneEndsOnOneWord(page, testInfo, [
+    found.getByText("Nothing older than 7 days is searched."),
+  ]);
+});
+
+test("the field's clear button shows only while it holds words, not spaces alone", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Spaces");
+  const { journal, field } = await openSearch(page, testInfo);
+  const clear = journal.getByRole("button", { name: "Clear the words" });
+  await field.fill("   ");
+  await expect(clear).toHaveCount(0);
+  await field.fill("   a");
+  await expect(clear).toBeVisible();
+  await field.fill("   ");
+  await expect(clear).toHaveCount(0);
+});

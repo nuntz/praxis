@@ -1,9 +1,8 @@
 import type { Excerpt, ProjectState, SearchHit, Task } from "@praxis/domain";
-import Check from "lucide-solid/icons/check";
 import { For, Index, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { recordAnchor } from "./Journal.tsx";
-import { createFinishing, DueMark, TaskMarks } from "./TaskItem.tsx";
+import { createFinishing, DueMark, finishedSaid, reopenedSaid, TaskMarks } from "./TaskItem.tsx";
 
 /** What each kind of record a search finds is called. */
 const KIND: Record<SearchHit["kind"], string> = {
@@ -41,8 +40,23 @@ export type HitActions = {
    * read since shows the Task as it now is.
    */
   answering: () => (task: Task) => void;
+  /** A Task was finished or reopened from its round control: said out of sight, as these words. */
+  onSaid: (words: string) => void;
   onProblem: (message: string) => void;
 };
+
+/** The rows of the records found inside `within`, in the order the list shows them. */
+export function hitRows(within: Element | undefined): Element[] {
+  return [...(within?.querySelectorAll(".search-hit") ?? [])];
+}
+
+/**
+ * What opens a record found, in its row: an Entry's link, a Task's title, a Project's or a
+ * Person's button. A Task's round control, before its title, finishes it rather than opening it.
+ */
+export function hitOpener(row: Element): HTMLElement | null {
+  return row.querySelector<HTMLElement>(":is(a, button).search-hit-body, .search-task-link");
+}
 
 /**
  * One record found, its excerpt and when it was made in the order shown: an Entry's time over
@@ -61,7 +75,7 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
       <li class="search-hit search-person" data-testid="search-hit">
         <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
           {kind}
-          <ExcerptShown excerpt={hit.excerpt} />
+          <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
           <Made hit={hit} actions={props.actions} />
         </button>
       </li>
@@ -80,7 +94,7 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
       >
         {kind}
         <Made hit={hit} actions={props.actions} />
-        <ExcerptShown excerpt={hit.excerpt} />
+        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
       </a>
     </li>
   );
@@ -97,14 +111,17 @@ function Made(props: { hit: SearchHit; actions: HitActions }) {
 }
 
 /**
- * A Task found: its round control, which finishes it or reopens a finished one as Attention's
- * does (section 8.3), and beside it a link that brings it into view in the Journal, named by its
- * kind, its title, its time and its marks. Its title alone never finishes it.
+ * A Task found: its round control, the Task row's, which finishes it or reopens a finished one as
+ * Attention's does (section 8.3), each said in Attention's words once it holds, and beside it a
+ * link that brings it into view in the Journal, named by its kind, its title, its time and its
+ * marks. Its title alone never finishes it.
  */
 function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: HitActions }) {
   const hit = props.hit;
   // Where the answer to the write the round control sent goes, given as it is pressed.
   let answered = (_task: Task) => {};
+  // Whether the write the round control last sent was refused or never reached the server.
+  let failed = false;
   const finishing = createFinishing({
     task: () => ({
       id: hit.id,
@@ -114,7 +131,10 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
       due_date: hit.due_date,
     }),
     onTask: (task) => answered(task),
-    onProblem: props.actions.onProblem,
+    onProblem: (message) => {
+      failed = true;
+      props.actions.onProblem(message);
+    },
   });
   const place = { entry: hit.origin_entry, anchor: recordAnchor("task", hit.id) };
   return (
@@ -134,14 +154,19 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
           onClick={() => {
             if (finishing.sending()) return;
             answered = props.actions.answering();
-            void finishing.setFinished(!finishing.shownFinished());
+            const finish = !finishing.shownFinished();
+            const title = hit.summary;
+            failed = false;
+            void finishing.setFinished(finish).then((finished) => {
+              // A write refused says its problem instead, and leaves the Task as it was. A reopen
+              // made is said even when a list read since overtook its answer and the row is yet to
+              // show it open.
+              if (finished) props.actions.onSaid(finishedSaid(finished, props.actions.timeZone));
+              else if (!finish && !failed) props.actions.onSaid(reopenedSaid(title));
+            });
           }}
         >
-          <span class="search-tick-circle">
-            <Show when={finishing.shownFinished()}>
-              <Check size={14} stroke-width={3} aria-hidden="true" />
-            </Show>
-          </span>
+          <span class="search-tick-circle" />
         </button>
         <a
           class="search-task-link"
@@ -152,7 +177,7 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
           }}
         >
           <span class="visually-hidden">{KIND.task}, </span>
-          <ExcerptShown excerpt={hit.excerpt} />
+          <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
           <span class="search-hit-meta">
             <Made hit={hit} actions={props.actions} />
             <TaskMarks
@@ -183,7 +208,7 @@ function ProjectFound(props: {
     <li class="search-hit search-project" data-testid="search-hit">
       <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
         <span class="visually-hidden">{KIND.project}, </span>
-        <ExcerptShown excerpt={hit.excerpt} />
+        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
         <span class="search-hit-meta">
           {/* Heard before its marks, as a Task's time is, and not drawn. */}
           <span class="visually-hidden">
@@ -221,8 +246,26 @@ function authorShown(hit: SearchHit): string | null {
   return hit.author.kind === "person" ? null : authorName(hit.author);
 }
 
-/** An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). */
-function ExcerptShown(props: { excerpt: Excerpt }) {
+/** A letter of a script written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and the like. */
+const RIGHT_TO_LEFT = /[֐-ࣿיִ-﷿ﹰ-﻿\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+/**
+ * The direction of words the person typed, as their first letter sets it: "auto" when they hold
+ * none, so what is shown with them finds its own.
+ */
+function directionOf(words: string): "ltr" | "rtl" | "auto" {
+  const first = /\p{L}/u.exec(words)?.[0];
+  if (first === undefined) return "auto";
+  return RIGHT_TO_LEFT.test(first) ? "rtl" : "ltr";
+}
+
+/**
+ * An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). It
+ * takes the direction of the record it is cut from, `directionFrom` being the start of its words or
+ * its title or name, since one cut at a name in Arabic inside an English Entry still reads left to
+ * right.
+ */
+function ExcerptShown(props: { excerpt: Excerpt; directionFrom: string }) {
   const parts = () => {
     const { text, matches } = props.excerpt;
     const cut: { text: string; matched: boolean }[] = [];
@@ -236,11 +279,15 @@ function ExcerptShown(props: { excerpt: Excerpt }) {
     return cut;
   };
   return (
-    // Typed by the person, it takes its own direction, as an Arabic sentence ends at its left: taken
-    // anew as its words change, since a browser keeps the direction it first found.
+    // Typed by the person, it takes its record's direction, as an Arabic sentence ends at its left:
+    // made anew as its words change, since a browser keeps the direction "auto" first found.
     <For each={[props.excerpt.text]}>
       {() => (
-        <span class="search-excerpt" data-testid="search-excerpt" dir="auto">
+        <span
+          class="search-excerpt"
+          data-testid="search-excerpt"
+          dir={directionOf(props.directionFrom)}
+        >
           {/* Each part follows its place as the excerpt changes, from first words to marked words. */}
           <Index each={parts()}>
             {(part) => (

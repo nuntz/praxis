@@ -2,7 +2,8 @@ import type { Connection, Day } from "@praxis/domain";
 import type { LucideIcon } from "lucide-solid";
 import Folder from "lucide-solid/icons/folder";
 import User from "lucide-solid/icons/user";
-import { createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
+import { showCut } from "./cut.ts";
 import { todayIn } from "./days.tsx";
 import { Chip } from "./design/Chip.tsx";
 import {
@@ -22,6 +23,8 @@ import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
 /**
  * The chips under the search field (section 8.4), in the narrowing's order, time, Project, Person,
  * Author, each setting or lifting one field of the search's narrowing. Its days are the Context's.
+ * On a phone, where it scrolls sideways, it is scrolled back to its start as a chip is set or
+ * lifted, and marks each edge past which a chip lies.
  */
 export function SearchChips(props: {
   narrowing: Narrowing;
@@ -30,9 +33,33 @@ export function SearchChips(props: {
   timeZone: string;
   /** Shown but not usable, as offline. */
   disabled: boolean;
+  /** Given each chip's button, which a hit found that sets the chip hands the focus on to. */
+  chipRef?: (chip: keyof Narrowing, button: HTMLButtonElement) => void;
 }) {
+  let row!: HTMLFieldSetElement;
+  let markCut: () => void = () => {};
+  // On a phone the row scrolls sideways: once a chip is set or lifted it is back at its start, so
+  // none set lies past an edge unseen, and where one still does, that edge fades (styles.css).
+  createEffect(
+    on(
+      () => props.narrowing,
+      () => {
+        row.scrollLeft = 0;
+        markCut();
+      },
+      { defer: true },
+    ),
+  );
   return (
-    <fieldset class="search-chips" aria-label="Narrow the search" disabled={props.disabled}>
+    <fieldset
+      ref={(element) => {
+        row = element;
+        markCut = showCut(element, { padded: true });
+      }}
+      class="search-chips"
+      aria-label="Narrow the search"
+      disabled={props.disabled}
+    >
       <For each={CHIPS}>
         {(chip) => (
           <NarrowingChip
@@ -40,6 +67,7 @@ export function SearchChips(props: {
             narrowing={props.narrowing}
             onNarrow={props.onNarrow}
             timeZone={props.timeZone}
+            buttonRef={(button) => props.chipRef?.(chip, button)}
           />
         )}
       </For>
@@ -88,6 +116,7 @@ function NarrowingChip<C extends keyof Narrowing>(props: {
   narrowing: Narrowing;
   onNarrow: (narrowing: Narrowing) => void;
   timeZone: string;
+  buttonRef: (button: HTMLButtonElement) => void;
 }) {
   const drawn = DRAWN[props.chip];
   const today = () => todayIn(props.timeZone);
@@ -98,6 +127,7 @@ function NarrowingChip<C extends keyof Narrowing>(props: {
       label={drawn.label}
       icon={said() === null ? undefined : drawn.icon}
       held={said()}
+      buttonRef={props.buttonRef}
       onLift={() => props.onNarrow(lifted(props.narrowing, props.chip))}
       picker={(putAway) =>
         drawn.picker({

@@ -1,4 +1,11 @@
-import { type Day, dayIn, type Task, type TaskDates, waitedOnName } from "@praxis/domain";
+import {
+  type Day,
+  dayIn,
+  nextDueDate,
+  type Task,
+  type TaskDates,
+  waitedOnName,
+} from "@praxis/domain";
 import Calendar from "lucide-solid/icons/calendar";
 import { createSignal, For, Index, Show } from "solid-js";
 import { todayIn } from "./days.tsx";
@@ -99,6 +106,44 @@ export type Finish = {
 
 /** A Task was finished from its round control, which is given. */
 export type OnFinished = (finish: Finish, control: HTMLElement) => void;
+
+/**
+ * Whether a finish has made its Task's next Occurrence: a Task with a Recurrence whose finish has
+ * reached the server, so reopening the one finished would leave two open (section 3.5).
+ */
+export function madeNextOccurrence(finish: Finish): finish is MadeNext {
+  const { task, finished } = finish;
+  return finished !== null && task.recurrence !== null && task.due_date !== null;
+}
+
+/** A finish that made its Task's next Occurrence: reached the server, with a Recurrence and a Due Date. */
+type MadeNext = {
+  task: Finish["task"] & {
+    recurrence: NonNullable<Task["recurrence"]>;
+    due_date: NonNullable<Task["due_date"]>;
+  };
+  finished: Task;
+};
+
+/**
+ * What a finish from a round control says, in Attention and in search alike: Finished, and once it
+ * has made the next Occurrence, that Occurrence's Due Date.
+ */
+export function finishedSaid(finish: Finish, timeZone: string): string {
+  const text = `Finished “${finish.task.title}”.`;
+  if (!madeNextOccurrence(finish)) return text;
+  const { task, finished } = finish;
+  const { recurrence, due_date } = task;
+  const today = todayIn(timeZone);
+  const closedOn =
+    finished.state.is === "finished" ? dayIn(Date.parse(finished.state.at), timeZone) : today;
+  return `${text} Next due ${shortDay(nextDueDate(recurrence, due_date, closedOn), today)}.`;
+}
+
+/** What a Task reopened from a round control, or by Reopen, says. */
+export function reopenedSaid(title: string): string {
+  return `Reopened “${title}”.`;
+}
 
 /**
  * Finishing and reopening a Task from where it is shown, by its round control, through the tools

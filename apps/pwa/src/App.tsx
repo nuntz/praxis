@@ -214,10 +214,11 @@ export function App() {
   /**
    * Escape, from Attention or anywhere in the top bar, puts Attention away only where it is a layer:
    * elsewhere its button is not shown. An Escape taken first, as the switcher's putting its list
-   * away, is spent.
+   * away, is spent, and so is this one, so the search under the layer does not end on it too.
    */
   function putAttentionAway(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented || !layered()) return;
+    event.preventDefault();
     closeAttention();
   }
 

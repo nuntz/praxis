@@ -105,7 +105,7 @@ test("the Person chip picks a Person as `@` does and lists everything about them
     `Everything from the last 7 days about ${ana}, newest first`,
   );
   await expect(excerpts).toHaveText(["Send the plans", `Called Ana ${tag}`]);
-  await chips.getByRole("button", { name: "Last 7 days, remove" }).click();
+  await chips.getByRole("button", { name: "Time: Last 7 days, remove" }).click();
   await chips.getByRole("button", { name: "Project", exact: true }).click();
   await journal
     .getByRole("dialog", { name: "Project" })
@@ -137,8 +137,9 @@ test("tapping a Person found narrows the search to them and clears the words", a
   await field.fill(tag);
   await personsFound.getByRole("button", { name: new RegExp(ana) }).click();
   await expect(field).toHaveValue("");
+  // The hit leaves the list, and the focus it held is on the chip it set.
   const anaChip = chips.getByRole("button", { name: `Person: ${ana}, remove` });
-  await expect(anaChip).toBeVisible();
+  await expect(anaChip).toBeFocused();
   await expect(found.getByRole("status")).toHaveText(`Everything about ${ana}, newest first`);
   await expect(excerpts).toHaveCount(3);
 
@@ -164,4 +165,21 @@ test("tapping a Person found narrows the search to them and clears the words", a
   ).toHaveCount(0);
   await expect(chips).toBeHidden();
   await expect(journal.getByRole("list", { name: "Today", exact: true })).toBeVisible();
+});
+
+test("the Person picker holding no one for what is typed says so in a status", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const context = await contextOfOwn(page, testInfo, "Nobody");
+  await callContextTool(page, context.id, "create_person", { name: `Ana ${tag}` });
+  const { journal, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Person", exact: true }).click();
+  const picker = journal.getByRole("dialog", { name: "Person" });
+  await expect(picker.getByRole("option")).toHaveCount(1);
+  await picker.getByRole("combobox", { name: "Find a Person" }).fill(`nobody ${tag}`);
+
+  // Left so, so the accessibility check sees the line, and no choice.
+  await expect(picker.getByRole("status")).toHaveText("No Person is named so.");
+  await expect(picker.getByRole("option")).toHaveCount(0);
 });

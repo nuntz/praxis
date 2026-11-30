@@ -1,10 +1,4 @@
-import {
-  type Attention as AttentionView,
-  type CameUp,
-  dayIn,
-  nextDueDate,
-  type Task,
-} from "@praxis/domain";
+import { type Attention as AttentionView, type CameUp, dayIn, type Task } from "@praxis/domain";
 import type { LucideIcon } from "lucide-solid";
 import Calendar from "lucide-solid/icons/calendar";
 import Clock from "lucide-solid/icons/clock";
@@ -36,7 +30,7 @@ import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey, rowOf } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
-import type { Finish } from "./TaskItem.tsx";
+import { type Finish, finishedSaid, madeNextOccurrence, reopenedSaid } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { RefusedWrites, refusedIn } from "./Unsent.tsx";
 import { beingSent, discardUnsent, onSent, unsentFinishOf } from "./unsent.ts";
@@ -258,20 +252,14 @@ export function Attention(props: {
    * finish has reached the server, the next Occurrence's Due Date, since reopening the one
    * finished would leave two open (section 3.5). A finish still Unsent is undone by Reopen.
    */
-  function finishSaid({ task, finished }: Finish): Said {
-    const text = `Finished “${task.title}”.`;
-    if (finished !== null && task.recurrence !== null && task.due_date !== null) {
-      const closedOn =
-        finished.state.is === "finished"
-          ? dayIn(Date.parse(finished.state.at), props.timeZone)
-          : todayIn(props.timeZone);
-      const next = nextDueDate(task.recurrence, task.due_date, closedOn);
-      return { text: `${text} Next due ${shortDay(next, todayIn(props.timeZone))}.` };
-    }
+  function finishSaid(finish: Finish): Said {
+    const { task } = finish;
+    const text = finishedSaid(finish, props.timeZone);
+    if (madeNextOccurrence(finish)) return { text };
     return {
       text,
       returnsTo: openKey({ kind: "task", id: task.id }),
-      undone: `Reopened “${task.title}”.`,
+      undone: reopenedSaid(task.title),
       undo: {
         label: "Reopen",
         run: async (call) => {

@@ -1,12 +1,15 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { Locator, Route } from "@playwright/test";
 import type { SearchHit } from "@praxis/domain";
 import {
+  boxOf,
   callContextTool,
   callDeploymentTool,
   contextOfOwn,
   enterSearch,
   entryAction,
   expect,
+  heard,
   onPhone,
   openJournal,
   showTab,
@@ -36,6 +39,11 @@ test("the person searches the Journal, sees the excerpt as typed, opens the Entr
   await expect(hit.locator("mark")).toHaveText(["storage", tag]);
   await expect(hit.locator("strong")).toHaveCount(0);
   await expect(entry).toBeHidden();
+  // It is spaced as the Journal's Entry is at each width, so its words wrap where they do there:
+  // 16px by 12px on a desktop and 12px by 16px on a phone, its time 8px over its words.
+  const body = hit.locator(".search-hit-body");
+  await expect(body).toHaveCSS("padding", onPhone(testInfo) ? "12px 16px" : "16px 12px");
+  await expect(body).toHaveCSS("row-gap", "8px");
 
   // Opening it ends the search and brings the Entry into view in the Journal.
   await hit.getByRole("link").click();
@@ -150,6 +158,16 @@ test("an excerpt, a name in a chip and a picker take their own direction, so Ara
   const status = journal.getByRole("region", { name: "Found" }).getByRole("status");
   await expect(status).toHaveText("Found 2");
   expect(await direction(status)).toBe("ltr");
+
+  // An English Entry naming someone in Arabic, its excerpt cut where the Arabic begins, still
+  // reads in the Entry's own direction, its full stop at the right end.
+  const english =
+    "Called أحمد الحربي about the شقة lease — 3 rooms, 4,200 ر.س a month, viewing on Thursday.";
+  await call("record_entry", { words: english });
+  await search.fill("lease");
+  const cut = entries.getByTestId("search-excerpt").filter({ hasText: "Thursday" });
+  await expect(cut).toHaveText(/^…أحمد الحربي about the/);
+  expect(await direction(cut)).toBe("ltr");
 
   // Set from its picker, the Project's chip says its name right to left, and the picker did too.
   await search.fill("");
@@ -277,6 +295,9 @@ async function connectTo(address: string): Promise<Client> {
   return client;
 }
 
+/** The `muted` colour, in the light the journeys run in. */
+const MUTED = "rgb(89, 96, 112)";
+
 /** A time of day as the Device's locale writes it, en-US in the journeys. */
 const TIME = /\d{1,2}:\d{2}\s[AP]M/.source;
 
@@ -379,10 +400,18 @@ test("one Show more found ends the list, and what it brings joins its kind's gro
   // One button, after every group.
   await expect(found.locator("section:last-of-type ~ button")).toHaveText(["Show more found"]);
 
+  const before = await found.getByTestId("search-excerpt").allTextContents();
   await more.click();
   await expect(hits).toHaveCount(52);
   await expect(found.getByRole("heading")).toHaveText(["Projects 1", "Tasks 51"]);
   await expect(more).toHaveCount(0);
+  // The last page brought, the button goes, and the focus it held is on the first hit it brought,
+  // in the list's order, on what opens it: so the next Tab goes on from there.
+  const after = await found.getByTestId("search-excerpt").allTextContents();
+  const brought = hits.nth(after.findIndex((excerpt) => !before.includes(excerpt)));
+  await expect(
+    brought.getByRole("link").or(brought.getByRole("button", { name: /^Project, / })),
+  ).toBeFocused();
 
   // A Task finished from the page Show more brought keeps that page shown: the list follows the
   // change where it stands, and never goes back to its first page. The last Task in the tool's
@@ -401,6 +430,52 @@ test("one Show more found ends the list, and what it brings joins its kind's gro
     found.getByRole("button", { name: `Reopen “${chore} again”`, exact: true }),
   ).toBeVisible();
   await expect(hits).toHaveCount(52);
+});
+
+test("Show more found that brings nothing to show leaves the focus on the last hit shown, never on the page", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Paged out");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  // Fifty-one Tasks, one more than a page's fifty.
+  const { record: chores } = await call("record_entry", {
+    words: "Chores",
+    tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hits = found.getByTestId("search-hit");
+  await expect(hits).toHaveCount(50);
+
+  // The one Task the first page left out is deleted before the next page is asked for, and the
+  // list read again for it is held, so the next page brings nothing.
+  const shown = await found.getByTestId("search-excerpt").allTextContents();
+  const left = (chores.tasks as { id: string; title: string }[]).find(
+    (task) => !shown.includes(task.title),
+  );
+  if (!left) throw new Error("One Task is on the next page");
+  const address = /\/tools\/search$/;
+  const reads: Route[] = [];
+  await page.route(address, (route) => {
+    if ("cursor" in (route.request().postDataJSON() ?? {})) return route.continue();
+    reads.push(route);
+  });
+  await call("delete_task", { id: left.id });
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  const more = found.getByRole("button", { name: "Show more found" });
+  await more.click();
+  await expect(more).toHaveCount(0);
+  const last = hits.last().getByRole("link");
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+
+  for (const route of reads.splice(0)) await route.continue();
+  await page.unroute(address);
+  await expect(hits).toHaveCount(50);
 });
 
 test("a Task found says where it stands as Attention does, is finished and reopened from its round control, and opens from its title", async ({
@@ -486,11 +561,31 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await expect(shedHit).toContainText("Finished");
   await expect(shedHit).not.toContainText("actionable");
 
-  // Its round control finishes it, and the Task waiting on it is released.
+  // Its round control is the Task row's: a 20px circle with a 2px `muted` border, on a 44px
+  // target on a phone, and once Finished an `ink` dot inside it, never a check.
   const finish = found.getByRole("button", { name: `Finish “${titles.open}”`, exact: true });
   const reopen = found.getByRole("button", { name: `Reopen “${titles.open}”`, exact: true });
+  const circle = (control: Locator) => control.locator(".search-tick-circle");
+  expect(await boxOf(circle(finish))).toMatchObject({ width: 20, height: 20 });
+  await expect(circle(finish)).toHaveCSS("border-top-width", "2px");
+  await expect(circle(finish)).toHaveCSS("border-top-color", MUTED);
+  await expect(circle(finish)).toHaveCSS("background-image", "none");
+  if (onPhone(testInfo)) {
+    const target = await boxOf(finish);
+    expect(target.width).toBe(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+  }
+
+  // It finishes it, said once in Attention's words, and the Task waiting on it is released.
   await finish.click();
   await expect(reopen).toBeFocused();
+  await expect(heard(page, `Finished “${titles.open}”.`)).toHaveCount(1);
+  expect(await boxOf(circle(reopen))).toMatchObject({ width: 20, height: 20 });
+  await expect(circle(reopen)).toHaveCSS(
+    "background-image",
+    /^radial-gradient\(rgb\(26, 29, 35\) /,
+  );
+  await expect(reopen.locator("svg")).toHaveCount(0);
   await expect(link(titles.open)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.open} ${made} · Finished$`),
   );
@@ -508,9 +603,12 @@ test("a Task found says where it stands as Attention does, is finished and reope
   ).toContainText(titles.waiting);
   await showTab(page, testInfo, "Journal");
 
-  // On a finished one it reopens it.
+  // On a finished one it reopens it, said as Attention says it.
   await reopen.click();
   await expect(finish).toBeFocused();
+  await expect(heard(page, `Reopened “${titles.open}”.`)).toHaveCount(1);
+  await expect(heard(page, `Finished “${titles.open}”.`)).toHaveCount(0);
+  await expect(circle(finish)).toHaveCSS("background-image", "none");
   await expect(link(titles.open)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.open} ${made}$`),
   );

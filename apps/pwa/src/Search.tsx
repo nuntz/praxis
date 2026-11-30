@@ -9,9 +9,11 @@ import {
 import ArrowLeft from "lucide-solid/icons/arrow-left";
 import SearchIcon from "lucide-solid/icons/search";
 import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { todayIn } from "./days.tsx";
+import { Said } from "./design/Said.tsx";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { screenKey } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
@@ -19,6 +21,7 @@ import { onPhone } from "./media.ts";
 import {
   chipsSaid,
   everythingSaid,
+  foundSaid,
   lifted,
   type Narrowing,
   NOT_NARROWED,
@@ -28,7 +31,14 @@ import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { SearchChips } from "./SearchChips.tsx";
 import { SearchGroups } from "./SearchGroups.tsx";
-import type { HitActions, JournalPlace, NarrowsTo } from "./SearchHit.tsx";
+import {
+  type HitActions,
+  hitOpener,
+  hitRows,
+  type JournalPlace,
+  type NarrowsTo,
+} from "./SearchHit.tsx";
+import { CapLink } from "./SettingsLink.tsx";
 import { needsNetwork, useCallTool } from "./tools.ts";
 import { askOnPause } from "./typing-pause.ts";
 
@@ -47,7 +57,8 @@ const SEARCHING_AFTER = 300;
  * when it was made as the Journal's days do, and by whom when not by the person (SearchHit.tsx).
  *
  * It says what to do and gets out of the way: the field's clear button clears the words alone,
- * Escape or opening a hit ends the search, chips and all, and on a desktop `/` reaches the field.
+ * Escape or opening a hit ends the search, chips and all, and on a desktop `/` reaches the field,
+ * the field showing each key where it is of use.
  * Empty and focused, the field says what it searches; Nothing found names the words and offers to
  * lift each chip set. Offline, the field and chips are shown but cannot be used, and say why.
  *
@@ -89,6 +100,10 @@ export function createSearch(props: {
   const [answered, setAnswered] = createSignal<Query | null>(null);
   const [wordsOnly, setWordsOnly] = createSignal<WordsOnly | null>(null);
   const [problem, setProblem] = createSignal<string | null>(null);
+  // What a Task found's round control last did, said out of sight as Attention says it, the same
+  // words again too; a new search says nothing of it.
+  const [said, setSaid] = createSignal<{ text: string } | null>(null);
+  createEffect(on(query, () => setSaid(null), { defer: true }));
   // Whether the person entered the search: its field focused, or on a phone its button tapped. On a
   // phone it is then a screen of its own until it ends; wider, its chips show until the person
   // leaves it having asked nothing (section 8.4).
@@ -111,8 +126,8 @@ export function createSearch(props: {
 
   // Each change to the words or the chips asks afresh, from the first page, and only the answer to
   // the latest is shown. Read again for a change, the list reads as many pages as it shows, so a
-  // page "Show more found" brought stays.
-  const { read: find, changed } = latestRead(async (current, asked: Query, through: number) => {
+  // page "Show more found" brought stays: it reads pages until it holds `atLeast` hits.
+  const { read: find, changed } = latestRead(async (current, asked: Query, atLeast: number) => {
     try {
       // Read once the live channel is ready, so a change made meanwhile is either read or brought.
       await live.ready;
@@ -125,13 +140,13 @@ export function createSearch(props: {
         // Emptied meanwhile, the field asks nothing: its answer would show under no words.
         if (!current() || query() !== asked) return;
         if (!result.ok) {
-          settled(asked);
+          unanswered({ asked, atLeast, askAgainOnline: false });
           return setProblem(result.error.message);
         }
         read.push(...result.value.items);
         cursor = result.value.next_cursor;
         first ??= result.value.words_only;
-      } while (cursor !== null && read.length < through);
+      } while (cursor !== null && read.length < atLeast);
       answers += 1;
       setProblem(null);
       setHits(read);
@@ -140,11 +155,36 @@ export function createSearch(props: {
       settled(asked);
     } catch (error) {
       if (current() && query() === asked) {
-        settled(asked);
+        unanswered({ asked, atLeast, askAgainOnline: true });
         setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
       }
     }
   });
+
+  // A search that failed: what is shown is not its answer. Failed for want of the network, it is
+  // asked again once the network is back, as far as it was to read, and its answer takes the
+  // problem away.
+  const [failed, setFailed] = createSignal<Failed | null>(null);
+  function askFailedAgain() {
+    const failure = failed();
+    if (failure === null || !failure.askAgainOnline || failure.asked !== query()) return;
+    // Out again, not failed: the network's return and the live channel's both say so, and only the
+    // first asks.
+    setFailed(null);
+    sent();
+    void find(failure.asked, failure.atLeast);
+  }
+  createEffect(
+    on(
+      online,
+      (now) => {
+        if (now) askFailedAgain();
+      },
+      { defer: true },
+    ),
+  );
+  // The browser may not have said it was offline: the live channel open again says it is back.
+  onCleanup(live.listen({ rejoined: askFailedAgain }));
 
   // What is found follows what changes, as the Journal does: a record deleted leaves the list, a
   // Task finished anywhere says so, and the list is read again as far as it is shown.
@@ -179,11 +219,28 @@ export function createSearch(props: {
   }
   /** What is asked is answered, or asks nothing: what is shown is for it, and nothing is out. */
   function settled(asked: Query | null) {
-    clearTimeout(slowly);
-    setSlow(false);
+    stopWaiting();
+    setFailed(null);
     setAnswered(asked);
   }
+  /**
+   * What is asked failed: what is shown stays for what was answered before, dimmed and busy as for
+   * a newer search out, and the status says no more than the problem does.
+   */
+  function unanswered(failure: Failed) {
+    stopWaiting();
+    setFailed(failure);
+  }
+  function stopWaiting() {
+    clearTimeout(slowly);
+    setSlow(false);
+  }
   const searchingSaid = () => slow() && out();
+  // Whether what is shown is not the answer to what is asked, which failed, so nothing counts it.
+  const newerFailed = () => out() && failed()?.asked === query();
+  // Whether what is asked was refused, so nothing is out or will be asked again: what is shown stays
+  // dimmed, but is not said to be busy.
+  const newerRefused = () => newerFailed() && failed()?.askAgainOnline === false;
   // The words and chips of what is shown, which the count and Nothing found say.
   const shownWords = () => answered()?.words ?? words();
   const shownNarrowing = () => answered()?.narrowing ?? narrowing();
@@ -228,7 +285,11 @@ export function createSearch(props: {
     void find(query(), 0);
   }
 
-  async function showMore(cursor: string) {
+  /**
+   * The next page, joined to its kinds' groups. The last one takes the button away, so the focus it
+   * held goes to the first hit it brought, in the list's order, and the next Tab goes on from there.
+   */
+  async function showMore(button: HTMLElement, cursor: string) {
     const asked = query();
     const after = answers;
     const stillAsked = () => query() === asked && answers === after;
@@ -236,10 +297,33 @@ export function createSearch(props: {
       const result = await callTool("search", { ...inputOf(asked), cursor });
       if (!stillAsked()) return;
       if (!result.ok) return setProblem(result.error.message);
+      const held = focusIn(button);
+      const before = new Set(hitRows(foundElement));
       setHits((shown) => [...(shown ?? []), ...result.value.items]);
       setNextCursor(result.value.next_cursor);
+      // While more remain, the button stays, the focus on it.
+      if (result.value.next_cursor !== null || !held || !focusInOrLost(button)) return;
+      const rows = hitRows(foundElement);
+      const shownRows = rows.filter((row) => row.checkVisibility());
+      const brought = shownRows.find((row) => !before.has(row));
+      const last = shownRows.at(-1);
+      // Bringing only Entries folded under Close in meaning, the fold that holds them has it; and
+      // bringing none, as when what was left was deleted meanwhile, the last hit shown.
+      const to = brought
+        ? hitOpener(brought)
+        : rows.some((row) => !before.has(row))
+          ? foundElement?.querySelector<HTMLElement>(".search-fold")
+          : last && hitOpener(last);
+      if (!to) return;
+      // In the button's place, as at the end of the last group, it is in view and nothing moves;
+      // in an earlier group it may be out of view, and is scrolled to, no further than it takes.
+      to.focus({ preventScroll: true });
+      if (!inView(to)) to.scrollIntoView({ block: "nearest" });
     } catch (error) {
-      if (stillAsked()) setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
+      if (!stillAsked()) return;
+      // Asked again once the network is back, the list is read as far as it is shown.
+      unanswered({ asked, atLeast: hits()?.length ?? 0, askAgainOnline: true });
+      setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
     }
   }
 
@@ -275,11 +359,18 @@ export function createSearch(props: {
     },
     /**
      * Narrow the search to a Project found, a closed one too, or a Person found, in place of the
-     * words: the chip of its kind is set to it.
+     * words: the chip of its kind is set to it. The hit leaves the list, so the focus it held goes
+     * to that chip.
      */
     onNarrowTo(hit: NarrowsTo) {
-      setNarrowing({ ...narrowing(), [hit.kind]: { id: hit.id, name: hit.summary } });
-      ask("");
+      handFocus(
+        foundElement,
+        () => {
+          setNarrowing({ ...narrowing(), [hit.kind]: { id: hit.id, name: hit.summary } });
+          ask("");
+        },
+        chipButtons[hit.kind],
+      );
     },
     // The live channel may bring the Task, newer, before the write's answer: a list read since the
     // write was sent shows it as it now is, so the answer is placed only while none was (as
@@ -290,6 +381,7 @@ export function createSearch(props: {
         if (answers === after) patchTask(task);
       };
     },
+    onSaid: (text) => setSaid({ text }),
     onProblem: setProblem,
   };
 
@@ -309,7 +401,52 @@ export function createSearch(props: {
     return true;
   }
 
+  /** Whether a press or a focus landed in the search: its field and chips, or what is found. */
+  const inSearch = (target: EventTarget | null) =>
+    target instanceof Node && !!(searchElement?.contains(target) || foundElement?.contains(target));
+
+  // While the search asks, Escape ends it from outside it too, unless something took it first, a
+  // field or an open menu has it, or the search is out of reach, as under Attention in between.
+  // From the page, where a press on words that take no focus, as the count, leaves the focus, it is
+  // the search's only when the search is where the person was last, as a record's page's own
+  // Escape from nowhere is (Inspector.tsx), and the focus then goes where Escape from the search
+  // leaves it; from anywhere else, the focus stays where it is.
+  const strayEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !screenKey(event) || !asking() || !fieldInReach()) return;
+    const at = document.activeElement;
+    if (at !== null && at !== document.body) {
+      event.preventDefault();
+      end();
+    } else if (lastInSearch) endOnEscape(event);
+  };
+  document.addEventListener("keydown", strayEscape);
+  onCleanup(() => document.removeEventListener("keydown", strayEscape));
+
+  // Where the person was last, by a press or the focus: in the search or outside it. Wider than a
+  // phone, the search is left so, and folds back to its field once it asks nothing; on a phone
+  // only its back arrow leaves it.
+  let lastInSearch = false;
+  const wentTo = (event: Event) => {
+    lastInSearch = inSearch(event.target);
+    if (lastInSearch || onPhone() || !entered() || asking()) return;
+    afterPress(() => {
+      if (!asking() && !inSearch(document.activeElement)) setEntered(false);
+    });
+  };
+  document.addEventListener("pointerdown", wentTo, true);
+  document.addEventListener("focusin", wentTo, true);
+  onCleanup(() => {
+    document.removeEventListener("pointerdown", wentTo, true);
+    document.removeEventListener("focusin", wentTo, true);
+  });
+
+  /** Whether the field can be reached: drawn, and not under Attention opened in between. */
+  const fieldInReach = () => !!field?.checkVisibility() && !field.closest("[inert]");
+
   let field: HTMLInputElement | undefined;
+  let foundElement: HTMLElement | undefined;
+  // Each chip's button, by the chip, which a Project or a Person found hands the focus on to.
+  const chipButtons: Partial<Record<keyof Narrowing, HTMLButtonElement>> = {};
   const [focused, setFocused] = createSignal(false);
   const context = () => props.contextName ?? "this Context";
 
@@ -335,23 +472,8 @@ export function createSearch(props: {
     if (!pressing) setFocused(false);
   };
 
-  // Wider than a phone, the search is left by a press or the focus going anywhere outside it, and
-  // folds back to its field once it asks nothing. On a phone only its back arrow leaves it.
   let searchElement: HTMLElement | undefined;
   let openButton: HTMLButtonElement | undefined;
-  const leftFrom = (event: Event) => {
-    if (onPhone() || !entered() || asking()) return;
-    if (event.target instanceof Node && searchElement?.contains(event.target)) return;
-    afterPress(() => {
-      if (!asking() && !searchElement?.contains(document.activeElement)) setEntered(false);
-    });
-  };
-  document.addEventListener("pointerdown", leftFrom, true);
-  document.addEventListener("focusin", leftFrom, true);
-  onCleanup(() => {
-    document.removeEventListener("pointerdown", leftFrom, true);
-    document.removeEventListener("focusin", leftFrom, true);
-  });
 
   /**
    * Enter the search from its button on a phone: its screen shows, with the caret in the field.
@@ -365,10 +487,9 @@ export function createSearch(props: {
   // Wider than a phone, `/` puts the cursor in the field, unless it is typed where it is a `/`, or
   // the field is out of reach, under Attention opened in between.
   const onSlash = (event: KeyboardEvent) => {
-    if (event.key !== "/" || !screenKey(event) || onPhone() || !online()) return;
-    if (!field?.checkVisibility() || field.closest("[inert]")) return;
+    if (event.key !== "/" || !screenKey(event) || onPhone() || !online() || !fieldInReach()) return;
     event.preventDefault();
-    field.focus();
+    field?.focus();
   };
   document.addEventListener("keydown", onSlash);
   onCleanup(() => document.removeEventListener("keydown", onSlash));
@@ -439,7 +560,7 @@ export function createSearch(props: {
                   narrowing().project ? "Search within this Project" : `Search ${context()}`
                 }
                 autocomplete="off"
-                aria-keyshortcuts={onPhone() ? undefined : "/"}
+                aria-keyshortcuts={onPhone() ? undefined : asking() ? "/ Escape" : "/"}
                 aria-describedby={describedBy()}
                 disabled={!online()}
                 value={words()}
@@ -452,7 +573,8 @@ export function createSearch(props: {
                 onClick={() => setEntered(true)}
                 onBlur={blurred}
               />
-              <Show when={words() !== ""}>
+              {/* Shown while the field holds words: spaces alone are none (section 8.4). */}
+              <Show when={hasWords({ words: words() })}>
                 <button
                   type="button"
                   class="search-clear"
@@ -466,10 +588,20 @@ export function createSearch(props: {
                   <X size={16} aria-hidden="true" />
                 </button>
               </Show>
-              <Show when={words() === "" && !onPhone() && online()}>
+              <Show when={!asking() && words() === "" && !onPhone() && online()}>
                 {/* Drawn as a key; the field's own name says it is reached by `/`. */}
                 <span class="search-key" aria-hidden="true">
                   /
+                </span>
+              </Show>
+              {/*
+               * While it asks, Escape ends it, which nothing else wider than a phone shows: drawn as
+               * the `/` is, in its place while the field is empty, after the clear button once it
+               * holds words, and named by the field's shortcuts.
+               */}
+              <Show when={asking() && !onPhone() && online()}>
+                <span class="search-escape-key" aria-hidden="true">
+                  Esc
                 </span>
               </Show>
             </div>
@@ -479,6 +611,9 @@ export function createSearch(props: {
             onNarrow={narrow}
             timeZone={props.timeZone}
             disabled={!online()}
+            chipRef={(chip, button) => {
+              chipButtons[chip] = button;
+            }}
           />
           <p id="journal-search-covers" class="search-note" hidden={!(focused() && words() === "")}>
             Searches the Entries, Tasks, Projects and Persons of {context()}, by their words and by
@@ -495,19 +630,20 @@ export function createSearch(props: {
   );
 
   // Whether what is shown found nothing, so Nothing found says so and offers to lift each chip.
-  const nothingFound = () => !searchingSaid() && hits()?.length === 0;
+  const nothingFound = () => !searchingSaid() && !newerFailed() && hits()?.length === 0;
   const chipsKept = () => chipsSaid(shownNarrowing(), todayIn(props.timeZone));
 
   /**
    * The status: Searching… while an answer is slow, the count, or Nothing found, the words named,
-   * so a typo shows, and for each chip set what it keeps out. Its offers to lift each chip follow
+   * so a typo shows, and for each chip set what it keeps out; nothing while what is asked failed,
+   * as the list shown is not its answer and the problem says why. Its offers to lift each chip follow
    * it, outside it, so a screen reader hears no button's word read into a sentence; each is drawn
    * beside what it lifts, on the row after it (styles.css, `.search-said`).
    */
   const Status = () => (
     <div class="search-status" role="status">
       <Show when={!searchingSaid()} fallback={<p class="search-count">Searching…</p>}>
-        <Show when={hits()}>
+        <Show when={!newerFailed() && hits()}>
           {(found) => (
             <Show
               when={found().length > 0}
@@ -530,7 +666,12 @@ export function createSearch(props: {
             >
               <p class="search-count">
                 {hasWords({ words: shownWords() })
-                  ? `Found ${found().length}${nextCursor() === null ? "" : " and more"}`
+                  ? foundSaid(
+                      found().length,
+                      nextCursor() !== null,
+                      shownNarrowing(),
+                      todayIn(props.timeZone),
+                    )
                   : everythingSaid(shownNarrowing(), todayIn(props.timeZone))}
               </p>
             </Show>
@@ -562,6 +703,7 @@ export function createSearch(props: {
   const Found = () => (
     <Show when={asking()}>
       <section
+        ref={foundElement}
         class="search-found"
         aria-label="Found"
         onKeyDown={(event) => {
@@ -580,8 +722,17 @@ export function createSearch(props: {
             <Offers />
           </Show>
         </div>
+        <Said words={said()} />
+        {/* At the cap, the line leads to it, as the cap's Notices do. */}
         <Show when={hits() && wordsOnly()}>
-          {(why) => <p class="search-words-only">{wordsOnlySaying(why())}</p>}
+          {(why) => (
+            <div class="search-words-only">
+              <p>{wordsOnlySaying(why())}</p>
+              <Show when={why() === "cap_reached"}>
+                <CapLink />
+              </Show>
+            </div>
+          )}
         </Show>
         <Show when={problem()}>
           {(message) => (
@@ -593,7 +744,11 @@ export function createSearch(props: {
         <Show when={hits()}>
           {(found) => (
             // While a newer search is out, what is shown is for the words before, and says so.
-            <div class="search-shown" classList={{ stale: out() }} aria-busy={out()}>
+            <div
+              class="search-shown"
+              classList={{ stale: out() }}
+              aria-busy={out() && !newerRefused()}
+            >
               <SearchGroups
                 hits={found()}
                 words={shownWords()}
@@ -602,10 +757,18 @@ export function createSearch(props: {
                 onToggleMeaning={() => setMeaningUnfolded((unfolded) => !unfolded)}
                 actions={actions}
               />
-              {/* One for the whole list: what it brings joins its kind's group, so none is cut short. */}
-              <Show when={nextCursor()}>
+              {/*
+               * One for the whole list: what it brings joins its kind's group, so none is cut short.
+               * Its cursor is the list's shown, so while a newer search is out, or failed, it is
+               * not offered: the page it brought would be of the words before, asked with the newer.
+               */}
+              <Show when={!out() && nextCursor()}>
                 {(cursor) => (
-                  <button type="button" class="quiet" onClick={() => void showMore(cursor())}>
+                  <button
+                    type="button"
+                    class="quiet"
+                    onClick={(event) => void showMore(event.currentTarget, cursor())}
+                  >
                     Show more found
                   </button>
                 )}
@@ -642,5 +805,24 @@ export function createSearch(props: {
   };
 }
 
+/**
+ * Whether `element` is whole within what scrolls it, as the eye sees it: its scroller's own edges,
+ * not its `scroll-padding`, which would count a control in view as covered.
+ */
+function inView(element: Element): boolean {
+  const box = element.getBoundingClientRect();
+  let scroller = element.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+    scroller = scroller.parentElement;
+  }
+  const port = scroller?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+  return (
+    box.top >= Math.max(port.top, 0) && box.bottom <= Math.min(port.bottom, window.innerHeight)
+  );
+}
+
 /** What a search asks: its words, and what its chips narrow it to. */
 type Query = { words: string; narrowing: Narrowing };
+
+/** A search that failed: what it asked, how far it was to read, and whether to ask it again. */
+type Failed = { asked: Query; atLeast: number; askAgainOnline: boolean };

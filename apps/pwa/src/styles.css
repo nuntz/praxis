@@ -111,15 +111,6 @@ a {
   clip-path: inset(50%);
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* Controls are round. A primary button is the solid accent. */
 
 button {
@@ -1135,6 +1126,23 @@ button.accent-swatch[aria-pressed="true"] {
   box-sizing: content-box;
 }
 
+/*
+ * Kept for a screen reader, with nothing drawn. On a phone the search's screen, its back arrow
+ * shown, hides the Journal's header so, its title kept in the outline above the groups' headings
+ * (section 8.4): after the header's own rule, whose height and padding it takes away.
+ */
+.visually-hidden,
+.peer.journal:has(.search-back) > .peer-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .peer-title {
   font: var(--type-column-title);
   letter-spacing: var(--tracking-column-title);
@@ -1596,17 +1604,30 @@ button.jump-to-latest {
  */
 .task input[type="checkbox"] {
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
   margin: 0;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
   background: transparent;
   appearance: none;
   cursor: pointer;
 }
 
-.task input[type="checkbox"]:checked {
+/*
+ * The circle, wherever a Task's round control is drawn: in its row, for a Task found (its tick in
+ * a wider target), and on a phone inside Attention's 44px target, where it is drawn after the
+ * control (`::after`, which has no box elsewhere). Its border turns `ink` once Finished, an `ink`
+ * dot in it.
+ */
+.task input[type="checkbox"],
+.search-tick-circle,
+.attention-row-control input[type="checkbox"]::after {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.task input[type="checkbox"]:checked,
+.search-task.finished .search-tick-circle,
+.attention-row-control input[type="checkbox"]:checked::after {
   border-color: var(--ink);
   background: radial-gradient(var(--ink) 0 4px, transparent 5px);
 }
@@ -2919,7 +2940,12 @@ button.call-control {
     /* Its 44px centred on the title's 40px line. */
     top: calc(var(--space-5) - 2px);
     right: var(--space-5);
-    width: min(260px, calc(100% - 150px));
+    /*
+     * Wide enough that "Search within this Project" is whole beside the Esc key cap, the wider of
+     * the field's two, which a Project chip set shows, with room for a browser that draws it a
+     * little wider (#285).
+     */
+    width: min(280px, calc(100% - 150px));
   }
 
   .journal-search .search-field input {
@@ -3004,7 +3030,8 @@ button.search-clear {
   color: var(--muted);
 }
 
-.search-key {
+/* The keys that reach the field and end the search, drawn as keys. */
+:is(.search-key, .search-escape-key) {
   flex: none;
   min-width: 20px;
   margin-right: 8px;
@@ -3018,14 +3045,20 @@ button.search-clear {
   text-align: center;
 }
 
-/* The `/` that reaches the field, said only while the field does not have the focus. */
+/*
+ * The `/` that reaches the field, said only while the field does not have the focus; while the
+ * search asks, the Esc that ends it takes its place (Search.tsx).
+ */
 .search-field:focus-within .search-key {
   display: none;
 }
 
-/* What the empty field searches, and offline why it cannot be used, under the chips. */
+/*
+ * What the empty field searches, and offline why it cannot be used, under the chips, starting where
+ * they do.
+ */
 .search-note {
-  margin: 10px var(--space-1) 0;
+  margin: 10px 0 0;
   color: var(--muted);
   font: var(--type-meta);
 }
@@ -3213,6 +3246,15 @@ button.chip.set .chip-end {
   display: none;
 }
 
+/*
+ * The status that holds the line: a box of its own, which WebKit keeps for a screen reader as it may
+ * not keep one drawn as its contents, taken out of the flow while empty, so it takes no gap of the
+ * picker's.
+ */
+.choice-said:empty {
+  position: absolute;
+}
+
 .choice-none {
   margin: 0;
   padding: 6px 10px;
@@ -3290,6 +3332,28 @@ button.chip.set .chip-end {
   display: none;
 }
 
+/* Search's notes and lines never end on one word. */
+.search-note,
+.search-meaning-note,
+.search-count,
+.search-words-only,
+.search-nothing-title,
+.search-nothing-kept {
+  text-wrap: pretty;
+}
+
+/* Why the list is from words alone, and at the cap the way to it under the line. */
+.search-words-only {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.search-words-only > p {
+  margin: 0;
+}
+
 /*
  * Under a group's box: what went wrong with a change made in it, and what an act in it did, as
  * a rebuild of the search index says what it rebuilds from.
@@ -3360,7 +3424,16 @@ button.chip.set .chip-end {
   gap: var(--space-3);
 }
 
+/*
+ * The words it names take two lines at most, cut with an ellipsis, so a pasted query never fills
+ * the screen: the field holds them all, and a screen reader hears them whole (#289).
+ */
 .search-nothing-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font: var(--type-words);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -3452,28 +3525,16 @@ button.chip.set .chip-end {
   text-decoration: none;
 }
 
-/* The control is the circle Attention's is, in a target wider than the circle, filled when done. */
+/*
+ * The control is the Task row's circle, as `.task input[type="checkbox"]` draws it, in a target
+ * wider than the circle: 20px, its 2px border `muted`, and once Finished an `ink` dot in it.
+ */
 button.search-tick {
   flex-shrink: 0;
   width: 32px;
   min-height: 22px;
   padding: 0;
   background: none;
-  color: var(--surface);
-}
-
-.search-tick-circle {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.search-task.finished .search-tick-circle {
-  background: var(--muted);
 }
 
 /* A Project found is a button, which narrows the search to it, drawn as the other hits are. */
@@ -3498,24 +3559,23 @@ button.search-hit-body {
   border-top: 1px solid var(--rule);
 }
 
+/* The only group, it has nothing above it to be parted from. */
+.search-group-meaning:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
 .search-meaning-note {
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);
 }
 
-.search-fold {
-  display: inline-flex;
-  align-items: center;
+/* Its fold is a quiet button in `meta`, as every secondary action is, its chevron after its words. */
+button.quiet.search-fold {
   align-self: flex-start;
   gap: 6px;
-  height: 32px;
   margin-top: var(--space-1);
-  padding: 0 var(--space-3);
-  border: none;
-  border-radius: var(--radius-pill);
-  background: var(--inset);
-  color: var(--ink);
   font: var(--type-meta);
   font-weight: 600;
 }
@@ -3524,9 +3584,13 @@ button.search-hit-body {
   color: var(--muted);
 }
 
+/*
+ * An Entry found is spaced as the Journal's Entry is at each width, its time `space-2` over its
+ * words, so they wrap where they do once it is opened.
+ */
 .search-entry .search-hit-body {
-  gap: var(--space-1);
-  padding: var(--space-3);
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3);
   border-top: 1px solid var(--rule);
   border-radius: 0;
   background: none;
@@ -4397,6 +4461,7 @@ a.entry-mark.held-mark {
   button.entry-page-save,
   button.entry-page-discard,
   button.entry-page-add-button,
+  .chip-range input,
   .task.entry-page-add input,
   .task label,
   .settings-back,
@@ -4493,11 +4558,12 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * The Conversation's link to the cap, under the cap's Notice, grown round its line the same way,
-   * by half of what it adds on each side, so its words stay where they were and the foot keeps its
-   * height.
+   * The Conversation's link to the cap, under the cap's Notice, and search's, under its line saying
+   * it answered from words alone at the cap, grown round its line the same way, by half of what it
+   * adds on each side, so its words stay where they were and the foot keeps its height.
    */
-  .cap-reached .settings-link {
+  .cap-reached .settings-link,
+  .search-words-only .settings-link {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -4545,19 +4611,13 @@ a.entry-mark.held-mark {
     outline-offset: -10px;
   }
 
+  /* The circle, drawn as the Task row's (`.task input[type="checkbox"]`). */
   .attention-row-control input[type="checkbox"]::after {
     content: "";
     position: absolute;
     /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
     inset: 12px;
     box-sizing: border-box;
-    border: 2px solid var(--muted);
-    border-radius: 50%;
-  }
-
-  .attention-row-control input[type="checkbox"]:checked::after {
-    border-color: var(--ink);
-    background: radial-gradient(var(--ink) 0 4px, transparent 5px);
   }
 }
 
@@ -4788,7 +4848,6 @@ a.entry-mark.held-mark {
    * title and its composer give it their room (section 8.4).
    */
   .screen[data-tab="journal"]:has(.peers:not([hidden]) .journal-search.shown) > .top-bar,
-  .peer.journal:has(.journal-search.shown) > .peer-header,
   .peer.journal:has(.journal-search.shown) .composer-area {
     display: none;
   }
@@ -4832,9 +4891,34 @@ a.entry-mark.held-mark {
   }
 
   .search-chips {
+    --fade-start: 0px;
+    --fade-end: 0px;
     flex-wrap: nowrap;
     padding: 0 var(--space-4);
     overflow-x: auto;
+  }
+
+  /*
+   * Where a chip lies past an edge of the row, that edge fades across the gutter and as far again
+   * (SearchChips.tsx), so the row is seen to go on; scrolled to it, it fades no more. An open
+   * picker, drawn from inside the row, is never faded with it.
+   */
+  .search-chips[data-cut]:not(:has(.chip-picker)) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    );
+  }
+
+  .search-chips[data-cut~="start"] {
+    --fade-start: calc(2 * var(--space-4));
+  }
+
+  .search-chips[data-cut~="end"] {
+    --fade-end: calc(2 * var(--space-4));
   }
 
   .search-note {
@@ -4872,6 +4956,7 @@ a.entry-mark.held-mark {
   }
 
   .search-entry .search-hit-body {
+    padding: var(--space-3) var(--space-4);
     border-top: none;
     border-radius: var(--radius-md);
     background: var(--surface);

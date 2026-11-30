@@ -31,6 +31,8 @@ export function Chip(props: {
   onLift: () => void;
   /** Its picker, given how to put itself away once something is picked. */
   picker: (putAway: () => void) => JSX.Element;
+  /** Given its one button, which a focus handed on from elsewhere can be given. */
+  buttonRef?: (button: HTMLButtonElement) => void;
 }) {
   const id = createUniqueId();
   const [shown, setShown] = createSignal(false);
@@ -76,7 +78,10 @@ export function Chip(props: {
       }}
     >
       <button
-        ref={button}
+        ref={(element) => {
+          button = element;
+          props.buttonRef?.(element);
+        }}
         type="button"
         class="chip"
         classList={{ set: props.held !== null }}

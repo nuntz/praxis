@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   contextOfOwn,
   enterSearch,
@@ -122,7 +123,11 @@ test("on a phone, search is a screen of its own whose back arrow returns to the 
   await open.click();
   await expect(field).toBeFocused();
   await expect(back).toBeVisible();
-  await expect(heading).toBeHidden();
+  // The Journal's title stays in the outline for a screen reader, above the groups' headings, with
+  // nothing of it drawn.
+  await expect(heading).toHaveCount(1);
+  const header = await boxOf(journal.locator(".peer-header"));
+  expect(header.width * header.height).toBeLessThanOrEqual(1);
   await expect(composer).toBeHidden();
   await expect(tabs).toBeVisible();
   await expect(journal.getByTestId("entry")).toHaveCount(17);
@@ -155,7 +160,7 @@ test("on a phone, search is a screen of its own whose back arrow returns to the 
   // Every chip, tick and hit is a touch target, set or not.
   await expectTappable(chips.getByRole("button"));
   await pickTime(page, "Last 7 days");
-  const set = chips.getByRole("button", { name: "Last 7 days, remove" });
+  const set = chips.getByRole("button", { name: "Time: Last 7 days, remove" });
   await expect(set).toBeVisible();
   await expectTappable(chips.getByRole("button"));
   await expectTappable(found.getByTestId("search-hit"));

@@ -66,7 +66,7 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - "Open" leads every open Project found: SPEC 8.4, "A Project found says it is Open, Finished or Dropped".
 - A Person found shows when it was made: SPEC 8.4, "A hit's time reads as the Journal's days do".
 - A hit's time reads "Fri, Nov 27 · 1:50 AM" beside marks that give a day as "25 Nov": SPEC 8.4 gives the hit's time, "Wed, Nov 18 · 7:55 PM"; DESIGN.md, Task row, "A mark gives a day as "3 Dec"".
-- On a phone the back arrow, the field and the chips sit at the top of the search's screen, out of a thumb's reach: SPEC 8.4, "a back arrow beside the field, the chips in one row that scrolls sideways, what is found, and the tab bar".
+- On a phone the back arrow, the field and the chips sit at the top of the search's screen, out of a thumb's reach: SPEC 8.4, "a back arrow beside the field, the chips in one row that scrolls sideways, … what is found, and the tab bar".
 - Nothing found offers to lift each chip set, one at a time, and never all at once: SPEC 8.4, "for each chip set says what it keeps out and offers to lift it".
 - The time picker shows seven controls, Any time, three days back and a range of two fields with its button: SPEC 8.4, "The time chip offers Any time, Today, Last 7 days, Last 30 days and a range of days, its two ends named fields".
 - A Task found is two Tab stops, its round control and its title: SPEC 8.4, "A Task found keeps its round control, which finishes it, … and its title opens it in the Journal."
