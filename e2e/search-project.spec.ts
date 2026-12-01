@@ -148,15 +148,15 @@ test("tapping a Project found narrows the search to it and clears the words, a F
   await expect(chips.getByRole("button", { name: `Project: ${garden}, remove` })).toBeVisible();
   await expect(excerpts).toHaveText([`Seeds sown ${tag}`]);
 
-  // Opening a hit ends the search, its chip too, and shows it in the Journal.
+  // Opening a hit suspends the search and shows it in the Journal, its chip kept, folded away with
+  // the others, which Back brings back.
   await found.getByRole("link", { name: new RegExp(`Seeds sown ${tag}`) }).click();
   await expect(found).toHaveCount(0);
-  // Its chip is lifted, not only folded away with the others.
-  await expect(
-    journal.getByRole("button", { name: `Project: ${garden}, remove`, includeHidden: true }),
-  ).toHaveCount(0);
   await expect(chips).toBeHidden();
   await expect(journal.getByRole("list", { name: "Today", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(chips.getByRole("button", { name: `Project: ${garden}, remove` })).toBeVisible();
+  await expect(found.getByRole("link", { name: new RegExp(`Seeds sown ${tag}`) })).toBeFocused();
 });
 
 test("on a desktop the field says “Search within this Project” whole beside its Esc key, focused or not", async ({

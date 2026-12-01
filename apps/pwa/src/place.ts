@@ -4,7 +4,8 @@ import { createSignal } from "solid-js";
 // Settings at its first section, and `/settings/<section>` one section. The new-entry address and a
 // Notification's are read once by the screen and put back to `/` before this reads the address.
 // The pages open over Attention have entries in the browser's history too, at the main screen's
-// own address, and no address of their own (section 8.3).
+// own address, and no address of their own (section 8.3), and so has a search suspended by opening
+// what it found, which Back returns to (section 8.4).
 
 /** Each section of Settings, by its name in the address, in the order Settings lists them. */
 export const SECTIONS = [
@@ -51,10 +52,11 @@ export { place };
 
 /**
  * What each entry of the browser's history keeps: how many entries Settings has pushed since the
- * main screen, so leaving Settings goes back to the main screen's own entry, as it was left; and
- * how many pages were open over Attention, the main screen's own entry having none.
+ * main screen, so leaving Settings goes back to the main screen's own entry, as it was left; how
+ * many pages were open over Attention, the main screen's own entry having none; and whether a
+ * search was suspended, 1 or none, the entry under the one it pushed being the search's own.
  */
-type Pushed = { settingsDepth?: number; pages?: number };
+type Pushed = { settingsDepth?: number; pages?: number; search?: number };
 
 function counted(key: keyof Pushed): number {
   const count = (history.state as Pushed | null)?.[key];
@@ -77,13 +79,15 @@ export function followAddress(): () => void {
     history.replaceState(null, "", "/");
     history.pushState({ settingsDepth: 1 } satisfies Pushed, "", address);
   }
-  // Opened again on a page's entry, as by a reload, the screen shows no page: the entry is the
-  // main screen's once more.
-  if (!opened.settings && counted("pages") > 0) history.replaceState(null, "", location.pathname);
+  // Opened again on a page's entry or a suspended search's, as by a reload, the screen shows no page
+  // and no search: the entry is the main screen's once more.
+  if (!opened.settings && aheadOfScreen()) {
+    history.replaceState(null, "", location.pathname);
+  }
   setPlace(opened);
   const moved = () => {
     setPlace(placeAt(location.pathname));
-    pagesMoved();
+    historyMoved();
   };
   window.addEventListener("popstate", moved);
   return () => window.removeEventListener("popstate", moved);
@@ -93,7 +97,11 @@ export function followAddress(): () => void {
 export function openSettings(section: Section | null = null) {
   const address = sectionAddress(section);
   if (address === location.pathname) return;
-  const pushed: Pushed = { settingsDepth: depth() + 1, pages: counted("pages") };
+  const pushed: Pushed = {
+    settingsDepth: depth() + 1,
+    pages: counted("pages"),
+    search: counted("search"),
+  };
   history.pushState(pushed, "", address);
   setPlace(placeAt(address));
 }
@@ -101,13 +109,13 @@ export function openSettings(section: Section | null = null) {
 /**
  * Show the main screen again, as it was left, and take the browser back to its entry, so forward
  * reaches Settings again as it would after Back. Pages over Attention closed while Settings was
- * shown, as by a switch of Context, are gone back over too.
+ * shown, as by a switch of Context, are gone back over too, and so is a search suspended then.
  */
 export function leaveSettings() {
   if (!place().settings) return;
-  const back = depth() + Math.max(0, counted("pages") - pagesOpen);
+  const back = depth();
   setPlace(MAIN);
-  if (back > 0) history.go(-back);
+  if (back > 0) traverse(-back);
   else history.replaceState(null, "", "/");
 }
 
@@ -120,10 +128,25 @@ let pagesOpen = 0;
 /** Closes the pages over the first `to`, as their Back does, or says they stay open. */
 let closePages: ((to: number) => boolean) | null = null;
 /**
+ * Brings back the search suspended by opening what it found, as Back reaches the entry under its
+ * own (section 8.4), or null while no search is suspended.
+ */
+let searchBack: (() => void) | null = null;
+/**
  * A move through history this screen asked for has not arrived: until it has, the entry the
  * browser shows is not the one it is going to, so nothing more is pushed or gone back over.
  */
 let traversing = false;
+
+/** How many searches are suspended: 1 or none. */
+function searchesSuspended(): number {
+  return searchBack === null ? 0 : 1;
+}
+
+/** Whether the entry the browser shows has more pages or a search than the screen shows. */
+function aheadOfScreen(): boolean {
+  return counted("pages") > pagesOpen || counted("search") > searchesSuspended();
+}
 
 function traverse(delta: number) {
   traversing = true;
@@ -141,50 +164,79 @@ export function followPages(close: (to: number) => boolean): (open: number) => v
   return (open) => {
     pagesOpen = open;
     if (open === 0 && closePages === close) closePages = null;
-    keepPagesInStep();
+    keepInStep();
   };
 }
 
 /**
- * Give the browser as many pages' entries as the screen shows: one pushed for each page opened,
- * and the browser taken back over those of the pages closed. Not while Settings is shown, which
- * going back would leave: leaving it goes back over them.
+ * Keep a search suspended by opening what it found in the browser's history: one entry pushed over
+ * the screen's own, so Back returns to the search, and `back` brings it back once it does (section
+ * 8.4). Returns how to say the search came back, or ended, any other way, which takes the browser
+ * back over its entry.
  */
-function keepPagesInStep() {
+export function suspendSearch(back: () => void): () => void {
+  searchBack = back;
+  keepInStep();
+  return () => {
+    if (searchBack !== back) return;
+    searchBack = null;
+    keepInStep();
+  };
+}
+
+/**
+ * Give the browser as many entries as the screen shows: one pushed for each page opened over
+ * Attention and for a search suspended, and the browser taken back over those of the pages closed
+ * and of a search back or ended, one entry at a time, as one may lie under another. Not while
+ * Settings is shown, which going back would leave: leaving it goes back over them.
+ */
+function keepInStep() {
   if (traversing || place().settings) return;
-  const entries = counted("pages");
-  if (pagesOpen > entries) {
-    for (let pages = entries + 1; pages <= pagesOpen; pages++) {
-      history.pushState({ pages } satisfies Pushed, "", location.pathname);
-    }
-  } else if (pagesOpen < entries) traverse(pagesOpen - entries);
+  if (aheadOfScreen()) return traverse(-1);
+  const pages = counted("pages");
+  const search = counted("search");
+  for (let more = pages + 1; more <= pagesOpen; more++) {
+    history.pushState({ pages: more, search } satisfies Pushed, "", location.pathname);
+  }
+  if (search < searchesSuspended()) {
+    history.pushState({ pages: pagesOpen, search: 1 } satisfies Pushed, "", location.pathname);
+  }
 }
 
 /**
  * The browser moved through history. A move the screen asked for has arrived. Else the person went
- * back, and the pages over the entry gone back to close, unless they stay open, when the browser
- * goes forward to their entry again; or forward onto a page's entry, which opens no page, so the
- * entry is put back to what the screen shows.
+ * back: the pages over the entry gone back to close, unless they stay open, when the browser goes
+ * forward to their entry again, or the search suspended comes back. Or forward onto a page's entry
+ * or a suspended search's, which opens no page and suspends no search, so the entry is put back to
+ * what the screen shows.
  */
-function pagesMoved() {
+function historyMoved() {
   if (traversing) {
     traversing = false;
-    return keepPagesInStep();
+    return keepInStep();
   }
   const entries = counted("pages");
   if (entries < pagesOpen) {
     const was = pagesOpen;
     pagesOpen = entries;
-    if (closePages?.(entries)) return keepPagesInStep();
-    pagesOpen = was;
-    return traverse(was - entries);
+    if (!closePages?.(entries)) {
+      pagesOpen = was;
+      return traverse(was - entries);
+    }
+  }
+  if (searchBack !== null && counted("search") === 0) {
+    const back = searchBack;
+    searchBack = null;
+    back();
   }
   // In Settings, pages closed under it keep their entries until it is left, which goes back over
   // them.
-  if (entries > pagesOpen && !place().settings) {
+  if (place().settings) return;
+  if (aheadOfScreen()) {
     const state = history.state as Pushed | null;
-    history.replaceState({ ...state, pages: pagesOpen } satisfies Pushed, "", location.pathname);
-  }
+    const shown: Pushed = { ...state, pages: pagesOpen, search: searchesSuspended() };
+    history.replaceState(shown, "", location.pathname);
+  } else keepInStep();
 }
 
 /** Follow a link as the screen does, unless the person asked the browser for a tab of its own. */

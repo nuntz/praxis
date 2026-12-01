@@ -28,6 +28,7 @@ import {
   narrowingInputs,
 } from "./narrowing.ts";
 import { online } from "./online.ts";
+import { suspendSearch } from "./place.ts";
 import { afterPress } from "./press.ts";
 import { SearchChips } from "./SearchChips.tsx";
 import { SearchGroups } from "./SearchGroups.tsx";
@@ -57,8 +58,9 @@ const SEARCHING_AFTER = 300;
  * when it was made as the Journal's days do, and by whom when not by the person (SearchHit.tsx).
  *
  * It says what to do and gets out of the way: the field's clear button clears the words alone,
- * Escape or opening a hit ends the search, chips and all, and on a desktop `/` reaches the field,
- * the field showing each key where it is of use.
+ * Escape ends the search, chips and all, and on a desktop `/` reaches the field, the field showing
+ * each key where it is of use. Opening an Entry or a Task found suspends it, kept as it was, which
+ * Back brings back, as does a press on its field on a desktop or its button on a phone.
  * Empty and focused, the field says what it searches; Nothing found names the words and offers to
  * lift each chip set. Offline, the field and chips are shown but cannot be used, and say why.
  *
@@ -108,6 +110,9 @@ export function createSearch(props: {
   // phone it is then a screen of its own until it ends; wider, its chips show until the person
   // leaves it having asked nothing (section 8.4).
   const [entered, setEntered] = createSignal(false);
+  // The search suspended by opening an Entry or a Task it found, kept as it was until it is brought
+  // back or ended (section 8.4).
+  const [suspended, setSuspended] = createSignal<Suspended | null>(null);
   // Whether Close in meaning was unfolded, for these words: new words fold it again.
   const [meaningUnfolded, setMeaningUnfolded] = createSignal(false);
   // Counts each list read from its first page or cleared: a later page asked for before is from an
@@ -190,8 +195,9 @@ export function createSearch(props: {
   // Task finished anywhere says so, and the list is read again as far as it is shown.
   onCleanup(live.listen({ changed: refind, readAfresh: refind }));
 
+  // Suspended, it is read again only once it is back.
   async function refind(): Promise<void> {
-    if (asking()) await find(query(), hits()?.length ?? 0);
+    if (asking() && !suspended()) await find(query(), hits()?.length ?? 0);
   }
 
   // Any chip set asks with no words, the time chip too, for everything it holds, newest first, as
@@ -200,11 +206,14 @@ export function createSearch(props: {
     const input = inputOf(query());
     return hasWords(input) || narrowsSearch(input);
   };
+  // Whether it asks and is not suspended, so what it found is shown, and Escape ends it.
+  const askingShown = () => asking() && !suspended();
   // On a phone the search is a screen of its own from the moment its field is entered, in place of
-  // the Journal's Entries before it asks anything; wider, the Entries stay until it asks.
-  const shown = () => asking() || (onPhone() && entered());
-  // Whether the search is in use, so its chips show: entered, or asking.
-  const inUse = () => entered() || asking();
+  // the Journal's Entries before it asks anything; wider, the Entries stay until it asks. Suspended,
+  // the Journal shows the hit opened.
+  const shown = () => askingShown() || (onPhone() && entered());
+  // Whether the search is in use, so its chips show: entered, or asking, and not suspended.
+  const inUse = () => entered() || askingShown();
   // Whether a newer search than the one shown is asked, waiting on a pause in typing or out.
   const out = () => asking() && answered() !== query();
   // Whether what is asked has had no answer for a while, so the status says it is searching.
@@ -329,14 +338,58 @@ export function createSearch(props: {
 
   /**
    * The search ends, words and chips both, and the Journal is as it was left: by Escape, by back on
-   * a phone, and by opening a hit, so the Journal shows it.
+   * a phone, and by opening an Entry from elsewhere on the screen, a suspended search too.
    */
   function end() {
+    unsuspend();
     setEntered(false);
     setWords("");
     setNarrowing(NOT_NARROWED);
     setMeaningUnfolded(false);
     pause.now(askAgain);
+  }
+
+  /**
+   * Suspend the search as it is, `opened` shown in the Journal: its words, its chips, its hits as
+   * last read and where its list was scrolled are kept, and Back brings it back.
+   */
+  function suspend(opened: string, scrolled: number) {
+    // Words still waiting on a pause are asked as it comes back, with the list it left.
+    pause.cancel();
+    setEntered(false);
+    setSuspended({ opened, scrolled, leaveHistory: suspendSearch(() => bringBack(false)) });
+  }
+
+  /** The search is no longer suspended, nor in the browser's history, as it ends or comes back. */
+  function unsuspend(): Suspended | null {
+    const was = suspended();
+    if (!was) return null;
+    setSuspended(null);
+    was.leaveHistory();
+    return was;
+  }
+
+  /**
+   * Bring back the search suspended, its list where it was scrolled, and read it again, so a change
+   * made meanwhile shows. The focus goes to the hit that was opened, or, if it is no longer found,
+   * to the list's status; reached by the keyboard, the field keeps the caret.
+   */
+  function bringBack(caret: boolean) {
+    const was = unsuspend();
+    if (!was) return;
+    setEntered(true);
+    const scroller = scrollerOf(foundElement);
+    if (scroller) scroller.scrollTop = was.scrolled;
+    if (caret) return void refind();
+    const opener = () =>
+      foundElement?.querySelector<HTMLElement>(`a[href="#${CSS.escape(was.opened)}"]`);
+    (opener() ?? statusElement)?.focus({ preventScroll: true });
+    // Read again without it, the hit's going loses the focus it held: handed to the status while
+    // the search is still back, neither suspended again nor ended.
+    void refind().then(() => {
+      if (suspended() || !asking() || opener() || !focusInOrLost(undefined)) return;
+      statusElement?.focus({ preventScroll: true });
+    });
   }
 
   /** A Task found, where it stands as a write from its round control left it. */
@@ -354,8 +407,9 @@ export function createSearch(props: {
     },
     formatTime: (at) => props.formatTime(at),
     onShow(place: JournalPlace) {
+      const scrolled = scrollerOf(foundElement)?.scrollTop ?? 0;
       props.onShowInJournal(place.entry, place.anchor);
-      end();
+      suspend(place.anchor, scrolled);
     },
     /**
      * Narrow the search to a Project found, a closed one too, or a Person found, in place of the
@@ -406,13 +460,14 @@ export function createSearch(props: {
     target instanceof Node && !!(searchElement?.contains(target) || foundElement?.contains(target));
 
   // While the search asks, Escape ends it from outside it too, unless something took it first, a
-  // field or an open menu has it, or the search is out of reach, as under Attention in between.
+  // field or an open menu has it, the search is out of reach, as under Attention in between, or
+  // suspended, when Escape does in the Journal what it does there.
   // From the page, where a press on words that take no focus, as the count, leaves the focus, it is
   // the search's only when the search is where the person was last, as a record's page's own
   // Escape from nowhere is (Inspector.tsx), and the focus then goes where Escape from the search
   // leaves it; from anywhere else, the focus stays where it is.
   const strayEscape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !screenKey(event) || !asking() || !fieldInReach()) return;
+    if (event.key !== "Escape" || !screenKey(event) || !askingShown() || !fieldInReach()) return;
     const at = document.activeElement;
     if (at !== null && at !== document.body) {
       event.preventDefault();
@@ -428,7 +483,7 @@ export function createSearch(props: {
   let lastInSearch = false;
   const wentTo = (event: Event) => {
     lastInSearch = inSearch(event.target);
-    if (lastInSearch || onPhone() || !entered() || asking()) return;
+    if (lastInSearch || onPhone() || !entered() || askingShown()) return;
     afterPress(() => {
       if (!asking() && !inSearch(document.activeElement)) setEntered(false);
     });
@@ -474,12 +529,18 @@ export function createSearch(props: {
 
   let searchElement: HTMLElement | undefined;
   let openButton: HTMLButtonElement | undefined;
+  let statusElement: HTMLDivElement | undefined;
+  // Ended as the Journal goes, as by a switch of Context, a suspended search leaves no entry in the
+  // browser's history.
+  onCleanup(unsuspend);
 
   /**
-   * Enter the search from its button on a phone: its screen shows, with the caret in the field.
-   * Offline it opens all the same, to the field that cannot be used and says why.
+   * Enter the search from its button on a phone: its screen shows, with the caret in the field, or
+   * the search suspended comes back. Offline it opens all the same, to the field that cannot be used
+   * and says why.
    */
   function enter() {
+    if (suspended()) return bringBack(false);
     setEntered(true);
     field?.focus();
   }
@@ -541,6 +602,11 @@ export function createSearch(props: {
               class="search-field"
               onMouseDown={(event) => {
                 const pressed = event.target as Element;
+                // Pressed anywhere, a suspended search comes back with the focus on the hit opened.
+                if (suspended() && field && !field.disabled) {
+                  event.preventDefault();
+                  return bringBack(false);
+                }
                 if (pressed === field || pressed.closest("button") || !field || field.disabled) {
                   return;
                 }
@@ -560,21 +626,27 @@ export function createSearch(props: {
                   narrowing().project ? "Search within this Project" : `Search ${context()}`
                 }
                 autocomplete="off"
-                aria-keyshortcuts={onPhone() ? undefined : asking() ? "/ Escape" : "/"}
+                aria-keyshortcuts={onPhone() ? undefined : askingShown() ? "/ Escape" : "/"}
                 aria-describedby={describedBy()}
                 disabled={!online()}
                 value={words()}
                 onInput={(event) => typed(event.currentTarget.value)}
                 onFocus={() => {
                   setFocused(true);
+                  // Reached by the keyboard, `/` or Tab, a suspended search comes back with the
+                  // caret here; a press brought it back before the field could take the focus.
+                  if (suspended()) bringBack(true);
                   setEntered(true);
                 }}
                 // Folded by Escape with the caret kept in it, a press enters it again.
                 onClick={() => setEntered(true)}
                 onBlur={blurred}
               />
-              {/* Shown while the field holds words: spaces alone are none (section 8.4). */}
-              <Show when={hasWords({ words: words() })}>
+              {/*
+               * Shown while the field holds words, spaces alone being none, and the search is not
+               * suspended, when the field is only a way back to it (section 8.4).
+               */}
+              <Show when={hasWords({ words: words() }) && !suspended()}>
                 <button
                   type="button"
                   class="search-clear"
@@ -588,7 +660,7 @@ export function createSearch(props: {
                   <X size={16} aria-hidden="true" />
                 </button>
               </Show>
-              <Show when={!asking() && words() === "" && !onPhone() && online()}>
+              <Show when={!askingShown() && words() === "" && !onPhone() && online()}>
                 {/* Drawn as a key; the field's own name says it is reached by `/`. */}
                 <span class="search-key" aria-hidden="true">
                   /
@@ -599,7 +671,7 @@ export function createSearch(props: {
                * the `/` is, in its place while the field is empty, after the clear button once it
                * holds words, and named by the field's shortcuts.
                */}
-              <Show when={asking() && !onPhone() && online()}>
+              <Show when={askingShown() && !onPhone() && online()}>
                 <span class="search-escape-key" aria-hidden="true">
                   Esc
                 </span>
@@ -641,7 +713,8 @@ export function createSearch(props: {
    * beside what it lifts, on the row after it (styles.css, `.search-said`).
    */
   const Status = () => (
-    <div class="search-status" role="status">
+    // Given the focus as the search comes back, if the hit opened is no longer found.
+    <div class="search-status" role="status" tabIndex={-1} ref={statusElement}>
       <Show when={!searchingSaid()} fallback={<p class="search-count">Searching…</p>}>
         <Show when={!newerFailed() && hits()}>
           {(found) => (
@@ -702,10 +775,12 @@ export function createSearch(props: {
 
   const Found = () => (
     <Show when={asking()}>
+      {/* Kept while suspended, hidden, so it comes back as it was. */}
       <section
         ref={foundElement}
         class="search-found"
         aria-label="Found"
+        hidden={!!suspended()}
         onKeyDown={(event) => {
           // Ended from a hit, which then leaves, the cursor goes back to the field.
           if (endOnEscape(event)) field?.focus();
@@ -786,7 +861,12 @@ export function createSearch(props: {
      * moment its field is entered until the search ends.
      */
     shown,
-    /** End the search, its words and its chips, as opening a hit does. */
+    /** Whether a search is suspended by opening what it found, kept until it is back or ends. */
+    suspended: () => suspended() !== null,
+    /**
+     * End the search, its words and its chips, a suspended one too, as opening an Entry from
+     * elsewhere on the screen does.
+     */
     end,
     /**
      * Search for everything about a Person alone, from elsewhere on the screen, as a Run's fold
@@ -794,6 +874,7 @@ export function createSearch(props: {
      * and no other, and the caret in the field.
      */
     narrowToPerson(person: { id: string; name: string }) {
+      unsuspend();
       setEntered(true);
       setWords("");
       setMeaningUnfolded(false);
@@ -805,17 +886,25 @@ export function createSearch(props: {
   };
 }
 
+/** What scrolls `element`: its nearest ancestor that scrolls. */
+function scrollerOf(element: Element | undefined): HTMLElement | null {
+  let scroller = element?.parentElement ?? null;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+    scroller = scroller.parentElement;
+  }
+  return scroller;
+}
+
 /**
  * Whether `element` is whole within what scrolls it, as the eye sees it: its scroller's own edges,
  * not its `scroll-padding`, which would count a control in view as covered.
  */
 function inView(element: Element): boolean {
   const box = element.getBoundingClientRect();
-  let scroller = element.parentElement;
-  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
-    scroller = scroller.parentElement;
-  }
-  const port = scroller?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+  const port = scrollerOf(element)?.getBoundingClientRect() ?? {
+    top: 0,
+    bottom: window.innerHeight,
+  };
   return (
     box.top >= Math.max(port.top, 0) && box.bottom <= Math.min(port.bottom, window.innerHeight)
   );
@@ -823,6 +912,12 @@ function inView(element: Element): boolean {
 
 /** What a search asks: its words, and what its chips narrow it to. */
 type Query = { words: string; narrowing: Narrowing };
+
+/**
+ * A search suspended: the anchor of the hit opened, where its list was scrolled, and how to take
+ * its entry out of the browser's history.
+ */
+type Suspended = { opened: string; scrolled: number; leaveHistory: () => void };
 
 /** A search that failed: what it asked, how far it was to read, and whether to ask it again. */
 type Failed = { asked: Query; atLeast: number; askAgainOnline: boolean };

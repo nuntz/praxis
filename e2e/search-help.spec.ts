@@ -49,7 +49,7 @@ async function openSearch(
   return { journal, composer, field, chips, found, excerpts };
 }
 
-test("the clear button clears the words and keeps the chips, and Escape or opening a hit ends the search, chips and all", async ({
+test("the clear button clears the words and keeps the chips, Escape ends the search, chips and all, and opening a hit suspends it", async ({
   page,
 }, testInfo) => {
   const tag = tagOf(testInfo);
@@ -138,16 +138,23 @@ test("the clear button clears the words and keeps the chips, and Escape or openi
     await expect(found).toHaveCount(0);
   }
 
-  // Opening a hit ends the search, the chips with it.
+  // Opening a hit suspends the search, its chips folded away with it, and Back brings it back,
+  // the chip still set, until Escape ends it.
   await pickTime(page, "Last 7 days");
   await field.fill(tag);
   await screenOwn(1);
   await found.getByRole("link", { name: new RegExp(`Just now ${tag}`) }).click();
-  await expect(field).toHaveValue("");
-  await expect(setChip).toHaveCount(0);
   await screenOwn(0);
   await expect(chips).toBeHidden();
   await expect(journal.getByTestId("entry").filter({ hasText: `Just now ${tag}` })).toBeFocused();
+  await page.goBack();
+  await expect(field).toHaveValue(tag);
+  await expect(setChip).toBeVisible();
+  await screenOwn(1);
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("");
+  await expect(setChip).toHaveCount(0);
+  await screenOwn(0);
 });
 
 test("the focused empty field says what search covers, and on a desktop / puts the cursor in it but stays a / in the composer", async ({

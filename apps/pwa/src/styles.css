@@ -3424,6 +3424,11 @@ button.chip.set .chip-end {
   width: 100%;
 }
 
+/* Suspended by opening a hit, it is kept, out of sight, until it comes back (section 8.4). */
+.search-found[hidden] {
+  display: none;
+}
+
 .search-found > p {
   margin: 0;
 }

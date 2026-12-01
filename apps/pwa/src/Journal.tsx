@@ -530,10 +530,10 @@ export function Journal(props: {
     onShowInJournal: (entry, anchor) => void bringIntoView(entry, anchor),
   });
   const searching = search.shown;
-  // An Entry opened from elsewhere on the screen is shown as a hit opened is: the search ends, and
-  // earlier Entries are read until it is shown.
+  // An Entry opened from elsewhere on the screen is shown as a hit opened is, earlier Entries read
+  // until it is shown, but the search ends, a suspended one too: there is nothing to come back to.
   props.giveToEntry((entry, anchor) => {
-    if (searching()) search.end();
+    if (searching() || search.suspended()) search.end();
     void bringIntoView(entry, anchor);
   });
   // A Person is shown as their hit found leads: the search narrowed to them alone.
