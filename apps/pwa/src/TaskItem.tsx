@@ -34,9 +34,9 @@ export function TitleShown(props: { title: string }) {
 /**
  * A Task where it is shown, in the Journal on the Entry it hangs off or on that Entry's page,
  * finished or reopened from there by its round control (section 8.3). Each state that holds is its
- * own mark, Overdue is marked on the date, and nothing is ranked. Under its Entry its title opens
- * its page, so the control alone finishes it, its target its own, as a Task found in search has it;
- * on the Entry's page the title is the control's label.
+ * own mark, Overdue is marked on the date, and nothing is ranked. The control alone finishes it,
+ * its target its own, as a Task found in search has it, so a tap on the title never does: under its
+ * Entry the title opens its page, and on the Entry's page it is only shown.
  */
 export function TaskItem(props: {
   task: Task;
@@ -44,7 +44,7 @@ export function TaskItem(props: {
   timeZone: string;
   /** Its id on the page, where it is the place a link to the Task leads. */
   anchor?: string;
-  /** Opens its page, from its title, which is then no longer the control's label. */
+  /** Opens its page, from its title, which is otherwise only shown. */
   onOpen?: () => void;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
@@ -65,21 +65,18 @@ export function TaskItem(props: {
       tabIndex={props.anchor === undefined ? undefined : -1}
       classList={{ closed: finishing.closed() }}
     >
-      {/* The round control, labelled by the title, or where the title opens the page, named by it. */}
       <span class="task-head">
-        <label classList={{ "task-control": !!props.onOpen }}>
+        {/* The round control, named by the title, which is no part of its target. */}
+        <label class="task-control">
           <input
             type="checkbox"
-            aria-label={props.onOpen ? props.task.title : undefined}
+            aria-label={props.task.title}
             checked={finishing.shownFinished()}
             disabled={finishing.sending() || finishing.dropped()}
             onChange={(event) => void finishing.toggle(event.currentTarget)}
           />
-          <Show when={!props.onOpen}>
-            <TitleShown title={props.task.title} />
-          </Show>
         </label>
-        <Show when={props.onOpen}>
+        <Show when={props.onOpen} fallback={<TitleShown title={props.task.title} />}>
           {(onOpen) => (
             // Named as Attention's row that opens the same page, the title it shows in its name.
             <button

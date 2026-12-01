@@ -1639,9 +1639,9 @@ button.jump-to-latest {
 }
 
 /*
- * Under its Entry, a Task's round control is a target of its own, and its title the way to its
+ * A Task's round control is a target of its own, and under its Entry its title the way to its
  * page: the title's button fills the row's height, 40px with a mouse, and is drawn as the title, a
- * pointer's hover underlining it.
+ * pointer's hover underlining it. On the Entry's page the title is only shown.
  */
 .task-control {
   display: flex;
@@ -4655,8 +4655,8 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * Under its Entry the control reaches into the row's padding, its circle where it sat, and the
-   * title's target starts where the control's ends, not a gap after it.
+   * The control reaches into the row's padding, its circle where it sat, and the title's target,
+   * under its Entry, starts where the control's ends, not a gap after it.
    */
   .task-control {
     margin-inline: calc(-1 * var(--space-3));
