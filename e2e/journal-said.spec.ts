@@ -153,6 +153,42 @@ test("an open picker says how many it offers and how to choose, its highlight ri
   await expect(composer).toBeFocused();
 });
 
+test("`@` in a Context with no Persons says so where it is typed, and how to make one", async ({
+  page,
+}, testInfo) => {
+  const context = await contextOfOwn(page, testInfo, "No one");
+  const tag = context.name.split(" ").at(-1) as string;
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  const persons = journal.getByRole("listbox", { name: "Persons" });
+  const none = "No Person to choose. Type a name after the @ to make one.";
+  const shown = journal.getByTestId("picker-none");
+
+  // Nothing to offer, the picker says so on the screen as well as out of sight.
+  await composer.pressSequentially("Met @");
+  await expect(shown).toHaveText(none);
+  await expect(shown).toBeVisible();
+  await expect(persons).toBeHidden();
+  await expect(said(page, none)).toHaveCount(2);
+
+  // A name typed, it offers to make one, and says nothing more.
+  await composer.pressSequentially(`Ada-${tag}`);
+  await expect(persons.getByRole("option", { name: `New Person “Ada-${tag}”` })).toBeVisible();
+  await expect(shown).toHaveCount(0);
+
+  // Escape puts the line away as it does the picker.
+  for (const _ of `Ada-${tag}`) await composer.press("Backspace");
+  await expect(shown).toHaveText(none);
+  await composer.press("Escape");
+  await expect(shown).toHaveCount(0);
+  await expect(composer).toHaveValue("Met @");
+
+  // A new `@` says it again, and the screen is left so, the line shown.
+  await composer.pressSequentially(" and @");
+  await expect(shown).toHaveText(none);
+  await expect(shown).toBeVisible();
+});
+
 test("on a touch screen, each Follow-up link is 44px high and they are a target apart", async ({
   page,
 }, testInfo) => {

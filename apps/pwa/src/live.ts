@@ -1,4 +1,11 @@
-import type { Change, ChangesPage, LiveMessage, Message, ToolResult } from "@praxis/domain";
+import type {
+  Change,
+  ChangesPage,
+  LiveMessage,
+  LiveTools,
+  Message,
+  ToolResult,
+} from "@praxis/domain";
 
 /** What hears what the live channel brings, to patch what it shows from it. */
 export type LiveListener = {
@@ -8,6 +15,11 @@ export type LiveListener = {
   readAfresh?(): Promise<void> | void;
   /** The Agent's answer being written: all of it so far, the channel's pieces put together. */
   answer?(words: string): void;
+  /**
+   * How many tool calls the Run going now has made so far, with the person's Message it answers:
+   * given as each ends, and first as a channel opens part-way through the Run.
+   */
+  tools?(tools: LiveTools): void;
   /** A Message now whole in the Conversation, to place by its id. */
   message?(message: Message): void;
   /** A Message no longer in the Conversation, by its id: a Brief or Review a newer one replaced. */
@@ -207,6 +219,13 @@ export class Live {
       for (const listener of this.#listeners) listener.cleared?.();
       return;
     }
+    if (message.kind === "tools") {
+      for (const listener of this.#listeners) listener.tools?.(message);
+      return;
+    }
+    // A kind of a later release, which a Worker deployed under this screen may carry: passed over,
+    // as nothing this screen shows depends on it.
+    if (message.kind !== "changes") return;
     await this.#deliver(message.items);
     this.#cursor = message.cursor;
   }

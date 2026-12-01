@@ -30,6 +30,7 @@ import {
   inputJsonSchema,
   instantToIso,
   type LiveMessage,
+  type LiveTools,
   type Message,
   type MessagesPage,
   offeredTo,
@@ -428,6 +429,15 @@ function noAnswer(run?: unknown): {
   return { run, said: [], saying: "", carried: "" };
 }
 
+/** The tool calls of a Run, `run` naming it, before any has ended. */
+function noTools(run?: unknown): {
+  run: unknown;
+  ended: Set<string>;
+  carried: LiveTools | null;
+} {
+  return { run, ended: new Set(), carried: null };
+}
+
 /** The Agent of a Context, opened on first use and kept while the object is. */
 export class ContextAgent {
   readonly #host: AgentHost;
@@ -438,6 +448,12 @@ export class ContextAgent {
    * what this one is saying so far, and all of it as carried so far.
    */
   #answer = noAnswer();
+  /**
+   * The tool calls ended so far in the Run going now, by the runtime's id for each, so one seen
+   * done again counts once; and what was last carried of them. Kept while the object is: an
+   * object evicted mid-Run counts afresh from the round it takes up, a count shown only.
+   */
+  #tools = noTools();
   /** The Runs being waited on to end, so their records say how. */
   readonly #settling = new Set<Promise<void>>();
   /** The limit of model rounds the Conversation was last configured with. */
@@ -560,7 +576,9 @@ export class ContextAgent {
       root.id,
       {
         advance: (call) => {
-          if (call.kind === "value") this.#carryAnswer(call.value);
+          if (call.kind !== "value") return;
+          this.#carryAnswer(call.value);
+          this.#countTools(call.value);
         },
         end: () => {},
       },
@@ -772,22 +790,25 @@ export class ContextAgent {
       return;
     }
     const settled = await submission.wait(context);
-    // A Run that reached the limit of model rounds was cut short, which is not a failure.
-    const cutShort = settled.status !== "done" && settled.reason === ROUNDS_REACHED;
-    const failure =
-      settled.status === "done" || cutShort ? null : runFailure(settled.reason, settled.detail);
-    // Why, by the runtime's code and the provider's status and error type, and never the detail's
-    // words, which may quote what was said (ADR 0010).
-    if (failure !== null) {
-      const { status, type } = providerAnswer(settled.detail);
-      console.error(
-        JSON.stringify({ agent: "run_failed", reason: settled.reason, failure, status, type }),
-      );
-    }
     // A Run trying a failed one again places no Message: its records start where it started.
     const first = settled.entry ?? run.from_record;
     const records =
       first === undefined || first === null ? [] : await runtimeRecordsOfRun(root, first);
+    // A Run that reached the limit of model rounds was cut short, which is not a failure.
+    const cutShort = settled.status !== "done" && settled.reason === ROUNDS_REACHED;
+    const failure =
+      settled.status === "done" || cutShort
+        ? null
+        : runFailure(settled.reason, settled.detail, lastStopReason(records));
+    // Why, by the runtime's code and the provider's status and error type, and never the detail's
+    // words, which may quote what was said (ADR 0010). A declining model's detail is its
+    // explanation, which holds neither, so nothing is read from it.
+    if (failure !== null) {
+      const { status, type } = failure === "model_declined" ? {} : providerAnswer(settled.detail);
+      console.error(
+        JSON.stringify({ agent: "run_failed", reason: settled.reason, failure, status, type }),
+      );
+    }
     endRun(
       this.#host.sql,
       run.id,
@@ -828,6 +849,7 @@ export class ContextAgent {
     const answer = recent.find((message) => message.from === "agent" && message.run.id === run.id);
     // Its answer is no longer being written: a channel opening from now on reads it whole.
     if (this.#answer.run === run.submission) this.#answer.carried = "";
+    if (this.#tools.run === run.submission) this.#tools = noTools();
     if (answer) this.#host.send({ kind: "message", message: answer });
     const noticed = recent.find(
       (message) => message.from === "person" && message.notice?.run === run.id,
@@ -944,6 +966,35 @@ export class ContextAgent {
   answerSoFar(): Extract<LiveMessage, { kind: "answer" }> | null {
     const { carried } = this.#answer;
     return carried === "" ? null : { kind: "answer", words: carried, from: 0 };
+  }
+
+  /**
+   * Carry down the live channel how many tool calls have ended so far in a Run answering the
+   * person's Message, as each ends, so the screen can tell a long Run from a stuck one (section
+   * 8.5). It carries the Message answered and the count alone, none of the calls' words (ADR
+   * 0010). A Brief or a Review answers no Message, and sends none; nor does a Run once ended, which
+   * the LiveDoc may still name after its answer was placed.
+   */
+  #countTools(live: Readonly<LiveState>): void {
+    const submission = live.run?.inputs[0];
+    const run = runAnswering(this.#host.sql, submission);
+    if (run === null || run.ended !== null || byClock(run) || run.message === null) return;
+    if (submission !== this.#tools.run) this.#tools = noTools(submission);
+    const { ended } = this.#tools;
+    const before = ended.size;
+    for (const slot of live.tools ?? []) if (slot.status === "done") ended.add(slot.callId);
+    if (ended.size === before) return;
+    const carried: LiveTools = { kind: "tools", answers: run.message, count: ended.size };
+    this.#tools.carried = carried;
+    this.#host.send(carried);
+  }
+
+  /**
+   * How many tool calls the Run going now has made so far, for a live channel opening part-way:
+   * null before any has ended, or once the Run has.
+   */
+  toolsSoFar(): LiveTools | null {
+    return this.#tools.carried;
   }
 
   /**
@@ -1198,6 +1249,18 @@ function personMessage(data: MessageData): PersonMessage {
 /** The Notice under a person's Message whose newest Run failed. */
 function noticeOf(run: RunRow): { run: string; failure: RunFailure } {
   return { run: run.id, failure: run.failure ?? "model_unavailable" };
+}
+
+/**
+ * The stop reason the provider gave the last answer of a Run that ended in an error, as it named
+ * it: `refusal` when the model declined to answer. Undefined when that answer ended otherwise, or
+ * there is none.
+ */
+function lastStopReason(records: EntryRecord[]): string | undefined {
+  const last = records
+    .flatMap((record) => record.model ?? [])
+    .findLast((message): message is AssistantMessage => message.role === "assistant");
+  return last?.stopReason === "error" ? last.rawStopReason : undefined;
 }
 
 /**

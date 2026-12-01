@@ -163,7 +163,7 @@ test("Not a Follow-up and Not for a Project put the focus in the Journal's compo
     .getByRole("button", { name: /^Write its next Task/ })
     .click();
   await expect(composer).toBeFocused();
-  const notFor = journal.getByRole("button", { name: `Not for ${project.name}`, exact: true });
+  const notFor = journal.getByRole("button", { name: "Not for this Project", exact: true });
   await notFor.focus();
   await page.keyboard.press("Enter");
   await expect(notFor).toHaveCount(0);

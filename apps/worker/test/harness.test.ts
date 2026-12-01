@@ -389,6 +389,8 @@ describe("the platform's logs", () => {
     const words = marked("Ask the landlord about the boiler");
 
     const { record } = value(await context.call(connection, "record_entry", { words }));
+    // Embedding the Entry's words comes after, as it lags the write.
+    await context.meaningSettled();
     await context.call(hand, "get_entry", { id: record.id });
     await context.call(hand, "get_entry", { id: "nothing" });
     await context.call(hand, "record_entry", { words: " " });
@@ -399,6 +401,7 @@ describe("the platform's logs", () => {
       // The Deployment object made the Context first.
       { tool: "create_context", result: "ok", effects: 1, ms: expect.any(Number) },
       { tool: "record_entry", result: "ok", effects: 1, ms: expect.any(Number) },
+      { meaning: "embedded", texts: 1, cost: expect.any(Number) },
       { tool: "get_entry", result: "ok", ms: expect.any(Number) },
       { tool: "get_entry", result: "not_found", ms: expect.any(Number) },
       { tool: "record_entry", result: "invalid_input", ms: expect.any(Number) },

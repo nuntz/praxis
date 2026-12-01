@@ -29,7 +29,7 @@ const directTests: Record<string, { namedAt: NamedAt[]; files: Record<string, st
       "tools.test.ts": "the shapes an Entry's words can take on the way in",
       "inline-task.test.ts": "parsing an Inline Task",
       "typed-link.test.ts": "what the person types to link something",
-      "follow-edit.test.ts": "following an anchor through a change to the words",
+      "follow-edit.test.ts": "following an anchor, or a place, through a change to the words",
       "compare-words.test.ts": "comparing the words now with those a tap brings",
       "markdown.test.ts":
         "what the Markdown renderer lets through: the set, the addresses and when an image loads",
@@ -46,6 +46,7 @@ const directTests: Record<string, { namedAt: NamedAt[]; files: Record<string, st
       "short-day.test.ts": "how a day is said short",
       "change-words.test.ts": "how Changes says what happened",
       "above-keyboard.test.ts": "what of a column is shown above a phone's keyboard",
+      "draft.test.ts": "where Entries refused come back into the Journal's composer",
     },
   },
 };

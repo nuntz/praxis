@@ -10,7 +10,7 @@ import {
   Show,
 } from "solid-js";
 import { Problem, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
-import { latestRead } from "./latest-read.ts";
+import { type Current, latestRead } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
 import { useLive } from "./live-context.ts";
 import { openSettings } from "./place.ts";
@@ -456,9 +456,9 @@ function WentWith(props: { records: RecordNamed[] }) {
  * What the Trash holds, as the phone's list of sections shows it: how many items its first page
  * holds, with "+" past it, or that it is empty; null unread.
  */
-export async function trashListed(callTool: CallTool): Promise<string | null> {
+export async function trashListed(current: Current, callTool: CallTool): Promise<string | null> {
   const result = await callTool("list_trash", {});
-  if (!result.ok) return null;
+  if (!current() || !result.ok) return null;
   const { items, next_cursor } = result.value;
   if (items.length === 0) return "Empty";
   return next_cursor === null ? String(items.length) : `${items.length}+`;

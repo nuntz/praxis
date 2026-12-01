@@ -3,6 +3,7 @@ import { createSignal, Index, Show } from "solid-js";
 import { answeredWords, changeHeading, deletion, toolWords } from "./change-words.ts";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
+import { latestRead } from "./latest-read.ts";
 import { sectionAddress } from "./place.ts";
 import { useCallTool } from "./tools.ts";
 
@@ -24,7 +25,12 @@ export type RecordShown =
 export function toolsUsed(calls: RunCall[]): string {
   const count = new Set(calls.map((call) => call.tool)).size;
   if (count === 0) return "No tools used";
-  return count === 1 ? "1 tool used" : `${count} tools used`;
+  return `${toolsInWords(count)} used`;
+}
+
+/** A count of tools in words: "1 tool", "2 tools". */
+function toolsInWords(count: number): string {
+  return count === 1 ? "1 tool" : `${count.toLocaleString()} tools`;
 }
 
 /**
@@ -112,10 +118,12 @@ function ChangeLine(props: {
   const [leftTrash, setLeftTrash] = createSignal(false);
   const shown = () => recordShown(props.tool, props.effect);
 
-  async function follow(to: RecordShown) {
+  // The link followed last wins: one followed before it, its Trash still being read, does nothing.
+  const { read: follow } = latestRead(async (current, to: RecordShown) => {
     if (to.in !== "trash") return props.onShowRecord(to);
     // Where the Trash cannot be read, it is opened all the same, and says why it cannot show it.
-    const trashed = await inTrash(callTool, to.id).catch(() => null);
+    const trashed = await inTrash(current, callTool, to.id).catch(() => null);
+    if (!current()) return;
     if (trashed === false) {
       // Shown where the focus stays, and said, each time the link is followed.
       setLeftTrash(true);
@@ -123,7 +131,7 @@ function ChangeLine(props: {
     }
     setLeftTrash(false);
     props.onShowRecord(to);
-  }
+  });
 
   return (
     <li>

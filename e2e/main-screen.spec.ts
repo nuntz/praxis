@@ -486,6 +486,13 @@ test("light and dark follow the Device, with no switch", async ({ page }) => {
 const nothingRecorded = (page: Page, name: string) =>
   column(page, "Journal").getByText(`Nothing recorded in ${name} yet.`, { exact: true });
 
+/** What an empty Journal says of what its words can hold beyond words. */
+const whatWordsHold = (page: Page) =>
+  column(page, "Journal").getByText(
+    "Start a line with [] for a Task. Type @ to mention a Person, # to reference a Task or Project.",
+    { exact: true },
+  );
+
 test("in a Context with nothing in it, the Journal and the Conversation each say so, naming it", async ({
   page,
 }, testInfo) => {
@@ -495,6 +502,8 @@ test("in a Context with nothing in it, the Journal and the Conversation each say
   await showTab(page, testInfo, "Journal");
   const journal = column(page, "Journal");
   await expect(nothingRecorded(page, context.name)).toBeVisible();
+  // It says what the words can hold, so the first Entry can hold it.
+  await expect(whatWordsHold(page)).toBeVisible();
 
   await showTab(page, testInfo, "Agent");
   await expect(
@@ -528,4 +537,5 @@ test("once an Entry is recorded in a Context with nothing in it, the Journal no 
   await journal.getByRole("button", { name: "Record", exact: true }).click();
   await expect(journal.getByTestId("entry")).toHaveCount(1);
   await expect(nothingRecorded(page, context.name)).toHaveCount(0);
+  await expect(whatWordsHold(page)).toHaveCount(0);
 });

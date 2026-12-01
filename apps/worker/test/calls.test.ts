@@ -2,6 +2,7 @@ import type { CallRecord, CallStarted, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { CAP_SAID } from "../src/context-object.ts";
 import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "../src/voice/gpt-live-1.1.ts";
+import { loseNextDeleteAnswer } from "./delete-faults.ts";
 import { noModel } from "./model-fake.ts";
 import {
   clock,
@@ -13,6 +14,7 @@ import {
   newDeployment,
   value,
 } from "./seam.ts";
+import { holdCorrection, refuseCorrections } from "./spend-faults.ts";
 import {
   FAKE_ANSWER,
   holdEnd,
@@ -354,6 +356,153 @@ describe("end_call", () => {
     expect(
       await ended(context, { call: call.id, ended: "left", ended_at: at, provider_end: null }),
     ).toEqual(late);
+  });
+
+  describe("a correction the Deployment object does not take", () => {
+    type InDeployment = Awaited<ReturnType<typeof contextWithItsDeployment>>;
+
+    /** A Call the object ends for want of a sign of life at 45 seconds, with its last one. */
+    async function endedUnheard({ deployment, context }: InDeployment) {
+      const call = await started(context);
+      const { at } = await alive(context, call.id);
+      deployment.advance(45_000);
+      await context.fireAlarm();
+      expect(await alive(context, call.id)).toMatchObject({ ended: "no_sign_of_life" });
+      return { call, at };
+    }
+
+    /** The Device's end of such a Call, reported late: 12 seconds after its last sign of life. */
+    async function endedLate(
+      context: InDeployment["context"],
+      unheard: { call: CallStarted; at: string },
+    ) {
+      const late = await ended(context, {
+        call: unheard.call.id,
+        ended: "left",
+        ended_at: new Date(Date.parse(unheard.at) + 12_000).toISOString(),
+        provider_end: null,
+      });
+      expect(late).toMatchObject({ ended: "left", seconds: 12 });
+    }
+
+    /** A Call ended unheard at 45 seconds, whose late end at 12 the Deployment object refuses. */
+    async function correctedUnheard(start?: string) {
+      const reached = await contextWithItsDeployment(start);
+      const unheard = await endedUnheard(reached);
+      reached.deployment.advance(10 * 60_000);
+      refuseCorrections(1);
+      await endedLate(reached.context, unheard);
+      return reached;
+    }
+
+    test("leaves the month high, and the alarm brings it down to what the Call cost", async () => {
+      const { deployment, context } = await correctedUnheard();
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.0375, 10);
+
+      await context.fireAlarm();
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+    });
+
+    test("is sent again with the next spend report", async () => {
+      const { deployment, context } = await correctedUnheard();
+
+      const next = await started(context);
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+      await ended(context, { call: next.id, ended: "hung_up", provider_end: { reason: null } });
+    });
+
+    test("refused again, is kept until it is taken, and counts once", async () => {
+      const { deployment, context } = await correctedUnheard();
+      refuseCorrections(1);
+      await context.fireAlarm();
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.0375, 10);
+
+      await context.fireAlarm();
+      await context.fireAlarm();
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+    });
+
+    test("kept again while one is on its way, waits until the later one is taken", async () => {
+      const reached = await contextWithItsDeployment();
+      const { deployment, context } = reached;
+      const first = await endedUnheard(reached);
+      const second = await endedUnheard(reached);
+      deployment.advance(10 * 60_000);
+      refuseCorrections(1);
+      await endedLate(context, first);
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.075, 10);
+
+      // The alarm sends the first correction, held on its way while the second Call's late end is
+      // kept and its own correction refused.
+      const held = holdCorrection();
+      refuseCorrections(1);
+      const waking = context.fireAlarm();
+      await held.reached;
+      await endedLate(context, second);
+      held.release();
+      await waking;
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.0475, 10);
+
+      await context.fireAlarm();
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.02, 10);
+    });
+
+    test("is sent before its Context is deleted for good, whose spend stays with no name", async () => {
+      const { deployment, id } = await correctedUnheard();
+      await contextIn(deployment, "Home");
+      value(await deployment.call(hand, "retire_context", { id }));
+
+      value(await deployment.call(hand, "delete_context", { id, name: "Work" }));
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+    });
+
+    test("is taken before its Context is deleted for good, so the delete's answer lost and asked again still brings the month down", async () => {
+      const { deployment, id } = await correctedUnheard();
+      await contextIn(deployment, "Home");
+      value(await deployment.call(hand, "retire_context", { id }));
+      // The object deletes its storage, and its answer never reaches the Deployment object, which
+      // refuses and says to delete it again, having taken its correction already.
+      loseNextDeleteAnswer();
+      const unanswered = await deployment.callUnjudged(hand, "delete_context", {
+        id,
+        name: "Work",
+      });
+      expect(unanswered).toMatchObject({ ok: false, error: { code: "refused" } });
+
+      value(await deployment.call(hand, "delete_context", { id, name: "Work" }));
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+    });
+
+    test("keeps each month it changes: a Call moved back into the month before comes out of the new month once taken", async () => {
+      const { deployment, context } = await contextWithItsDeployment("2026-11-30T23:59:00.000Z");
+      const call = await started(context);
+      deployment.advance(20_000);
+      const { at } = await alive(context, call.id);
+      deployment.advance(45_000);
+      await context.fireAlarm();
+      deployment.advance(10 * 60_000);
+      refuseCorrections(2);
+      await ended(context, {
+        call: call.id,
+        ended: "left",
+        ended_at: new Date(Date.parse(at) + 40_000).toISOString(),
+        provider_end: null,
+      });
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeGreaterThan(0);
+
+      await context.fireAlarm();
+
+      expect(value(await deployment.call(hand, "get_spend", {}))).toMatchObject({
+        month: "2026-12",
+        spent: 0,
+      });
+    });
   });
 
   test("never trusts the Device's clock past what the object knows: an end before the Call started is its start, and one after the report came, or after the object ended it, is then", async () => {

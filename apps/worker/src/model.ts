@@ -126,15 +126,22 @@ const REQUEST_REFUSED_TYPES = new Set([
 ]);
 
 /**
- * Why a Run failed, from how the runtime says it ended (section 5.6). The provider refusing the
- * key comes first, by its status, its error's type, or its sentences for low credit, since it
- * answers that as a 400. Then the provider refusing the request itself: it answered with a 4xx,
- * other than a rate limit (429) or a timeout (408), which waiting mends, or, with no status, with
- * the type of such a refusal. Everything else, an answer of 5xx or none at all, is the model not
- * being reached. The shapes `detail` comes in are in `docs/pi-durable.md`.
+ * Why a Run failed, from how the runtime says it ended (section 5.6), and the stop reason the
+ * provider gave the Run's last answer, as it named it (`rawStopReason`). The model declining to
+ * answer comes first, by that stop reason, since the runtime's detail is then the model's
+ * explanation, which can quote the person and is never read (ADR 0010); or by pi-ai's own
+ * sentence for one with no explanation, which quotes nothing. Then the provider refusing the key,
+ * by its status, its error's type, or its sentences for low credit, since it answers that as a
+ * 400. Then the provider refusing the request itself: it answered with a 4xx, other than a rate
+ * limit (429) or a timeout (408), which waiting mends, or, with no status, with the type of such
+ * a refusal. Everything else, an answer of 5xx or none at all, is the model not being reached. The
+ * shapes `detail` comes in are in `docs/pi-durable.md`.
  */
-export function runFailure(reason: string, detail: unknown): RunFailure {
-  if (reason !== "model_error" || typeof detail !== "string") return "model_unavailable";
+export function runFailure(reason: string, detail: unknown, rawStopReason?: string): RunFailure {
+  if (reason !== "model_error") return "model_unavailable";
+  if (rawStopReason === DECLINED_STOP_REASON || detail === DECLINED_WITHOUT_EXPLANATION)
+    return "model_declined";
+  if (typeof detail !== "string") return "model_unavailable";
   const { status, type } = providerAnswer(detail);
   if (status === undefined && type === undefined) {
     return KEY_REFUSED.test(detail) ? "key_refused" : "model_unavailable";
@@ -152,6 +159,12 @@ export function runFailure(reason: string, detail: unknown): RunFailure {
       : status >= 400 && status < 500 && !WAITED_OUT.has(status);
   return refused ? "request_refused" : "model_unavailable";
 }
+
+/** The provider's stop reason for a model that declined to answer, as it names it. */
+const DECLINED_STOP_REASON = "refusal";
+
+/** pi-ai's own sentence for a model that declined to answer and gave no explanation. */
+const DECLINED_WITHOUT_EXPLANATION = "The model refused to complete the request";
 
 /** The provider's 4xx answers that waiting mends: a timeout (408) and a rate limit (429). */
 const WAITED_OUT = new Set([408, 429]);

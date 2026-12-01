@@ -1,0 +1,44 @@
+language js
+
+// The read tools the screen calls in a Context, a Context's and the Conversation's, as
+// lint/guards.test.ts holds them to the domain's.
+`callTool($tool, $_)` as $call where {
+  $tool <: or {
+    `"get_entry"`,
+    `"list_entries"`,
+    `"list_entry_versions"`,
+    `"get_task"`,
+    `"list_tasks"`,
+    `"get_project"`,
+    `"list_projects"`,
+    `"get_person"`,
+    `"list_persons"`,
+    `"get_settings"`,
+    `"view_attention"`,
+    `"view_ahead"`,
+    `"search"`,
+    `"list_trash"`,
+    `"list_held_changes"`,
+    `"list_notices"`,
+    `"list_runs"`,
+    `"get_run"`,
+    `"list_connection_calls"`,
+    `"get_move_unit"`,
+    `"list_changes"`,
+    `"list_messages"`
+  },
+  not $call <: within or {
+    `latestRead($_)`,
+    `latestReadEach($_)`,
+    `followAttentionView($_)`
+  },
+  not $call <: within or {
+    JsFunctionDeclaration(parameters=$params),
+    JsArrowFunctionExpression(parameters=$params),
+    JsFunctionExpression(parameters=$params)
+  } where {
+    $params <: JsParameters(items=$items),
+    $items <: some JsFormalParameter(binding=`current`, initializer=.)
+  },
+  register_diagnostic(span=$call, message="Read through latestRead() in apps/pwa/src/latest-read.ts, or latestReadEach() for one read per record, or in a helper given the `current` of the read it runs in: an answer a later read or a change overtook is dropped. A view in Attention reads through followAttentionView().")
+}

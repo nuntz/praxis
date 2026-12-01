@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { conversationTools, tools } from "@praxis/domain";
 
 // The guards that hold rules of the spec are Biome config. These tests lint known-bad files laid
 // out at the paths those rules cover, with the repo's own biome.json, so a config change that
@@ -160,6 +161,71 @@ const fixtures: Record<string, string> = {
     'export const opened = indexedDB.open("praxis");',
   ].join("\n"),
   "apps/pwa/src/stored.ts": 'export const kept = localStorage.getItem("praxis.unsent");',
+  // Every read the screen makes drops an answer a later read or a change overtook: it is made in
+  // latestRead()'s callback, latestReadEach()'s or followAttentionView()'s, or in a helper given
+  // the `current` of the read it runs in, with no stand-in for it.
+  "apps/pwa/src/reads.ts": [
+    "type Current = () => boolean;",
+    "declare function callTool(tool: string, input: object): Promise<unknown>;",
+    "declare function latestRead(read: (current: Current) => Promise<unknown>): unknown;",
+    "declare function latestReadEach(read: (current: Current, id: string) => Promise<unknown>): unknown;",
+    "declare function followAttentionView(options: { tool: string; onShown: () => void }): unknown;",
+    "export const outside = [",
+    '  callTool("list_entries", {}),',
+    '  callTool("get_entry", { id: "a" }),',
+    '  callTool("list_messages", {}),',
+    "];",
+    "export async function page(cursor: string) {",
+    '  return await callTool("list_entry_versions", { cursor });',
+    "}",
+    "export async function stoodIn(id: string, current: Current = () => true) {",
+    '  return current() && (await callTool("get_task", { id }));',
+    "}",
+    'export const written = callTool("edit_entry", { id: "a" });',
+    "export const inside = [",
+    '  latestRead(async () => callTool("list_entries", {})),',
+    '  latestReadEach(async (_current, id) => callTool("get_task", { id })),',
+    '  followAttentionView({ tool: "view_ahead", onShown: () => void callTool("get_task", {}) }),',
+    "];",
+    "export function Picker(props: { offer: (current: Current) => unknown }) {",
+    '  return [props, callTool("list_persons", {})];',
+    "}",
+    "export function Switcher(props: { current: string }) {",
+    '  return [props, callTool("get_settings", {})];',
+    "}",
+    "export async function helper(current: Current, id: string) {",
+    '  const listed = await callTool("list_trash", {});',
+    "  return current() ? [listed, id] : null;",
+    "}",
+  ].join("\n"),
+  // No read on the screen is ordered by a counter of its own, however the counter is bumped: #164
+  // first wrote `sends += 1; const mine = sends`, which the guard let through.
+  "apps/pwa/src/counted.ts": [
+    "let sends = 0;",
+    "let reads = 0;",
+    "let other = 0;",
+    "export function preIncremented() {",
+    "  const mine = ++sends;",
+    "  return mine;",
+    "}",
+    "export function addedTo() {",
+    "  reads += 1;",
+    "  const mine = reads;",
+    "  return mine;",
+    "}",
+    "export function addedToElsewhere() {",
+    "  reads += 1;",
+    "  const mine = other;",
+    "  return mine;",
+    "}",
+    "export function readOnly() {",
+    "  const mine = sends;",
+    "  return mine;",
+    "}",
+    "export function reset() {",
+    "  other = 0;",
+    "}",
+  ].join("\n"),
   // The recommended rules are on.
   "apps/pwa/src/recommended.ts": "export function f(a: number) {\n  debugger;\n  return a;\n}",
 };
@@ -202,6 +268,8 @@ const pinned = "plugin";
 const unthrown = "plugin";
 const stoodIn = "plugin";
 const boundField = "plugin";
+const unlatestRead = "plugin";
+const numberedRead = "plugin";
 
 describe("the lint guards", () => {
   test("the domain package cannot import Cloudflare or Bun", () => {
@@ -255,6 +323,24 @@ describe("the lint guards", () => {
 
   test("a field on the screen cannot be bound to its record's value, only a component's", () => {
     expect(rulesAt("apps/pwa/src/bound.tsx")).toEqual(Array(3).fill(boundField));
+  });
+
+  test("a read on the screen cannot be made outside latestRead(), nor given a stand-in current, nor one a type names", () => {
+    expect(rulesAt("apps/pwa/src/reads.ts")).toEqual(Array(7).fill(unlatestRead));
+  });
+
+  test("a read on the screen cannot be ordered by a counter of its own, as `const mine = ++count` or `count += 1; const mine = count`", () => {
+    expect(rulesAt("apps/pwa/src/counted.ts")).toEqual([numberedRead, numberedRead]);
+  });
+
+  test("the read guard names every read tool the screen can call in a Context, and no other", () => {
+    const named = [
+      ...readFileSync(join(repo, "lint/latest-read.grit"), "utf8").matchAll(/`"(\w+)"`/g),
+    ].map(([, name]) => name);
+    const reads = Object.entries({ ...tools, ...conversationTools })
+      .filter(([, tool]) => tool.kind === "read")
+      .map(([name]) => name);
+    expect(named.toSorted()).toEqual(reads.toSorted());
   });
 
   test("the Worker makes or names an object only in routing.ts, which finds it in the jurisdiction", () => {

@@ -238,3 +238,38 @@ test("a key typed in a long Entry's words leaves the page where it is, the caret
   expect(after.y + after.height).toBeGreaterThan(shown.y);
   expect(after.y + after.height - 40).toBeLessThan(shown.y + shown.height);
 });
+
+test("on an Entry's page a tap on a Task's title finishes nothing, and its round control alone finishes it", async ({
+  page,
+}, testInfo) => {
+  const { opened } = await pageOpened(page, testInfo, "Title finishes nothing");
+  const title = "Buy the compost";
+  const tasks = opened.getByRole("list", { name: "Tasks" });
+  const control = tasks.getByRole("checkbox", { name: title, exact: true });
+  const finishes: string[] = [];
+  page.on("request", (request) => {
+    if (/\/tools\/(finish|reopen)_task$/.test(request.url())) finishes.push(request.url());
+  });
+
+  // The title is only shown: no control of its own, and no part of the round control's target,
+  // which is 44px on a touch screen.
+  await expect(tasks.getByRole("button", { name: new RegExp(title) })).toHaveCount(1);
+  await expect(tasks.getByRole("button", { name: new RegExp(title) })).toHaveAccessibleName(
+    `Dates for ${title}`,
+  );
+  if (onPhone(testInfo)) {
+    const box = await boxOf(control);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  // A label's tap would tick its control at once, before any answer, so the control is read now.
+  await tasks.getByText(title, { exact: true }).click();
+  await expect(control).not.toBeChecked();
+
+  const finishing = page.waitForResponse(/\/tools\/finish_task$/);
+  await control.click();
+  expect((await (await finishing).json()).ok).toBe(true);
+  await expect(control).toBeChecked();
+  expect(finishes).toHaveLength(1);
+});

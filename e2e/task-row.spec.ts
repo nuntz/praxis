@@ -1,11 +1,13 @@
 import type { Locator } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   contextOfOwn,
   dayAfter,
   enterSearch,
   expect,
   markDay,
+  onPhone,
   openJournal,
   opensPage,
   test,
@@ -64,7 +66,7 @@ test("a Task's marks are told apart with commas, and nothing trails, in Attentio
 
   const { journal } = await openJournal(page, testInfo);
   await expect(journalTask(journal, plants)).toMatchAriaSnapshot(
-    `- listitem:\n  - checkbox "${plants}"\n  - text: ${plants} ${marks}\n  - button "Dates for ${plants}"`,
+    `- listitem:\n  - checkbox "${plants}"\n  - button "Open “${plants}”": ${plants}\n  - text: ${marks}\n  - button "Dates for ${plants}"`,
   );
 
   const search = await enterSearch(page);
@@ -221,4 +223,67 @@ test("the weeks ahead draws a Task as Attention's one-line row, finished from it
   await expect(attention.getByRole("status").filter({ hasText: vet })).toHaveText(
     `Finished “${vet}”. Reopen`,
   );
+});
+
+test("in the Journal a Task's title opens its page in Attention, and only its round control finishes it", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Title opens");
+  const title = "Return the library books";
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: [{ title }],
+  });
+  const task = record.tasks[0].id as string;
+  await page.goto("/");
+
+  const { journal } = await openJournal(page, testInfo);
+  const row = journalTask(journal, title);
+  const control = row.getByRole("checkbox", { name: title, exact: true });
+  const opener = row.getByRole("button", { name: `Open “${title}”`, exact: true });
+  await expect(opener).toHaveText(title);
+
+  // The control's target is its own, 44px on a touch screen, and the title's begins where it ends.
+  const [controlBox, openerBox] = [await boxOf(control), await boxOf(opener)];
+  // The title's target fills the row's height.
+  expect(openerBox.height).toBeCloseTo((await boxOf(row)).height, 0);
+  if (onPhone(testInfo)) {
+    expect(controlBox.width).toBeGreaterThanOrEqual(44);
+    expect(controlBox.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(openerBox.x).toBeGreaterThanOrEqual(controlBox.x + controlBox.width - 0.5);
+
+  // A tap on the title opens the Task's page in Attention, as a Run's fold opens a Project's, and
+  // leaves the Task open; on a desktop the Journal stays where it was.
+  const scrolled = () => journal.locator(".peer-body").evaluate((element) => element.scrollTop);
+  const before = onPhone(testInfo) ? 0 : await scrolled();
+  await opener.click();
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await expect(attention.getByRole("dialog", { name: title })).toBeVisible();
+  if (!onPhone(testInfo)) {
+    await expect(row).toBeInViewport();
+    expect(await scrolled()).toBe(before);
+  }
+  await attention.getByRole("button", { name: "Back to Attention", exact: true }).click();
+
+  // In between, Attention's layer opens over the Journal to show it.
+  if (!onPhone(testInfo)) {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await opener.click();
+    await expect(attention.getByRole("dialog", { name: title })).toBeVisible();
+    await attention.getByRole("button", { name: "Back to Attention", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+
+  // Back in the Journal the Task is still open, as the tap on its title left it, and its round
+  // control alone finishes it.
+  await openJournal(page, testInfo);
+  await expect(control).not.toBeChecked();
+  expect((await callContextTool(page, id, "get_task", { id: task })).state.is).toBe("open");
+  await control.click();
+  await expect(control).toBeChecked();
+  await expect
+    .poll(async () => (await callContextTool(page, id, "get_task", { id: task })).state.is)
+    .toBe("finished");
 });

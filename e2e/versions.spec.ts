@@ -3,7 +3,9 @@ import {
   contextOfOwn,
   entryAction,
   expect,
+  holdNext,
   openJournal,
+  targetsApart,
   test,
 } from "./fixtures.ts";
 
@@ -130,6 +132,16 @@ test("an Entry with many Versions shows the newest five, folds what is unchanged
 
   // The newest five first, then five more a press.
   await expect(versions.getByTestId("version")).toHaveCount(5);
+  // A Version's words end on its fold, its Restore under it, and Show earlier Versions under the
+  // last: each target on its own line, none reaching into the next (the 44px Rule).
+  const last = versions.getByTestId("version").last();
+  const restore = last.getByRole("button", { name: "Restore this Version", exact: true });
+  await targetsApart(last.getByRole("button", { name: /lines unchanged/ }), restore, "Restore");
+  await targetsApart(
+    restore,
+    versions.getByRole("button", { name: "Show earlier Versions", exact: true }),
+    "Show earlier Versions",
+  );
   await versions.getByRole("button", { name: "Show earlier Versions", exact: true }).click();
   await expect(versions.getByTestId("version")).toHaveCount(7);
   await expect(versions.getByRole("button", { name: "Show earlier Versions" })).toHaveCount(0);
@@ -178,4 +190,41 @@ test("with no network an Entry's Versions say so in their own box", async ({ pag
       .getByRole("region", { name: "Versions" })
       .getByText("Versions need the network.", { exact: true }),
   ).toBeVisible();
+});
+
+test("Versions read while the Entry is edited elsewhere show as they are after the edit", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Versions overtaken");
+  let { record: entry } = await callContextTool(page, id, "record_entry", { words: "Rent is 900" });
+  for (const rent of [910, 920]) {
+    ({ record: entry } = await callContextTool(page, id, "edit_entry", {
+      id: entry.id,
+      version: entry.version,
+      words: `Rent is ${rent}`,
+    }));
+  }
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const shown = journal.locator(`[id="entry-${entry.id}"]`);
+
+  // The Versions are opened, and their read held, holding the two there are; meanwhile the Entry
+  // is edited elsewhere, which makes a third, and the Versions are read again.
+  const held = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/list_entry_versions$`));
+  await shown.getByRole("button", { name: "Edited", exact: true }).click();
+  await held.asked();
+  await callContextTool(page, id, "edit_entry", {
+    id: entry.id,
+    version: entry.version,
+    words: "Rent is 930",
+  });
+  const versions = shown.getByRole("region", { name: "Versions" });
+  await expect(versions.getByTestId("version")).toHaveCount(3);
+  await expect(versions.getByTestId("version").first().locator("ins")).toHaveText(["added: 920"]);
+
+  // The answer from before the edit is dropped.
+  await held.release();
+  await expect(versions.getByTestId("version")).toHaveCount(3);
+  await expect(versions.getByTestId("version").first().locator("ins")).toHaveText(["added: 920"]);
 });

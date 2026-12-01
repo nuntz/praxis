@@ -153,18 +153,18 @@ test("tapping a Person found narrows the search to them and clears the words", a
   await expect(excerpts).toHaveText([`Coffee with Bo ${tag}`]);
   await expect(field).toHaveValue("coffee");
 
-  // Opening a hit ends the search, its chips too, and shows it in the Journal.
+  // Opening a hit suspends the search and shows it in the Journal, its chip kept, folded away with
+  // the others, which Back brings back.
   await field.fill(tag);
   await personsFound.getByRole("button", { name: new RegExp(ana) }).click();
   await expect(anaChip).toBeVisible();
   await found.getByRole("link", { name: new RegExp(`Called Ana ${tag}`) }).click();
   await expect(found).toHaveCount(0);
-  // Its chip is lifted, not only folded away with the others.
-  await expect(
-    journal.getByRole("button", { name: `Person: ${ana}, remove`, includeHidden: true }),
-  ).toHaveCount(0);
   await expect(chips).toBeHidden();
   await expect(journal.getByRole("list", { name: "Today", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(anaChip).toBeVisible();
+  await expect(found.getByRole("link", { name: new RegExp(`Called Ana ${tag}`) })).toBeFocused();
 });
 
 test("the Person picker holding no one for what is typed says so in a status", async ({

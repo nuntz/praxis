@@ -1,4 +1,4 @@
-import type { Anchor, EntryNamed, NewLink } from "@praxis/domain";
+import { type Anchor, type EntryNamed, followEdit, type NewLink } from "@praxis/domain";
 import { createSignal } from "solid-js";
 import type { Aim } from "./next-task.ts";
 
@@ -12,11 +12,25 @@ import type { Aim } from "./next-task.ts";
 export type Pick = { to: NewLink["to"]; anchor: Anchor };
 
 /**
- * The composer's draft as it last showed: the Context it was in, its words, its links, whether
+ * What the composer's words hold: the words, the links picked in them, and where the Entries
+ * refused and put back into them end, while that is known, with the Context they were refused in.
+ * The next refused there is put back after them, so they come back in the order sent (section
+ * 8.2).
+ */
+export type Written = { words: string; picks: Pick[]; putBack: PutBack | null };
+
+/** Where the Entries put back into the composer end, and the Context they were refused in. */
+type PutBack = { context: string; end: number };
+
+/** Nothing written in the composer, as it is once it sends. */
+export const NOTHING_WRITTEN: Written = { words: "", picks: [], putBack: null };
+
+/**
+ * The composer's draft as it last showed: the Context it was in, what its words hold, whether
  * links it had in another Context were left off, which the person is told as long as it shows,
  * and the Project its next Entry is aimed at, if one is.
  */
-type Draft = { context: string; words: string; picks: Pick[]; leftOff: boolean; aim: Aim | null };
+type Draft = Written & { context: string; leftOff: boolean; aim: Aim | null };
 
 let kept: Draft | null = null;
 
@@ -35,10 +49,69 @@ export function keepDraft(draft: Draft) {
 export function takeDraft(context: string): Omit<Draft, "context"> {
   const draft = kept;
   kept = null;
-  if (!draft) return { words: "", picks: [], leftOff: false, aim: null };
-  const { words, picks, leftOff, aim } = draft;
-  if (draft.context === context) return { words, picks, leftOff, aim };
-  return { words, picks: [], leftOff: leftOff || picks.length > 0, aim: null };
+  if (!draft) return { ...NOTHING_WRITTEN, leftOff: false, aim: null };
+  const { context: _, ...here } = draft;
+  if (draft.context === context) return here;
+  return { ...here, picks: [], leftOff: here.leftOff || here.picks.length > 0, aim: null };
+}
+
+/**
+ * What the words hold once changed by one edit: each pick, and where the Entries put back end,
+ * follows it, and one the edit typed into or across is lost.
+ */
+export function edited(written: Written, after: string): Written {
+  const { putBack } = written;
+  const anchors = written.picks.map((pick) => pick.anchor);
+  const followed = followEdit(
+    written.words,
+    after,
+    putBack === null ? anchors : [...anchors, { start: putBack.end, end: putBack.end }],
+  );
+  const end = followed[anchors.length];
+  return {
+    words: after,
+    picks: written.picks.flatMap((pick, i) => {
+      const anchor = followed[i];
+      return anchor ? [{ ...pick, anchor }] : [];
+    }),
+    putBack: putBack && end ? { context: putBack.context, end: end.start } : null,
+  };
+}
+
+/** What stands between two Entries put back, and between them and what was typed since. */
+const BLANK_LINE = "\n\n";
+
+/**
+ * The words with an Entry refused in a Context put back, each pick kept on its words: after those
+ * put back before it from the same Context, or, with none, or their end lost to an edit across it,
+ * ahead of everything, a blank line between each. Words typed on straight after those put back are
+ * theirs, so it goes after them, at the next blank line or the end of the words.
+ */
+export function withPutBack(written: Written, context: string, sent: Sent): Written {
+  const { words } = written;
+  const end = written.putBack?.context === context ? written.putBack.end : 0;
+  const blank = words.indexOf(BLANK_LINE, end);
+  const at = end === 0 ? 0 : blank === -1 ? words.length : blank;
+  const head = at === 0 ? "" : `${words.slice(0, at)}${BLANK_LINE}`;
+  // What stood after where it goes, and the same with the blank line it is put back ahead of.
+  const after = words.slice(at);
+  const rest = at === 0 && after !== "" ? `${BLANK_LINE}${after}` : after;
+  const moved = (by: number) => (pick: Pick) => ({
+    ...pick,
+    anchor: { start: pick.anchor.start + by, end: pick.anchor.end + by },
+  });
+  const putBackEnd = head.length + sent.words.length;
+  // How far what stood after where it goes moves.
+  const since = putBackEnd + rest.length - after.length - at;
+  return {
+    words: `${head}${sent.words}${rest}`,
+    picks: [
+      ...written.picks.filter((pick) => pick.anchor.start < at),
+      ...sent.picks.map(moved(head.length)),
+      ...written.picks.filter((pick) => pick.anchor.start >= at).map(moved(since)),
+    ],
+    putBack: { context, end: putBackEnd },
+  };
 }
 
 /** An Entry sent from the composer, held until its answer: all that comes back if it is refused. */

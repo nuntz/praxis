@@ -2,7 +2,7 @@ import { type Entry, STANDING_CEILING, standingSize, type ToolResult } from "@pr
 import { imageLoadingIn } from "@praxis/domain/markdown";
 import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Problem, SettingsGroup } from "./design/SettingRows.tsx";
-import { latestRead } from "./latest-read.ts";
+import { type Current, latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { contextCopy, readFromCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
@@ -20,9 +20,10 @@ const characters = (count: number) => count.toLocaleString();
 
 /**
  * The Context's Standing Entries, every page of them: the list is the full one, which the ceiling
- * keeps short. The first refusal answers for the whole read.
+ * keeps short. The first refusal answers for the whole read, and no more pages are read once the
+ * read it runs in is overtaken (`current`, from `latestRead()`), whose answer is dropped.
  */
-async function readStanding(callTool: CallTool): Promise<ToolResult<Entry[]>> {
+async function readStanding(current: Current, callTool: CallTool): Promise<ToolResult<Entry[]>> {
   const read: Entry[] = [];
   let cursor: string | null | undefined;
   do {
@@ -33,13 +34,13 @@ async function readStanding(callTool: CallTool): Promise<ToolResult<Entry[]>> {
     if (!result.ok) return result;
     read.push(...result.value.items);
     cursor = result.value.next_cursor;
-  } while (cursor);
+  } while (cursor && current());
   return { ok: true, value: read };
 }
 
 /** How many Entries stand, as the phone's list of sections shows it, or null unread. */
-export async function standingListed(callTool: CallTool): Promise<string | null> {
-  const result = await readStanding(callTool);
+export async function standingListed(current: Current, callTool: CallTool): Promise<string | null> {
+  const result = await readStanding(current, callTool);
   return result.ok ? listedCount(result.value.length) : null;
 }
 
@@ -69,7 +70,7 @@ export function Standing(props: {
   // A read overtaken by a later one is dropped, so the list shows the last the Context said.
   const { read } = latestRead(async (current) => {
     try {
-      const result = await readStanding(callTool);
+      const result = await readStanding(current, callTool);
       if (!current()) return;
       if (!result.ok) {
         setProblem(result.error.message);

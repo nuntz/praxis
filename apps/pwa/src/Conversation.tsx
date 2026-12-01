@@ -3,6 +3,7 @@ import type {
   Anchor,
   CallEnd,
   ClockFold,
+  LiveTools,
   Message,
   MessagesPage,
   PersonMessage,
@@ -35,7 +36,7 @@ import { growWithWords } from "./grow-with-words.ts";
 import { HeldChangeItem, useHeldChanges } from "./HeldChanges.tsx";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
-import { latestRead } from "./latest-read.ts";
+import { type Current, latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { pointerHovers } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
@@ -119,6 +120,8 @@ export function Conversation(props: {
   const [agent, setAgent] = createSignal<MessagesPage["agent"] | null>(null);
   // The answer being written in the Run going now, all of it so far.
   const [writing, setWriting] = createSignal<string | null>(null);
+  // How many tool calls the Run going now has made, with the person's Message it answers.
+  const [toolsSoFar, setToolsSoFar] = createSignal<LiveTools | null>(null);
   const [problem, setProblem] = createSignal<string | null>(null);
   const [voice, setVoice] = createSignal<MessagesPage["voice"]>("no_key");
   // The Call going on this Device in this Context, and while one is being set up.
@@ -181,9 +184,17 @@ export function Conversation(props: {
    * The newest page, read afresh, the last read's answer winning: a burst of changes to Tasks
    * while a Brief is shown reads it several times (CODING_STANDARDS.md, Reads and changes).
    */
-  const newest = latestRead((current) => loadPage(undefined, current));
+  const newest = latestRead((current) => loadPage(current));
+  /**
+   * The page before the earliest shown, the last asked winning. Cleared meanwhile, the Conversation
+   * no longer reads on from that cursor, so the answer is dropped; a Message gone meanwhile has the
+   * page read again, so it does not come back.
+   */
+  const earlier = latestRead((current, cursor: string) =>
+    loadPage(() => current() && earlierCursor() === cursor, cursor),
+  );
 
-  async function loadPage(cursor?: string, current: () => boolean = () => true) {
+  async function loadPage(current: Current, cursor?: string) {
     try {
       const result = await callTool("list_messages", cursor === undefined ? {} : { cursor });
       if (!current()) return;
@@ -213,6 +224,7 @@ export function Conversation(props: {
         setEarlierCursor(result.value.next_cursor);
       }
     } catch (error) {
+      if (!current()) return;
       setProblem(unreachableMessage(error));
     }
   }
@@ -230,6 +242,10 @@ export function Conversation(props: {
     if (message.from === "agent" || (message.notice !== null && waiting()[0]?.id === message.id)) {
       setWriting(null);
     }
+    // Its Run's calls are counted no longer once it has an answer or a Notice: a Run trying it
+    // again counts its own from the first.
+    const settled = message.from === "agent" ? message.answers : message.notice && message.id;
+    if (settled && toolsSoFar()?.answers === settled) setToolsSoFar(null);
     // A Run that ended counts what it spent, which may bring the warning or the cap, and may have
     // found the key refused or taken: a failed one's Notice comes on the person's Message.
     if (
@@ -340,6 +356,18 @@ export function Conversation(props: {
    * or once that answer is being written, under the next.
    */
   const workingUnder = () => waiting()[writing() === null ? 0 : 1]?.id;
+  /**
+   * What "Agent working" says where it stands: how many times the Run answering that Message has
+   * used a tool so far, once one call has ended (section 8.5). Each call counts, as a long Run is
+   * told from a stuck one by them, so it says tool uses: its fold, once it ends, counts the tools
+   * themselves ("1 tool used"), and a call is never named so, since a Call is spoken.
+   */
+  const workingWords = () => {
+    const tools = toolsSoFar();
+    if (tools === null || tools.answers !== workingUnder()) return AGENT_WORKING;
+    const uses = tools.count === 1 ? "1 tool use" : `${tools.count.toLocaleString()} tool uses`;
+    return `${AGENT_WORKING} · ${uses} so far`;
+  };
   /** Where the answer being written shows: under the Message it answers, the oldest waiting. */
   const writingUnder = () => (writing() === null ? undefined : waiting()[0]?.id);
 
@@ -417,7 +445,7 @@ export function Conversation(props: {
       column.toNewest();
       // Said once sent, unless the live channel brought its answer or its Notice first.
       const message = result.value.message.id;
-      if (waiting().some((waits) => waits.id === message)) say("Agent working");
+      if (waiting().some((waits) => waits.id === message)) say(AGENT_WORKING);
     } catch (error) {
       setProblem(unreachableMessage(error));
     } finally {
@@ -599,17 +627,24 @@ export function Conversation(props: {
   onCleanup(
     live.listen({
       answer: setWriting,
+      tools: setToolsSoFar,
       message: (message) => {
         place(message);
         call()?.answer(message);
       },
-      gone: (id) => setMessages((shown) => shown.filter((message) => message.id !== id)),
+      // Gone, a Message is not brought back by a page read before it went.
+      gone: (id) => {
+        newest.changed();
+        earlier.changed();
+        setMessages((shown) => shown.filter((message) => message.id !== id));
+      },
       // Cleared, from this Device or another: every Message is gone, and the Conversation starts
       // afresh from the newest page, read again, which holds what was said since.
       cleared: async () => {
         setMessages([]);
         setEarlierCursor(null);
         setWriting(null);
+        setToolsSoFar(null);
         await newest.read();
       },
       // A Brief or Review says how many of the Tasks it names have been finished since: a change to
@@ -620,8 +655,10 @@ export function Conversation(props: {
           await newest.read();
         }
       },
-      // What was said while the channel was down is not replayed: the newest page is read.
+      // What was said while the channel was down is not replayed: the newest page is read. A
+      // count of a Run that ended meanwhile goes; one still going is given again as it opens.
       rejoined: async () => {
+        setToolsSoFar(null);
         await newest.read();
       },
     }),
@@ -661,14 +698,14 @@ export function Conversation(props: {
             contextName={props.contextName}
             since={going().since}
             muted={muted()}
-            working={agentWorking()}
+            workingWords={agentWorking() ? workingWords() : null}
           />
         )}
       </Show>
       <PeerBody ref={column.scroller} reachedAs="Messages">
         <Show when={online() && earlierCursor()}>
           {(cursor) => (
-            <button type="button" class="quiet" onClick={() => loadPage(cursor())}>
+            <button type="button" class="quiet" onClick={() => void earlier.read(cursor())}>
               Show earlier Messages
             </button>
           )}
@@ -735,7 +772,7 @@ export function Conversation(props: {
                 </Show>
                 {/* Sent, and nothing of its answer yet: where the answer will appear, the Agent is at work. */}
                 <Show when={workingUnder() === message.id}>
-                  <AgentWorking />
+                  <AgentWorking words={workingWords()} />
                 </Show>
               </>
             )}
@@ -948,7 +985,8 @@ function CallBar(props: {
   contextName: string | undefined;
   since: number;
   muted: boolean;
-  working: boolean;
+  /** What "Agent working" says, while the Agent is at work on what was handed over. */
+  workingWords: string | null;
 }) {
   const [now, setNow] = createSignal(Date.now());
   const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -961,11 +999,7 @@ function CallBar(props: {
         <p class="call-bar-meta">
           {/* A timer is not read out as it changes, so the second hand says nothing. */}
           <span role="timer">{timeSoFar(now() - props.since)}</span> ·{" "}
-          {props.muted
-            ? "Muted"
-            : props.working
-              ? "Agent working"
-              : "what you say is kept as Messages"}
+          {props.muted ? "Muted" : (props.workingWords ?? "what you say is kept as Messages")}
         </p>
       </div>
     </div>
@@ -1042,6 +1076,8 @@ const FAILED: Record<RunFailure, string> = {
     "The model's provider refused this Deployment's key, so the Agent did not answer. Your Message is kept.",
   request_refused:
     "The model's provider refused Praxis's request, so the Agent did not answer. Your Message is kept.",
+  model_declined:
+    "The model declined to answer, so the Agent did not answer. Your Message is kept, and rewording it may get an answer.",
 };
 
 /**
@@ -1057,12 +1093,19 @@ function AnswerBeingWritten(props: { words: string; ref: (element: HTMLLIElement
   );
 }
 
-/** Where an answer will appear while nothing of it is written yet: the Agent is at work. */
-function AgentWorking() {
+/** What stands where an answer will appear while nothing of it is written yet. */
+const AGENT_WORKING = "Agent working";
+
+/**
+ * Where an answer will appear while nothing of it is written yet: the Agent is at work, and how
+ * many tools it has used so far. The count is drawn, never read out as it changes: "Agent working"
+ * is said once, as the Message is sent (section 8.11).
+ */
+function AgentWorking(props: { words: string }) {
   return (
     <li class="message from-agent agent-working">
       <span class="message-from">Agent</span>
-      <p class="agent-working-words">Agent working</p>
+      <p class="agent-working-words">{props.words}</p>
     </li>
   );
 }

@@ -72,7 +72,8 @@
       "plugins": [
         "./lint/computed-on.grit",
         "./lint/use-only-reads.grit",
-        "./lint/bound-field.grit"
+        "./lint/bound-field.grit",
+        "./lint/latest-read.grit"
       ]
     },
     {

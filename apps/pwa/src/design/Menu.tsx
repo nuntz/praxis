@@ -12,6 +12,12 @@ export type Action = {
   icon: LucideIcon;
   onSelect: (from: HTMLButtonElement) => void;
   disabled?: boolean;
+  /**
+   * In a menu, a `rule` hairline stands above it, setting it and those after it apart: the actions
+   * that take a record away from where it is (DESIGN.md, Menus). Drawn and not heard, so the menu's
+   * items and their order are the same to a screen reader.
+   */
+  apart?: boolean;
 };
 
 /** How far a menu stands from its button, and keeps from the edge of the window. */
@@ -203,19 +209,24 @@ export function Menu(props: {
         >
           <Index each={props.items}>
             {(item) => (
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                disabled={item().disabled}
-                onClick={() => {
-                  putAway();
-                  item().onSelect(button);
-                }}
-              >
-                <Dynamic component={item().icon} size={16} aria-hidden="true" />
-                {item().label}
-              </button>
+              <>
+                <Show when={item().apart}>
+                  <div class="menu-rule" aria-hidden="true" />
+                </Show>
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  disabled={item().disabled}
+                  onClick={() => {
+                    putAway();
+                    item().onSelect(button);
+                  }}
+                >
+                  <Dynamic component={item().icon} size={16} aria-hidden="true" />
+                  {item().label}
+                </button>
+              </>
             )}
           </Index>
         </div>

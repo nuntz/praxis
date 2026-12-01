@@ -50,7 +50,7 @@ import { todayIn } from "./days.tsx";
 import { createScrolledAway } from "./design/Peer.tsx";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
-import { latestRead } from "./latest-read.ts";
+import { type Current, latestRead } from "./latest-read.ts";
 import { MoveRecord } from "./Move.tsx";
 import { aimComposer } from "./next-task.ts";
 import { online } from "./online.ts";
@@ -199,11 +199,11 @@ export function Inspector(props: {
    * in this Context, as when it moved with its Entry or by itself to another. Not while a write from
    * the page is out, whose own answer says what became of it.
    */
-  async function unread(of: Opened, error: ToolError, current: () => boolean) {
+  async function unread(of: Opened, error: ToolError, current: Current) {
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (error.code !== "not_found" || named === undefined) return setProblem(error.message);
     if (sending()) return;
-    const trashed = await inTrash(callTool, of.id);
+    const trashed = await inTrash(current, callTool, of.id);
     if (!current() || sending()) return;
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
@@ -431,8 +431,8 @@ export function Inspector(props: {
   }
 
   /** The Projects a Task can be put in: never one it waits on, which move_task refuses. */
-  async function placesOffered(task: Task, typed: string): Promise<Offered> {
-    const offered = await referencesOffered(callTool, contextId, typed, "projects");
+  async function placesOffered(current: Current, task: Task, typed: string): Promise<Offered> {
+    const offered = await referencesOffered(current, callTool, contextId, typed, "projects");
     if (!("choices" in offered)) return offered;
     const waitedOn = new Set(
       (openState(task)?.waiting ?? [])
@@ -687,7 +687,9 @@ export function Inspector(props: {
                     fieldLabel="Find a Person"
                     placeholder="Find a Person"
                     none="No Person has that name."
-                    offer={(typed) => personsOffered(callTool, contextId, typed, props.timeZone)}
+                    offer={(current, typed) =>
+                      personsOffered(current, callTool, contextId, typed, props.timeZone)
+                    }
                     onPick={(choice) =>
                       void delegate(choice.to.kind === "person" ? choice.to.id : null)
                     }
@@ -713,7 +715,9 @@ export function Inspector(props: {
                     fieldLabel="Find a Task or Project to wait on"
                     placeholder="Find a Task or Project to wait on"
                     none="No open Task or Project has that name."
-                    offer={(typed) => waitTargetsOffered(callTool, shown(), typed)}
+                    offer={(current, typed) =>
+                      waitTargetsOffered(current, callTool, shown(), typed)
+                    }
                     onPick={(choice) => {
                       const to = choice.to;
                       if (to.kind === "task" || to.kind === "project") {
@@ -737,7 +741,7 @@ export function Inspector(props: {
                     fieldLabel="Find a Project"
                     placeholder="Find a Project"
                     none="No Project has that name."
-                    offer={(typed) => placesOffered(shown(), typed)}
+                    offer={(current, typed) => placesOffered(current, shown(), typed)}
                     onPick={(choice) => {
                       if (choice.to.kind === "project") void place(choice.to.id);
                     }}

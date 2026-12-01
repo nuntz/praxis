@@ -4,6 +4,7 @@ import { logs, marked, marker } from "./markers.ts";
 import {
   answering,
   answeringAtCost,
+  declining,
   failing,
   KEY_REFUSED,
   lastWords,
@@ -186,6 +187,76 @@ describe("send_message when the provider refuses the request", () => {
       }),
     ]);
     // The markers in the provider's message and the person's words are held to by the harness.
+  });
+});
+
+describe("send_message when the model declines to answer", () => {
+  test("the Run fails as the model declining, though its explanation holds a refused key's words", async () => {
+    scriptModel(declining("I can't help with billing for room 403."));
+    const context = newContext();
+
+    const sent = await sendAndSettle(context, marked("Hello"));
+
+    expect(await messages(context)).toEqual([
+      { ...sent, notice: { run: expect.any(String), failure: "model_declined" } },
+    ]);
+  });
+
+  test("with no explanation, the Run fails as the model declining too", async () => {
+    scriptModel(declining());
+    const context = newContext();
+
+    await sendAndSettle(context, marked("Hello"));
+
+    expect(await messages(context)).toMatchObject([
+      { from: "person", notice: { failure: "model_declined" } },
+    ]);
+  });
+
+  test("is no standing Notice, and neither raises nor ends the key's", async () => {
+    let declines = false;
+    const refused = failing(KEY_REFUSED);
+    const declined = declining("I can't help with that, it says 401.");
+    scriptModel((...args) => (declines ? declined(...args) : refused(...args)));
+    const deployment = newDeployment("2026-11-15T09:00:00.000Z");
+    const { context: work } = await contextIn(deployment, "Work");
+    const { context: home } = await contextIn(deployment, "Home");
+    const { context: other } = await contextIn(deployment, "Other");
+
+    declines = true;
+    await sendAndSettle(other, marked("Hello"));
+    const before = value(await other.call(hand, "list_notices", {})).items;
+    declines = false;
+    await sendAndSettle(work, marked("Hello"));
+    declines = true;
+    await sendAndSettle(home, marked("Hello again"));
+
+    for (const declinedIn of [other, home]) {
+      expect(await messages(declinedIn)).toMatchObject([{ notice: { failure: "model_declined" } }]);
+    }
+    expect(before).toEqual([]);
+    expect(value(await work.call(hand, "list_notices", {})).items).toEqual([
+      { kind: "key_refused", since: "2026-11-15T09:00:00.000Z" },
+    ]);
+  });
+
+  test("is logged as the model declining, with nothing read from its explanation", async () => {
+    // The explanation can quote the person, and looks here like a provider's refusal of the key.
+    const words = marked("Hello");
+    scriptModel(
+      declining(
+        `${marker()} 403 {"type":"error","error":{"type":"permission_error"}} about: ${words}`,
+      ),
+    );
+    const context = newContext();
+
+    await sendAndSettle(context, words);
+
+    expect(logs().filter((line) => line.includes('"run_failed"'))).toEqual([
+      JSON.stringify({ agent: "run_failed", reason: "model_error", failure: "model_declined" }),
+    ]);
+    expect(await messages(context)).toMatchObject([{ notice: { failure: "model_declined" } }]);
+    // The markers in the explanation and the person's words are held to by the harness.
   });
 });
 

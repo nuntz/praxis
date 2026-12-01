@@ -1,23 +1,20 @@
-import {
-  type Entry,
-  type EntryNamed,
-  followEdit,
-  type LinkQuery,
-  linkQueryAt,
-  pickLink,
-} from "@praxis/domain";
+import { type Entry, type EntryNamed, type LinkQuery, linkQueryAt, pickLink } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { Said } from "./design/Said.tsx";
 import {
+  edited,
   giveBack,
   keepDraft,
+  NOTHING_WRITTEN,
   type Pick,
   type Sent,
   takeCaret,
   takeDraft,
   takeRefused,
   takeShared,
+  type Written,
+  withPutBack,
   withShared,
 } from "./draft.ts";
 import { growWithWords } from "./grow-with-words.ts";
@@ -26,6 +23,7 @@ import { ComposerKey, JOURNAL_COMPOSER } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { pointerHovers } from "./media.ts";
 import { type Aim, putTasksMadeIn, takeAim } from "./next-task.ts";
+import { InOwnDirection } from "./own-direction.tsx";
 import {
   type Choice,
   ChoiceList,
@@ -76,8 +74,15 @@ export function Composer(props: {
   const draft = takeDraft(contextId);
   let { leftOff } = draft;
   if (leftOff) props.onLinksLeftOff();
-  const [words, setWords] = createSignal(draft.words);
-  const [picks, setPicks] = createSignal<Pick[]>(draft.picks);
+  // The words, the links picked in them, and where the Entries refused and put back end.
+  const [written, setWritten] = createSignal<Written>({
+    words: draft.words,
+    picks: draft.picks,
+    putBack: draft.putBack,
+  });
+  // Read apart, so what shows the words is not run again for a change to the picks alone.
+  const words = createMemo(() => written().words);
+  const picks = () => written().picks;
   // The Project the next Entry is written for, from its page: it lasts one Entry (section 8.4).
   const [aim, setAim] = createSignal<Aim | null>(draft.aim);
   const [query, setQuery] = createSignal<LinkQuery | null>(null);
@@ -96,6 +101,9 @@ export function Composer(props: {
   // What the open picker offers, said: a field's active descendant is followed poorly by some
   // screen readers, so its count and how to choose are said beside it.
   const [offerSaid, setOfferSaid] = createSignal("");
+  // The query the last answer was to, so a line saying it offered nothing is not left up while the
+  // next query is asked.
+  const [answered, setAnswered] = createSignal<LinkQuery | null>(null);
   // What the field is heard with: the Entry it follows up and the Project it is for, as shown.
   const described = () =>
     [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null]
@@ -107,7 +115,7 @@ export function Composer(props: {
   // An Entry on its way has left the words already, so what they hold is the draft, and never
   // shows again in the next Context to be sent twice.
   onCleanup(() => {
-    keepDraft({ context: contextId, words: words(), picks: picks(), leftOff, aim: aim() });
+    keepDraft({ context: contextId, ...written(), leftOff, aim: aim() });
   });
   // Aimed from a Project's page, at once, even while an Entry is on its way: it is for the next.
   createEffect(() => {
@@ -135,21 +143,12 @@ export function Composer(props: {
     field.setSelectionRange(field.value.length, field.value.length);
   });
 
-  /** The words changed by one edit: each pick follows it, and one the edit typed into is lost. */
+  /**
+   * The words changed by one edit: each pick, and where the Entries put back end, follows it, and
+   * one the edit typed into or across is lost.
+   */
   function changeWords(after: string) {
-    const before = words();
-    setPicks((kept) => {
-      const followed = followEdit(
-        before,
-        after,
-        kept.map((pick) => pick.anchor),
-      );
-      return kept.flatMap((pick, i) => {
-        const anchor = followed[i];
-        return anchor ? [{ ...pick, anchor }] : [];
-      });
-    });
-    setWords(after);
+    setWritten((was) => edited(was, after));
   }
 
   /** Open, narrow or shut the picker for where the caret now is. */
@@ -167,8 +166,9 @@ export function Composer(props: {
     const typed = found.typed.trim();
     const offered =
       found.kind === "mention"
-        ? await personsOffered(callTool, contextId, typed, props.timeZone)
-        : await referencesOffered(callTool, contextId, typed, "tasks and projects");
+        ? await personsOffered(current, callTool, contextId, typed, props.timeZone)
+        : await referencesOffered(current, callTool, contextId, typed, "tasks and projects");
+    if (!current()) return;
     if ("problem" in offered) return props.onProblem(offered.problem);
     // Shut meanwhile, by Escape or by leaving the words, the query is no longer asked: its
     // answer would show for the next query until that one's own answer lands.
@@ -185,11 +185,13 @@ export function Composer(props: {
           ];
     setChoices([...offered.choices, ...made]);
     setHighlight(offered.choices.length > 0 ? 0 : -1);
-    setOfferSaid(offeredSaid(PICKED[found.kind], offered.choices.length, made.length > 0, typed));
+    setOfferSaid(offeredSaid(PICKED[found.kind], offered.choices.length, typed, offered.held));
+    setAnswered(found);
   });
 
   function shutPicker() {
     setQuery(null);
+    setAnswered(null);
     setChoices([]);
     setOfferSaid("");
   }
@@ -200,7 +202,8 @@ export function Composer(props: {
     if (!found) return;
     const picked = pickLink(field.value, found, field.selectionStart, choice.name);
     changeWords(picked.words);
-    setPicks((kept) => [...kept, { to: choice.to, anchor: picked.anchor }]);
+    const pick: Pick = { to: choice.to, anchor: picked.anchor };
+    setWritten((was) => ({ ...was, picks: [...was.picks, pick] }));
     shutPicker();
     field.focus();
     field.setSelectionRange(picked.caret, picked.caret);
@@ -224,8 +227,7 @@ export function Composer(props: {
       aim: aim(),
       leftOff,
     };
-    setWords("");
-    setPicks([]);
+    setWritten(NOTHING_WRITTEN);
     setAim(null);
     leftOff = false;
     shutPicker();
@@ -255,22 +257,12 @@ export function Composer(props: {
   }
 
   /**
-   * A refused Entry back in the composer, ahead of anything typed since, a blank line between,
-   * each pick kept on its words. Its Follow-up and aim come back unless others were chosen
-   * meanwhile.
+   * A refused Entry back in the composer, ahead of anything typed since, after any put back before
+   * it, a blank line between each, each pick kept on its words. Its Follow-up and aim come back
+   * unless others were chosen meanwhile.
    */
   function putBack(sent: Sent) {
-    const since = words();
-    const joined = since === "" ? sent.words : `${sent.words}\n\n${since}`;
-    const by = joined.length - since.length;
-    setPicks((kept) => [
-      ...sent.picks,
-      ...kept.map((pick) => ({
-        ...pick,
-        anchor: { start: pick.anchor.start + by, end: pick.anchor.end + by },
-      })),
-    ]);
-    setWords(joined);
+    setWritten((was) => withPutBack(was, contextId, sent));
     leftOff ||= sent.leftOff;
     if (sent.aim && aim() === null) setAim(sent.aim);
     if (sent.followingUp && !props.followingUp) props.onFollowingUpBack(sent.followingUp);
@@ -321,6 +313,17 @@ export function Composer(props: {
           />
         )}
       </Show>
+      {/*
+       * Offering nothing at all, the picker says so where it would be, and not only out of sight:
+       * `@` in a Context with no Persons yet would otherwise open nothing and say nothing.
+       */}
+      <Show when={!open() && query() !== null && answered() === query() && offerSaid()}>
+        {(none) => (
+          <p class="link-picker picker-none" data-testid="picker-none">
+            {none()}
+          </p>
+        )}
+      </Show>
       <Said words={offerSaid()} />
       <form
         class="composer"
@@ -353,7 +356,13 @@ export function Composer(props: {
         <Show when={props.followingUp}>
           {(earlier) => (
             <p class="composer-follow-up">
-              <span id={FOLLOWING_UP}>Following up “{earlier().summary}”</span>
+              <span id={FOLLOWING_UP} class="composer-follow-up-words">
+                Following up “
+                <InOwnDirection words={earlier().summary}>
+                  {(summary) => <span dir="auto">{summary}</span>}
+                </InOwnDirection>
+                ”
+              </span>
               <button
                 type="button"
                 class="quiet"
@@ -368,13 +377,18 @@ export function Composer(props: {
         <Show when={aim()}>
           {(aimed) => (
             <p class="composer-follow-up">
-              <span id={AIMED_AT}>Next Task for {aimed().project.name}</span>
+              <span id={AIMED_AT} class="composer-follow-up-words">
+                Next Task for{" "}
+                <InOwnDirection words={aimed().project.name}>
+                  {(name) => <span dir="auto">{name}</span>}
+                </InOwnDirection>
+              </span>
               <button
                 type="button"
                 class="quiet"
                 onClick={(event) => handFocus(event.currentTarget, () => setAim(null), field)}
               >
-                Not for {aimed().project.name}
+                Not for this Project
               </button>
             </p>
           )}
@@ -426,26 +440,33 @@ const FOLLOWING_UP = `${JOURNAL_COMPOSER}-following-up`;
 const AIMED_AT = `${JOURNAL_COMPOSER}-aimed-at`;
 
 /** What each picker offers, as its count names it. */
-const PICKED: Record<LinkQuery["kind"], { one: string; many: string }> = {
-  mention: { one: "Person", many: "Persons" },
-  reference: { one: "Task or Project", many: "Tasks and Projects" },
+const PICKED: Record<LinkQuery["kind"], Picked> = {
+  mention: { one: "Person", many: "Persons", sign: "@", makes: "one" },
+  reference: { one: "Task or Project", many: "Tasks and Projects", sign: "#", makes: "a Project" },
 };
 
 /**
- * What an open picker says of what it offers for what was typed: how many records, whether a new
- * one is offered after them, and how to choose; or that none holds what was typed.
+ * What a picker offers, as it says so: one record and many, the sign typed to open it, and what a
+ * name typed after the sign makes.
  */
-function offeredSaid(
-  names: { one: string; many: string },
-  records: number,
-  made: boolean,
-  typed: string,
-): string {
+type Picked = { one: string; many: string; sign: string; makes: string };
+
+/**
+ * What an open picker says of what it offers for what was typed: how many records, whether a new
+ * one is offered after them, and how to choose; or that none holds what was typed, and, with
+ * nothing typed and none to choose, how to make one. With no network, read from the Offline Copy
+ * (`held`), it makes none.
+ */
+function offeredSaid(names: Picked, records: number, typed: string, held: boolean): string {
+  const made = typed !== "" && !held;
   if (records > 0) {
     const count = `${records.toLocaleString()} ${records === 1 ? names.one : names.many}`;
     return `${count}${made ? ", and a new one" : ""}. Up and Down to choose, Enter to pick.`;
   }
+  const howToMake = held ? "" : ` Type a name after the ${names.sign} to make ${names.makes}.`;
   const none =
-    typed === "" ? `No ${names.one} to choose.` : `No ${names.one} found for “${typed}”.`;
+    typed === ""
+      ? `No ${names.one} to choose.${howToMake}`
+      : `No ${names.one} found for “${typed}”.`;
   return made ? `${none} Down to choose a new one, Enter to pick.` : none;
 }

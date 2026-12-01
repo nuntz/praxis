@@ -1,8 +1,9 @@
-import type { CallStarted, Export } from "@praxis/domain";
+import type { CallRecord, CallStarted, Export } from "@praxis/domain";
 import { CONTEXT_LADDER, DEPLOYMENT_LADDER } from "../src/steps/index.ts";
 import { marked } from "./markers.ts";
 import { subscribe } from "./push-fake.ts";
 import { agent, contextIn, DAY, hand, left, newDeployment, value } from "./seam.ts";
+import { clearSpendFaults, refuseCorrections } from "./spend-faults.ts";
 import { setVoiceRefusing } from "./voice-fake.ts";
 
 // The fixed scenario each release's fixture is filled by (section 13, ADR 0019), run through the
@@ -11,7 +12,8 @@ import { setVoiceRefusing } from "./voice-fake.ts";
 // a Project, a Person, the Trash, a Held Change, the change log, a Connection and what it wrote and
 // read, a
 // Device with its push subscription and its Offline Copy on, the spend cap, a Run and its Conversation, a Call ended and
-// one going, the voice key refused, and a Backup.
+// one going, a Call ended late whose correction of the month's spend waits for the Deployment
+// object, the voice key refused, and a Backup.
 // Words carry markers, so the upgrade test holds them to the check that no words leave.
 //
 // Changing it changes no fixture already saved: the next release's is filled by it as it is then.
@@ -180,6 +182,27 @@ export async function fillFixture(): Promise<{ ids: FixtureIds; made: Export }> 
       provider_end: { reason: "close_requested" },
     }),
   );
+  // A Call the object ended for want of a sign of life, whose end the Device reports late: the
+  // Deployment object takes no correction until the scenario is done, so the Context keeps it.
+  const unheard = value(
+    await context.callAny(hand, "start_call", { offer: "v=0 fixture offer" }),
+  ) as { call: CallStarted };
+  const { at } = (
+    value(await context.callAny(hand, "note_call_alive", { call: unheard.call.id })) as {
+      call: CallRecord;
+    }
+  ).call;
+  deployment.advance(45 * 1000);
+  await context.fireAlarm();
+  refuseCorrections(100);
+  value(
+    await context.callAny(hand, "end_call", {
+      call: unheard.call.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(at) + 15 * 1000).toISOString(),
+      provider_end: null,
+    }),
+  );
   // A Call left going, which the Deployment names as the one going, with a sign of life since it
   // was set up; and the voice key refused once since, a standing Notice.
   const going = value(
@@ -196,6 +219,7 @@ export async function fillFixture(): Promise<{ ids: FixtureIds; made: Export }> 
   await deployment.backUp();
   deployment.advance(60 * 60 * 1000);
   const made = value(await deployment.call(hand, "make_export", {}));
+  clearSpendFaults();
   return {
     ids: {
       deployment: deployment.id,

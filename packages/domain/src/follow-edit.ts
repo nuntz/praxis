@@ -8,7 +8,9 @@ import { type Anchor, liesWithin } from "./link.ts";
  * The words are compared word by word, with each anchored span taken as one, so a change on both
  * sides of a span keeps it and a span's text is not split to match the words put around it. Within
  * a changed word what it shares at its start and end is kept, so typing straight after a name
- * keeps it. In a draft, typing into a picked name unpicks it.
+ * keeps it. In a draft, typing into a picked name unpicks it. An anchor of no width is a place in
+ * the words: it moves with the text before it, so what is typed at it goes after it, and it is lost
+ * when the change takes away or changes the text on both sides of it.
  */
 export function followEdit(
   before: string,
@@ -34,7 +36,10 @@ const MOST_CHANGED = 1_000;
 
 /** The stretches a change kept, in order, each as long as it runs unbroken by the change. */
 function keptStretches(before: string, after: string, anchors: readonly Anchor[]): Stretch[] {
-  const spans = apart(anchors.filter((anchor) => liesWithin(before, anchor)));
+  // A place spans no text, so the words are compared around it, never as a piece of their own.
+  const spans = apart(
+    anchors.filter((anchor) => anchor.start < anchor.end && liesWithin(before, anchor)),
+  );
   const texts = new Set(spans.map(({ start, end }) => before.slice(start, end)));
   const stretches: Stretch[] = [];
   let was = 0;

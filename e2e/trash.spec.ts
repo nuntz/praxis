@@ -5,8 +5,10 @@ import {
   contextOfOwn,
   entryAction,
   expect,
+  grownRoundItsLine,
   lastShown,
   makeContext,
+  onPhone,
   openJournal,
   openSettings,
   showSection,
@@ -175,13 +177,15 @@ test("the Trash's box, its note and Empty the Trash stand space-2 apart", async 
   const trash = await openSettings(page, "Trash");
   const box = await trash.getByRole("list", { name: "In the Trash" }).boundingBox();
   const note = await trash.getByText(/^Praxis cannot reach a file you downloaded/).boundingBox();
-  const empty = await trash
-    .getByRole("button", { name: "Empty the Trash", exact: true })
-    .boundingBox();
+  const emptyButton = trash.getByRole("button", { name: "Empty the Trash", exact: true });
+  const empty = await emptyButton.boundingBox();
   if (!box || !note || !empty) throw new Error("All three are shown");
-  // DESIGN.md, Spacing: controls stand `space-2`, 8px, from their neighbours.
+  // DESIGN.md, Spacing: controls stand `space-2`, 8px, from their neighbours. With a mouse, Empty
+  // the Trash's 40px target is grown round its 24px line into that space (the 44px Rule), so it is
+  // its line, drawn as before it grew, that stands 8px off.
   expect(Math.round(note.y - (box.y + box.height))).toBe(8);
-  expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
+  if (onPhone(testInfo)) expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
+  else await grownRoundItsLine(emptyButton, "Empty the Trash");
 });
 
 test("Restore by keyboard says what came back where it stood, and the focus goes to it", async ({

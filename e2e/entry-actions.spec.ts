@@ -1,6 +1,9 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+
 import {
+  boxOf,
   callContextTool,
+  entryAction,
   expect,
   lastShown,
   makeContext,
@@ -16,6 +19,9 @@ import {
 // screen, one "⋯" button opening a menu of all six. Mark Standing is behind More, where its word
 // shows, since only a well-known action is an icon alone. Its marks are always shown. Each journey
 // has a Context of its own, so the Entries it reads are its own.
+
+/** Rule, in light: a hairline. */
+const RULE = "rgb(213, 217, 224)";
 
 /** A Context of the journey's own, its Journal open on the Entries recorded in it. */
 async function journalWith(page: Page, testInfo: TestInfo, words: string[]) {
@@ -296,4 +302,86 @@ test("an edited Entry and a Standing Entry show their marks with nothing hovered
     expect(box?.width).toBeGreaterThanOrEqual(44);
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("a hairline sets Move and Delete apart in an Entry's menu, drawn and not heard, on a phone and behind More on a desktop", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  const { shown } = await journalWith(page, testInfo, ["Parted actions"]);
+  const entry = shown("Parted actions");
+  // Mark Standing is last before the hairline, in the phone's menu and behind More alike.
+  const above = "Mark Standing";
+  let menu: Locator;
+  let items: string[];
+  if (onPhone(testInfo)) {
+    const name = "Actions for this Entry";
+    await entry.getByRole("button", { name, exact: true }).click();
+    menu = entry.getByRole("menu", { name, exact: true });
+    items = ["Edit", "Add a Task", "Follow up", "Mark Standing", "Move", "Delete"];
+  } else {
+    await entry.hover();
+    await entry.getByRole("button", { name: /^More: / }).click();
+    menu = entry.getByRole("menu", { name: /^More: / });
+    items = ["Mark Standing", "Move", "Delete"];
+  }
+
+  // One `rule` hairline, between Mark Standing and Move, across the menu.
+  const hairline = menu.locator(".menu-rule");
+  await expect(hairline).toHaveCount(1);
+  await expect(hairline).toHaveCSS("border-top-color", RULE);
+  const [line, before, after, whole] = [
+    await boxOf(hairline),
+    await boxOf(menu.getByRole("menuitem", { name: above, exact: true })),
+    await boxOf(menu.getByRole("menuitem", { name: "Move", exact: true })),
+    await boxOf(menu),
+  ];
+  expect(line.y).toBeGreaterThanOrEqual(before.y + before.height);
+  expect(line.y + line.height).toBeLessThanOrEqual(after.y);
+  expect(line.width).toBeGreaterThan(whole.width - 4);
+
+  // A screen reader hears the same items in the same order, with nothing between them.
+  await expect(menu).toMatchAriaSnapshot(items.map((item) => `- menuitem "${item}"`).join("\n"));
+  // The arrow keys pass from Mark Standing to Move as before.
+  await menu.getByRole("menuitem", { name: above, exact: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Move", exact: true })).toBeFocused();
+});
+
+test("Follow up leaves the Journal where it was and marks the Entry being followed up until it is not", async ({
+  page,
+}, testInfo) => {
+  // Enough Entries that the Journal scrolls on either Device, one chosen from among them.
+  const words = Array.from({ length: 20 }, (_, at) => `Followed ${at + 1}`);
+  const { entries } = await journalWith(page, testInfo, words);
+  // By its id, since its Follow-up names it too.
+  const entry = page.locator(`[id="entry-${entries[7]?.id}"]`);
+  const mark = entry.getByText("Being followed up", { exact: true });
+  await entry.scrollIntoViewIfNeeded();
+  await expect(entry).toBeInViewport();
+  await expect(mark).toHaveCount(0);
+
+  // Chosen, it is marked, and no longer once the composer is told it is not a Follow-up.
+  await (await entryAction(entry, "Follow up", testInfo)).click();
+  await expect(mark).toBeVisible();
+  await page.getByRole("button", { name: "Not a Follow-up", exact: true }).click();
+  await expect(mark).toHaveCount(0);
+
+  // Nor once its Follow-up is recorded.
+  await (await entryAction(entry, "Follow up", testInfo)).click();
+  await expect(mark).toBeVisible();
+  await page.keyboard.type("Its Follow-up");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const followUps = entry.getByRole("list", { name: "Follow-ups" });
+  await expect(followUps.getByRole("link", { name: "Its Follow-up" })).toBeVisible();
+  await expect(mark).toHaveCount(0);
+
+  // Chosen again, the Entry stays in view and is marked, the one Entry marked, and the composer
+  // names it. The screen is left so, the mark shown.
+  await entry.scrollIntoViewIfNeeded();
+  await (await entryAction(entry, "Follow up", testInfo)).click();
+  await expect(page.getByText(/^Following up “Followed 8 /)).toBeVisible();
+  await expect(entry).toBeInViewport();
+  await expect(mark).toBeVisible();
+  await expect(page.getByText("Being followed up", { exact: true })).toHaveCount(1);
 });

@@ -28,7 +28,7 @@ import {
 } from "./ContextSettings.tsx";
 import { Contexts, contextsListed } from "./Contexts.tsx";
 import { Devices, devicesListed } from "./Devices.tsx";
-import { latestRead } from "./latest-read.ts";
+import { type Current, latestRead } from "./latest-read.ts";
 import { onPhone } from "./media.ts";
 import {
   followed,
@@ -77,8 +77,11 @@ type SectionShown = {
    * gives it.
    */
   value?: (props: SettingsProps) => string | null;
-  /** What it holds now, where only a read of its own tells: as `value` does, or null unread. */
-  read?: (callTool: CallTool) => Promise<string | null>;
+  /**
+   * What it holds now, where only a read of its own tells: as `value` does, or null unread. Read in
+   * the list's `latestRead()`, whose `current` it is given.
+   */
+  read?: (current: Current, callTool: CallTool) => Promise<string | null>;
   /** The section itself. */
   panel: (from: ShownFrom) => JSX.Element;
 };
@@ -398,7 +401,7 @@ function readListed(callTool: CallTool) {
     Promise.all(
       SECTIONS.map(async (section) => {
         try {
-          const value = await SHOWN[section].read?.(callTool);
+          const value = await SHOWN[section].read?.(current, callTool);
           if (current() && value !== null && value !== undefined) setValues(section, value);
         } catch {
           // Not reached: what was read before stays, if anything was.

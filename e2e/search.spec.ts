@@ -45,12 +45,12 @@ test("the person searches the Journal, sees the excerpt as typed, opens the Entr
   await expect(body).toHaveCSS("padding", onPhone(testInfo) ? "12px 16px" : "16px 12px");
   await expect(body).toHaveCSS("row-gap", "8px");
 
-  // Opening it ends the search and brings the Entry into view in the Journal.
+  // Opening it suspends the search and brings the Entry into view in the Journal; Back returns to
+  // the search, which Escape ends.
   await hit.getByRole("link").click();
-  await expect(search).toHaveValue("");
   await expect(entry).toBeFocused();
-
-  await enterSearch(page);
+  await page.goBack();
+  await expect(search).toHaveValue(`storage ${tag}`);
   await search.fill(tag);
   await expect(hit).toHaveCount(1);
   await search.press("Escape");
@@ -96,7 +96,6 @@ test("an Entry or a Task opened from search, older than the screen holds, is bro
   await search.fill(`squeaks ${tag}`);
   await expect(hit).toHaveCount(1);
   await hit.getByRole("link").click();
-  await expect(search).toHaveValue("");
   await expect(entry).toBeFocused();
   await expect(entry).toBeInViewport();
   // Still in view once the column has heard the Entries shown again, its hold on its newest let go.
@@ -110,8 +109,9 @@ test("an Entry or a Task opened from search, older than the screen holds, is bro
   await call("record_entry", { words: newest });
   await expect(journal.getByTestId("entry").filter({ hasText: newest })).toBeInViewport();
 
-  // A Task found opens on its Entry, in view too, pressed by the keyboard.
-  await enterSearch(page);
+  // A Task found opens on its Entry, in view too, pressed by the keyboard, the search back by Back.
+  await page.goBack();
+  await expect(search).toHaveValue(`squeaks ${tag}`);
   await search.fill(`Oil ${tag}`);
   const task = entry
     .getByRole("list", { name: "Tasks" })
@@ -121,7 +121,6 @@ test("an Entry or a Task opened from search, older than the screen holds, is bro
   await expect(link).toBeVisible();
   await link.focus();
   await page.keyboard.press("Enter");
-  await expect(search).toHaveValue("");
   await expect(task).toBeFocused();
   await expect(task).toBeInViewport();
   await page.evaluate(nextFrames);
@@ -362,13 +361,22 @@ test("what a search finds is grouped by kind in a fixed order, what matched is m
   await expect(
     found.getByRole("region", { name: /^Tasks / }).getByRole("link"),
   ).toHaveAccessibleName(new RegExp(`^Task, Ring the roofer ${tag} Today · ${TIME}$`));
-  // A Project found shows no time, as the board draws it, but is named by it all the same.
+  // A Project found says a tap leads to everything in it, then its time and its marks, each drawn
+  // and each in its name, so the name says what a tap does as the row does.
   const project = found.getByRole("region", { name: /^Projects / }).getByRole("button");
   await expect(project).toHaveAccessibleName(
     new RegExp(
-      `^Project, Garden ${tag} Today · ${TIME} · Open · 0 actionable · Needs a next Task or finishing$`,
+      `^Project, Garden ${tag} Everything in it · Today · ${TIME} · Open · 0 actionable · Needs a next Task or finishing$`,
     ),
   );
+  await expect(project.getByText("Everything in it", { exact: true })).toBeVisible();
+  await expect(project.locator("time")).toBeVisible();
+  await expect(project.locator("time")).toHaveText(new RegExp(`^Today · ${TIME}$`));
+  // A Person found says a tap leads to everything about them, in place of its time.
+  const person = found.getByRole("region", { name: /^Persons / }).getByRole("button");
+  await expect(person).toHaveAccessibleName(`Person, Alice ${tag} Everything about them`);
+  await expect(person.getByText("Everything about them", { exact: true })).toBeVisible();
+  await expect(person.locator("time")).toHaveCount(0);
 
   // What is found follows what changes: a Project renamed away from the words leaves, and its
   // heading with it, since a kind with nothing found has none.
@@ -616,7 +624,6 @@ test("a Task found says where it stands as Attention does, is finished and reope
 
   // Its title opens it in the Journal, and finishes nothing.
   await link(titles.open).click();
-  await expect(search).toHaveValue("");
   await expect(journal.getByRole("checkbox", { name: titles.open, exact: true })).not.toBeChecked();
   expect((await call("get_task", { id: open })).state.is).toBe("open");
 });

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import { setBucketRefusing } from "./bucket.ts";
+import { clearDeleteFaults } from "./delete-faults.ts";
 import { takeHarnessFaults } from "./harness-faults.ts";
 import { captureConsole, forget, leakedMarkers } from "./markers.ts";
 import {
@@ -17,6 +18,7 @@ import {
   unresolvedRequests,
 } from "./model-fake.ts";
 import { setPushFailing, setPushKeyed } from "./push-fake.ts";
+import { clearSpendFaults } from "./spend-faults.ts";
 import { clearUpgradeFaults } from "./upgrade-faults.ts";
 import { resetVoice } from "./voice-fake.ts";
 
@@ -33,6 +35,8 @@ beforeEach(() => {
   forgetMeanings();
   holdEmbedding()();
   clearUpgradeFaults();
+  clearSpendFaults();
+  clearDeleteFaults();
   resetVoice();
 });
 

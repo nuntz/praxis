@@ -226,10 +226,10 @@ function RecordPicker(
       fieldLabel={`Find a ${kind}`}
       placeholder={`Find a ${kind}`}
       none={`No ${kind} is named so.`}
-      offer={(typed) =>
+      offer={(current, typed) =>
         props.kind === "project"
-          ? referencesOffered(callTool, contextId, typed, "projects")
-          : personsOffered(callTool, contextId, typed, props.timeZone)
+          ? referencesOffered(current, callTool, contextId, typed, "projects")
+          : personsOffered(current, callTool, contextId, typed, props.timeZone)
       }
       onPick={(choice) => {
         if (choice.to.kind === props.kind) {

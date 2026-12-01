@@ -54,8 +54,11 @@ export function Attention(props: {
    * while it is shown (section 8.1).
    */
   giveToList: (toList: () => void) => void;
-  /** Hands over the way to open a Project's page, as a Run's fold leads there (section 8.5). */
-  giveToProject: (toProject: (id: string) => void) => void;
+  /**
+   * Hands over the way to open a Task's or a Project's page, as a Run's fold leads to a Project's
+   * (section 8.5) and a Task's title in the Journal to its Task's (section 8.4).
+   */
+  giveToPage: (toPage: (record: Opened) => void) => void;
   /** Open an Entry in the Journal, its column shown first. */
   toJournalEntry: (id: string) => void;
 }) {
@@ -222,11 +225,8 @@ export function Attention(props: {
     if (pages().length === 0) openedFrom = { key, record: page };
     setPages([page]);
   }
-  // Opened from a Run's fold, a Project's page is opened as from its row, wherever that row is.
-  props.giveToProject((id) => {
-    const project = { kind: "project", id } as const;
-    open(project, openKey(project));
-  });
+  // Opened from a Run's fold or the Journal, a page is opened as from its row, wherever that row is.
+  props.giveToPage((record) => open(record, openKey(record)));
 
   /**
    * The page shut: the focus goes back to the row it was opened from, or to what the status line

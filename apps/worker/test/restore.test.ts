@@ -8,7 +8,7 @@ import {
 import { describe, expect, test } from "vitest";
 import { marked } from "./markers.ts";
 import { meanAlike } from "./meaning-fake.ts";
-import { answering, failing, REQUEST_REFUSED, scriptModel } from "./model-fake.ts";
+import { answering, declining, failing, REQUEST_REFUSED, scriptModel } from "./model-fake.ts";
 import { asRestored, base64, restore, restoredIds } from "./restoring.ts";
 import { atOnce, contextIn, DAY, hand, newDeployment, value } from "./seam.ts";
 
@@ -493,6 +493,25 @@ describe("restore_export", () => {
     const again = value(await after.call(hand, "make_export", {}));
     expect(contextFile(again, id).runs).toEqual([
       expect.objectContaining({ ended: "failed", failure: "request_refused" }),
+    ]);
+  });
+
+  test("brings back a Run the model declined, as it failed", async () => {
+    scriptModel(declining("I won't answer that."));
+    const before = newDeployment();
+    const { id: work } = await contextIn(before, "Work", PARIS);
+    value(await before.context(work).callAny(hand, "send_message", { words: marked("Hi") }));
+    await before.context(work).runsEnded();
+    const made = value(await before.call(hand, "make_export", {}));
+
+    const after = newDeployment();
+    const [id = ""] = value(await restore(after, made)).record.contexts.map(
+      (context) => context.id,
+    );
+
+    const again = value(await after.call(hand, "make_export", {}));
+    expect(contextFile(again, id).runs).toEqual([
+      expect.objectContaining({ ended: "failed", failure: "model_declined" }),
     ]);
   });
 

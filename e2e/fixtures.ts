@@ -20,7 +20,44 @@ const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
  * each settings screen lists, so the check of one ran past the test's time on a 4-core runner,
  * and what it would find, the push's own run finds.
  */
-export const test = base.extend<{ accessible: undefined }>({
+export const test = base.extend<{ accessible: undefined; throwsNothing: undefined }>({
+  /**
+   * A journey fails on an error thrown on any page of its context, with each error's message and
+   * stack, though the screen looks right after it. Before #164 `SettlingField` sent a pick from its
+   * cleanup as the page was torn down, Solid threw and the page stayed open, and the journey said
+   * only that a dialog was not shown: the throw came to light four probe runs later. A throw is
+   * thrown again outside the journey's own awaits, which Playwright takes as the test's failure and
+   * stops it there, so it fails on the throw and not on what the throw left undone. A throw that
+   * lands as the journey ends, after its body, fails it in teardown.
+   */
+  throwsNothing: [
+    async ({ context }, use) => {
+      const thrown: Error[] = [];
+      let reported = 0;
+      let rethrowing: ReturnType<typeof setTimeout> | undefined;
+      const unreported = () => {
+        const errors = thrown.slice(reported);
+        reported = thrown.length;
+        const [only] = errors;
+        if (errors.length === 1 && only) return only;
+        return new AggregateError(errors, `The page threw ${errors.length} times`);
+      };
+      context.on("weberror", (webError) => {
+        const error = webError.error();
+        const page = webError.page()?.url() ?? "a page closed since";
+        const rethrown = new Error(`The page threw, at ${page}: ${error.name}: ${error.message}`);
+        rethrown.stack = `${rethrown.message}\n${error.stack ?? "(no stack)"}`;
+        thrown.push(rethrown);
+        rethrowing ??= setTimeout(() => {
+          throw unreported();
+        });
+      });
+      await use(undefined);
+      clearTimeout(rethrowing);
+      if (thrown.length > reported) throw unreported();
+    },
+    { auto: true },
+  ],
   accessible: [
     async ({ page }, use, testInfo) => {
       await use(undefined);
@@ -47,6 +84,44 @@ export async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error("What is measured is shown");
   return box;
+}
+
+/**
+ * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
+ * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
+ * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
+ * own style draws it so for the measure.
+ */
+export async function grownRoundItsLine(target: Locator, named: string) {
+  expect((await boxOf(target)).height, `${named}'s target`).toBe(40);
+  const [grown, before] = await target.evaluate((shown) => {
+    const placed = () => {
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      const line = shown.parentElement;
+      if (!line) throw new Error("A quiet button is drawn on a line");
+      return {
+        words: range.getBoundingClientRect().top,
+        lineEnds: line.getBoundingClientRect().bottom,
+      };
+    };
+    const asGrown = placed();
+    try {
+      shown.style.setProperty("--quiet-grown", "0px", "important");
+      shown.style.setProperty("min-height", "24px", "important");
+      return [asGrown, placed()];
+    } finally {
+      shown.style.removeProperty("--quiet-grown");
+      shown.style.removeProperty("min-height");
+    }
+  });
+  expect(grown, `${named}'s words and its line`).toEqual(before);
+}
+
+/** Two targets on neighbouring lines that only meet, the one under never reaching into the one over. */
+export async function targetsApart(over: Locator, under: Locator, named: string) {
+  const above = await boxOf(over);
+  expect((await boxOf(under)).y, named).toBeGreaterThanOrEqual(above.y + above.height - 0.5);
 }
 
 /**
@@ -84,6 +159,47 @@ export function dayAfter(day: string, days: number): string {
   const [year, month, date] = day.split("-").map(Number) as [number, number, number];
   return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
 }
+
+/** The day an instant falls on in a zone, `YYYY-MM-DD`. */
+export function dayIn(at: number, zone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
+}
+
+/** The Device's time zone, and a Context's zone where now falls on another day. */
+export type ZonesApart = { device: string; zone: string };
+
+/**
+ * A zone for a Context where the next ten minutes fall on another day than on the Device, and the
+ * Device's zone: the project's, or, in the ten minutes before its midnight, a zone hours from its
+ * own. Across the Device's midnight no zone on Earth is on neither of its two days, so the Device
+ * stands elsewhere until it is past. None of these zones keeps summer time, so a day in each is 24
+ * hours: Kiritimati is 14 hours ahead of UTC, Pago Pago 11 behind, Tokyo 9 ahead and Kolkata 5½.
+ */
+export function zonesApart(projectZone: string, now: number): ZonesApart {
+  for (const device of [projectZone, "Asia/Tokyo", "Asia/Kolkata"]) {
+    const zone = ["Pacific/Pago_Pago", "Pacific/Kiritimati"].find((each) =>
+      [now, now + 10 * 60 * 1000].every((at) => dayIn(at, each) !== dayIn(at, device)),
+    );
+    if (zone !== undefined) return { device, zone };
+  }
+  throw new Error(`No zone on another day than ${projectZone} now, nor than its stand-ins`);
+}
+
+/**
+ * The journeys whose Context is on another day than the Device: each takes the two zones from
+ * `zonesApart`, and its page is in the Device's, which is the project's away from its midnight. A
+ * journey that takes none has its page in that zone all the same, so a file of days journeys runs
+ * every one of them under it.
+ */
+export const testOnDaysApart = test.extend<{ zonesApart: ZonesApart }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads which fixtures it takes from it.
+  zonesApart: async ({}, use, testInfo) => {
+    await use(zonesApart(testInfo.project.use.timezoneId as string, Date.now()));
+  },
+  timezoneId: async ({ zonesApart: chosen }, use) => {
+    await use(chosen.device);
+  },
+});
 
 /** Today in a Context, by its settings, as the server keeps it there. */
 export async function todayOf(page: Page, id: string): Promise<string> {
@@ -333,8 +449,10 @@ export function callContextTool(page: Page, id: string, tool: string, input: unk
  * Context it last showed, so this stands for having switched to it before.
  */
 export async function lastShown(page: Page, id: string) {
-  // Once per tab: a reload finds whatever the person switched to since, as it would.
+  // Once per tab: a reload finds whatever the person switched to since, as it would. Not on the
+  // blank page a journey's Back reaches before Praxis, whose storage is denied: reading it threw.
   await page.addInitScript((shown) => {
+    if (location.protocol === "about:") return;
     if (sessionStorage.getItem("praxis.e2e.shown")) return;
     localStorage.setItem("praxis.context", shown);
     sessionStorage.setItem("praxis.e2e.shown", "yes");
@@ -418,17 +536,20 @@ export async function holdNext(page: Page, address: RegExp) {
   const wasAnswered = new Promise<void>((resolve) => {
     answered = resolve;
   });
-  await page.route(
-    address,
-    async (route) => {
-      asked();
-      const answer = await route.fetch();
-      await released;
-      await route.fulfill({ response: answer });
-      answered();
-    },
-    { times: 1 },
-  );
+  // The route takes its one call itself, and passes every later one on, in place of `times: 1`:
+  // a route spent by its count while its call is held has that call answered for it as soon as
+  // another spent route's call is, so two held at once, as one journey of #105 holds a Task's read
+  // and a finish, broke whichever was let through second.
+  let taken = false;
+  await page.route(address, async (route) => {
+    if (taken) return route.fallback();
+    taken = true;
+    asked();
+    const answer = await route.fetch();
+    await released;
+    await route.fulfill({ response: answer });
+    answered();
+  });
   return {
     asked: () => wasAsked,
     /** Let the held answer through, and wait until the screen has it. */

@@ -168,6 +168,34 @@ test("a Run whose request the provider refused says so under the Message, not th
   await expect(sent.getByText(/refused Praxis's request/)).toHaveCount(0);
 });
 
+test("a Run the model declined says so under the Message, and that rewording it may get an answer", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Declined ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  await lastShown(page, context.id);
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+
+  const words = `Declined once: are you there ${tag}`;
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in Declined ${tag}`, exact: true })
+    .fill(words);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  const sent = messages.filter({ hasText: words });
+  await expect(sent.getByText(/^The model declined/)).toHaveText(
+    "The model declined to answer, so the Agent did not answer. Your Message is kept, and rewording it may get an answer.",
+  );
+  await expect(sent.getByText(/could not be reached|refused/)).toHaveCount(0);
+});
+
 test("the person saves a Run's transcript, then clears the Conversation from the settings", async ({
   page,
 }, testInfo) => {
@@ -328,6 +356,42 @@ test("between a Message sent and its answer, the Agent is said to be at work whe
   // Drawn with no bullets, the list says it is one, or Safari and VoiceOver stop calling it so.
   // Chromium keeps the role either way, so the journey holds the attribute that keeps it there.
   await expect(list).toHaveAttribute("role", "list");
+});
+
+test("through a Run, the Agent at work says how many times it has used a tool so far, then gives way to its answer, whose fold counts the tools", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Tools so far ${tag}`;
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
+  await lastShown(page, context.id);
+  const agent = await holdAgentMessages(page);
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
+    .fill(`Look twice: Nothing due ${tag}.`);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+
+  // Under the Message, where its answer will appear, once both calls have ended.
+  const list = conversation.getByRole("list", { name: "Messages" });
+  await expect.poll(agent.held).toBe(1);
+  const message = list.getByTestId("message");
+  await expect(message).toHaveCount(1);
+  const working = list.getByText("Agent working · 2 tool uses so far", { exact: true });
+  await expect(working).toBeVisible();
+  expect(
+    await message.evaluate(
+      (sent) => sent.nextElementSibling?.querySelector(".agent-working-words")?.textContent,
+    ),
+  ).toBe("Agent working · 2 tool uses so far");
+
+  agent.release();
+  await expect(list.getByText(`Nothing due ${tag}.`, { exact: true })).toBeVisible();
+  await expect(list.getByText(/^Agent working/)).toHaveCount(0);
+  // Its two calls were of one tool: the fold counts the tool, so the two never seem to disagree.
+  await expect(list.getByText("1 tool used", { exact: true })).toBeVisible();
 });
 
 test("with several Messages waiting, each answer shows under the one it answers, and the Agent is at work until the last is answered", async ({

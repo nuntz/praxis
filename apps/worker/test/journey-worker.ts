@@ -3,6 +3,7 @@ import { NOTHING_TO_RAISE } from "../src/agent.ts";
 import { contextObject } from "../src/context-object.ts";
 import { meanAlike, testMeaning } from "./meaning-fake.ts";
 import {
+  declined,
   lastWords,
   REQUEST_REFUSED,
   SCRIPTED_RETRY,
@@ -20,7 +21,10 @@ import { testVoice } from "./voice-fake.ts";
 // <words>" answers with those words, as a model writing Markdown would. "Unreachable
 // once: <words>" fails as an overloaded provider does for the whole of the first Run that asks,
 // then answers when the Run is tried again. "Refused once: <words>" is refused as an invalid request
-// by the first Run that asks, which no retry repeats, then answered when it is tried again. A Brief or a Review has nothing to raise, so one the
+// by the first Run that asks, which no retry repeats, then answered when it is tried again.
+// "Declined once: <words>" is declined by the model for the first Run that asks, then answered
+// when it is tried again. "Look twice: <words>" lists the Tasks twice, one call after the other,
+// then answers with those words. A Brief or a Review has nothing to raise, so one the
 // clock starts while a journey runs leaves no Message, except in a Context whose name begins
 // "Briefed", where it raises something, for a journey to see it unread. Anything else it only answers. Its meaning index is the
 // fake, which takes a molar and a dentist to mean alike. Its voice provider is the fake's end at the
@@ -34,6 +38,8 @@ const SAY = /^Say: ([\s\S]+)$/;
 const EDIT = /^Edit (\S+) at (\d+): ([\s\S]+)$/;
 const UNREACHABLE_ONCE = /^Unreachable once: /;
 const REFUSED_ONCE = /^Refused once: /;
+const DECLINED_ONCE = /^Declined once: /;
+const LOOK_TWICE = /^Look twice: ([\s\S]+)$/;
 const CLOCK_STARTED = /^The clock started this Run/;
 const BRIEFED = /This Context is "Briefed /;
 
@@ -41,8 +47,15 @@ const BRIEFED = /This Context is "Briefed /;
 const asks = new Map<string, number>();
 
 scriptModel((context) => {
-  if (context.messages.at(-1)?.role === "toolResult") return fauxAssistantMessage("Recorded.");
   const words = lastWords(context).trim();
+  const looking = LOOK_TWICE.exec(words);
+  if (looking?.[1]) {
+    const since = context.messages.findLastIndex((message) => message.role === "user");
+    const looked = context.messages.slice(since).filter((message) => message.role === "toolResult");
+    if (looked.length >= 2) return fauxAssistantMessage(looking[1]);
+    return fauxAssistantMessage(fauxToolCall("list_tasks", {}), { stopReason: "toolUse" });
+  }
+  if (context.messages.at(-1)?.role === "toolResult") return fauxAssistantMessage("Recorded.");
   if (CLOCK_STARTED.test(words)) {
     const told = textOf(context.messages.findLast((message) => message.role === "user"));
     if (!BRIEFED.test(told)) return fauxAssistantMessage(NOTHING_TO_RAISE);
@@ -63,6 +76,12 @@ scriptModel((context) => {
     if (times === 1) {
       return fauxAssistantMessage([], { stopReason: "error", errorMessage: REQUEST_REFUSED });
     }
+    return fauxAssistantMessage("Back again.");
+  }
+  if (DECLINED_ONCE.test(words)) {
+    const times = (asks.get(words) ?? 0) + 1;
+    asks.set(words, times);
+    if (times === 1) return declined("I won't answer that.");
     return fauxAssistantMessage("Back again.");
   }
   const edit = EDIT.exec(words);

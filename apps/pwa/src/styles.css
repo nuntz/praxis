@@ -1174,6 +1174,12 @@ button.accent-swatch[aria-pressed="true"] {
   text-align: center;
 }
 
+/* Under the empty Journal's line, what its words can hold, a step smaller. */
+.peer-empty-hint {
+  margin-top: var(--space-2);
+  font: var(--type-meta);
+}
+
 /* What a column holds scrolls under its header, and so does a page pushed inside Attention. */
 .peer-body,
 .inspector-page {
@@ -1362,8 +1368,11 @@ button.jump-to-latest {
 }
 
 .words :is(ul, ol) {
-  /* Each level in by a share of the one around it, so ten levels deep still read at 320px. */
-  padding-left: min(24px, 8%);
+  /*
+   * Each level in by a share of the one around it, so ten levels deep still read at 320px, from
+   * the side its words start on.
+   */
+  padding-inline-start: min(24px, 8%);
 }
 
 /* Filled at every level, never the hollow circle a Task's empty control would echo. */
@@ -1375,10 +1384,10 @@ button.jump-to-latest {
   color: var(--muted);
 }
 
-/* A quote is indented behind a hairline, in the muted colour, with no box. */
+/* A quote is indented behind a hairline at the side its words start on, muted, with no box. */
 .words blockquote {
-  padding-left: var(--space-4);
-  border-left: 2px solid var(--rule);
+  padding-inline-start: var(--space-4);
+  border-inline-start: 2px solid var(--rule);
   color: var(--muted);
 }
 
@@ -1618,7 +1627,8 @@ button.jump-to-latest {
  */
 .task input[type="checkbox"],
 .search-tick-circle,
-.attention-row-control input[type="checkbox"]::after {
+.attention-row-control input[type="checkbox"]::after,
+.task-control input[type="checkbox"]::after {
   width: 20px;
   height: 20px;
   border: 2px solid var(--muted);
@@ -1627,13 +1637,57 @@ button.jump-to-latest {
 
 .task input[type="checkbox"]:checked,
 .search-task.finished .search-tick-circle,
-.attention-row-control input[type="checkbox"]:checked::after {
+.attention-row-control input[type="checkbox"]:checked::after,
+.task-control input[type="checkbox"]:checked::after {
   border-color: var(--ink);
   background: radial-gradient(var(--ink) 0 4px, transparent 5px);
 }
 
 .task input[type="checkbox"]:disabled {
   cursor: default;
+}
+
+/*
+ * A Task's round control is a target of its own, and under its Entry its title the way to its
+ * page: the title's button fills the row's height, 40px with a mouse, and is drawn as the title, a
+ * pointer's hover underlining it. On the Entry's page the title is only shown.
+ */
+.task-control {
+  display: flex;
+  align-items: center;
+}
+
+/*
+ * The control and the title stay one item of the row, so the title wraps beside the control, as
+ * high as the row's line, whatever sets it: the calendar button, the control or the title.
+ */
+.task-head {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+button.task-open {
+  align-self: stretch;
+  justify-content: flex-start;
+  min-width: 0;
+  /* Its target the row's height, over the row's padding, the words centred on it. */
+  margin-block: -10px;
+  padding: 10px 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font: var(--type-row-title);
+  text-align: start;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.task-open:hover .task-title {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .task-title {
@@ -1673,6 +1727,36 @@ button.jump-to-latest {
  */
 .task-mark.told::after {
   content: "" / ", ";
+}
+
+/*
+ * A Task's row under its Entry and on the Entry's page: the control and the title, the dates
+ * button at the end of that first line, and the marks together on the line under the title, from
+ * where it starts, so the button never takes a line of its own however many marks there are.
+ */
+.task.task-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.task-row > .task-dates-toggle {
+  grid-area: 1 / 2;
+}
+
+.task-row > :is(.task-marks, .task-dates) {
+  grid-column: 1 / -1;
+}
+
+.task-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  /* The control's 20px circle and the gap after it, where the title starts at every width. */
+  padding-inline-start: calc(20px + var(--space-3));
+}
+
+.task-marks:empty {
+  display: none;
 }
 
 /* A Task's dates: the calendar alone, at the end of its row. */
@@ -2603,6 +2687,13 @@ button.call-control {
   background: var(--accent-tint);
 }
 
+/* A picker offering nothing, saying so where its first choice would be, as far in. */
+.picker-none {
+  padding: 6px 10px;
+  color: var(--muted);
+  font: var(--type-meta);
+}
+
 .choice-detail {
   color: var(--muted);
   font: var(--type-meta);
@@ -3379,6 +3470,11 @@ button.chip.set .chip-end {
   width: 100%;
 }
 
+/* Suspended by opening a hit, it is kept, out of sight, until it comes back (section 8.4). */
+.search-found[hidden] {
+  display: none;
+}
+
 .search-found > p {
   margin: 0;
 }
@@ -3468,7 +3564,7 @@ button.chip.set .chip-end {
   overflow-wrap: anywhere;
 }
 
-/* A Project, a Person or a Task found is a row on the inset, its title over when it was made. */
+/* A Project, a Person or a Task found is a row on the inset, its title over its line. */
 .search-hit-body {
   display: flex;
   flex-direction: column;
@@ -3484,7 +3580,10 @@ button.chip.set .chip-end {
   font: var(--type-row-title);
 }
 
-/* A Task's and a Project's line: when it was made, then each mark of where it stands. */
+/*
+ * A Task's and a Project's line: when it was made, then each mark of where it stands, a Project's
+ * after what a tap on it does; a Person's says only what a tap does.
+ */
 .search-hit-meta {
   display: block;
   color: var(--muted);
@@ -3495,11 +3594,6 @@ button.chip.set .chip-end {
   content: " · ";
   color: var(--muted);
   font-weight: 400;
-}
-
-/* A Project's time is heard and not drawn, so the mark after it starts the line. */
-.search-hit-meta > .visually-hidden + *::before {
-  content: none;
 }
 
 /* Between a Task's marks the dot is drawn and not heard, since the comma after each is heard. */
@@ -3537,7 +3631,7 @@ button.search-tick {
   background: none;
 }
 
-/* A Project found is a button, which narrows the search to it, drawn as the other hits are. */
+/* A Project or a Person found is a button, which narrows the search to it, drawn as other hits. */
 button.search-hit-body {
   align-items: stretch;
   justify-content: flex-start;
@@ -3600,8 +3694,9 @@ button.quiet.search-fold {
   border-top: none;
 }
 
-.search-entry .search-excerpt {
-  font: var(--type-body);
+/* An Entry found's words are set at Words, as they are in the Journal (the Words Lead Rule). */
+.search-entry .search-hit-body .search-excerpt {
+  font: var(--type-words);
 }
 
 .search-entry .search-hit-body:focus-visible {
@@ -3643,7 +3738,7 @@ button.quiet.search-fold {
 /* What matched, on match alone: in an Entry's words and in a title alike (section 8.11). */
 .search-excerpt mark {
   padding: 0 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--match);
   color: var(--ink);
   font-weight: 600;
@@ -3667,13 +3762,24 @@ button.quiet.search-fold {
   min-height: 32px;
 }
 
+/*
+ * The Edited mark starts at the left, as text does: a Connection's long name wraps from the start
+ * of its line, kept whole, never centred as a button's words are.
+ */
 button.quiet.entry-mark {
+  justify-content: flex-start;
   color: var(--muted);
   font: var(--type-meta);
   font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
-/* A Standing Entry's mark, always shown, in ink where the others stay muted. */
+/*
+ * A Standing Entry's mark, always shown, and the mark of the Entry the composer follows up, while
+ * it does: each in ink where the others stay muted.
+ */
+.entry-mark.followed-up-mark,
 .entry-mark.standing-mark {
   display: inline-flex;
   gap: var(--space-1);
@@ -3718,6 +3824,14 @@ button.quiet.entry-mark {
   text-align: left;
 }
 
+/* What sets apart the actions that take a record away from where it is, across the menu. */
+.menu-rule {
+  flex-shrink: 0;
+  margin: var(--space-1) calc(-1 * var(--space-1));
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
 .menu-list [role="menuitem"]:focus-visible {
   background: var(--inset);
 }
@@ -3743,6 +3857,25 @@ button.quiet.entry-mark {
  * at the Entry's top, or in view under the day's caption while the Entry fills the column, and
  * never leaves the Entry.
  */
+.entry {
+  /*
+   * The toolbar's width: its four buttons (Edit, Add a Task, Follow up and More, EntryActions.tsx)
+   * 2px apart, in 2px of padding and a hairline, as `.entry-actions` draws them.
+   */
+  --entry-action-size: 36px;
+  --entry-actions-width: calc(4 * var(--entry-action-size) + 3 * 2px + 2 * 2px + 2 * 1px);
+}
+
+/*
+ * Where there is a pointer, the top line keeps the toolbar's width clear at its end at all times,
+ * and a gap before it, so the marks wrap before the toolbar and nothing moves as it shows.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .entry-head {
+    padding-inline-end: calc(var(--entry-actions-width) + var(--space-2));
+  }
+}
+
 .entry-actions-rail {
   position: absolute;
   inset: var(--space-2) var(--space-2) var(--space-2) auto;
@@ -3782,8 +3915,8 @@ button.quiet.entry-mark {
 }
 
 .entry-actions .icon-button {
-  width: 36px;
-  min-height: 36px;
+  width: var(--entry-action-size);
+  min-height: var(--entry-action-size);
   background: none;
 }
 
@@ -3878,15 +4011,28 @@ button.quiet.entry-mark {
   padding-left: var(--space-4);
 }
 
-/* On the composer's tint, where only ink is legible. */
+/*
+ * On the composer's tint, where only ink is legible. A Follow-up's line and an aim's are each one
+ * line, cut short with an ellipsis, their button on the same line, so a long summary or Project
+ * never takes the room the field grows into. Each is heard whole with the field.
+ */
 .composer-follow-up {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--ink);
   font: var(--type-meta);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  overflow-wrap: anywhere;
+}
+
+.composer-follow-up-words {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.composer-follow-up > button {
+  flex-shrink: 0;
 }
 
 .entry-editor {
@@ -4121,6 +4267,7 @@ button.entry-page-discard {
 }
 
 button.entry-page-add-button {
+  --quiet-height: 32px;
   flex-shrink: 0;
   min-height: 32px;
   padding: 0 var(--space-3);
@@ -4250,7 +4397,7 @@ button.entry-page-add-button {
 }
 
 .comparison ins {
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent-tint);
   color: var(--ink);
   font-weight: 600;
@@ -4585,23 +4732,34 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * A Task's control in Attention is a 44px target, its 20px circle drawn at the centre, where it
-   * sat before, and the row's open button begins where it ends. The checkbox itself is the 44px,
-   * not only its label: a phone's browser moves a tap on a bare label to the nearest control, the
-   * open button.
+   * A Task's control in Attention, and under its Entry in the Journal, is a 44px target, its 20px
+   * circle drawn at the centre, where it sat before, and the row's open button, or its title's,
+   * begins where it ends. The checkbox itself is the 44px, not only its label: a phone's browser
+   * moves a tap on a bare label to the nearest control, the open button.
    */
   .task.attention-row {
     gap: 0;
     padding-left: 0;
   }
 
-  .attention-row-control {
+  .attention-row-control,
+  .task-control {
     justify-content: center;
     width: 44px;
   }
 
+  /*
+   * The control reaches into the row's padding, its circle where it sat, and the title's target,
+   * under its Entry, starts where the control's ends, not a gap after it.
+   */
+  .task-control {
+    margin-inline: calc(-1 * var(--space-3));
+  }
+
   .attention-row-control input[type="checkbox"],
-  .attention-row-control input[type="checkbox"]:checked {
+  .attention-row-control input[type="checkbox"]:checked,
+  .task-control input[type="checkbox"],
+  .task-control input[type="checkbox"]:checked {
     position: relative;
     width: 44px;
     height: 44px;
@@ -4612,12 +4770,74 @@ a.entry-mark.held-mark {
   }
 
   /* The circle, drawn as the Task row's (`.task input[type="checkbox"]`). */
-  .attention-row-control input[type="checkbox"]::after {
+  .attention-row-control input[type="checkbox"]::after,
+  .task-control input[type="checkbox"]::after {
     content: "";
     position: absolute;
     /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
     inset: 12px;
     box-sizing: border-box;
+  }
+}
+
+/*
+ * With a mouse or a trackpad alone, a quiet button keeps its look and its line, and its target is
+ * 40px high (the 44px Rule): grown round its words by padding that margins of the same size take
+ * back, so its words and everything round it stay where they were, on one line or on two. Its own
+ * height is its line's, or the 24px it is at least, or `--quiet-height` where a rule draws it
+ * higher. So are a Run's fold and the fold of a change's Effects, quiet buttons in all but name. Attention's Reopen and
+ * Undo are grown already, round the said line (`--said-target`).
+ */
+@media (width >= 720px) and (not (any-pointer: coarse)) {
+  button.quiet:where(:not(.attention-said button)),
+  .run-calls summary,
+  .change-rule summary {
+    --quiet-grown: max(0px, (40px - max(var(--quiet-height, 24px), 1lh)) / 2);
+    min-height: 40px;
+    padding-block: var(--quiet-grown);
+    margin-block: calc(-1 * var(--quiet-grown));
+  }
+
+  /* Each keeps the space over it its own rule gives it, less what its target grows. */
+  button.quiet.search-fold {
+    margin-top: calc(var(--space-1) - var(--quiet-grown));
+  }
+
+  .settings-rows > :is(.settings-box, .settings-none) ~ button.quiet {
+    margin-top: calc(var(--space-2) - var(--quiet-grown));
+  }
+
+  /*
+   * Where two targets would reach into each other, the gap between them grows so they only meet,
+   * 16px for the 8px each grows into it: Try again over Save this Run's transcript, a Version's
+   * Restore under a fold its words end on, and a composer's follow-up line over the next one. Over
+   * the composer's field, a follow-up line stands space-2 off, as far as its target reaches. The
+   * composer's parts are 6px apart (`.composer`'s gap), which each margin here adds to.
+   */
+  .run-notice > button.quiet + .run-transcript {
+    margin-top: var(--space-2);
+  }
+
+  .version > .comparison:has(> .comparison-fold:last-child) + button.quiet {
+    margin-top: calc(var(--space-4) - var(--space-1) - var(--quiet-grown));
+  }
+
+  /* Show earlier Versions under the last Version's Restore. */
+  .version-list:has(> .version:last-child > button.quiet:last-child) + button.quiet {
+    margin-top: calc(var(--space-4) - var(--quiet-grown));
+  }
+
+  /* Close in meaning's fold over the first Entry it shows: the group's 6px gap grows to space-2. */
+  button.quiet.search-fold + .search-hits {
+    margin-top: calc(var(--space-2) - 6px);
+  }
+
+  .composer > .composer-follow-up {
+    margin-bottom: calc(var(--space-2) - 6px);
+  }
+
+  .composer > .composer-follow-up:has(+ .composer-follow-up) {
+    margin-bottom: calc(var(--space-4) - 6px);
   }
 }
 

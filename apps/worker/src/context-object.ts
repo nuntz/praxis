@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Wake } from "@earendil-works/pi-durable";
 import {
   ANSWER_IN_PIECES,
+  boundsOfMonth,
   type CallEnd,
   type Caller,
   type CallRecord,
@@ -22,7 +23,6 @@ import {
   isToolName,
   isWrite,
   type LiveMessage,
-  monthBounds,
   monthOf,
   NOTHING_GOES_UP,
   type NoAgent,
@@ -33,6 +33,7 @@ import {
   type SearchIndex,
   SIGN_OF_LIFE_LAPSE,
   success,
+  TOOLS_COUNTED,
   type ToolInput,
   type ToolOutput,
   type ToolResult,
@@ -87,13 +88,7 @@ import { heldWaiting } from "./held-change-rows.ts";
 import { forgetOldKeys, holdsKeys, rememberKey, repeatedKey } from "./keys.ts";
 import { climb, releaseOf, type StuckUpgrade, stuckWords } from "./ladder.ts";
 import { logCall } from "./log.ts";
-import {
-  embeddingCost,
-  LIKE_ENOUGH,
-  MEANING_REMOVAL_BATCH,
-  type MeaningIndex,
-  NEAREST,
-} from "./meaning.ts";
+import { LIKE_ENOUGH, MEANING_REMOVAL_BATCH, type MeaningIndex, NEAREST } from "./meaning.ts";
 import {
   anythingQueued,
   entriesInIndex,
@@ -153,6 +148,13 @@ import {
   renameContext,
   timeZoneOf,
 } from "./settings.ts";
+import {
+  correctionsKept,
+  correctionTaken,
+  holdsCorrections,
+  keepCorrections,
+  type SpendCorrection,
+} from "./spend-correction-rows.ts";
 import type { SpendReport } from "./spend-rows.ts";
 import { standingEntries } from "./standing-rows.ts";
 import { CONTEXT_LADDER, type Step } from "./steps/index.ts";
@@ -241,6 +243,9 @@ const VOICE_REFUSED: Record<VoiceRefusal, string> = {
 /** The tag of a live channel that asked for an answer being written a piece at a time. */
 const IN_PIECES = "pieces";
 
+/** The tag of a live channel that asked for the tool calls of the Run going now to be counted. */
+const COUNTED = "tools";
+
 /** A Call `end_call` names that this Context never set up. */
 const NO_SUCH_CALL = "There is no such Call in this Context.";
 
@@ -287,6 +292,12 @@ function meaningFailed(during: "search" | "embedding" | "deleting", error: unkno
  * the move was interrupted (section 3.9).
  */
 const MOVE_RETRY = 10 * 60 * 1000;
+
+/**
+ * How soon the alarm comes back to send a correction of a month's spend the Deployment object did
+ * not take (section 5.7), unless a report sooner carries it.
+ */
+const CORRECTION_RETRY = 10 * 60 * 1000;
 
 /**
  * What a Context's object answers when it has taken a unit out of itself for a move: the move,
@@ -671,6 +682,19 @@ export function contextObject(
     }
 
     /**
+     * The corrections of its spend this Context keeps (section 5.7), which the Deployment object
+     * takes on `delete_context` before it asks it to delete itself: a correction sets its month's
+     * figure outright, so one taken here and again later counts once, and should the answer to the
+     * deletion be lost none is lost with it. None once it is deleted; refused while it is stuck on
+     * its upgrade, as the deletion would be.
+     */
+    async spendCorrections(): Promise<ToolResult<SpendReport[]>> {
+      if (this.#deleted) return success([]);
+      if (this.#stuck !== null) return stuckRefusal(this.#stuck);
+      return success(this.correctionsDue().map(({ report }) => report));
+    }
+
+    /**
      * Delete this Context for good, which the Deployment object asks on `delete_context` before it
      * takes the Context off its list (section 10.4): its part of the meaning index is taken out,
      * then its alarm and its whole storage go, Journal, Run records and Conversation alike, and its
@@ -679,8 +703,8 @@ export function contextObject(
      * or when the meaning index does not answer, or while it is stuck on its upgrade: only waiting
      * mends any of these.
      */
-    async deleteForGood(): Promise<ToolResult<null>> {
-      if (this.#deleted) return success(null);
+    async deleteForGood(): Promise<ToolResult<SpendReport[]>> {
+      if (this.#deleted) return success([]);
       if (this.#stuck !== null) return stuckRefusal(this.#stuck);
       this.#deleting = true;
       try {
@@ -729,10 +753,13 @@ export function contextObject(
             // Closing already.
           }
         }
+        // A correction of its spend is held only here, and its spend outlives it (section 5.7): the
+        // Deployment object took each before asking, and takes any kept since from this answer.
+        const corrections = this.correctionsDue().map(({ report }) => report);
         await this.ctx.storage.deleteAlarm();
         await this.ctx.storage.deleteAll();
         this.#deleted = true;
-        return success(null);
+        return success(corrections);
       } finally {
         // Once deleted, it stays so: the object starts nothing again until it is evicted.
         if (!this.#deleted) this.#deleting = false;
@@ -861,10 +888,10 @@ export function contextObject(
       const sql = this.ctx.storage.sql;
       if (!meaningBuilt(sql)) return { words_only: "stale" };
       try {
-        const spend = await this.deployment().beforeEmbedding(this.spendReport(at), at);
+        const spend = await this.deployment().beforeEmbedding(await this.spendReport(at), at);
         if (spend.notice === "cap_reached") return { words_only: "cap_reached" };
         const [embedding] = await index.embed([words]);
-        recordEmbedding(sql, at, embeddingCost([words]));
+        recordEmbedding(sql, at, [words]);
         if (embedding === undefined) throw new Error("No embedding for the words searched");
         const nearest = await index.nearest(this.contextId(), embedding, NEAREST);
         return {
@@ -984,13 +1011,59 @@ export function contextObject(
       return this.ctx.id.toString();
     }
 
-    /** What this Context has spent in the month `at` falls in, as reported to the Deployment. */
-    private spendReport(at: number): SpendReport {
+    /**
+     * What this Context has spent in the month `at` falls in, in all: the bare total, which only a
+     * correction (`correctionsDue`) carries as it is. Every other report goes through `spendReport`.
+     */
+    private monthTotal(at: number): SpendReport {
       return {
         context: this.contextId(),
         month: monthOf(at),
         spent: spentInMonth(this.ctx.storage.sql, at),
       };
+    }
+
+    /**
+     * This Context's report of the month `at` falls in, once each correction kept has been sent:
+     * every report carries them until the Deployment object takes them.
+     */
+    private async spendReport(at: number): Promise<SpendReport> {
+      await this.tellCorrections();
+      return this.monthTotal(at);
+    }
+
+    /**
+     * Each correction kept, with the report that makes it: the month's whole total as it stands
+     * now, or at its end for one gone by, marked as correcting it.
+     */
+    private correctionsDue(): { correction: SpendCorrection; report: SpendReport }[] {
+      const now = arrivalTime() + this.#clockSkew;
+      return correctionsKept(this.ctx.storage.sql).map((correction) => {
+        const { start, end } = boundsOfMonth(correction.month);
+        const at = Math.max(start, Math.min(now, end - 1));
+        return { correction, report: { ...this.monthTotal(at), corrects: true } };
+      });
+    }
+
+    /**
+     * Send the Deployment object each correction kept (section 5.7), as the month stands now, or
+     * at its end for one gone by: its whole total, so one sent twice counts once. Each it takes is
+     * taken off; the rest wait for the next report or the alarm.
+     */
+    private async tellCorrections(): Promise<void> {
+      const sql = this.ctx.storage.sql;
+      const due = this.correctionsDue();
+      if (due.length === 0) return;
+      const deployment = this.deployment();
+      for (const { correction, report } of due) {
+        try {
+          await deployment.takeSpendReport(report);
+          correctionTaken(sql, correction);
+        } catch {
+          console.error(JSON.stringify({ spend: "uncorrected", month: correction.month }));
+        }
+      }
+      await this.keepAlarm();
     }
 
     /**
@@ -1042,11 +1115,11 @@ export function contextObject(
           }
           const embedded = batch.flatMap((item) => (item.what === "embed" ? [item] : []));
           const at = arrivalTime() + this.#clockSkew;
-          const spend = await this.deployment().beforeEmbedding(this.spendReport(at), at);
+          const spend = await this.deployment().beforeEmbedding(await this.spendReport(at), at);
           if (spend.notice === "cap_reached") break;
           const texts = embedded.map(({ words }) => words);
           const embeddings = await index.embed(texts);
-          recordEmbedding(sql, at, embeddingCost(texts));
+          recordEmbedding(sql, at, texts);
           spent = true;
           await index.put(
             context,
@@ -1060,7 +1133,7 @@ export function contextObject(
       if (spent) {
         const at = arrivalTime() + this.#clockSkew;
         try {
-          await this.deployment().takeSpendReport(this.spendReport(at));
+          await this.deployment().takeSpendReport(await this.spendReport(at));
         } catch {
           // Counted with the next report: each is the month's whole total.
         }
@@ -1199,7 +1272,7 @@ export function contextObject(
       }
       const voice = voiceOf(this.env);
       if (voice === null) return refusal(NO_VOICE, []);
-      const spend = await this.deployment().beforeCall(this.spendReport(at), at);
+      const spend = await this.deployment().beforeCall(await this.spendReport(at), at);
       if (spend.notice === "cap_reached") return callCapRefusal(spend.cap);
       const set = await voice.setUp(sessionRequest(input.offer));
       if (set === "key_refused") await this.reportVoiceKey({ key: "refused", at });
@@ -1253,14 +1326,18 @@ export function contextObject(
         at: Math.min(Math.max(told, call.alive_at, call.at), arrivedAt),
         ended: input.ended,
       };
-      if (endCallUnheard(sql, input.call, { ...end, heard: input.provider_end })) {
-        // Each month as it stands once the report came, or at its end for one gone by.
-        const asAt = (at: number) => Math.min(arrivedAt, monthBounds(at).end - 1);
-        const months = new Set([asAt(end.at), asAt(call.ended_at ?? end.at)]);
-        await this.reportCallEnded(input.call, [...months], { corrects: true });
+      // Each month the two ends fall in is corrected, kept with the late end until it is taken.
+      const months = [...new Set([monthOf(end.at), monthOf(call.ended_at ?? end.at)])];
+      const late = this.ctx.storage.transactionSync(() => {
+        const unheard = endCallUnheard(sql, input.call, { ...end, heard: input.provider_end });
+        if (unheard) keepCorrections(sql, months);
+        return unheard;
+      });
+      if (late) {
+        await this.reportCallEnded(input.call, arrivedAt);
       } else if (input.provider_end === null) await this.endAtProvider(input.call, end);
       else if (endCall(sql, input.call, { ...end, heard: input.provider_end })) {
-        await this.reportCallEnded(input.call, end);
+        await this.reportCallEnded(input.call, end.at);
       }
       return success({ call: this.callRecordOf(input.call) });
     }
@@ -1281,7 +1358,7 @@ export function contextObject(
       if (call.ended === null) {
         noteAlive(sql, call.id, at);
         await this.keepAlarm();
-        const spend = await this.deployment().beforeCall(this.spendReport(at), at);
+        const spend = await this.deployment().beforeCall(await this.spendReport(at), at);
         if (spend.notice === "cap_reached") {
           await this.endAtProvider(call.id, { at, ended: "cap_reached" }, CAP_SAID);
         }
@@ -1312,29 +1389,21 @@ export function contextObject(
       const sql = this.ctx.storage.sql;
       const call = callById(sql, id);
       if (call === null || !endCall(sql, id, { ...end, heard: null })) return;
-      await this.reportCallEnded(id, end);
+      await this.reportCallEnded(id, end.at);
       const voice = voiceOf(this.env);
       if (voice !== null) keepEndHeardByObject(sql, id, await voice.end(call.session, saying));
     }
 
     /**
-     * A Call has just ended: report what this Context has spent, the Call's cost in it, and tell
-     * the Deployment object it is no longer going, which changes nothing there when another has
-     * taken its place. A failure to reach it is counted with the next report, and the next Call to
-     * start finds this one ended.
+     * A Call has just ended, as at `at`: report what this Context has spent, the Call's cost in it,
+     * with each correction kept, and tell the Deployment object it is no longer going, which
+     * changes nothing there when another has taken its place. A failure to reach it is counted
+     * with the next report, and the next Call to start finds this one ended.
      */
-    private async reportCallEnded(
-      id: string,
-      end: { at: number; ended: CallEnd } | number[],
-      correction: { corrects?: true } = {},
-    ): Promise<void> {
+    private async reportCallEnded(id: string, at: number): Promise<void> {
       const deployment = this.deployment();
-      // A correction names each month it changes, as at when each is reported.
-      const months = Array.isArray(end) ? end : [end.at];
       try {
-        for (const at of months) {
-          await deployment.takeSpendReport({ ...this.spendReport(at), ...correction });
-        }
+        await deployment.takeSpendReport(await this.spendReport(at));
         await deployment.callEnded(this.contextId(), id);
       } catch {
         console.error(JSON.stringify({ call: "untold", told: "ended" }));
@@ -1538,7 +1607,8 @@ export function contextObject(
                 reportKey: (report) => this.deployment().takeKeyReport(report),
                 clockEnded: (run) => this.clockEnded(run),
                 notify: (kind) => this.notify(kind),
-                reportSpend: (at) => this.deployment().takeSpendReport(this.spendReport(at)),
+                reportSpend: async (at) =>
+                  this.deployment().takeSpendReport(await this.spendReport(at)),
               },
               model,
             );
@@ -1605,7 +1675,9 @@ export function contextObject(
     /**
      * Carry a message down every live channel open on this Context: an answer being written in
      * pieces to a channel that asked for them, and whole so far to one that did not, a screen of
-     * the release before, still open, which draws each answer it is given as the whole of it.
+     * the release before, still open, which draws each answer it is given as the whole of it. The
+     * tool calls counted go only to a channel that asked for them: a screen of the release before
+     * knows no such kind.
      */
     private send(message: LiveMessage): void {
       const text = JSON.stringify(message);
@@ -1622,8 +1694,10 @@ export function contextObject(
         return whole;
       };
       for (const channel of this.ctx.getWebSockets()) {
+        const tags = this.ctx.getTags(channel);
+        if (message.kind === "tools" && !tags.includes(COUNTED)) continue;
         try {
-          channel.send(this.ctx.getTags(channel).includes(IN_PIECES) ? text : wholeSoFar());
+          channel.send(tags.includes(IN_PIECES) ? text : wholeSoFar());
         } catch {
           // A channel closing as this was sent; the screen catches up when it opens another.
         }
@@ -1651,12 +1725,20 @@ export function contextObject(
         });
       }
       const { 0: screen, 1: held } = new WebSocketPair();
-      const inPieces = new URL(request.url).search === `?${ANSWER_IN_PIECES}`;
-      this.ctx.acceptWebSocket(held, inPieces ? [IN_PIECES] : []);
+      const asked = new Set(new URL(request.url).search.slice(1).split("&"));
+      const counted = asked.has(TOOLS_COUNTED);
+      this.ctx.acceptWebSocket(held, [
+        ...(asked.has(ANSWER_IN_PIECES) ? [IN_PIECES] : []),
+        ...(counted ? [COUNTED] : []),
+      ]);
       held.send(JSON.stringify(changesMessage([], lastChange(this.ctx.storage.sql))));
-      // Opened part-way through an answer, as after a drop or a page read afresh, it is given all
-      // of the answer so far, and what is added after it goes on from there.
-      const writing = this.#agent instanceof ContextAgent ? this.#agent.answerSoFar() : null;
+      // Opened part-way through a Run, as after a drop or a page read afresh, it is given how many
+      // tool calls it has made so far and all of the answer so far, and what comes after goes on
+      // from there.
+      const agent = this.#agent instanceof ContextAgent ? this.#agent : null;
+      const tools = counted ? agent?.toolsSoFar() : null;
+      if (tools) held.send(JSON.stringify(tools));
+      const writing = agent?.answerSoFar();
       if (writing) held.send(JSON.stringify(writing));
       return new Response(null, { status: 101, webSocket: screen });
     }
@@ -1698,8 +1780,8 @@ export function contextObject(
     /**
      * Everything the Context's clock does, as at `at`: forgetting keys past 30 days, removing for
      * good what has been in the Trash 30 days, pruning the change log at 90, finishing a move
-     * interrupted, ending a Call whose Device has fallen silent, and starting a Brief or a Review
-     * that is due.
+     * interrupted, ending a Call whose Device has fallen silent, sending a correction of a month's
+     * spend not yet taken, and starting a Brief or a Review that is due.
      */
     async wake(at: number): Promise<void> {
       if (this.#stuck !== null) return;
@@ -1715,6 +1797,7 @@ export function contextObject(
       });
       await this.finishMoves(at);
       await this.endCallsUnheard(at);
+      await this.tellCorrections();
       await this.startClockRuns(at);
       await this.keepAlarm();
     }
@@ -1815,6 +1898,7 @@ export function contextObject(
       if (this.#agentWake.at !== undefined) wanted.push(this.#agentWake.at + skew);
       if (this.#meaningStopped && anythingQueued(storage.sql)) wanted.push(now + MEANING_RETRY);
       if (movesOut(storage.sql).length > 0) wanted.push(now + MOVE_RETRY);
+      if (holdsCorrections(storage.sql)) wanted.push(now + CORRECTION_RETRY);
       // A Call going ends once its Device has been silent too long: at once, when it has been.
       for (const call of callsGoing(storage.sql)) {
         wanted.push(Math.max(now, call.alive_at + SIGN_OF_LIFE_LAPSE));

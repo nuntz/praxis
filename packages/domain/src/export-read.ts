@@ -11,6 +11,7 @@ import {
   type ExportedContext,
 } from "./export.ts";
 import { FORMAT_STEPS } from "./format-steps/index.ts";
+import { RUN_FAILURES } from "./notice.ts";
 import { recurrenceStep, weekdays } from "./recurrence.ts";
 import { failure, refusal, success, type ToolResult } from "./results.ts";
 import { clockTime } from "./settings.ts";
@@ -174,7 +175,7 @@ const contextFile = z.strictObject({
       }),
       cost: z.number().min(0),
       ended: z.enum(["answered", "cut_short", "failed", "cap_reached"]).nullable(),
-      failure: z.enum(["model_unavailable", "key_refused", "request_refused"]).nullable(),
+      failure: z.enum(RUN_FAILURES).nullable(),
     }),
   ),
   moving: z.array(

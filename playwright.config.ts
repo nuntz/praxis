@@ -11,6 +11,17 @@ const port = Number(process.env.PRAXIS_E2E_PORT ?? 8790);
 process.env.PRAXIS_E2E_RUN ??= new Date().toISOString().replace(/[:.]/g, "-");
 const outputDir = process.env.CI ? "test-results" : `test-results/${process.env.PRAXIS_E2E_RUN}`;
 
+// The order a date field lays out its month and day follows the system language the browser is
+// launched with, not Playwright's `locale`: `navigator.language` stays en-US in both. Each Device is
+// given one, month first on the desktop and day first on the phone, as each is given its own time
+// zone, so a journey that types a date in one order goes red in one project on every run rather
+// than on some machines. LC_ALL too, which a machine's own would put before LANG.
+function launchedIn(lang: string) {
+  return { env: { ...process.env, LANG: lang, LC_ALL: lang } };
+}
+const monthFirst = launchedIn("en_US.UTF-8");
+const dayFirst = launchedIn("en_GB.UTF-8");
+
 export default defineConfig({
   testDir: "e2e",
   outputDir,
@@ -30,7 +41,11 @@ export default defineConfig({
     {
       name: "setup",
       testMatch: /\.setup\.ts$/,
-      use: { ...devices["Desktop Chrome"], timezoneId: "Pacific/Chatham" },
+      use: {
+        ...devices["Desktop Chrome"],
+        timezoneId: "Pacific/Chatham",
+        launchOptions: monthFirst,
+      },
     },
     {
       name: "desktop",
@@ -39,12 +54,13 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         viewport: { width: 1280, height: 800 },
         timezoneId: "Pacific/Chatham",
+        launchOptions: monthFirst,
       },
     },
     {
       name: "phone",
       dependencies: ["setup"],
-      use: { ...devices["Pixel 7"], timezoneId: "America/Lima" },
+      use: { ...devices["Pixel 7"], timezoneId: "America/Lima", launchOptions: dayFirst },
     },
   ],
   // The built PWA served by the real Worker, on a Journal that starts empty each run, with each

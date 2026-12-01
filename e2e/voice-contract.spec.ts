@@ -82,11 +82,21 @@ async function received(page: Page, type: string): Promise<Received> {
 }
 
 // A real browser's own fake microphone, for the real provider; the fake stands in for it anyway.
+// Added to the project's launch, which keeps its language.
 test.use({
   permissions: ["microphone"],
-  launchOptions: {
-    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
-  },
+  launchOptions: [
+    async ({ launchOptions }, use) =>
+      use({
+        ...launchOptions,
+        args: [
+          ...(launchOptions.args ?? []),
+          "--use-fake-ui-for-media-stream",
+          "--use-fake-device-for-media-stream",
+        ],
+      }),
+    { scope: "worker" },
+  ],
 });
 
 const providers = [

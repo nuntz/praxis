@@ -1,6 +1,6 @@
 import type { End, NewLink, Person, Project, Task } from "@praxis/domain";
 import { createSignal, createUniqueId, For, onMount, Show } from "solid-js";
-import { latestRead } from "./latest-read.ts";
+import { type Current, latestRead } from "./latest-read.ts";
 import { personsHeld, referencesHeld } from "./offline-copy.ts";
 import { type CallTool, Unreachable, unreachableMessage } from "./tools.ts";
 
@@ -22,11 +22,15 @@ const OFFERED = 8;
  */
 export type Offered = { choices: Choice[]; held: boolean } | { problem: string };
 
+/** What a helper gives once the read it runs in was overtaken: nothing, which that read drops. */
+const OVERTAKEN: Offered = { choices: [], held: false };
+
 /**
  * The Persons whose names hold what was typed, as `@` offers them, each told apart from another
  * with the same name by the latest Entry that Mentions them.
  */
 export async function personsOffered(
+  current: Current,
   callTool: CallTool,
   context: string,
   typed: string,
@@ -34,6 +38,7 @@ export async function personsOffered(
 ): Promise<Offered> {
   try {
     const persons = await callTool("list_persons", named(typed));
+    if (!current()) return OVERTAKEN;
     if (!persons.ok) return { problem: persons.error.message };
     return {
       choices: personChoices(persons.value.items, timeZone).slice(0, OFFERED),
@@ -54,6 +59,7 @@ export async function personsOffered(
  * each choice's kind beside it, and a picker of Projects alone only how a closed one ended.
  */
 export async function referencesOffered(
+  current: Current,
   callTool: CallTool,
   context: string,
   typed: string,
@@ -70,6 +76,7 @@ export async function referencesOffered(
       callTool("list_projects", named(typed)),
       withTasks ? callTool("list_tasks", named(typed)) : null,
     ]);
+    if (!current()) return OVERTAKEN;
     if (!projects.ok) return { problem: projects.error.message };
     if (tasks && !tasks.ok) return { problem: tasks.error.message };
     return { choices: choices(projects.value.items, tasks?.value.items ?? []), held: false };
@@ -86,6 +93,7 @@ export async function referencesOffered(
  * refused on. It needs the network, as every write but two does (section 8.8).
  */
 export async function waitTargetsOffered(
+  current: Current,
   callTool: CallTool,
   waiting: { id: string; project: string | null },
   typed: string,
@@ -95,6 +103,7 @@ export async function waitTargetsOffered(
       callTool("list_projects", { state: "open", ...named(typed) }),
       callTool("list_tasks", { state: "open", ...named(typed) }),
     ]);
+    if (!current()) return OVERTAKEN;
     if (!projects.ok) return { problem: projects.error.message };
     if (!tasks.ok) return { problem: tasks.error.message };
     return {
@@ -193,7 +202,8 @@ export function ChoicePicker(props: {
   placeholder?: string;
   /** What is said when nothing it lists holds what was typed. */
   none: string;
-  offer: (typed: string) => Promise<Offered>;
+  /** What to offer for what is typed, read in the picker's `latestRead()`, whose `current` it is given. */
+  offer: (current: Current, typed: string) => Promise<Offered>;
   onPick: (choice: Choice) => void;
 }) {
   const id = createUniqueId();
@@ -204,7 +214,7 @@ export function ChoicePicker(props: {
 
   // Each change to what is typed asks afresh. Only the answer to the latest is shown.
   const { read: offer } = latestRead(async (current, asked: string) => {
-    const offered = await props.offer(asked.trim());
+    const offered = await props.offer(current, asked.trim());
     if (!current()) return;
     if ("problem" in offered) return setProblem(offered.problem);
     setProblem(null);
