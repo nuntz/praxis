@@ -169,6 +169,71 @@ test("an Entry refused once the person has switched Context comes back to its ow
   await expect(met.getByRole("list", { name: "Mentions and References" })).toHaveText(`@${cy}`);
 });
 
+test("two Entries sent in quick succession and refused once the person has switched Context come back to their own Context's composer in the order sent, each with its link", async ({
+  page,
+}, testInfo) => {
+  const here = await contextOfOwn(page, testInfo, "Refused two");
+  const elsewhere = await makeContext(page, {
+    name: `Away ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`,
+    time_zone: "UTC",
+    accent: "plum",
+  });
+  const tag = crypto.randomUUID().slice(0, 8);
+  const [cy, dee] = [`Cy-${tag}`, `Dee-${tag}`];
+  // The first send is refused only once the person is in the other Context, and the second, sent
+  // while the first was on its way and going once it is answered, is refused too.
+  let refuse!: () => void;
+  const refused = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  const asked: string[] = [];
+  await page.route(
+    /\/tools\/record_entry$/,
+    async (route) => {
+      asked.push(route.request().postDataJSON().words);
+      await refused;
+      await route.fulfill({
+        json: { ok: false, error: { code: "invalid_input", message: "Praxis refused it." } },
+      });
+    },
+    { times: 2 },
+  );
+  await page.goto("/");
+  let { journal, composer } = await openJournal(page, testInfo);
+  const persons = journal.getByRole("listbox", { name: "Persons" });
+  await composer.pressSequentially(`Met @${cy}`);
+  await persons.getByRole("option", { name: `New Person “${cy}”` }).click();
+  await composer.press("ControlOrMeta+Enter");
+  await expect(composer).toHaveValue("");
+  await composer.pressSequentially(`Rang @${dee}`);
+  await persons.getByRole("option", { name: `New Person “${dee}”` }).click();
+  await composer.press("ControlOrMeta+Enter");
+  await expect(composer).toHaveValue("");
+  await expect.poll(() => asked).toEqual([`Met @${cy} `]);
+
+  await switchTo(page, elsewhere.name);
+  ({ journal, composer } = await openJournal(page, testInfo));
+  await expect(composer).toHaveAccessibleName(`Record an Entry in ${elsewhere.name}`);
+  await composer.fill("Then the van");
+  refuse();
+  await expect.poll(() => asked).toEqual([`Met @${cy} `, `Rang @${dee} `]);
+
+  // Back in their own Context, both are in the composer in the order sent, ahead of the draft.
+  await switchTo(page, here.name);
+  ({ journal, composer } = await openJournal(page, testInfo));
+  await expect(journal.getByRole("alert")).toHaveText("Praxis refused it.");
+  await expect(composer).toHaveValue(`Met @${cy} \n\nRang @${dee} \n\nThen the van`);
+
+  // Sent again, the one Entry keeps both links, each on its words.
+  await composer.press("ControlOrMeta+Enter");
+  const met = journal.getByTestId("entry").filter({ hasText: `Met @${cy}` });
+  const links = met.getByRole("list", { name: "Mentions and References" });
+  await expect(links.getByRole("listitem")).toHaveText([`@${cy}`, `@${dee}`]);
+  await expect
+    .poll(() => wordsKept(page, here.id))
+    .toEqual([`Met @${cy} \n\nRang @${dee} \n\nThen the van`]);
+});
+
 /** A Context of the journey's own holding one Entry, its page open on its words, with some typed. */
 async function editing(page: Page, testInfo: TestInfo, named: string) {
   const { id } = await contextOfOwn(page, testInfo, named);

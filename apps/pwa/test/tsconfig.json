@@ -7,6 +7,7 @@
   "include": [
     ".",
     "../src/design/tokens.ts",
+    "../src/draft.ts",
     "../src/live.ts",
     "../src/search-groups.ts",
     "../src/stored.ts",

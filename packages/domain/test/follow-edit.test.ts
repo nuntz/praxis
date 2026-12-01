@@ -125,3 +125,54 @@ describe("an anchor followed through a change to the words", () => {
     }
   });
 });
+
+/**
+ * Runs of words edited on either side of a place, an anchor of no width, between "end. " and a
+ * blank line, as where the Entries put back into the Journal's composer end. `between` is what
+ * stands there after the edit.
+ */
+function editAroundPlace(draw: Draw, between = "end. \n\n") {
+  const [one, other] = [run(draw), run(draw)];
+  const head = `${one.join("")}end. `;
+  const before = { words: `${head}\n\n${other.join("")}`, anchors: [place(head.length)] };
+  const editedHead = edited(draw, one).join("");
+  const after = `${editedHead}${between}${edited(draw, other).join("")}`;
+  return { before, after, editedHead };
+}
+
+const place = (at: number): Anchor => ({ start: at, end: at });
+
+describe("a place in the words followed through a change to them", () => {
+  test("is kept, moved with the text before it, through any edit on both sides of it", () => {
+    const draw = seeded(88);
+    for (let i = 0; i < RUNS; i++) {
+      const { before, after, editedHead } = editAroundPlace(draw);
+      follows(before, after, [place(`${editedHead}end. `.length)]);
+    }
+  });
+
+  test("stays ahead of what is typed at it", () => {
+    const draw = seeded(89);
+    for (let i = 0; i < RUNS; i++) {
+      const [one, other] = [run(draw).join(""), run(draw).join("")];
+      const typed = pick(draw, COME);
+      const at = `${one}end. `.length;
+      const before = { words: `${one}end. \n\n${other}`, anchors: [place(at)] };
+      follows(before, `${one}end. ${typed}\n\n${other}`, [place(at)]);
+    }
+  });
+
+  test("is lost when the edit takes away or changes the text on both sides of it", () => {
+    const draw = seeded(90);
+    for (let i = 0; i < RUNS; i++) {
+      const between = pick(draw, ["", "end.\n", "end", "\n", pick(draw, COME)]);
+      const { before, after } = editAroundPlace(draw, between);
+      follows(before, after, [null]);
+    }
+  });
+
+  test("at the end of the words, is kept as words are added after it", () => {
+    expect(followEdit("Met Ali", "Met Ali\n\nThen", [place(7)])).toEqual([place(7)]);
+    expect(followEdit("Met Ali", "", [place(7)])).toEqual([null]);
+  });
+});

@@ -1,23 +1,20 @@
-import {
-  type Entry,
-  type EntryNamed,
-  followEdit,
-  type LinkQuery,
-  linkQueryAt,
-  pickLink,
-} from "@praxis/domain";
+import { type Entry, type EntryNamed, type LinkQuery, linkQueryAt, pickLink } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { Said } from "./design/Said.tsx";
 import {
+  edited,
   giveBack,
   keepDraft,
+  NOTHING_WRITTEN,
   type Pick,
   type Sent,
   takeCaret,
   takeDraft,
   takeRefused,
   takeShared,
+  type Written,
+  withPutBack,
   withShared,
 } from "./draft.ts";
 import { growWithWords } from "./grow-with-words.ts";
@@ -76,8 +73,15 @@ export function Composer(props: {
   const draft = takeDraft(contextId);
   let { leftOff } = draft;
   if (leftOff) props.onLinksLeftOff();
-  const [words, setWords] = createSignal(draft.words);
-  const [picks, setPicks] = createSignal<Pick[]>(draft.picks);
+  // The words, the links picked in them, and where the Entries refused and put back end.
+  const [written, setWritten] = createSignal<Written>({
+    words: draft.words,
+    picks: draft.picks,
+    putBack: draft.putBack,
+  });
+  // Read apart, so what shows the words is not run again for a change to the picks alone.
+  const words = createMemo(() => written().words);
+  const picks = () => written().picks;
   // The Project the next Entry is written for, from its page: it lasts one Entry (section 8.4).
   const [aim, setAim] = createSignal<Aim | null>(draft.aim);
   const [query, setQuery] = createSignal<LinkQuery | null>(null);
@@ -107,7 +111,7 @@ export function Composer(props: {
   // An Entry on its way has left the words already, so what they hold is the draft, and never
   // shows again in the next Context to be sent twice.
   onCleanup(() => {
-    keepDraft({ context: contextId, words: words(), picks: picks(), leftOff, aim: aim() });
+    keepDraft({ context: contextId, ...written(), leftOff, aim: aim() });
   });
   // Aimed from a Project's page, at once, even while an Entry is on its way: it is for the next.
   createEffect(() => {
@@ -135,21 +139,12 @@ export function Composer(props: {
     field.setSelectionRange(field.value.length, field.value.length);
   });
 
-  /** The words changed by one edit: each pick follows it, and one the edit typed into is lost. */
+  /**
+   * The words changed by one edit: each pick, and where the Entries put back end, follows it, and
+   * one the edit typed into or across is lost.
+   */
   function changeWords(after: string) {
-    const before = words();
-    setPicks((kept) => {
-      const followed = followEdit(
-        before,
-        after,
-        kept.map((pick) => pick.anchor),
-      );
-      return kept.flatMap((pick, i) => {
-        const anchor = followed[i];
-        return anchor ? [{ ...pick, anchor }] : [];
-      });
-    });
-    setWords(after);
+    setWritten((was) => edited(was, after));
   }
 
   /** Open, narrow or shut the picker for where the caret now is. */
@@ -200,7 +195,8 @@ export function Composer(props: {
     if (!found) return;
     const picked = pickLink(field.value, found, field.selectionStart, choice.name);
     changeWords(picked.words);
-    setPicks((kept) => [...kept, { to: choice.to, anchor: picked.anchor }]);
+    const pick: Pick = { to: choice.to, anchor: picked.anchor };
+    setWritten((was) => ({ ...was, picks: [...was.picks, pick] }));
     shutPicker();
     field.focus();
     field.setSelectionRange(picked.caret, picked.caret);
@@ -224,8 +220,7 @@ export function Composer(props: {
       aim: aim(),
       leftOff,
     };
-    setWords("");
-    setPicks([]);
+    setWritten(NOTHING_WRITTEN);
     setAim(null);
     leftOff = false;
     shutPicker();
@@ -255,22 +250,12 @@ export function Composer(props: {
   }
 
   /**
-   * A refused Entry back in the composer, ahead of anything typed since, a blank line between,
-   * each pick kept on its words. Its Follow-up and aim come back unless others were chosen
-   * meanwhile.
+   * A refused Entry back in the composer, ahead of anything typed since, after any put back before
+   * it, a blank line between each, each pick kept on its words. Its Follow-up and aim come back
+   * unless others were chosen meanwhile.
    */
   function putBack(sent: Sent) {
-    const since = words();
-    const joined = since === "" ? sent.words : `${sent.words}\n\n${since}`;
-    const by = joined.length - since.length;
-    setPicks((kept) => [
-      ...sent.picks,
-      ...kept.map((pick) => ({
-        ...pick,
-        anchor: { start: pick.anchor.start + by, end: pick.anchor.end + by },
-      })),
-    ]);
-    setWords(joined);
+    setWritten((was) => withPutBack(was, contextId, sent));
     leftOff ||= sent.leftOff;
     if (sent.aim && aim() === null) setAim(sent.aim);
     if (sent.followingUp && !props.followingUp) props.onFollowingUpBack(sent.followingUp);
