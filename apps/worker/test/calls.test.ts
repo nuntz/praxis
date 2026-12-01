@@ -2,6 +2,7 @@ import type { CallRecord, CallStarted, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { CAP_SAID } from "../src/context-object.ts";
 import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "../src/voice/gpt-live-1.1.ts";
+import { loseNextDeleteAnswer } from "./delete-faults.ts";
 import { noModel } from "./model-fake.ts";
 import {
   clock,
@@ -454,6 +455,24 @@ describe("end_call", () => {
       const { deployment, id } = await correctedUnheard();
       await contextIn(deployment, "Home");
       value(await deployment.call(hand, "retire_context", { id }));
+
+      value(await deployment.call(hand, "delete_context", { id, name: "Work" }));
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+    });
+
+    test("is taken before its Context is deleted for good, so the delete's answer lost and asked again still brings the month down", async () => {
+      const { deployment, id } = await correctedUnheard();
+      await contextIn(deployment, "Home");
+      value(await deployment.call(hand, "retire_context", { id }));
+      // The object deletes its storage, and its answer never reaches the Deployment object, which
+      // refuses and says to delete it again, having taken its correction already.
+      loseNextDeleteAnswer();
+      const unanswered = await deployment.callUnjudged(hand, "delete_context", {
+        id,
+        name: "Work",
+      });
+      expect(unanswered).toMatchObject({ ok: false, error: { code: "refused" } });
 
       value(await deployment.call(hand, "delete_context", { id, name: "Work" }));
 

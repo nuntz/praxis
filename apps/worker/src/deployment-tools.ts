@@ -167,11 +167,24 @@ export const deploymentHandlers: Omit<
         inTheWay,
       );
     }
+    const object = contextObjectOf(env, found.id);
+    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
+    // Deleting it again finishes, as its object answers a deletion done as done.
+    const unanswered = refusal(
+      "The Context did not answer, so it may not be deleted yet: delete it again to finish.",
+      inTheWay,
+    );
+    // What it corrected of its spend and could not tell before, taken before it is asked to go:
+    // its storage holds them alone, so were they taken only from its answer, an answer lost would
+    // lose them, and asked again it has none to give (CODING_STANDARDS.md).
+    const due = await object.spendCorrections().catch(() => unanswered);
+    if (!due.ok) return due;
+    for (const correction of due.value) takeSpendReport(sql, correction);
     // Its object goes first, so the list never leaves out a Context whose storage is still there:
     // one refused or failed is still listed, retired, and can be deleted again.
-    const deleted = await env.CONTEXT.get(env.CONTEXT.idFromString(found.id)).deleteForGood();
+    const deleted = await object.deleteForGood().catch(() => unanswered);
     if (!deleted.ok) return deleted;
-    // What it corrected of its spend and could not tell before, taken with its deletion.
+    // Any kept since, taken with its deletion.
     for (const correction of deleted.value) takeSpendReport(sql, correction);
     const connections = connectionsByRule(
       sql.exec<ConnectionByRule>(

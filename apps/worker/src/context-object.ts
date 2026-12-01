@@ -682,6 +682,19 @@ export function contextObject(
     }
 
     /**
+     * The corrections of its spend this Context keeps (section 5.7), which the Deployment object
+     * takes on `delete_context` before it asks it to delete itself: a correction sets its month's
+     * figure outright, so one taken here and again later counts once, and should the answer to the
+     * deletion be lost none is lost with it. None once it is deleted; refused while it is stuck on
+     * its upgrade, as the deletion would be.
+     */
+    async spendCorrections(): Promise<ToolResult<SpendReport[]>> {
+      if (this.#deleted) return success([]);
+      if (this.#stuck !== null) return stuckRefusal(this.#stuck);
+      return success(this.correctionsDue().map(({ report }) => report));
+    }
+
+    /**
      * Delete this Context for good, which the Deployment object asks on `delete_context` before it
      * takes the Context off its list (section 10.4): its part of the meaning index is taken out,
      * then its alarm and its whole storage go, Journal, Run records and Conversation alike, and its
@@ -741,7 +754,7 @@ export function contextObject(
           }
         }
         // A correction of its spend is held only here, and its spend outlives it (section 5.7): the
-        // Deployment object, waiting on this answer, takes each as it deletes the Context's listing.
+        // Deployment object took each before asking, and takes any kept since from this answer.
         const corrections = this.correctionsDue().map(({ report }) => report);
         await this.ctx.storage.deleteAlarm();
         await this.ctx.storage.deleteAll();
