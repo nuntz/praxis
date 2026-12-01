@@ -972,12 +972,13 @@ export class ContextAgent {
    * Carry down the live channel how many tool calls have ended so far in a Run answering the
    * person's Message, as each ends, so the screen can tell a long Run from a stuck one (section
    * 8.5). It carries the Message answered and the count alone, none of the calls' words (ADR
-   * 0010). A Brief or a Review answers no Message, and sends none.
+   * 0010). A Brief or a Review answers no Message, and sends none; nor does a Run once ended, which
+   * the LiveDoc may still name after its answer was placed.
    */
   #countTools(live: Readonly<LiveState>): void {
     const submission = live.run?.inputs[0];
     const run = runAnswering(this.#host.sql, submission);
-    if (run === null || byClock(run) || run.message === null) return;
+    if (run === null || run.ended !== null || byClock(run) || run.message === null) return;
     if (submission !== this.#tools.run) this.#tools = noTools(submission);
     const { ended } = this.#tools;
     const before = ended.size;

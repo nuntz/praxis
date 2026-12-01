@@ -266,7 +266,8 @@ function isFigure(cell: MarkdownInline[]): boolean {
 /**
  * What a block says, as plain text: a list, an item of one, a quote or a table takes the direction
  * of its first letter, as `dir="auto"` would were the blocks in it not each given their own, which hides
- * them from it.
+ * them from it. A code block says nothing here: it is always left to right, so as `dir="auto"` skips
+ * what sets its own direction, its letters never set the direction of the block round it.
  */
 function blockText(shown: MarkdownBlock): string {
   switch (shown.kind) {
@@ -278,6 +279,7 @@ function blockText(shown: MarkdownBlock): string {
     case "list":
       return shown.items.flat().map(blockText).join(" ");
     case "code_block":
+      return "";
     case "typed":
       return shown.text;
     case "table":
