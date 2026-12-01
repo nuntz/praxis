@@ -198,6 +198,34 @@ const fixtures: Record<string, string> = {
     "  return current() ? [listed, id] : null;",
     "}",
   ].join("\n"),
+  // No read on the screen is ordered by a counter of its own, however the counter is bumped: #164
+  // first wrote `sends += 1; const mine = sends`, which the guard let through.
+  "apps/pwa/src/counted.ts": [
+    "let sends = 0;",
+    "let reads = 0;",
+    "let other = 0;",
+    "export function preIncremented() {",
+    "  const mine = ++sends;",
+    "  return mine;",
+    "}",
+    "export function addedTo() {",
+    "  reads += 1;",
+    "  const mine = reads;",
+    "  return mine;",
+    "}",
+    "export function addedToElsewhere() {",
+    "  reads += 1;",
+    "  const mine = other;",
+    "  return mine;",
+    "}",
+    "export function readOnly() {",
+    "  const mine = sends;",
+    "  return mine;",
+    "}",
+    "export function reset() {",
+    "  other = 0;",
+    "}",
+  ].join("\n"),
   // The recommended rules are on.
   "apps/pwa/src/recommended.ts": "export function f(a: number) {\n  debugger;\n  return a;\n}",
 };
@@ -241,6 +269,7 @@ const unthrown = "plugin";
 const stoodIn = "plugin";
 const boundField = "plugin";
 const unlatestRead = "plugin";
+const numberedRead = "plugin";
 
 describe("the lint guards", () => {
   test("the domain package cannot import Cloudflare or Bun", () => {
@@ -298,6 +327,10 @@ describe("the lint guards", () => {
 
   test("a read on the screen cannot be made outside latestRead(), nor given a stand-in current, nor one a type names", () => {
     expect(rulesAt("apps/pwa/src/reads.ts")).toEqual(Array(7).fill(unlatestRead));
+  });
+
+  test("a read on the screen cannot be ordered by a counter of its own, as `const mine = ++count` or `count += 1; const mine = count`", () => {
+    expect(rulesAt("apps/pwa/src/counted.ts")).toEqual([numberedRead, numberedRead]);
   });
 
   test("the read guard names every read tool the screen can call in a Context, and no other", () => {

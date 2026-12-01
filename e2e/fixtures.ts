@@ -20,7 +20,44 @@ const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
  * each settings screen lists, so the check of one ran past the test's time on a 4-core runner,
  * and what it would find, the push's own run finds.
  */
-export const test = base.extend<{ accessible: undefined }>({
+export const test = base.extend<{ accessible: undefined; throwsNothing: undefined }>({
+  /**
+   * A journey fails on an error thrown on any page of its context, with each error's message and
+   * stack, though the screen looks right after it. Before #164 `SettlingField` sent a pick from its
+   * cleanup as the page was torn down, Solid threw and the page stayed open, and the journey said
+   * only that a dialog was not shown: the throw came to light four probe runs later. A throw is
+   * thrown again outside the journey's own awaits, which Playwright takes as the test's failure and
+   * stops it there, so it fails on the throw and not on what the throw left undone. A throw that
+   * lands as the journey ends, after its body, fails it in teardown.
+   */
+  throwsNothing: [
+    async ({ context }, use) => {
+      const thrown: Error[] = [];
+      let reported = 0;
+      let rethrowing: ReturnType<typeof setTimeout> | undefined;
+      const unreported = () => {
+        const errors = thrown.slice(reported);
+        reported = thrown.length;
+        const [only] = errors;
+        if (errors.length === 1 && only) return only;
+        return new AggregateError(errors, `The page threw ${errors.length} times`);
+      };
+      context.on("weberror", (webError) => {
+        const error = webError.error();
+        const page = webError.page()?.url() ?? "a page closed since";
+        const rethrown = new Error(`The page threw, at ${page}: ${error.name}: ${error.message}`);
+        rethrown.stack = `${rethrown.message}\n${error.stack ?? "(no stack)"}`;
+        thrown.push(rethrown);
+        rethrowing ??= setTimeout(() => {
+          throw unreported();
+        });
+      });
+      await use(undefined);
+      clearTimeout(rethrowing);
+      if (thrown.length > reported) throw unreported();
+    },
+    { auto: true },
+  ],
   accessible: [
     async ({ page }, use, testInfo) => {
       await use(undefined);
@@ -412,8 +449,10 @@ export function callContextTool(page: Page, id: string, tool: string, input: unk
  * Context it last showed, so this stands for having switched to it before.
  */
 export async function lastShown(page: Page, id: string) {
-  // Once per tab: a reload finds whatever the person switched to since, as it would.
+  // Once per tab: a reload finds whatever the person switched to since, as it would. Not on the
+  // blank page a journey's Back reaches before Praxis, whose storage is denied: reading it threw.
   await page.addInitScript((shown) => {
+    if (location.protocol === "about:") return;
     if (sessionStorage.getItem("praxis.e2e.shown")) return;
     localStorage.setItem("praxis.context", shown);
     sessionStorage.setItem("praxis.e2e.shown", "yes");
