@@ -50,6 +50,44 @@ export async function boxOf(locator: Locator) {
 }
 
 /**
+ * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
+ * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
+ * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
+ * own style draws it so for the measure.
+ */
+export async function grownRoundItsLine(target: Locator, named: string) {
+  expect((await boxOf(target)).height, `${named}'s target`).toBe(40);
+  const [grown, before] = await target.evaluate((shown) => {
+    const placed = () => {
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      const line = shown.parentElement;
+      if (!line) throw new Error("A quiet button is drawn on a line");
+      return {
+        words: range.getBoundingClientRect().top,
+        lineEnds: line.getBoundingClientRect().bottom,
+      };
+    };
+    const asGrown = placed();
+    try {
+      shown.style.setProperty("--quiet-grown", "0px", "important");
+      shown.style.setProperty("min-height", "24px", "important");
+      return [asGrown, placed()];
+    } finally {
+      shown.style.removeProperty("--quiet-grown");
+      shown.style.removeProperty("min-height");
+    }
+  });
+  expect(grown, `${named}'s words and its line`).toEqual(before);
+}
+
+/** Two targets on neighbouring lines that only meet, the one under never reaching into the one over. */
+export async function targetsApart(over: Locator, under: Locator, named: string) {
+  const above = await boxOf(over);
+  expect((await boxOf(under)).y, named).toBeGreaterThanOrEqual(above.y + above.height - 0.5);
+}
+
+/**
  * The words of what is drawn on top at a point, as the person sees it there: what sticks or is
  * drawn over a scroller is checked by what shows at the edge it covers, not by its box alone.
  */

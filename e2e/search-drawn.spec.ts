@@ -6,9 +6,11 @@ import {
   contextOfOwn,
   enterSearch,
   expect,
+  grownRoundItsLine,
   onPhone,
   openJournal,
   pickTime,
+  targetsApart,
   test,
 } from "./fixtures.ts";
 
@@ -109,6 +111,14 @@ test("Close in meaning's fold is a quiet button with its chevron, and its hairli
     chevrons: 1,
   });
   if (onPhone(testInfo)) expect((await boxOf(fold)).height).toBeGreaterThanOrEqual(44);
+  else await grownRoundItsLine(fold, "Close in meaning's fold");
+  // Unfolded, its target never reaches into the first Entry it shows.
+  await fold.click();
+  await targetsApart(
+    close.getByRole("button", { name: "Hide 2 Entries" }),
+    close.getByRole("listitem").first(),
+    "The first Entry close in meaning",
+  );
   // The Entries above it, it is set apart from them by a hairline.
   expect(await hairlineAbove(close)).toBe("1px");
 });

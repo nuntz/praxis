@@ -5,9 +5,11 @@ import {
   callContextTool,
   contextOfOwn,
   expect,
+  grownRoundItsLine,
   onPhone,
   openJournal,
   showTab,
+  targetsApart,
   test,
 } from "./fixtures.ts";
 
@@ -153,6 +155,42 @@ test("Jump to latest is 40px high with a mouse, and 44px on a touch screen", asy
   const pill = conversation.getByRole("button", { name: /^\d+ new · Jump to latest$/ });
   await expect(pill).toBeVisible();
   expect((await boxOf(pill)).height).toBe(onPhone(testInfo) ? 44 : 40);
+});
+
+test("with a mouse, a failed Run's Try again is a 40px target grown round its line, apart from Save this Run's transcript under it", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  const { name } = await contextOfOwn(page, testInfo, "Quiet retry");
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const words = `Unreachable once: are you there ${name}`;
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
+    .fill(words);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+  const sent = conversation.getByTestId("message").filter({ hasText: words });
+  const retry = sent.getByRole("button", { name: "Try again", exact: true });
+  const save = sent.getByRole("button", { name: "Save this Run's transcript" });
+  await expect(retry).toBeVisible();
+  await grownRoundItsLine(retry, "Try again");
+  await grownRoundItsLine(save, "Save this Run's transcript");
+  // The two on neighbouring lines: the gap between them grows, so the targets only meet.
+  await targetsApart(retry, save, "Try again over Save this Run's transcript");
+});
+
+test("with a mouse, a Run's fold is a 40px target grown round its line", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  const { id } = await contextOfOwn(page, testInfo, "Quiet fold");
+  await callContextTool(page, id, "send_message", { words: "Record: Errands" });
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const answer = conversation.getByRole("list", { name: "Messages" }).getByTestId("message").last();
+  const fold = answer.locator("summary");
+  await expect(fold).toBeVisible();
+  await grownRoundItsLine(fold, "A Run's fold");
 });
 
 /** A four-column table, its first column words that wrap, then a number, an amount and a date. */

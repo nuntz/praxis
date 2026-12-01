@@ -4,6 +4,7 @@ import {
   entryAction,
   expect,
   openJournal,
+  targetsApart,
   test,
 } from "./fixtures.ts";
 
@@ -130,6 +131,16 @@ test("an Entry with many Versions shows the newest five, folds what is unchanged
 
   // The newest five first, then five more a press.
   await expect(versions.getByTestId("version")).toHaveCount(5);
+  // A Version's words end on its fold, its Restore under it, and Show earlier Versions under the
+  // last: each target on its own line, none reaching into the next (the 44px Rule).
+  const last = versions.getByTestId("version").last();
+  const restore = last.getByRole("button", { name: "Restore this Version", exact: true });
+  await targetsApart(last.getByRole("button", { name: /lines unchanged/ }), restore, "Restore");
+  await targetsApart(
+    restore,
+    versions.getByRole("button", { name: "Show earlier Versions", exact: true }),
+    "Show earlier Versions",
+  );
   await versions.getByRole("button", { name: "Show earlier Versions", exact: true }).click();
   await expect(versions.getByTestId("version")).toHaveCount(7);
   await expect(versions.getByRole("button", { name: "Show earlier Versions" })).toHaveCount(0);

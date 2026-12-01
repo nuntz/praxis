@@ -4120,6 +4120,7 @@ button.entry-page-discard {
 }
 
 button.entry-page-add-button {
+  --quiet-height: 32px;
   flex-shrink: 0;
   min-height: 32px;
   padding: 0 var(--space-3);
@@ -4617,6 +4618,67 @@ a.entry-mark.held-mark {
     /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
     inset: 12px;
     box-sizing: border-box;
+  }
+}
+
+/*
+ * With a mouse or a trackpad alone, a quiet button keeps its look and its line, and its target is
+ * 40px high (the 44px Rule): grown round its words by padding that margins of the same size take
+ * back, so its words and everything round it stay where they were, on one line or on two. Its own
+ * height is its line's, or the 24px it is at least, or `--quiet-height` where a rule draws it
+ * higher. So are a Run's fold and the fold of a change's Effects, quiet buttons in all but name. Attention's Reopen and
+ * Undo are grown already, round the said line (`--said-target`).
+ */
+@media (width >= 720px) and (not (any-pointer: coarse)) {
+  button.quiet:where(:not(.attention-said button)),
+  .run-calls summary,
+  .change-rule summary {
+    --quiet-grown: max(0px, (40px - max(var(--quiet-height, 24px), 1lh)) / 2);
+    min-height: 40px;
+    padding-block: var(--quiet-grown);
+    margin-block: calc(-1 * var(--quiet-grown));
+  }
+
+  /* Each keeps the space over it its own rule gives it, less what its target grows. */
+  button.quiet.search-fold {
+    margin-top: calc(var(--space-1) - var(--quiet-grown));
+  }
+
+  .settings-rows > :is(.settings-box, .settings-none) ~ button.quiet {
+    margin-top: calc(var(--space-2) - var(--quiet-grown));
+  }
+
+  /*
+   * Where two targets would reach into each other, the gap between them grows so they only meet,
+   * 16px for the 8px each grows into it: Try again over Save this Run's transcript, a Version's
+   * Restore under a fold its words end on, and a composer's follow-up line over the next one. Over
+   * the composer's field, a follow-up line stands space-2 off, as far as its target reaches. The
+   * composer's parts are 6px apart (`.composer`'s gap), which each margin here adds to.
+   */
+  .run-notice > button.quiet + .run-transcript {
+    margin-top: var(--space-2);
+  }
+
+  .version > .comparison:has(> .comparison-fold:last-child) + button.quiet {
+    margin-top: calc(var(--space-4) - var(--space-1) - var(--quiet-grown));
+  }
+
+  /* Show earlier Versions under the last Version's Restore. */
+  .version-list:has(> .version:last-child > button.quiet:last-child) + button.quiet {
+    margin-top: calc(var(--space-4) - var(--quiet-grown));
+  }
+
+  /* Close in meaning's fold over the first Entry it shows: the group's 6px gap grows to space-2. */
+  button.quiet.search-fold + .search-hits {
+    margin-top: calc(var(--space-2) - 6px);
+  }
+
+  .composer > .composer-follow-up {
+    margin-bottom: calc(var(--space-2) - 6px);
+  }
+
+  .composer > .composer-follow-up:has(+ .composer-follow-up) {
+    margin-bottom: calc(var(--space-4) - 6px);
   }
 }
 
