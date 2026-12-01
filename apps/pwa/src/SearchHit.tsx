@@ -1,5 +1,5 @@
 import type { Excerpt, ProjectState, SearchHit, Task } from "@praxis/domain";
-import { For, Index, Show } from "solid-js";
+import { For, Index, type JSX, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { createFinishing, DueMark, finishedSaid, reopenedSaid, TaskMarks } from "./TaskItem.tsx";
@@ -10,6 +10,12 @@ const KIND: Record<SearchHit["kind"], string> = {
   task: "Task",
   project: "Project",
   person: "Person",
+};
+
+/** What a Project or a Person found says a tap on it leads to, first in its line. */
+const TAP_LEADS_TO: Record<NarrowsTo["kind"], string> = {
+  project: "Everything in it",
+  person: "Everything about them",
 };
 
 /** What a Project found says of where it stands. */
@@ -60,27 +66,18 @@ export function hitOpener(row: Element): HTMLElement | null {
 
 /**
  * One record found, its excerpt and when it was made in the order shown: an Entry's time over
- * its words, a Task's, a Project's and a Person's under its title, after its kind for a screen
- * reader. Its name is its kind, its time and its excerpt, and every word it shows. An Entry is a
- * link that brings it into view in the Journal; a Person narrows the search to them, so a
- * Person, who has no place of their own on the screen, leads to everything about them.
+ * its words, a Task's and a Project's under its title, after its kind for a screen reader. Its
+ * name is its kind, its time and its excerpt, and every word it shows, a Project's and a
+ * Person's what a tap on it does too. An Entry is a link that brings it into view in the Journal;
+ * a Person narrows the search to them, so a Person, who has no place of their own on the screen,
+ * leads to everything about them, and says so under their name in place of a time.
  */
 export function Hit(props: { hit: SearchHit; actions: HitActions }) {
   const hit = props.hit;
   if (hit.kind === "task") return <TaskFound hit={hit} actions={props.actions} />;
   if (hit.kind === "project") return <ProjectFound hit={hit} actions={props.actions} />;
+  if (hit.kind === "person") return <Narrowing hit={hit} actions={props.actions} />;
   const kind = <span class="visually-hidden">{KIND[hit.kind]}, </span>;
-  if (hit.kind === "person") {
-    return (
-      <li class="search-hit search-person" data-testid="search-hit">
-        <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
-          {kind}
-          <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
-          <Made hit={hit} actions={props.actions} />
-        </button>
-      </li>
-    );
-  }
   const place = { entry: hit.id, anchor: recordAnchor("entry", hit.id) };
   return (
     <li class="search-hit search-entry" data-testid="search-hit">
@@ -193,8 +190,29 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
 }
 
 /**
- * A Project found: whether it is open or at an end, and while open, its count of actionable Tasks,
- * its Due Date and Attention's flag when it has no open Task. It shows no time, but is named by it.
+ * A Project or a Person found: a button that narrows the search to it, its name over a line that
+ * says first what a tap leads to, then `children`, what more the line holds.
+ */
+function Narrowing(props: { hit: NarrowsTo; actions: HitActions; children?: JSX.Element }) {
+  const hit = props.hit;
+  return (
+    <li class={`search-hit search-${hit.kind}`} data-testid="search-hit">
+      <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
+        <span class="visually-hidden">{KIND[hit.kind]}, </span>
+        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
+        <span class="search-hit-meta">
+          <span>{TAP_LEADS_TO[hit.kind]}</span>
+          {props.children}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/**
+ * A Project found: under its name, that a tap leads to everything in it, when it was made, as every
+ * hit's time reads, then whether it is open or at an end, and while open, its count of actionable
+ * Tasks, its Due Date and Attention's flag when it has no open Task.
  */
 function ProjectFound(props: {
   hit: Extract<SearchHit, { kind: "project" }>;
@@ -205,38 +223,29 @@ function ProjectFound(props: {
   return (
     // A Project found narrows the search to it, so a closed one, which Attention never opens,
     // leads to everything in it too.
-    <li class="search-hit search-project" data-testid="search-hit">
-      <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
-        <span class="visually-hidden">{KIND.project}, </span>
-        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
-        <span class="search-hit-meta">
-          {/* Heard before its marks, as a Task's time is, and not drawn. */}
-          <span class="visually-hidden">
-            <Made hit={hit} actions={props.actions} /> ·{" "}
-          </span>
-          <span class="task-mark">{PROJECT_STATE[hit.state.is]}</span>
-          <Show when={open()}>
-            {(state) => (
-              <>
-                <span class="task-mark">{hit.actionable_tasks} actionable</span>
-                <Show when={hit.due_date}>
-                  {(due) => (
-                    <DueMark
-                      due={due()}
-                      overdue={state().overdue !== null}
-                      timeZone={props.actions.timeZone}
-                    />
-                  )}
-                </Show>
-                <Show when={hit.no_open_task}>
-                  <span class="task-mark flag">Needs a next Task or finishing</span>
-                </Show>
-              </>
-            )}
-          </Show>
-        </span>
-      </button>
-    </li>
+    <Narrowing hit={hit} actions={props.actions}>
+      <Made hit={hit} actions={props.actions} />
+      <span class="task-mark">{PROJECT_STATE[hit.state.is]}</span>
+      <Show when={open()}>
+        {(state) => (
+          <>
+            <span class="task-mark">{hit.actionable_tasks} actionable</span>
+            <Show when={hit.due_date}>
+              {(due) => (
+                <DueMark
+                  due={due()}
+                  overdue={state().overdue !== null}
+                  timeZone={props.actions.timeZone}
+                />
+              )}
+            </Show>
+            <Show when={hit.no_open_task}>
+              <span class="task-mark flag">Needs a next Task or finishing</span>
+            </Show>
+          </>
+        )}
+      </Show>
+    </Narrowing>
   );
 }
 

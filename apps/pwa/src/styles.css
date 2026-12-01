@@ -3468,7 +3468,7 @@ button.chip.set .chip-end {
   overflow-wrap: anywhere;
 }
 
-/* A Project, a Person or a Task found is a row on the inset, its title over when it was made. */
+/* A Project, a Person or a Task found is a row on the inset, its title over its line. */
 .search-hit-body {
   display: flex;
   flex-direction: column;
@@ -3484,7 +3484,10 @@ button.chip.set .chip-end {
   font: var(--type-row-title);
 }
 
-/* A Task's and a Project's line: when it was made, then each mark of where it stands. */
+/*
+ * A Task's and a Project's line: when it was made, then each mark of where it stands, a Project's
+ * after what a tap on it does; a Person's says only what a tap does.
+ */
 .search-hit-meta {
   display: block;
   color: var(--muted);
@@ -3495,11 +3498,6 @@ button.chip.set .chip-end {
   content: " · ";
   color: var(--muted);
   font-weight: 400;
-}
-
-/* A Project's time is heard and not drawn, so the mark after it starts the line. */
-.search-hit-meta > .visually-hidden + *::before {
-  content: none;
 }
 
 /* Between a Task's marks the dot is drawn and not heard, since the comma after each is heard. */
@@ -3537,7 +3535,7 @@ button.search-tick {
   background: none;
 }
 
-/* A Project found is a button, which narrows the search to it, drawn as the other hits are. */
+/* A Project or a Person found is a button, which narrows the search to it, drawn as other hits. */
 button.search-hit-body {
   align-items: stretch;
   justify-content: flex-start;
@@ -3600,8 +3598,9 @@ button.quiet.search-fold {
   border-top: none;
 }
 
-.search-entry .search-excerpt {
-  font: var(--type-body);
+/* An Entry found's words are set at Words, as they are in the Journal (the Words Lead Rule). */
+.search-entry .search-hit-body .search-excerpt {
+  font: var(--type-words);
 }
 
 .search-entry .search-hit-body:focus-visible {

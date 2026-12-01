@@ -362,13 +362,22 @@ test("what a search finds is grouped by kind in a fixed order, what matched is m
   await expect(
     found.getByRole("region", { name: /^Tasks / }).getByRole("link"),
   ).toHaveAccessibleName(new RegExp(`^Task, Ring the roofer ${tag} Today · ${TIME}$`));
-  // A Project found shows no time, as the board draws it, but is named by it all the same.
+  // A Project found says a tap leads to everything in it, then its time and its marks, each drawn
+  // and each in its name, so the name says what a tap does as the row does.
   const project = found.getByRole("region", { name: /^Projects / }).getByRole("button");
   await expect(project).toHaveAccessibleName(
     new RegExp(
-      `^Project, Garden ${tag} Today · ${TIME} · Open · 0 actionable · Needs a next Task or finishing$`,
+      `^Project, Garden ${tag} Everything in it · Today · ${TIME} · Open · 0 actionable · Needs a next Task or finishing$`,
     ),
   );
+  await expect(project.getByText("Everything in it", { exact: true })).toBeVisible();
+  await expect(project.locator("time")).toBeVisible();
+  await expect(project.locator("time")).toHaveText(new RegExp(`^Today · ${TIME}$`));
+  // A Person found says a tap leads to everything about them, in place of its time.
+  const person = found.getByRole("region", { name: /^Persons / }).getByRole("button");
+  await expect(person).toHaveAccessibleName(`Person, Alice ${tag} Everything about them`);
+  await expect(person.getByText("Everything about them", { exact: true })).toBeVisible();
+  await expect(person.locator("time")).toHaveCount(0);
 
   // What is found follows what changes: a Project renamed away from the words leaves, and its
   // heading with it, since a kind with nothing found has none.

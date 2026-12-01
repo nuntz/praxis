@@ -311,7 +311,7 @@ An accent is used three ways. Solid, under `on-accent`, for the one primary butt
 - **Screen title** (700, 26px/32px, −0.02em): a screen of its own, such as Settings. On a phone, where the top bar's title is hidden in a section of Settings, the section's heading too.
 - **Wordmark** (700, 22px/28px, −0.02em): "Praxis" beside the mark in the top bar, from 720px up.
 - **Column title** (700, 20px/26px, −0.01em): the head of each peer, and a section's heading in Settings on a desktop, under the top bar's "Settings".
-- **Words** (400, 17px/26px): an Entry's words, the person's own, one step larger than the interface. Also the size they are edited at, on an Entry's page and in its editor.
+- **Words** (400, 17px/26px): an Entry's words, the person's own, one step larger than the interface, and an Entry found's excerpt. Also the size they are edited at, on an Entry's page and in its editor.
 - **Body on a phone** (400, 16px/23px): the base size below 720px, and the composers' text.
 - **Body** (400, 15px/22px): the interface's base on a desktop, and a Message's words.
 - **Row title** (500, 15px/22px): a Task's or a search hit's title.

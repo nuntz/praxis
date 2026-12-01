@@ -59,6 +59,34 @@ function hairlineAbove(locator: Locator): Promise<string> {
   return locator.evaluate((element) => getComputedStyle(element).borderTopWidth);
 }
 
+test("an Entry found's excerpt is set at Words, as an Entry's words are in the Journal", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Words");
+  await callContextTool(page, context.id, "record_entry", { words: `Pruned the pear ${tag}` });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const typeOf = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight };
+    });
+  const inJournal = await typeOf(
+    journal.getByTestId("entry").filter({ hasText: tag }).getByTestId("words"),
+  );
+  expect(inJournal).toEqual({ size: "17px", line: "26px", weight: "400" });
+
+  const field = await enterSearch(page);
+  await field.fill(tag);
+  const excerpt = journal
+    .getByRole("region", { name: /^Entries / })
+    .getByTestId("search-excerpt")
+    .filter({ hasText: "Pruned the pear" });
+  await expect(excerpt).toBeVisible();
+  expect(await typeOf(excerpt)).toEqual(inJournal);
+});
+
 test("Close in meaning's fold is a quiet button with its chevron, and its hairline parts it from the Entries", async ({
   page,
 }, testInfo) => {
