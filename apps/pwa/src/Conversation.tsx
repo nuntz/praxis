@@ -42,7 +42,7 @@ import { pointerHovers } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
-import { type RecordShown, ToolsUsed, toolsInWords, toolsUsed } from "./RunFold.tsx";
+import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
@@ -357,13 +357,16 @@ export function Conversation(props: {
    */
   const workingUnder = () => waiting()[writing() === null ? 0 : 1]?.id;
   /**
-   * What "Agent working" says where it stands: how many tools the Run answering that Message has
-   * used so far, once one call has ended (section 8.5).
+   * What "Agent working" says where it stands: how many times the Run answering that Message has
+   * used a tool so far, once one call has ended (section 8.5). Each call counts, as a long Run is
+   * told from a stuck one by them, so it says tool uses: its fold, once it ends, counts the tools
+   * themselves ("1 tool used"), and a call is never named so, since a Call is spoken.
    */
   const workingWords = () => {
     const tools = toolsSoFar();
     if (tools === null || tools.answers !== workingUnder()) return AGENT_WORKING;
-    return `${AGENT_WORKING} · ${toolsInWords(tools.count)} so far`;
+    const uses = tools.count === 1 ? "1 tool use" : `${tools.count.toLocaleString()} tool uses`;
+    return `${AGENT_WORKING} · ${uses} so far`;
   };
   /** Where the answer being written shows: under the Message it answers, the oldest waiting. */
   const writingUnder = () => (writing() === null ? undefined : waiting()[0]?.id);

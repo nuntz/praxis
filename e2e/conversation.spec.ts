@@ -358,7 +358,7 @@ test("between a Message sent and its answer, the Agent is said to be at work whe
   await expect(list).toHaveAttribute("role", "list");
 });
 
-test("through a Run, the Agent at work says how many tools it has used so far, then gives way to its answer", async ({
+test("through a Run, the Agent at work says how many times it has used a tool so far, then gives way to its answer, whose fold counts the tools", async ({
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
@@ -379,17 +379,19 @@ test("through a Run, the Agent at work says how many tools it has used so far, t
   await expect.poll(agent.held).toBe(1);
   const message = list.getByTestId("message");
   await expect(message).toHaveCount(1);
-  const working = list.getByText("Agent working · 2 tools so far", { exact: true });
+  const working = list.getByText("Agent working · 2 tool uses so far", { exact: true });
   await expect(working).toBeVisible();
   expect(
     await message.evaluate(
       (sent) => sent.nextElementSibling?.querySelector(".agent-working-words")?.textContent,
     ),
-  ).toBe("Agent working · 2 tools so far");
+  ).toBe("Agent working · 2 tool uses so far");
 
   agent.release();
   await expect(list.getByText(`Nothing due ${tag}.`, { exact: true })).toBeVisible();
   await expect(list.getByText(/^Agent working/)).toHaveCount(0);
+  // Its two calls were of one tool: the fold counts the tool, so the two never seem to disagree.
+  await expect(list.getByText("1 tool used", { exact: true })).toBeVisible();
 });
 
 test("with several Messages waiting, each answer shows under the one it answers, and the Agent is at work until the last is answered", async ({

@@ -29,7 +29,7 @@ export function toolsUsed(calls: RunCall[]): string {
 }
 
 /** A count of tools in words: "1 tool", "2 tools". */
-export function toolsInWords(count: number): string {
+function toolsInWords(count: number): string {
   return count === 1 ? "1 tool" : `${count.toLocaleString()} tools`;
 }
 
