@@ -86,7 +86,7 @@ export function dayAfter(day: string, days: number): string {
 }
 
 /** The day an instant falls on in a zone, `YYYY-MM-DD`. */
-function dayIn(at: number, zone: string): string {
+export function dayIn(at: number, zone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
 }
 
@@ -100,19 +100,21 @@ export type ZonesApart = { device: string; zone: string };
  * stands elsewhere until it is past. None of these zones keeps summer time, so a day in each is 24
  * hours: Kiritimati is 14 hours ahead of UTC, Pago Pago 11 behind, Tokyo 9 ahead and Kolkata 5½.
  */
-export function zonesApart(project: string, now: number): ZonesApart {
-  for (const device of [project, "Asia/Tokyo", "Asia/Kolkata"]) {
+export function zonesApart(projectZone: string, now: number): ZonesApart {
+  for (const device of [projectZone, "Asia/Tokyo", "Asia/Kolkata"]) {
     const zone = ["Pacific/Pago_Pago", "Pacific/Kiritimati"].find((each) =>
       [now, now + 10 * 60 * 1000].every((at) => dayIn(at, each) !== dayIn(at, device)),
     );
     if (zone !== undefined) return { device, zone };
   }
-  throw new Error(`No zone on another day than ${project} now, nor than its stand-ins`);
+  throw new Error(`No zone on another day than ${projectZone} now, nor than its stand-ins`);
 }
 
 /**
- * The journeys that need a Context on another day than the Device. Each takes the two zones from
- * `zonesApart`, and its page is in the Device's, which is the project's away from its midnight.
+ * The journeys whose Context is on another day than the Device: each takes the two zones from
+ * `zonesApart`, and its page is in the Device's, which is the project's away from its midnight. A
+ * journey that takes none has its page in that zone all the same, so a file of days journeys runs
+ * every one of them under it.
  */
 export const testOnDaysApart = test.extend<{ zonesApart: ZonesApart }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads which fixtures it takes from it.

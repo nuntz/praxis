@@ -15,7 +15,7 @@ const outputDir = process.env.CI ? "test-results" : `test-results/${process.env.
 // launched with, not Playwright's `locale`: `navigator.language` stays en-US in both. Each Device is
 // given one, month first on the desktop and day first on the phone, as each is given its own time
 // zone, so a journey that types a date in one order goes red in one project on every run rather
-// than on some machines.
+// than on some machines. LC_ALL too, which a machine's own would put before LANG.
 function launchedIn(lang: string) {
   return { env: { ...process.env, LANG: lang, LC_ALL: lang } };
 }

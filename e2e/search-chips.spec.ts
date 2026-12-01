@@ -2,6 +2,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
+  dayIn,
   enterSearch,
   expect,
   onPhone,
@@ -17,11 +18,6 @@ import {
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-
-/** The day an instant falls on in a zone, `YYYY-MM-DD`. */
-function dayIn(at: number, zone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
-}
 
 /** The day `days` after this one, by the calendar. */
 function addDays(day: string, days: number): string {

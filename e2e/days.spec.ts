@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   callContextTool,
+  dayIn,
   enterSearch,
   expect,
   lastShown,
@@ -11,17 +12,12 @@ import {
 } from "./fixtures.ts";
 
 // The Journal and the Conversation are parted into days, "Today", "Yesterday", then the weekday and
-// the date, reckoned in the Context's time zone (section 8.1). Each journey makes a Context of its
-// own, in a zone where now falls on another day than on the Device, so a day reckoned in the
-// Device's zone shows under another caption: `testOnDaysApart` gives it the two zones.
+// the date, reckoned in the Context's time zone (section 8.1). A journey makes a Context of its
+// own, most in a zone where now falls on another day than on the Device, so a day reckoned in the
+// Device's zone shows under another caption: `testOnDaysApart` gives them the two zones.
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-
-/** The day an instant falls on in a zone, `YYYY-MM-DD`. */
-function dayIn(at: number, zone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
-}
 
 /**
  * An instant on this day in the Context's zone that falls on another day in the Device's, so it is
