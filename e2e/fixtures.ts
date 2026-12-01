@@ -497,17 +497,20 @@ export async function holdNext(page: Page, address: RegExp) {
   const wasAnswered = new Promise<void>((resolve) => {
     answered = resolve;
   });
-  await page.route(
-    address,
-    async (route) => {
-      asked();
-      const answer = await route.fetch();
-      await released;
-      await route.fulfill({ response: answer });
-      answered();
-    },
-    { times: 1 },
-  );
+  // The route takes its one call itself, and passes every later one on, in place of `times: 1`:
+  // a route spent by its count while its call is held has that call answered for it as soon as
+  // another spent route's call is, so two held at once, as one journey of #105 holds a Task's read
+  // and a finish, broke whichever was let through second.
+  let taken = false;
+  await page.route(address, async (route) => {
+    if (taken) return route.fallback();
+    taken = true;
+    asked();
+    const answer = await route.fetch();
+    await released;
+    await route.fulfill({ response: answer });
+    answered();
+  });
   return {
     asked: () => wasAsked,
     /** Let the held answer through, and wait until the screen has it. */

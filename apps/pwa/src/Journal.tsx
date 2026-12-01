@@ -28,6 +28,7 @@ import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { focusInOrLost, handFocus } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
+import { type Current, latestRead, latestReadEach } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { MoveRecord } from "./Move.tsx";
 import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-copy.ts";
@@ -156,9 +157,15 @@ export function Journal(props: {
     setEntries(change);
   }
 
-  async function loadPage(cursor?: string) {
+  /**
+   * Read the newest page, or with a cursor the one before the earliest shown: one read, so the last
+   * asked wins, and a change meanwhile drops what a read still out answers and reads it again, as an
+   * Entry it holds may have gone (CODING_STANDARDS.md, Reads and changes).
+   */
+  const pages = latestRead(async (current, cursor?: string) => {
     try {
       const result = await callTool("list_entries", cursor === undefined ? {} : { cursor });
+      if (!current()) return;
       if (!result.ok) return setProblem(result.error.message);
       // An Entry the live channel brought while the page was read is shown once. An earlier page
       // goes above, keeping what is in view where it was.
@@ -173,6 +180,7 @@ export function Journal(props: {
       } else column.keepPlace(show);
       setEarlierCursor(result.value.next_cursor);
     } catch (error) {
+      if (!current()) return;
       // With no network the Journal is the Offline Copy's, as last fetched (section 8.8): the
       // last 30 days and the older Entries this Device opened. Older ones need the network.
       const held = error instanceof Unreachable && cursor === undefined && contextCopy(contextId);
@@ -188,7 +196,7 @@ export function Journal(props: {
       setFromCopy(true);
       readingCopy(contextId, true);
     }
-  }
+  });
 
   // Shown from the copy, the Journal is read again once the network is back.
   onMount(() => {
@@ -202,17 +210,26 @@ export function Journal(props: {
   // Read once the live channel is open, so a change made meanwhile is either read or brought.
   onMount(async () => {
     await live.ready;
-    await loadPage();
+    await pages.read();
     firstReadDone();
   });
-  onCleanup(live.listen({ changed: (change) => patch(change.effects), readAfresh }));
+  onCleanup(
+    live.listen({
+      // Awaited, as the channel holds what comes after a change until the Journal shows it.
+      changed: (change) => {
+        pages.changed();
+        return patch(change.effects);
+      },
+      readAfresh,
+    }),
+  );
   // An Unsent write accepted is shown as the server keeps it, as its Unsent copy leaves.
   onCleanup(
     onSent((sent) => {
       if (sent.context !== contextId) return;
       setProblem(null);
       // Read as it now is: the live channel may have brought something newer than the answer.
-      if (sent.kind === "finish") void refreshTask(sent.task.id);
+      if (sent.kind === "finish") void readTask(sent.task.id);
       else void refreshAround(sent.entry.id);
     }),
   );
@@ -242,7 +259,7 @@ export function Journal(props: {
       const back = effect.kind === "entry" && effect.what !== "deleted";
       if (back && told()?.restores === effect.id) setTold(null);
       if (effect.kind === "entry") await refreshAround(effect.id);
-      if (effect.kind === "task") await refreshTask(effect.id);
+      if (effect.kind === "task") await readTask(effect.id);
       if (effect.what === "changed") renameLinksTo(effect);
       // Sent to the Trash or back from it, a record's links show it deleted or not.
       else await refreshEntriesLinking(effect.id);
@@ -257,12 +274,12 @@ export function Journal(props: {
     setEarlierCursor(null);
     setFromCopy(false);
     setNewestRead(false);
-    await loadPage();
+    await pages.read();
     // Read from Praxis again, the Journal is no longer the copy's.
     if (wasFromCopy && !fromCopy()) readingCopy(contextId, false);
     // An Entry's page whose Entry is not shown now is told what became of it.
     const page = entryPage();
-    if (page && !fromCopy() && !pageEntryShown()) await refreshEntry(page.id);
+    if (page && !fromCopy() && !pageEntryShown()) await readEntry(page.id);
   }
 
   /**
@@ -270,7 +287,8 @@ export function Journal(props: {
    * follows up, which names it by its summary and lists it among its Follow-ups.
    */
   async function refreshAround(id: string) {
-    const entry = await refreshEntry(id);
+    await readEntry(id);
+    const entry = entries.find((shown) => shown.id === id);
     const related = new Set(
       entries
         .filter(
@@ -282,36 +300,36 @@ export function Journal(props: {
     if (entry?.follow_up_to) related.add(entry.follow_up_to.id);
     related.delete(id);
     for (const each of related) {
-      if (entries.some((shown) => shown.id === each)) await refreshEntry(each);
+      if (entries.some((shown) => shown.id === each)) await readEntry(each);
     }
   }
 
   /**
    * Show an Entry as it now is: in place, in time order, or gone if it is. Its page, if open, is
-   * given it as it is, or told where it went.
+   * given it as it is, or told where it went. The last read of an Entry wins, as two changes to it
+   * in quick succession read it twice.
    */
-  async function refreshEntry(id: string): Promise<Entry | null> {
+  const readEntry = latestReadEach(async (current, id) => {
     const result = await callTool("get_entry", { id });
+    if (!current()) return;
     if (!result.ok) {
       if (result.error.code === "not_found") {
         changeEntries((shown) => shown.filter((e) => e.id !== id));
-        if (entryPage()?.id === id && !entryPage()?.gone) await learnWhereGone(id);
+        if (entryPage()?.id === id && !entryPage()?.gone) await learnWhereGone(current, id);
       }
-      return null;
+      return;
     }
-    const entry = result.value;
-    showEntry(entry);
+    showEntry(result.value);
     if (entryPage()?.id === id) setEntryPage((page) => page && { ...page, gone: null });
-    return entry;
-  }
+  });
 
   /**
    * The page's Entry is gone from the Context: to the Trash, or another way, as moved. Back and
    * shown again while the Trash is read, as it is once restored, it is gone no longer.
    */
-  async function learnWhereGone(id: string) {
-    const trashed = await inTrash(callTool, id);
-    if (pageEntryShown()) return;
+  async function learnWhereGone(current: Current, id: string) {
+    const trashed = await inTrash(current, callTool, id);
+    if (!current() || pageEntryShown()) return;
     const gone: Gone = trashed === null ? "unknown" : trashed ? "deleted" : "moved";
     setEntryPage((page) => (page?.id === id ? { ...page, gone } : page));
   }
@@ -367,7 +385,7 @@ export function Journal(props: {
       if (entries.some((shown) => shown.id === entry)) break;
       const cursor = earlierCursor();
       if (cursor === null) return;
-      await loadPage(cursor);
+      await pages.read(cursor);
       // A page refused or not reached leaves the cursor where it was: the problem is shown.
       if (earlierCursor() === cursor) return;
     }
@@ -383,16 +401,20 @@ export function Journal(props: {
     });
   }
 
-  /** Show a Task as it now is, on the Entry it hangs off, or gone from it if it is. */
-  async function refreshTask(id: string) {
+  /**
+   * Show a Task as it now is, on the Entry it hangs off, or gone from it if it is. The last read of
+   * a Task wins, as two changes to it in quick succession read it twice.
+   */
+  const readTask = latestReadEach(async (current, id) => {
     const result = await callTool("get_task", { id });
+    if (!current()) return;
     if (result.ok) return showTask(result.value);
     if (result.error.code !== "not_found") return;
     const hangsOff = (entry: Entry) => entry.tasks.some((task) => task.id === id);
     const without = (tasks: Task[]) => tasks.filter((task) => task.id !== id);
     setEntries(hangsOff, "tasks", without);
     changeCopyTasks(hangsOff, without);
-  }
+  });
 
   /** A record's summary is what a link to it shows: a Task's title, a Project's or Person's name. */
   function renameLinksTo(effect: Effect) {
@@ -409,7 +431,7 @@ export function Journal(props: {
   /** Read again each Entry shown that links to this record. */
   async function refreshEntriesLinking(id: string) {
     const linking = entries.filter((entry) => entry.links.some((link) => link.to.id === id));
-    for (const entry of linking) await refreshEntry(entry.id);
+    for (const entry of linking) await readEntry(entry.id);
   }
 
   /** Read again each Task shown that names this record, waiting on it or Delegated to it. */
@@ -421,7 +443,7 @@ export function Journal(props: {
         const { waiting, delegated } = task.state;
         return delegated?.to.id === id || (waiting ?? []).some(({ on }) => on.id === id);
       });
-    for (const task of naming) await refreshTask(task.id);
+    for (const task of naming) await readTask(task.id);
   }
 
   /**
@@ -472,7 +494,7 @@ export function Journal(props: {
    */
   async function showEarlier(button: HTMLElement, cursor: string) {
     const oldest = entries[0]?.id;
-    await loadPage(cursor);
+    await pages.read(cursor);
     if (!focusInOrLost(button)) return;
     const at = entries.findIndex((shown) => shown.id === oldest);
     const newest = at > 0 ? entries[at - 1] : undefined;
@@ -715,7 +737,7 @@ export function Journal(props: {
             setHeard({ text: `Recorded in ${props.contextName ?? "this Context"}.` });
             showEntry(entry);
             column.toNewest();
-            if (entry.follow_up_to) void refreshEntry(entry.follow_up_to.id);
+            if (entry.follow_up_to) void readEntry(entry.follow_up_to.id);
           }}
           onLinksLeftOff={() => setTold({ text: LINKS_LEFT_OFF })}
           onProblem={setProblem}

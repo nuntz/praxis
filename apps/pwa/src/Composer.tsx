@@ -162,8 +162,9 @@ export function Composer(props: {
     const typed = found.typed.trim();
     const offered =
       found.kind === "mention"
-        ? await personsOffered(callTool, contextId, typed, props.timeZone)
-        : await referencesOffered(callTool, contextId, typed, "tasks and projects");
+        ? await personsOffered(current, callTool, contextId, typed, props.timeZone)
+        : await referencesOffered(current, callTool, contextId, typed, "tasks and projects");
+    if (!current()) return;
     if ("problem" in offered) return props.onProblem(offered.problem);
     // Shut meanwhile, by Escape or by leaving the words, the query is no longer asked: its
     // answer would show for the next query until that one's own answer lands.

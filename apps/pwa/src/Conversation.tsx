@@ -36,7 +36,7 @@ import { growWithWords } from "./grow-with-words.ts";
 import { HeldChangeItem, useHeldChanges } from "./HeldChanges.tsx";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
-import { latestRead } from "./latest-read.ts";
+import { type Current, latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { pointerHovers } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
@@ -184,9 +184,17 @@ export function Conversation(props: {
    * The newest page, read afresh, the last read's answer winning: a burst of changes to Tasks
    * while a Brief is shown reads it several times (CODING_STANDARDS.md, Reads and changes).
    */
-  const newest = latestRead((current) => loadPage(undefined, current));
+  const newest = latestRead((current) => loadPage(current));
+  /**
+   * The page before the earliest shown, the last asked winning. Cleared meanwhile, the Conversation
+   * no longer reads on from that cursor, so the answer is dropped; a Message gone meanwhile has the
+   * page read again, so it does not come back.
+   */
+  const earlier = latestRead((current, cursor: string) =>
+    loadPage(() => current() && earlierCursor() === cursor, cursor),
+  );
 
-  async function loadPage(cursor?: string, current: () => boolean = () => true) {
+  async function loadPage(current: Current, cursor?: string) {
     try {
       const result = await callTool("list_messages", cursor === undefined ? {} : { cursor });
       if (!current()) return;
@@ -216,6 +224,7 @@ export function Conversation(props: {
         setEarlierCursor(result.value.next_cursor);
       }
     } catch (error) {
+      if (!current()) return;
       setProblem(unreachableMessage(error));
     }
   }
@@ -620,7 +629,12 @@ export function Conversation(props: {
         place(message);
         call()?.answer(message);
       },
-      gone: (id) => setMessages((shown) => shown.filter((message) => message.id !== id)),
+      // Gone, a Message is not brought back by a page read before it went.
+      gone: (id) => {
+        newest.changed();
+        earlier.changed();
+        setMessages((shown) => shown.filter((message) => message.id !== id));
+      },
       // Cleared, from this Device or another: every Message is gone, and the Conversation starts
       // afresh from the newest page, read again, which holds what was said since.
       cleared: async () => {
@@ -688,7 +702,7 @@ export function Conversation(props: {
       <PeerBody ref={column.scroller} reachedAs="Messages">
         <Show when={online() && earlierCursor()}>
           {(cursor) => (
-            <button type="button" class="quiet" onClick={() => loadPage(cursor())}>
+            <button type="button" class="quiet" onClick={() => void earlier.read(cursor())}>
               Show earlier Messages
             </button>
           )}

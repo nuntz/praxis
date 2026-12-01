@@ -1,3 +1,6 @@
+/** Whether a read still stands: false once a later read or a change overtook it. */
+export type Current = () => boolean;
+
 /**
  * A read whose last answer wins (CODING_STANDARDS.md, Reads and changes). Each read is numbered:
  * `current()` turns false once a later read is sent or the screen changes what the read shows, and
@@ -10,14 +13,14 @@ export type LatestRead<A extends unknown[]> = {
   /** Read, dropping the answer of any read still out. */
   read: (...args: A) => Promise<void>;
   /**
-   * The screen changed what the read shows, by a write of its own: a read still out answers from
-   * before it, so it is sent again.
+   * What the read shows changed, by a write of the screen's own or one the live channel brought: a
+   * read still out answers from before it, so it is sent again.
    */
   changed: () => void;
 };
 
 export function latestRead<A extends unknown[] = []>(
-  read: (current: () => boolean, ...args: A) => Promise<unknown>,
+  read: (current: Current, ...args: A) => Promise<unknown>,
 ): LatestRead<A> {
   let reads = 0;
   let changes = 0;
@@ -36,5 +39,30 @@ export function latestRead<A extends unknown[] = []>(
     changed() {
       changes += 1;
     },
+  };
+}
+
+/**
+ * A read of one record at a time, as the Journal reads an Entry or a Task a change named: the last
+ * read of a record wins, as `latestRead()` has it, and a read of another record drops nothing. A
+ * record is forgotten once no read of it is out.
+ */
+export function latestReadEach(
+  read: (current: Current, id: string) => Promise<unknown>,
+): (id: string) => Promise<void> {
+  const each = new Map<string, { latest: LatestRead<[]>; out: number }>();
+  return async (id) => {
+    let reads = each.get(id);
+    if (!reads) {
+      reads = { latest: latestRead((current) => read(current, id)), out: 0 };
+      each.set(id, reads);
+    }
+    reads.out += 1;
+    try {
+      await reads.latest.read();
+    } finally {
+      reads.out -= 1;
+      if (reads.out === 0) each.delete(id);
+    }
   };
 }

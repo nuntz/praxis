@@ -297,11 +297,13 @@ export function createSearch(props: {
   /**
    * The next page, joined to its kinds' groups. The last one takes the button away, so the focus it
    * held goes to the first hit it brought, in the list's order, and the next Tab goes on from there.
+   * The last asked wins, and a search asked or read again meanwhile drops it: the list it would
+   * join is gone.
    */
-  async function showMore(button: HTMLElement, cursor: string) {
+  const { read: showMore } = latestRead(async (current, button: HTMLElement, cursor: string) => {
     const asked = query();
     const after = answers;
-    const stillAsked = () => query() === asked && answers === after;
+    const stillAsked = () => current() && query() === asked && answers === after;
     try {
       const result = await callTool("search", { ...inputOf(asked), cursor });
       if (!stillAsked()) return;
@@ -334,7 +336,7 @@ export function createSearch(props: {
       unanswered({ asked, atLeast: hits()?.length ?? 0, askAgainOnline: true });
       setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
     }
-  }
+  });
 
   /**
    * The search ends, words and chips both, and the Journal is as it was left: by Escape, by back on
