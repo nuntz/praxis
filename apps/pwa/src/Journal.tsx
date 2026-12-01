@@ -601,9 +601,18 @@ export function Journal(props: {
         <Show when={!searching() && fromCopy()}>
           <p class="peer-note">Older Entries need the network.</p>
         </Show>
-        {/* Read from Praxis and holding nothing, it says so; the Offline Copy's may be short of it. */}
+        {/*
+         * Read from Praxis and holding nothing, it says so, and what words can hold beyond words,
+         * where the first Entry is about to be written; the Offline Copy's may be short of it.
+         */}
         <Show when={!searching() && newestRead() && !fromCopy() && withUnsent().length === 0}>
-          <p class="peer-empty">Nothing recorded in {props.contextName ?? "this Context"} yet.</p>
+          <div class="peer-empty">
+            <p>Nothing recorded in {props.contextName ?? "this Context"} yet.</p>
+            <p class="peer-empty-hint">
+              Start a line with [] for a Task. Type @ to mention a Person, # to reference a Task or
+              Project.
+            </p>
+          </div>
         </Show>
         <div class="entry-days" hidden={searching()} ref={column.content}>
           <For each={days()}>
@@ -632,9 +641,14 @@ export function Journal(props: {
                           onOpenPage={(start, opener) =>
                             setEntryPage({ id: entry.id, start, opener, gone: null })
                           }
+                          followedUp={followingUp()?.id === entry.id}
                           onFollowUp={() => {
                             setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
-                            document.getElementById(JOURNAL_COMPOSER)?.focus();
+                            // The composer is in view beside the column, so the column stays where
+                            // the person chose the Entry, and that Entry in view.
+                            document
+                              .getElementById(JOURNAL_COMPOSER)
+                              ?.focus({ preventScroll: true });
                           }}
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
@@ -811,6 +825,8 @@ function EntryItem(props: {
   onOpenPage: (start: PageStart, opener: HTMLButtonElement) => void;
   /** The person chose to record a Follow-up to it. */
   onFollowUp: () => void;
+  /** It is the Entry the composer's next Entry follows up, and is marked so. */
+  followedUp: boolean;
   onTask: (task: Task) => void;
   /** Open one of its Tasks' page in Attention, from the Task's title. */
   onOpenTask: (id: string) => void;
@@ -903,6 +919,10 @@ function EntryItem(props: {
             <span>Standing</span>
             <span class="visually-hidden">, {STANDING_MEANS}</span>
           </span>
+        </Show>
+        {/* Where the person chose it, it says it is the one the composer names. */}
+        <Show when={props.followedUp}>
+          <span class="entry-mark followed-up-mark">Being followed up</span>
         </Show>
         <Show when={held()}>
           {(left) => (

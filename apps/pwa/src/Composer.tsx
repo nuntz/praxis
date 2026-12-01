@@ -100,6 +100,9 @@ export function Composer(props: {
   // What the open picker offers, said: a field's active descendant is followed poorly by some
   // screen readers, so its count and how to choose are said beside it.
   const [offerSaid, setOfferSaid] = createSignal("");
+  // The query the last answer was to, so a line saying it offered nothing is not left up while the
+  // next query is asked.
+  const [answered, setAnswered] = createSignal<LinkQuery | null>(null);
   // What the field is heard with: the Entry it follows up and the Project it is for, as shown.
   const described = () =>
     [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null]
@@ -181,11 +184,13 @@ export function Composer(props: {
           ];
     setChoices([...offered.choices, ...made]);
     setHighlight(offered.choices.length > 0 ? 0 : -1);
-    setOfferSaid(offeredSaid(PICKED[found.kind], offered.choices.length, made.length > 0, typed));
+    setOfferSaid(offeredSaid(PICKED[found.kind], offered.choices.length, typed, offered.held));
+    setAnswered(found);
   });
 
   function shutPicker() {
     setQuery(null);
+    setAnswered(null);
     setChoices([]);
     setOfferSaid("");
   }
@@ -307,6 +312,17 @@ export function Composer(props: {
           />
         )}
       </Show>
+      {/*
+       * Offering nothing at all, the picker says so where it would be, and not only out of sight:
+       * `@` in a Context with no Persons yet would otherwise open nothing and say nothing.
+       */}
+      <Show when={!open() && query() !== null && answered() === query() && offerSaid()}>
+        {(none) => (
+          <p class="link-picker picker-none" data-testid="picker-none">
+            {none()}
+          </p>
+        )}
+      </Show>
       <Said words={offerSaid()} />
       <form
         class="composer"
@@ -412,26 +428,33 @@ const FOLLOWING_UP = `${JOURNAL_COMPOSER}-following-up`;
 const AIMED_AT = `${JOURNAL_COMPOSER}-aimed-at`;
 
 /** What each picker offers, as its count names it. */
-const PICKED: Record<LinkQuery["kind"], { one: string; many: string }> = {
-  mention: { one: "Person", many: "Persons" },
-  reference: { one: "Task or Project", many: "Tasks and Projects" },
+const PICKED: Record<LinkQuery["kind"], Picked> = {
+  mention: { one: "Person", many: "Persons", sign: "@", makes: "one" },
+  reference: { one: "Task or Project", many: "Tasks and Projects", sign: "#", makes: "a Project" },
 };
 
 /**
- * What an open picker says of what it offers for what was typed: how many records, whether a new
- * one is offered after them, and how to choose; or that none holds what was typed.
+ * What a picker offers, as it says so: one record and many, the sign typed to open it, and what a
+ * name typed after the sign makes.
  */
-function offeredSaid(
-  names: { one: string; many: string },
-  records: number,
-  made: boolean,
-  typed: string,
-): string {
+type Picked = { one: string; many: string; sign: string; makes: string };
+
+/**
+ * What an open picker says of what it offers for what was typed: how many records, whether a new
+ * one is offered after them, and how to choose; or that none holds what was typed, and, with
+ * nothing typed and none to choose, how to make one. With no network, read from the Offline Copy
+ * (`held`), it makes none.
+ */
+function offeredSaid(names: Picked, records: number, typed: string, held: boolean): string {
+  const made = typed !== "" && !held;
   if (records > 0) {
     const count = `${records.toLocaleString()} ${records === 1 ? names.one : names.many}`;
     return `${count}${made ? ", and a new one" : ""}. Up and Down to choose, Enter to pick.`;
   }
+  const howToMake = held ? "" : ` Type a name after the ${names.sign} to make ${names.makes}.`;
   const none =
-    typed === "" ? `No ${names.one} to choose.` : `No ${names.one} found for “${typed}”.`;
+    typed === ""
+      ? `No ${names.one} to choose.${howToMake}`
+      : `No ${names.one} found for “${typed}”.`;
   return made ? `${none} Down to choose a new one, Enter to pick.` : none;
 }

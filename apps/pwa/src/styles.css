@@ -1174,6 +1174,12 @@ button.accent-swatch[aria-pressed="true"] {
   text-align: center;
 }
 
+/* Under the empty Journal's line, what its words can hold, a step smaller. */
+.peer-empty-hint {
+  margin-top: var(--space-2);
+  font: var(--type-meta);
+}
+
 /* What a column holds scrolls under its header, and so does a page pushed inside Attention. */
 .peer-body,
 .inspector-page {
@@ -2648,6 +2654,13 @@ button.call-control {
   background: var(--accent-tint);
 }
 
+/* A picker offering nothing, saying so where its first choice would be, as far in. */
+.picker-none {
+  padding: 6px 10px;
+  color: var(--muted);
+  font: var(--type-meta);
+}
+
 .choice-detail {
   color: var(--muted);
   font: var(--type-meta);
@@ -3722,7 +3735,11 @@ button.quiet.entry-mark {
   font-weight: 600;
 }
 
-/* A Standing Entry's mark, always shown, in ink where the others stay muted. */
+/*
+ * A Standing Entry's mark, always shown, and the mark of the Entry the composer follows up, while
+ * it does: each in ink where the others stay muted.
+ */
+.entry-mark.followed-up-mark,
 .entry-mark.standing-mark {
   display: inline-flex;
   gap: var(--space-1);
