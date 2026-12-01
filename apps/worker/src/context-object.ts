@@ -88,13 +88,7 @@ import { heldWaiting } from "./held-change-rows.ts";
 import { forgetOldKeys, holdsKeys, rememberKey, repeatedKey } from "./keys.ts";
 import { climb, releaseOf, type StuckUpgrade, stuckWords } from "./ladder.ts";
 import { logCall } from "./log.ts";
-import {
-  embeddingCost,
-  LIKE_ENOUGH,
-  MEANING_REMOVAL_BATCH,
-  type MeaningIndex,
-  NEAREST,
-} from "./meaning.ts";
+import { LIKE_ENOUGH, MEANING_REMOVAL_BATCH, type MeaningIndex, NEAREST } from "./meaning.ts";
 import {
   anythingQueued,
   entriesInIndex,
@@ -884,7 +878,7 @@ export function contextObject(
         const spend = await this.deployment().beforeEmbedding(await this.spendReport(at), at);
         if (spend.notice === "cap_reached") return { words_only: "cap_reached" };
         const [embedding] = await index.embed([words]);
-        recordEmbedding(sql, at, embeddingCost([words]));
+        recordEmbedding(sql, at, [words]);
         if (embedding === undefined) throw new Error("No embedding for the words searched");
         const nearest = await index.nearest(this.contextId(), embedding, NEAREST);
         return {
@@ -1112,7 +1106,7 @@ export function contextObject(
           if (spend.notice === "cap_reached") break;
           const texts = embedded.map(({ words }) => words);
           const embeddings = await index.embed(texts);
-          recordEmbedding(sql, at, embeddingCost(texts));
+          recordEmbedding(sql, at, texts);
           spent = true;
           await index.put(
             context,

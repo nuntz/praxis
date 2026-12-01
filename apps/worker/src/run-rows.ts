@@ -11,6 +11,7 @@ import {
 } from "@praxis/domain";
 import { callsSpent } from "./call-rows.ts";
 import { changesOfRun } from "./change-log.ts";
+import { logRun } from "./log.ts";
 import { embeddedInMonth } from "./meaning-rows.ts";
 import { newestFirst } from "./newest-first.ts";
 
@@ -95,25 +96,30 @@ export function lastToldChange(sql: SqlStorage): number | null {
 
 /**
  * Keep the record of a Run not started because the month's spend had reached the cap (section
- * 5.8): no Message was kept for it to answer, and it spent nothing. `list_runs` lists it.
- * The clock's says it was a Brief or a Review.
+ * 5.8), and log its line: no Message was kept for it to answer, and it spent nothing. `list_runs`
+ * lists it. The clock's says it was a Brief or a Review.
  */
 export function recordRunNotStarted(
   sql: SqlStorage,
   run: { at: number; model: string; startedBy?: RunStart },
 ): void {
-  sql.exec(
-    `INSERT INTO runs (id, started_by, at, model, ended) VALUES (?, ?, ?, ?, 'cap_reached')`,
-    crypto.randomUUID(),
-    run.startedBy ?? "message",
-    run.at,
-    run.model,
-  );
+  const kept = sql
+    .exec<RunRow & { ended: "cap_reached" }>(
+      `INSERT INTO runs (id, started_by, at, model, ended) VALUES (?, ?, ?, ?, 'cap_reached')
+       RETURNING *`,
+      crypto.randomUUID(),
+      run.startedBy ?? "message",
+      run.at,
+      run.model,
+    )
+    .one();
+  logRun(kept);
 }
 
 /**
  * Say how a Run ended, why if it failed, and what its answers spent, on top of what it spent
- * while going: a compaction summary written in it.
+ * while going: a compaction summary written in it. Its line is logged from the record as ended,
+ * once: a Run already ended changes nothing and logs none.
  */
 export function endRun(
   sql: SqlStorage,
@@ -122,12 +128,15 @@ export function endRun(
   spend: RunSpend,
 ): void {
   addRunSpend(sql, id, spend);
-  sql.exec(
-    `UPDATE runs SET ended = ?, failure = ? WHERE id = ? AND ended IS NULL`,
-    ended.how,
-    ended.failure,
-    id,
-  );
+  const [run] = sql
+    .exec<RunRow & { ended: RunEnd }>(
+      `UPDATE runs SET ended = ?, failure = ? WHERE id = ? AND ended IS NULL RETURNING *`,
+      ended.how,
+      ended.failure,
+      id,
+    )
+    .toArray();
+  if (run) logRun(run);
 }
 
 /** Count what a Run spent while going, beside its answers: a compaction summary written in it. */

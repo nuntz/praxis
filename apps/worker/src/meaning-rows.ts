@@ -1,4 +1,6 @@
 import { monthOf } from "@praxis/domain";
+import { logEmbedding } from "./log.ts";
+import { embeddingCost } from "./meaning.ts";
 
 /**
  * What the Context's object keeps of its part of the meaning index (section 9.4): the queue SQLite
@@ -60,14 +62,19 @@ export function entriesToEmbed(sql: SqlStorage): number {
     .one().count;
 }
 
-/** Count what an embedding cost in the calendar month `at` falls in. */
-export function recordEmbedding(sql: SqlStorage, at: number, dollars: number): void {
+/**
+ * Count what embedding these texts cost in the calendar month `at` falls in, and log its line:
+ * how many texts, and what was counted, never the texts.
+ */
+export function recordEmbedding(sql: SqlStorage, at: number, texts: string[]): void {
+  const dollars = embeddingCost(texts);
   sql.exec(
     `INSERT INTO meaning_spend (month, dollars) VALUES (?, ?)
      ON CONFLICT (month) DO UPDATE SET dollars = dollars + excluded.dollars`,
     monthOf(at),
     dollars,
   );
+  logEmbedding(texts.length, dollars);
 }
 
 /** What embedding has cost in the calendar month `at` falls in, in US dollars. */

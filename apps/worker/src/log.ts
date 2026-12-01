@@ -1,4 +1,5 @@
-import type { ToolResult } from "@praxis/domain";
+import type { CallEnd, RunEnd, ToolResult } from "@praxis/domain";
+import type { RunRow } from "./run-rows.ts";
 
 /**
  * One line per call for the platform's logs, from a Context's object or the Deployment object. It
@@ -19,4 +20,35 @@ export function logCall(
     line.effects = (result.value as { effects: unknown[] }).effects.length;
   }
   console.log(JSON.stringify(line));
+}
+
+/**
+ * One line as a Run's record ends, or is written already ended at the cap, so the month's spend
+ * can be split and counted outside the screen (#97): how it ended, what started it, the model, its
+ * tokens and its cost, and why when it failed, read back from the record, so the line always
+ * equals it. Codes and figures alone (ADR 0010).
+ */
+export function logRun(run: RunRow & { ended: RunEnd }): void {
+  const line: Record<string, string | number> = {
+    run: run.ended,
+    started_by: run.started_by,
+    model: run.model,
+    input: run.input_tokens,
+    output: run.output_tokens,
+    cacheRead: run.cache_read_tokens,
+    cacheWrite: run.cache_write_tokens,
+    cost: run.cost,
+  };
+  if (run.failure !== null) line.failure = run.failure;
+  console.log(JSON.stringify(line));
+}
+
+/** One line as a Call's row ends: how, how many seconds it was counted and what it cost. */
+export function logCallEnded(call: { how: CallEnd; seconds: number; cost: number }): void {
+  console.log(JSON.stringify({ call: "ended", ...call }));
+}
+
+/** One line as embedding is counted toward the month: how many texts, and what they cost. */
+export function logEmbedding(texts: number, cost: number): void {
+  console.log(JSON.stringify({ meaning: "embedded", texts, cost }));
 }

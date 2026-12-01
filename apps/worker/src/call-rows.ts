@@ -1,5 +1,6 @@
 import type { CallEnd, CallRecord, EndHeardBy, ProviderEnd } from "@praxis/domain";
 import { instantToIso } from "@praxis/domain";
+import { logCallEnded } from "./log.ts";
 import { VOICE_PRICE_PER_MINUTE } from "./voice/gpt-live-1.1.ts";
 
 /**
@@ -63,8 +64,8 @@ export function callCost(seconds: number): number {
 
 /**
  * End a Call still going, as it was reported or found, at `at`, with what the Device heard of the
- * provider ending its session, if it heard anything, and what it cost. False when it had ended
- * already, and nothing changes.
+ * provider ending its session, if it heard anything, and what it cost, and log its line. False when
+ * it had ended already, and nothing changes.
  */
 export function endCall(
   sql: SqlStorage,
@@ -73,6 +74,8 @@ export function endCall(
 ): boolean {
   const call = callById(sql, id);
   if (call === null || call.ended !== null) return false;
+  const seconds = callSeconds(call.at, end.at);
+  const cost = callCost(seconds);
   sql.exec(
     `UPDATE calls SET ended_at = ?, ended = ?, provider_reason = ?, end_heard_by = ?, cost = ?
      WHERE id = ?`,
@@ -80,9 +83,10 @@ export function endCall(
     end.ended,
     end.heard?.reason ?? null,
     end.heard === null ? null : "device",
-    callCost(callSeconds(call.at, end.at)),
+    cost,
     id,
   );
+  logCallEnded({ how: end.ended, seconds, cost });
   return true;
 }
 
