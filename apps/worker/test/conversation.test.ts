@@ -1,9 +1,22 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import type { LiveMessage, MessagesPage, PersonMessage } from "@praxis/domain";
+import {
+  ANSWER_IN_PIECES,
+  type LiveMessage,
+  type MessagesPage,
+  type PersonMessage,
+} from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { HEARD } from "../src/agent.ts";
 import { marked } from "./markers.ts";
-import { answering, calling, lastWords, noModel, scriptModel, textOf } from "./model-fake.ts";
+import {
+  answering,
+  calling,
+  lastWords,
+  noModel,
+  type Script,
+  scriptModel,
+  textOf,
+} from "./model-fake.ts";
 import { contextIn, hand, newContext, newDeployment, value } from "./seam.ts";
 
 describe("send_message starts a Run", () => {
@@ -419,6 +432,111 @@ describe("send_message on the live channel", () => {
     });
     await context.runsEnded();
     channel.close();
+  });
+});
+
+/**
+ * A script that answers each Message by calling `list_tasks` three times, then answering, holding
+ * the third call until `third()` is called, so a test opens a channel after the second has ended.
+ */
+function threeCallsHeldAtTheThird(): { script: Script; third: () => void } {
+  let third = () => {};
+  const released = new Promise<void>((resolve) => {
+    third = resolve;
+  });
+  const calls = calling(
+    [() => ["list_tasks", {}], () => ["list_tasks", {}], () => ["list_tasks", {}]],
+    "Nothing is due.",
+  );
+  return {
+    script: async (context, ...rest) => {
+      const results = context.messages.filter((message) => message.role === "toolResult");
+      if (results.length === 2) await released;
+      return calls(context, ...rest);
+    },
+    third,
+  };
+}
+
+/** The tool calls counted on a channel, until the Agent's Message arrives whole. */
+async function countsUntilAnswered(channel: { next(): Promise<LiveMessage> }) {
+  const counts: LiveMessage[] = [];
+  for (;;) {
+    const message = await channel.next();
+    if (message.kind === "tools") counts.push(message);
+    if (message.kind === "message" && message.message.from === "agent") return counts;
+  }
+}
+
+describe("send_message on the live channel, its tool calls counted", () => {
+  test("each tool call ended is counted with the Message it answers, a channel opened part-way is given the count so far first, and none carries a call's words", async () => {
+    const { script, third } = threeCallsHeldAtTheThird();
+    scriptModel(script);
+    const context = newContext();
+    const first = await context.listen();
+    await first.next();
+
+    const sent = value(await context.callAny(hand, "send_message", { words: "What is due?" })) as {
+      message: PersonMessage;
+    };
+    const answers = sent.message.id;
+    const counted: LiveMessage[] = [];
+    while (counted.length < 2) {
+      const message = await first.next();
+      if (message.kind === "tools") counted.push(message);
+    }
+    const joining = await context.listen();
+    expect(await joining.next()).toMatchObject({ kind: "changes" });
+    // Given the count so far, whole: what the Message answered is named, and nothing of the calls.
+    expect(await joining.next()).toEqual({ kind: "tools", answers, count: 2 });
+    third();
+    await context.runsEnded();
+
+    counted.push(...(await countsUntilAnswered(first)));
+    expect(counted).toEqual([
+      { kind: "tools", answers, count: 1 },
+      { kind: "tools", answers, count: 2 },
+      { kind: "tools", answers, count: 3 },
+    ]);
+    expect(await countsUntilAnswered(joining)).toEqual([{ kind: "tools", answers, count: 3 }]);
+    first.close();
+    joining.close();
+  });
+
+  test("a channel opened once the Run has ended is given no count, and the next Run counts from 1", async () => {
+    scriptModel(calling([() => ["list_tasks", {}]]));
+    const context = newContext();
+    await context.callAny(hand, "send_message", { words: "What is due?" });
+    await context.runsEnded();
+
+    const channel = await context.listen();
+    expect(await channel.next()).toMatchObject({ kind: "changes" });
+    const again = value(await context.callAny(hand, "send_message", { words: "And now?" })) as {
+      message: PersonMessage;
+    };
+    expect(await channel.next()).toMatchObject({ kind: "message", message: { from: "person" } });
+    expect(await countsUntilAnswered(channel)).toEqual([
+      { kind: "tools", answers: again.message.id, count: 1 },
+    ]);
+    channel.close();
+  });
+
+  test("a channel opened by a screen of the release before, which asks for no count, is given none", async () => {
+    scriptModel(calling([() => ["list_tasks", {}], () => ["list_tasks", {}]]));
+    const context = newContext();
+    const asking = await context.listen();
+    const piecesOnly = await context.listen(`https://praxis.test/live?${ANSWER_IN_PIECES}`);
+    const earliest = await context.listen("https://praxis.test/live");
+    for (const channel of [asking, piecesOnly, earliest]) await channel.next();
+
+    await context.callAny(hand, "send_message", { words: "What is due?" });
+    await context.runsEnded();
+
+    // The channel that asked shows the calls were counted, so the others' none is not for want of any.
+    expect(await countsUntilAnswered(asking)).toHaveLength(2);
+    expect(await countsUntilAnswered(piecesOnly)).toEqual([]);
+    expect(await countsUntilAnswered(earliest)).toEqual([]);
+    for (const channel of [asking, piecesOnly, earliest]) channel.close();
   });
 });
 

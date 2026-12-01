@@ -358,6 +358,40 @@ test("between a Message sent and its answer, the Agent is said to be at work whe
   await expect(list).toHaveAttribute("role", "list");
 });
 
+test("through a Run, the Agent at work says how many tools it has used so far, then gives way to its answer", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Tools so far ${tag}`;
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
+  await lastShown(page, context.id);
+  const agent = await holdAgentMessages(page);
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
+    .fill(`Look twice: Nothing due ${tag}.`);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+
+  // Under the Message, where its answer will appear, once both calls have ended.
+  const list = conversation.getByRole("list", { name: "Messages" });
+  await expect.poll(agent.held).toBe(1);
+  const message = list.getByTestId("message");
+  await expect(message).toHaveCount(1);
+  const working = list.getByText("Agent working · 2 tools so far", { exact: true });
+  await expect(working).toBeVisible();
+  expect(
+    await message.evaluate(
+      (sent) => sent.nextElementSibling?.querySelector(".agent-working-words")?.textContent,
+    ),
+  ).toBe("Agent working · 2 tools so far");
+
+  agent.release();
+  await expect(list.getByText(`Nothing due ${tag}.`, { exact: true })).toBeVisible();
+  await expect(list.getByText(/^Agent working/)).toHaveCount(0);
+});
+
 test("with several Messages waiting, each answer shows under the one it answers, and the Agent is at work until the last is answered", async ({
   page,
 }, testInfo) => {

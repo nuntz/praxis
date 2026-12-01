@@ -2,13 +2,13 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   type Accent,
-  ANSWER_IN_PIECES,
   type Caller,
   type ContextMade,
   type DeploymentToolName,
   type DeploymentToolOutput,
   type Held,
   isHeld,
+  LIVE_QUERY,
   type LiveChanges,
   type LiveMessage,
   type ToolName,
@@ -293,8 +293,11 @@ function contextHandle(time: { now: number }, reach: () => ReturnType<typeof rea
   };
 }
 
-/** Where the screen opens a Context's live channel, asking for an answer a piece at a time. */
-const LIVE_ADDRESS = `/live?${ANSWER_IN_PIECES}`;
+/**
+ * Where the screen opens a Context's live channel, asking for an answer a piece at a time and the
+ * Run's tool calls counted.
+ */
+const LIVE_ADDRESS = `/live?${LIVE_QUERY}`;
 
 /**
  * A live channel open on a Context's object. What it carries is read in order with `next`, and

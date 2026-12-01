@@ -1,6 +1,7 @@
 import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
 import {
   type AgentMessage,
+  type LiveMessage,
   type MessagesPage,
   offeredTo,
   type PersonMessage,
@@ -99,6 +100,42 @@ describe("a Clock Run", () => {
     await wake(context);
 
     expect(offered).toEqual([new Set(offeredTo("clock"))]);
+  });
+
+  test("answers no Message, so its tool calls are not counted on the live channel", async () => {
+    scriptModel(calling([() => ["list_tasks", {}], () => ["list_tasks", {}]], "Nothing is due."));
+    const context = newContext("2026-11-16T06:59:00.000Z");
+    const channel = await context.listen();
+    await channel.next();
+    context.advance(60_000);
+
+    await wake(context);
+    // A Message from the person after it, whose calls are counted, so the Brief's none is not for
+    // want of a channel that asks.
+    await context.callAny(hand, "send_message", { words: marked("What is due?") });
+    await context.runsEnded();
+
+    const carried: LiveMessage[] = [];
+    for (;;) {
+      const message = await channel.next();
+      carried.push(message);
+      if (message.kind === "message" && message.message.from === "agent" && !message.message.clock)
+        break;
+    }
+    const [brief] = (await messages(context)).filter(
+      (message) => message.from === "agent" && message.clock,
+    ) as [AgentMessage];
+    expect(brief.run.calls).toHaveLength(2);
+    expect(carried.filter((message) => message.kind === "tools")).toMatchObject([
+      { count: 1 },
+      { count: 2 },
+    ]);
+    // Both counts are the person's Run's: each comes after their Message was carried.
+    const sentAt = carried.findIndex(
+      (message) => message.kind === "message" && message.message.from === "person",
+    );
+    expect(carried.findIndex((message) => message.kind === "tools")).toBeGreaterThan(sentAt);
+    channel.close();
   });
 
   test("is asked to remove no tool it is not offered, after a release changes one it is not", async () => {

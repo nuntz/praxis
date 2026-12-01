@@ -24,7 +24,12 @@ export type RecordShown =
 export function toolsUsed(calls: RunCall[]): string {
   const count = new Set(calls.map((call) => call.tool)).size;
   if (count === 0) return "No tools used";
-  return count === 1 ? "1 tool used" : `${count} tools used`;
+  return `${toolsInWords(count)} used`;
+}
+
+/** A count of tools in words: "1 tool", "2 tools". */
+export function toolsInWords(count: number): string {
+  return count === 1 ? "1 tool" : `${count.toLocaleString()} tools`;
 }
 
 /**

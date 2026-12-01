@@ -33,6 +33,7 @@ import {
   type SearchIndex,
   SIGN_OF_LIFE_LAPSE,
   success,
+  TOOLS_COUNTED,
   type ToolInput,
   type ToolOutput,
   type ToolResult,
@@ -247,6 +248,9 @@ const VOICE_REFUSED: Record<VoiceRefusal, string> = {
 
 /** The tag of a live channel that asked for an answer being written a piece at a time. */
 const IN_PIECES = "pieces";
+
+/** The tag of a live channel that asked for the tool calls of the Run going now to be counted. */
+const COUNTED = "tools";
 
 /** A Call `end_call` names that this Context never set up. */
 const NO_SUCH_CALL = "There is no such Call in this Context.";
@@ -1664,7 +1668,9 @@ export function contextObject(
     /**
      * Carry a message down every live channel open on this Context: an answer being written in
      * pieces to a channel that asked for them, and whole so far to one that did not, a screen of
-     * the release before, still open, which draws each answer it is given as the whole of it.
+     * the release before, still open, which draws each answer it is given as the whole of it. The
+     * tool calls counted go only to a channel that asked for them: a screen of the release before
+     * knows no such kind.
      */
     private send(message: LiveMessage): void {
       const text = JSON.stringify(message);
@@ -1681,8 +1687,10 @@ export function contextObject(
         return whole;
       };
       for (const channel of this.ctx.getWebSockets()) {
+        const tags = this.ctx.getTags(channel);
+        if (message.kind === "tools" && !tags.includes(COUNTED)) continue;
         try {
-          channel.send(this.ctx.getTags(channel).includes(IN_PIECES) ? text : wholeSoFar());
+          channel.send(tags.includes(IN_PIECES) ? text : wholeSoFar());
         } catch {
           // A channel closing as this was sent; the screen catches up when it opens another.
         }
@@ -1710,12 +1718,20 @@ export function contextObject(
         });
       }
       const { 0: screen, 1: held } = new WebSocketPair();
-      const inPieces = new URL(request.url).search === `?${ANSWER_IN_PIECES}`;
-      this.ctx.acceptWebSocket(held, inPieces ? [IN_PIECES] : []);
+      const asked = new Set(new URL(request.url).search.slice(1).split("&"));
+      const counted = asked.has(TOOLS_COUNTED);
+      this.ctx.acceptWebSocket(held, [
+        ...(asked.has(ANSWER_IN_PIECES) ? [IN_PIECES] : []),
+        ...(counted ? [COUNTED] : []),
+      ]);
       held.send(JSON.stringify(changesMessage([], lastChange(this.ctx.storage.sql))));
-      // Opened part-way through an answer, as after a drop or a page read afresh, it is given all
-      // of the answer so far, and what is added after it goes on from there.
-      const writing = this.#agent instanceof ContextAgent ? this.#agent.answerSoFar() : null;
+      // Opened part-way through a Run, as after a drop or a page read afresh, it is given how many
+      // tool calls it has made so far and all of the answer so far, and what comes after goes on
+      // from there.
+      const agent = this.#agent instanceof ContextAgent ? this.#agent : null;
+      const tools = counted ? agent?.toolsSoFar() : null;
+      if (tools) held.send(JSON.stringify(tools));
+      const writing = agent?.answerSoFar();
       if (writing) held.send(JSON.stringify(writing));
       return new Response(null, { status: 101, webSocket: screen });
     }

@@ -661,6 +661,25 @@ test("while a Call is set up, the Call button says it is starting, at full stren
   expect(starts).toHaveLength(1);
 });
 
+test("through a Run, the Call bar says how many tools the Agent has used so far, as the Conversation does", async ({
+  page,
+}, testInfo) => {
+  const voice = await fakeVoice(page);
+  const agent = await holdAgentMessages(page);
+  const { tag, name, conversation } = await inContext(page, testInfo, "Tools in a Call");
+  await startCall(page, conversation, name);
+
+  await voice.say(`Look twice: Nothing due ${tag}.`);
+  await expect.poll(agent.held).toBe(1);
+  const list = conversation.getByRole("list", { name: "Messages" });
+  await expect(list.getByText("Agent working · 2 tools so far", { exact: true })).toBeVisible();
+  // Ends on the count, so the screen's check runs on it; the Conversation's journey releases the
+  // answer, and the bar's giving way to it is the next journey's.
+  await expect(
+    conversation.getByText(/^\d\d:\d\d · Agent working · 2 tools so far$/),
+  ).toBeVisible();
+});
+
 test("the Call bar says the Agent is at work from a handover to its answer, and says when the microphone is off", async ({
   page,
 }, testInfo) => {
@@ -671,7 +690,8 @@ test("the Call bar says the Agent is at work from a handover to its answer, and 
 
   // Two handovers wait: answered the first, the Agent is still at work on the second.
   await voice.say(`Record: Oars ${tag}`);
-  await expect(conversation.getByText(/^\d\d:\d\d · Agent working$/)).toBeVisible();
+  // Its one call made, and its answer held, the bar says so.
+  await expect(conversation.getByText(/^\d\d:\d\d · Agent working · 1 tool so far$/)).toBeVisible();
   await voice.say(`Say: Life jackets ${tag}`);
   await expect.poll(agent.held).toBe(2);
   agent.release(1);

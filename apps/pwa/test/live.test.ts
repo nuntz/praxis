@@ -3,6 +3,7 @@ import {
   type Change,
   type ChangesPage,
   type LiveMessage,
+  type LiveTools,
   success,
   type ToolResult,
 } from "@praxis/domain";
@@ -352,6 +353,40 @@ describe("the screen's live channel", () => {
       "Hello world again and more",
       "Hello world again and more, done",
     ]);
+    live.close();
+  });
+
+  test("hands down how many tool calls a Run has made, with the Message it answers, and passes over a kind it does not know without dropping the channel", async () => {
+    const channels = fakeChannels();
+    const log = fakeChangeLog({ c0: page("c0", []) });
+    const pauses = fakePauses();
+    const live = new Live({ open: channels.open, listChanges: log.listChanges, wait: pauses.wait });
+    const counted: LiveTools[] = [];
+    const heard: string[] = [];
+    live.listen({
+      tools: (tools) => void counted.push(tools),
+      changed: (change) => void heard.push(change.tool),
+    });
+
+    channels.latest().message(message("c0"));
+    channels
+      .latest()
+      .message(JSON.stringify({ kind: "tools", answers: "m1", count: 1 } satisfies LiveMessage));
+    // A kind of a later release, which this screen knows nothing of.
+    channels.latest().message(JSON.stringify({ kind: "later", words: "unknown" }));
+    channels
+      .latest()
+      .message(JSON.stringify({ kind: "tools", answers: "m1", count: 2 } satisfies LiveMessage));
+    channels.latest().message(message("c1", "after"));
+    await settle();
+
+    expect(counted).toEqual([
+      { kind: "tools", answers: "m1", count: 1 },
+      { kind: "tools", answers: "m1", count: 2 },
+    ]);
+    expect(heard).toEqual(["after"]);
+    expect(channels.opened).toHaveLength(1);
+    expect(pauses.pending).toHaveLength(0);
     live.close();
   });
 
