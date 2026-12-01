@@ -6,7 +6,7 @@ import { root } from "./released.ts";
 // Every opacity in the screen's stylesheet is one DESIGN.md names: 0.5 for a control disabled,
 // 0.7 for one pressed (Buttons), and 0 or 1 for what is hidden or shown, as an Entry's toolbar is.
 // An opacity on words takes them under the 4.5:1 the design system holds every text pairing to,
-// which the token test cannot see: in #199 hits dimmed to 0.6 while a newer search was out failed
+// which the token test cannot see: in Search, hits dimmed to 0.6 while a newer search was out failed
 // the accessibility check once a journey ended on them. A new level is a change to DESIGN.md first,
 // and dims words by a colour it names, as `muted` does, rather than by an opacity.
 //
