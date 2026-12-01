@@ -23,6 +23,7 @@ import { ComposerKey, JOURNAL_COMPOSER } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { pointerHovers } from "./media.ts";
 import { type Aim, putTasksMadeIn, takeAim } from "./next-task.ts";
+import { InOwnDirection } from "./own-direction.tsx";
 import {
   type Choice,
   ChoiceList,
@@ -355,7 +356,13 @@ export function Composer(props: {
         <Show when={props.followingUp}>
           {(earlier) => (
             <p class="composer-follow-up">
-              <span id={FOLLOWING_UP}>Following up “{earlier().summary}”</span>
+              <span id={FOLLOWING_UP} class="composer-follow-up-words">
+                Following up “
+                <InOwnDirection words={earlier().summary}>
+                  {(summary) => <span dir="auto">{summary}</span>}
+                </InOwnDirection>
+                ”
+              </span>
               <button
                 type="button"
                 class="quiet"
@@ -370,13 +377,18 @@ export function Composer(props: {
         <Show when={aim()}>
           {(aimed) => (
             <p class="composer-follow-up">
-              <span id={AIMED_AT}>Next Task for {aimed().project.name}</span>
+              <span id={AIMED_AT} class="composer-follow-up-words">
+                Next Task for{" "}
+                <InOwnDirection words={aimed().project.name}>
+                  {(name) => <span dir="auto">{name}</span>}
+                </InOwnDirection>
+              </span>
               <button
                 type="button"
                 class="quiet"
                 onClick={(event) => handFocus(event.currentTarget, () => setAim(null), field)}
               >
-                Not for {aimed().project.name}
+                Not for this Project
               </button>
             </p>
           )}

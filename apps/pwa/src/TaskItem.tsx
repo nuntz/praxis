@@ -2,13 +2,15 @@ import {
   type Day,
   dayIn,
   nextDueDate,
+  type OpenState,
   type Task,
   type TaskDates,
   waitedOnName,
 } from "@praxis/domain";
 import Calendar from "lucide-solid/icons/calendar";
-import { createSignal, For, Index, Show } from "solid-js";
+import { createSignal, Index, Show } from "solid-js";
 import { todayIn } from "./days.tsx";
+import { InOwnDirection } from "./own-direction.tsx";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -16,18 +18,17 @@ import { discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
 
 /**
  * A Task's title or a Project's name as the person typed it, in its own direction (DESIGN.md), so
- * one in Arabic reads right to left and ends at its left. Made anew as its words change, since a
- * browser keeps the direction it found for the words first shown (CODING_STANDARDS.md).
+ * one in Arabic reads right to left and ends at its left.
  */
 export function TitleShown(props: { title: string }) {
   return (
-    <For each={[props.title]}>
+    <InOwnDirection words={props.title}>
       {(title) => (
         <span class="task-title" dir="auto">
           {title}
         </span>
       )}
-    </For>
+    </InOwnDirection>
   );
 }
 
@@ -60,7 +61,7 @@ export function TaskItem(props: {
 
   return (
     <li
-      class="task"
+      class="task task-row"
       id={props.anchor}
       tabIndex={props.anchor === undefined ? undefined : -1}
       classList={{ closed: finishing.closed() }}
@@ -91,7 +92,10 @@ export function TaskItem(props: {
           )}
         </Show>
       </span>
-      <TaskMarks task={props.task} timeZone={props.timeZone} />
+      {/* Its marks together, on the line under its title. */}
+      <span class="task-marks">
+        <TaskMarks task={props.task} timeZone={props.timeZone} />
+      </span>
       {/* A well-known action, so its icon stands alone, named for the Task (section 8.11). */}
       <button
         type="button"
@@ -307,11 +311,7 @@ export function TaskMarks(props: {
       shown.push(dueMark(task.due_date, open?.overdue != null, props.timeZone));
     }
     if (task.recurrence) shown.push({ words: "Recurring" });
-    if (open?.waiting) {
-      shown.push({
-        words: `Waiting on ${open.waiting.map(({ on }) => waitedOnName(on)).join(", ")}`,
-      });
-    }
+    if (open?.waiting) shown.push({ words: waitingWords(open.waiting) });
     if (open?.delegated) {
       const since = day(dayIn(Date.parse(open.delegated.since), props.timeZone));
       shown.push({ words: `Delegated to ${open.delegated.to.name} since ${since}` });
@@ -322,6 +322,17 @@ export function TaskMarks(props: {
     return shown;
   };
   return <Marks marks={marks()} />;
+}
+
+/**
+ * What a Task waits on, as its mark says it: the first thing waited on, then "and 2 more" for the
+ * rest, a number even when it is 1, so a Task waiting on long-named Projects keeps a short mark. The
+ * full list is on the Task's page.
+ */
+function waitingWords(waiting: NonNullable<OpenState["waiting"]>): string {
+  const [first, ...rest] = waiting;
+  const named = first ? waitedOnName(first.on) : "";
+  return rest.length === 0 ? `Waiting on ${named}` : `Waiting on ${named} and ${rest.length} more`;
 }
 
 /**

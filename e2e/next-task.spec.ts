@@ -125,7 +125,7 @@ test("the aim lasts one Entry: removing it, switching Context or an Entry that m
 
   await page.goto("/");
   await aim();
-  await journal.getByRole("button", { name: "Not for Garden" }).click();
+  await journal.getByRole("button", { name: "Not for this Project" }).click();
   await expect(aimed).toHaveCount(0);
 
   await aim();

@@ -12,6 +12,7 @@ import ImageOffIcon from "lucide-solid/icons/image-off";
 import { createMemo, createSignal, For, type JSX, Match, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { showCut } from "./cut.ts";
+import { directionOf } from "./own-direction.tsx";
 
 /**
  * Words as the screen shows them: an Entry's, and an Agent's Message's, which is shown as an
@@ -19,6 +20,9 @@ import { showCut } from "./cut.ts";
  * 8.4, which `renderMarkdown` lets through, and drawn here with elements of the screen's own: no
  * word ever becomes markup. Everything typed outside the set is text, as typed. How an image loads
  * is the caller's to say, from whose hand the words are (`imageLoadingIn`), and never from them.
+ * Each block takes the direction of its own words (`dir="auto"`), so a paragraph in Arabic reads
+ * from the right: every block is drawn anew as the words change, so none keeps a direction found
+ * for words it no longer holds (CODING_STANDARDS.md).
  */
 export function Words(props: { words: string; images: ImageLoading; testId?: string }) {
   // Each is drawn afresh only when it changes, so an image tapped stays shown while the Entry
@@ -152,33 +156,60 @@ function block(shown: MarkdownBlock, drawn: Drawn): JSX.Element {
   const { images } = drawn;
   switch (shown.kind) {
     case "paragraph":
-      return <p>{inlines(shown.children, images)}</p>;
+      return <p dir="auto">{inlines(shown.children, images)}</p>;
     case "heading":
       // Under the day's heading, its element by the levels the words use; its look by its own.
       return (
-        <Dynamic component={drawn.headings(shown.level)} class={`heading-${shown.level}`}>
+        <Dynamic
+          component={drawn.headings(shown.level)}
+          class={`heading-${shown.level}`}
+          dir="auto"
+        >
           {inlines(shown.children, images)}
         </Dynamic>
       );
     case "quote":
-      return <blockquote>{shown.children.map((child) => block(child, drawn))}</blockquote>;
+      return (
+        <blockquote dir={directionOf(blockText(shown))}>
+          {shown.children.map((child) => block(child, drawn))}
+        </blockquote>
+      );
     case "list": {
-      const items = shown.items.map((item) => <li>{item.map((child) => block(child, drawn))}</li>);
-      return shown.ordered ? <ol start={shown.start}>{items}</ol> : <ul>{items}</ul>;
+      const items = shown.items.map((item) => (
+        <li dir={directionOf(item.map(blockText).join(" "))}>
+          {item.map((child) => block(child, drawn))}
+        </li>
+      ));
+      const dir = directionOf(blockText(shown));
+      return shown.ordered ? (
+        <ol start={shown.start} dir={dir}>
+          {items}
+        </ol>
+      ) : (
+        <ul dir={dir}>{items}</ul>
+      );
     }
     case "code_block":
       // It scrolls sideways and never wraps, so it is reached by keyboard to be scrolled, and
-      // named, so what is reached there is told.
+      // named, so what is reached there is told. Code stays left to right, in a list or a quote
+      // in Arabic too.
       return (
         // biome-ignore lint/a11y/useSemanticElements: the block is its own region, as only a pre keeps its spaces and lines.
-        <pre tabindex="0" role="region" aria-label="Code" ref={showCut}>
+        <pre tabindex="0" role="region" aria-label="Code" ref={showCut} dir="ltr">
           <code>{shown.text}</code>
         </pre>
       );
     case "table":
-      // A table wider than its column scrolls sideways inside the Entry, by keyboard too.
+      // A table wider than its column scrolls sideways inside the Entry, by keyboard too. Its
+      // columns run in the direction of its first letter; code stays left to right.
       return (
-        <section class="table-scroll" tabindex="0" aria-label="Table" ref={showCut}>
+        <section
+          class="table-scroll"
+          tabindex="0"
+          aria-label="Table"
+          ref={showCut}
+          dir={directionOf(blockText(shown))}
+        >
           <table>
             <thead>
               <tr>
@@ -200,7 +231,11 @@ function block(shown: MarkdownBlock, drawn: Drawn): JSX.Element {
         </section>
       );
     case "typed":
-      return <p class="typed">{shown.text}</p>;
+      return (
+        <p class="typed" dir="auto">
+          {shown.text}
+        </p>
+      );
   }
 }
 
@@ -226,6 +261,28 @@ const FIGURE_WORDS =
 function isFigure(cell: MarkdownInline[]): boolean {
   const text = plainText(cell).trim();
   return text.length <= 40 && /\d/.test(text) && !/\p{L}/u.test(text.replace(FIGURE_WORDS, ""));
+}
+
+/**
+ * What a block says, as plain text: a list, an item of one, a quote or a table takes the direction
+ * of its first letter, as `dir="auto"` would were the blocks in it not each given their own, which hides
+ * them from it.
+ */
+function blockText(shown: MarkdownBlock): string {
+  switch (shown.kind) {
+    case "paragraph":
+    case "heading":
+      return plainText(shown.children);
+    case "quote":
+      return shown.children.map(blockText).join(" ");
+    case "list":
+      return shown.items.flat().map(blockText).join(" ");
+    case "code_block":
+    case "typed":
+      return shown.text;
+    case "table":
+      return [...shown.head, ...shown.rows.flat()].map(plainText).join(" ");
+  }
 }
 
 /** What a cell's inlines say, as plain text. */

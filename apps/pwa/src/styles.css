@@ -1368,8 +1368,11 @@ button.jump-to-latest {
 }
 
 .words :is(ul, ol) {
-  /* Each level in by a share of the one around it, so ten levels deep still read at 320px. */
-  padding-left: min(24px, 8%);
+  /*
+   * Each level in by a share of the one around it, so ten levels deep still read at 320px, from
+   * the side its words start on.
+   */
+  padding-inline-start: min(24px, 8%);
 }
 
 /* Filled at every level, never the hollow circle a Task's empty control would echo. */
@@ -1381,10 +1384,10 @@ button.jump-to-latest {
   color: var(--muted);
 }
 
-/* A quote is indented behind a hairline, in the muted colour, with no box. */
+/* A quote is indented behind a hairline at the side its words start on, muted, with no box. */
 .words blockquote {
-  padding-left: var(--space-4);
-  border-left: 2px solid var(--rule);
+  padding-inline-start: var(--space-4);
+  border-inline-start: 2px solid var(--rule);
   color: var(--muted);
 }
 
@@ -1724,6 +1727,36 @@ button.task-open {
  */
 .task-mark.told::after {
   content: "" / ", ";
+}
+
+/*
+ * A Task's row under its Entry and on the Entry's page: the control and the title, the dates
+ * button at the end of that first line, and the marks together on the line under the title, from
+ * where it starts, so the button never takes a line of its own however many marks there are.
+ */
+.task.task-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.task-row > .task-dates-toggle {
+  grid-area: 1 / 2;
+}
+
+.task-row > :is(.task-marks, .task-dates) {
+  grid-column: 1 / -1;
+}
+
+.task-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  /* The control's 20px circle and the gap after it, where the title starts at every width. */
+  padding-inline-start: calc(20px + var(--space-3));
+}
+
+.task-marks:empty {
+  display: none;
 }
 
 /* A Task's dates: the calendar alone, at the end of its row. */
@@ -3729,10 +3762,17 @@ button.quiet.search-fold {
   min-height: 32px;
 }
 
+/*
+ * The Edited mark starts at the left, as text does: a Connection's long name wraps from the start
+ * of its line, kept whole, never centred as a button's words are.
+ */
 button.quiet.entry-mark {
+  justify-content: flex-start;
   color: var(--muted);
   font: var(--type-meta);
   font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 /*
@@ -3817,6 +3857,25 @@ button.quiet.entry-mark {
  * at the Entry's top, or in view under the day's caption while the Entry fills the column, and
  * never leaves the Entry.
  */
+.entry {
+  /*
+   * The toolbar's width: its four buttons (Edit, Add a Task, Follow up and More, EntryActions.tsx)
+   * 2px apart, in 2px of padding and a hairline, as `.entry-actions` draws them.
+   */
+  --entry-action-size: 36px;
+  --entry-actions-width: calc(4 * var(--entry-action-size) + 3 * 2px + 2 * 2px + 2 * 1px);
+}
+
+/*
+ * Where there is a pointer, the top line keeps the toolbar's width clear at its end at all times,
+ * and a gap before it, so the marks wrap before the toolbar and nothing moves as it shows.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .entry-head {
+    padding-inline-end: calc(var(--entry-actions-width) + var(--space-2));
+  }
+}
+
 .entry-actions-rail {
   position: absolute;
   inset: var(--space-2) var(--space-2) var(--space-2) auto;
@@ -3856,8 +3915,8 @@ button.quiet.entry-mark {
 }
 
 .entry-actions .icon-button {
-  width: 36px;
-  min-height: 36px;
+  width: var(--entry-action-size);
+  min-height: var(--entry-action-size);
   background: none;
 }
 
@@ -3952,15 +4011,28 @@ button.quiet.entry-mark {
   padding-left: var(--space-4);
 }
 
-/* On the composer's tint, where only ink is legible. */
+/*
+ * On the composer's tint, where only ink is legible. A Follow-up's line and an aim's are each one
+ * line, cut short with an ellipsis, their button on the same line, so a long summary or Project
+ * never takes the room the field grows into. Each is heard whole with the field.
+ */
 .composer-follow-up {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--ink);
   font: var(--type-meta);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  overflow-wrap: anywhere;
+}
+
+.composer-follow-up-words {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.composer-follow-up > button {
+  flex-shrink: 0;
 }
 
 .entry-editor {

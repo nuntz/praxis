@@ -249,7 +249,8 @@ function checkoutFor(options: Options): string {
   return at;
 }
 
-async function answered(url: string, within: number) {
+/** Wait until something answers at `url`, as a Worker just started does once it is up. */
+export async function answered(url: string, within: number) {
   const until = Date.now() + within;
   while (Date.now() < until) {
     try {
@@ -276,7 +277,26 @@ async function ensureContext(origin: string) {
   await ask("create_context", { name: "Phone loop", time_zone: zone, accent: "blue" });
 }
 
-type Piped = { upstream: WebSocket; waiting: string[]; browser: ServerWebSocket<Piped> | null };
+/** A live channel passed on: the browser's socket, and one to the Worker behind the proxy. */
+export type Piped = {
+  upstream: WebSocket;
+  waiting: string[];
+  browser: ServerWebSocket<Piped> | null;
+};
+
+/** What a proxy's server does with a live channel's socket: passes each way what is sent. */
+export const passedOn: Bun.WebSocketHandler<Piped> = {
+  open(browser) {
+    browser.data.browser = browser;
+    for (const message of browser.data.waiting.splice(0)) browser.send(message);
+  },
+  message(browser, message) {
+    browser.data.upstream.send(message);
+  },
+  close(browser) {
+    browser.data.upstream.close();
+  },
+};
 
 const BunWebSocket = WebSocket as unknown as new (
   url: string,
@@ -295,18 +315,7 @@ function serveProxy(options: Options) {
   Bun.serve<Piped>({
     hostname: "127.0.0.1",
     port: options.port,
-    websocket: {
-      open(browser) {
-        browser.data.browser = browser;
-        for (const message of browser.data.waiting.splice(0)) browser.send(message);
-      },
-      message(browser, message) {
-        browser.data.upstream.send(message);
-      },
-      close(browser) {
-        browser.data.upstream.close();
-      },
-    },
+    websocket: passedOn,
     async fetch(request, server) {
       const url = new URL(request.url);
       if (url.pathname === `${HEARTBEAT}.js`) {
@@ -323,39 +332,59 @@ function serveProxy(options: Options) {
       if (replay !== null) {
         return new Response(replay, { headers: { "content-type": "application/json" } });
       }
-      // The stand-in answers its own host names only.
-      const headers = new Headers(request.headers);
-      headers.set("host", upstreamHost);
-      if (request.headers.get("upgrade") === "websocket") {
-        return pipeLive(request, url, upstreamHost, server);
-      }
-      // A page answered 304 from the phone's cache would come without the heartbeat.
-      if (!url.pathname.startsWith("/api/") && !url.pathname.startsWith("/assets/")) {
-        headers.delete("if-none-match");
-        headers.delete("if-modified-since");
-      }
-      const answer = await fetch(`http://${upstreamHost}${url.pathname}${url.search}`, {
-        method: request.method,
-        headers,
-        body: request.method === "POST" ? input : null,
-        redirect: "manual",
-      });
-      // fetch has decoded the body, so its encoding and length no longer hold.
-      const back = new Headers(answer.headers);
-      back.delete("content-encoding");
-      back.delete("content-length");
-      if (back.get("content-type")?.includes("text/html")) {
-        return new Response(withHeartbeat(await answer.text()), {
-          status: answer.status,
-          headers: back,
-        });
-      }
-      return new Response(answer.body, { status: answer.status, headers: back });
+      const body = request.method === "POST" ? input : null;
+      return passedOnTo(upstreamHost, { request, url, server, body }, withHeartbeat);
     },
   });
 }
 
-async function pipeLive(
+/**
+ * A request passed on to the stand-in at `upstreamHost` as the browser made it, its body as read
+ * already, the live channel too, and a page answered with `added` to it. A page is never answered
+ * 304 from the browser's cache, which would come without what is added.
+ */
+export async function passedOnTo(
+  upstreamHost: string,
+  asked: {
+    request: Request;
+    url: URL;
+    server: Bun.Server<Piped>;
+    body: string | ArrayBuffer | null;
+  },
+  added: (page: string) => string,
+): Promise<Response | undefined> {
+  const { request, url, server, body } = asked;
+  // The stand-in answers its own host names only.
+  const headers = new Headers(request.headers);
+  headers.set("host", upstreamHost);
+  if (request.headers.get("upgrade") === "websocket") {
+    return pipeLive(request, url, upstreamHost, server);
+  }
+  if (!url.pathname.startsWith("/api/") && !url.pathname.startsWith("/assets/")) {
+    headers.delete("if-none-match");
+    headers.delete("if-modified-since");
+  }
+  const answer = await fetch(`http://${upstreamHost}${url.pathname}${url.search}`, {
+    method: request.method,
+    headers,
+    body,
+    redirect: "manual",
+  });
+  // fetch has decoded the body, so its encoding and length no longer hold.
+  const back = new Headers(answer.headers);
+  back.delete("content-encoding");
+  back.delete("content-length");
+  if (back.get("content-type")?.includes("text/html")) {
+    return new Response(added(await answer.text()), { status: answer.status, headers: back });
+  }
+  return new Response(answer.body, { status: answer.status, headers: back });
+}
+
+/**
+ * The live channel passed on to the stand-in at `upstreamHost`, with the browser's cookies, which
+ * carry its sign-in.
+ */
+export async function pipeLive(
   request: Request,
   url: URL,
   upstreamHost: string,

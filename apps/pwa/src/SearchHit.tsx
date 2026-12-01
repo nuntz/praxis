@@ -1,7 +1,8 @@
 import type { Excerpt, ProjectState, SearchHit, Task } from "@praxis/domain";
-import { For, Index, type JSX, Show } from "solid-js";
+import { Index, type JSX, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { recordAnchor } from "./Journal.tsx";
+import { directionOf, InOwnDirection } from "./own-direction.tsx";
 import { createFinishing, DueMark, finishedSaid, reopenedSaid, TaskMarks } from "./TaskItem.tsx";
 
 /** What each kind of record a search finds is called. */
@@ -255,19 +256,6 @@ function authorShown(hit: SearchHit): string | null {
   return hit.author.kind === "person" ? null : authorName(hit.author);
 }
 
-/** A letter of a script written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and the like. */
-const RIGHT_TO_LEFT = /[֐-ࣿיִ-﷿ﹰ-﻿\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
-
-/**
- * The direction of words the person typed, as their first letter sets it: "auto" when they hold
- * none, so what is shown with them finds its own.
- */
-function directionOf(words: string): "ltr" | "rtl" | "auto" {
-  const first = /\p{L}/u.exec(words)?.[0];
-  if (first === undefined) return "auto";
-  return RIGHT_TO_LEFT.test(first) ? "rtl" : "ltr";
-}
-
 /**
  * An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). It
  * takes the direction of the record it is cut from, `directionFrom` being the start of its words or
@@ -290,7 +278,7 @@ function ExcerptShown(props: { excerpt: Excerpt; directionFrom: string }) {
   return (
     // Typed by the person, it takes its record's direction, as an Arabic sentence ends at its left:
     // made anew as its words change, since a browser keeps the direction "auto" first found.
-    <For each={[props.excerpt.text]}>
+    <InOwnDirection words={props.excerpt.text}>
       {() => (
         <span
           class="search-excerpt"
@@ -307,6 +295,6 @@ function ExcerptShown(props: { excerpt: Excerpt; directionFrom: string }) {
           </Index>
         </span>
       )}
-    </For>
+    </InOwnDirection>
   );
 }
