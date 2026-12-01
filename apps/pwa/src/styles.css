@@ -3643,7 +3643,7 @@ button.quiet.search-fold {
 /* What matched, on match alone: in an Entry's words and in a title alike (section 8.11). */
 .search-excerpt mark {
   padding: 0 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--match);
   color: var(--ink);
   font-weight: 600;
@@ -4250,7 +4250,7 @@ button.entry-page-add-button {
 }
 
 .comparison ins {
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent-tint);
   color: var(--ink);
   font-weight: 600;

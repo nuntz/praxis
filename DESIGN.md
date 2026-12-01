@@ -353,7 +353,7 @@ Praxis is flat, by rule. Depth is told by tone: the `ground` behind, a `surface`
 ## Shapes
 
 Round throughout, in five radii:
-- **Key** (6px, `radius-xs`): a key cap, search's `/` and Esc and a composer's key.
+- **Extra small** (6px, `radius-xs`): a key cap (search's `/` and Esc, a composer's key) and a mark on words (a search's mark, a comparison's inserted words).
 - **Small** (10px, `radius-sm`): a Task row, a Mention or Reference, a box inside a card, a Held Change, code in an Entry's words.
 - **Medium** (14px, `radius-md`): a card, a menu, a picker, an Entry hovered on a desktop, an Entry's card on a phone, an Unsent Entry's box.
 - **Large** (20px, `radius-lg`): a panel, a composer, the person's own Message, a Call's bar.

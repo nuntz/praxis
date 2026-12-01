@@ -135,7 +135,7 @@ export const spacing = {
 } as const;
 
 export const radius = {
-  /** A key cap: search's `/` and Esc, and a composer's key. */
+  /** A key cap (search's `/` and Esc, a composer's key) and a mark on words (a search's mark, a comparison's inserted words). */
   "radius-xs": 6,
   /** A Mention, a Task row, a box inside a card. */
   "radius-sm": 10,
