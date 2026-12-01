@@ -1,6 +1,8 @@
+import type { Task, ToolName } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
+import { seeded } from "../../../packages/domain/test/seeded.ts";
 import { marked } from "./markers.ts";
-import { agent, connection, DAY, everyCaller, hand, newContext, value } from "./seam.ts";
+import { agent, atOnce, connection, DAY, everyCaller, hand, newContext, value } from "./seam.ts";
 
 // Deleting and the Trash (section 3.8, ADR 0014): a delete sends to the Trash the record and only
 // what cannot exist without it, is never refused for what hangs off it, and comes back together.
@@ -603,6 +605,203 @@ describe("restore", () => {
         error: { code: "not_found" },
       });
     }
+  });
+});
+
+/**
+ * A small Journal made through the tools, with a link of every kind a delete can leave dormant,
+ * and its records by name: what the round trip deletes and restores, and reads back.
+ */
+async function aJournal(context: Context) {
+  const ali = value(await context.call(hand, "create_person", { name: marked("Ali") })).record;
+  const kitchen = value(
+    await context.call(hand, "create_project", { name: marked("Kitchen") }),
+  ).record;
+  const house = await anEntry(context, marked("House"), [
+    marked("Tile"),
+    marked("Grout"),
+    marked("Water the plants"),
+  ]);
+  const [tile, grout, water] = house.tasks as [Task, Task, Task];
+  for (const task of [tile, grout]) {
+    value(await context.call(hand, "move_task", { id: task.id, project_id: kitchen.id }));
+  }
+  value(await context.call(hand, "set_task_dates", { id: water.id, due_date: "2026-11-20" }));
+  value(
+    await context.call(hand, "set_recurrence", {
+      id: water.id,
+      recurrence: { kind: "interval", every: 1, unit: "weeks" },
+    }),
+  );
+  const next = value(await context.call(hand, "finish_task", { id: water.id })).effects[1];
+  expect(next).toMatchObject({ kind: "task", what: "made" });
+  const asks = value(
+    await context.call(hand, "record_entry", {
+      words: marked("Ask Ali about the tiles"),
+      tasks: [{ title: marked("Quote") }],
+      links: [
+        { to: { kind: "person", id: ali.id } },
+        { to: { kind: "task", id: tile.id } },
+        { to: { kind: "project", id: kitchen.id } },
+      ],
+    }),
+  ).record;
+  const quote = asks.tasks[0] as Task;
+  value(await context.call(hand, "delegate_task", { id: quote.id, person_id: ali.id }));
+  const later = value(
+    await context.call(hand, "record_entry", {
+      words: marked("Once the kitchen is done"),
+      tasks: [{ title: marked("Paint") }, { title: marked("Cook") }],
+      follow_up_to: house.id,
+    }),
+  ).record;
+  const [paint, cook] = later.tasks as [Task, Task];
+  value(await context.call(hand, "wait_on", { id: paint.id, on: { kind: "task", id: grout.id } }));
+  value(
+    await context.call(hand, "wait_on", { id: cook.id, on: { kind: "project", id: kitchen.id } }),
+  );
+  const ids: Record<RecordName, string> = {
+    house: house.id,
+    asks: asks.id,
+    later: later.id,
+    tile: tile.id,
+    grout: grout.id,
+    // The Occurrence finished, and the open one after it.
+    watered: water.id,
+    water: next?.id as string,
+    quote: quote.id,
+    paint: paint.id,
+    cook: cook.id,
+    kitchen: kitchen.id,
+    ali: ali.id,
+  };
+  return ids;
+}
+
+/** The records of the round trip's Journal, by name, with the tools that delete and read each. */
+const tools = {
+  house: ["delete_entry", "get_entry"],
+  asks: ["delete_entry", "get_entry"],
+  later: ["delete_entry", "get_entry"],
+  tile: ["delete_task", "get_task"],
+  grout: ["delete_task", "get_task"],
+  watered: ["delete_task", "get_task"],
+  water: ["delete_task", "get_task"],
+  quote: ["delete_task", "get_task"],
+  paint: ["delete_task", "get_task"],
+  cook: ["delete_task", "get_task"],
+  kitchen: ["delete_project", "get_project"],
+  ali: ["delete_person", "get_person"],
+} as const;
+
+type RecordName = keyof typeof tools;
+
+const recordNames = Object.keys(tools) as RecordName[];
+
+/**
+ * Everything the Journal reads as, with the one thing #86 lets a restore change taken out: the
+ * time a resumed wait or a delegation given back runs from (`since`), which is the restore's.
+ * Attention orders Delegated Tasks by it, and this Journal has one.
+ */
+async function readBack(context: Context, ids: Record<RecordName, string>) {
+  const reads: unknown[] = [];
+  const read = async (tool: ToolName, input: object) =>
+    reads.push(value(await context.call(hand, tool, input)));
+  for (const name of recordNames) await read(tools[name][1], { id: ids[name] });
+  await read("list_entries", {});
+  await read("view_attention", {});
+  return withoutSince(reads);
+}
+
+/** A read with `since` taken out of each wait (`{ on, since }`) and delegation (`{ to, since }`). */
+function withoutSince(read: unknown): unknown {
+  if (Array.isArray(read)) return read.map(withoutSince);
+  if (read === null || typeof read !== "object") return read;
+  const keys = Object.keys(read).toSorted().join();
+  const kept = Object.entries(read).filter(
+    ([key]) => !(key === "since" && (keys === "on,since" || keys === "since,to")),
+  );
+  return Object.fromEntries(kept.map(([key, inner]) => [key, withoutSince(inner)]));
+}
+
+/** These names in an order drawn from the source, every order as likely. */
+function shuffled<T>(names: T[], draw: () => number): T[] {
+  const order = [...names];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(draw() * (i + 1));
+    [order[i], order[j]] = [order[j] as T, order[i] as T];
+  }
+  return order;
+}
+
+/**
+ * The orders a run draws from its seed: the one it deletes in and the one it restores in, each
+ * skipping a record that is already where the step would put it.
+ */
+function drawnOrders(seed: number) {
+  const draw = seeded(seed);
+  return { deletes: shuffled(recordNames, draw), restores: shuffled(recordNames, draw) };
+}
+
+const SEEDS = Array.from({ length: 12 }, (_, n) => n + 1);
+
+describe("delete and restore undone", () => {
+  test.for(SEEDS)(
+    "seed %i: deleting everything and restoring it in orders drawn from it reads back the Journal as it was",
+    async (seed) => {
+      const context = newContext();
+      const ids = await aJournal(context);
+      const before = await readBack(context, ids);
+      const { deletes, restores } = drawnOrders(seed);
+      const drawn = `seed ${seed} drew deletes ${deletes.join(", ")}; restores ${restores.join(", ")}`;
+
+      try {
+        // What is in the Trash, from what each delete took and each restore brought back.
+        const inTrash = new Set<string>();
+        for (const name of deletes) {
+          context.advance(60_000);
+          if (inTrash.has(ids[name])) continue;
+          const { record } = atOnce(await context.call(hand, tools[name][0], { id: ids[name] }));
+          for (const { id } of [record.record, ...record.went_with]) inTrash.add(id);
+        }
+        // Everything went: a round trip that deleted nothing would read back the same.
+        const trashed = value(await context.call(hand, "list_trash", {})).items;
+        expect(
+          new Set(trashed.flatMap((item) => [item.record, ...item.went_with].map(({ id }) => id))),
+        ).toEqual(new Set(Object.values(ids)));
+        expect(inTrash).toEqual(new Set(Object.values(ids)));
+
+        for (const name of restores) {
+          context.advance(60_000);
+          if (!inTrash.has(ids[name])) continue;
+          const { effects } = value(await context.call(hand, "restore", { id: ids[name] }));
+          for (const { id, what } of effects) if (what === "made") inTrash.delete(id);
+        }
+
+        expect(value(await context.call(hand, "list_trash", {})).items).toEqual([]);
+        expect(await readBack(context, ids)).toEqual(before);
+      } catch (error) {
+        // Any step's failure, the oracle's included, names the orders that replay it.
+        if (error instanceof Error) error.message = `${drawn}\n${error.message}`;
+        throw error;
+      }
+    },
+  );
+
+  test("the seeds reach the ordering that found #52's dropped link", () => {
+    // A Project deleted, then a Task of it on its own (before its Origin Entry took it), the
+    // Project restored while that Task is still in the Trash, then the Task.
+    const reaching = SEEDS.filter((seed) => {
+      const { deletes, restores } = drawnOrders(seed);
+      return (["tile", "grout"] as const).some(
+        (task) =>
+          deletes.indexOf("kitchen") < deletes.indexOf(task) &&
+          deletes.indexOf(task) < deletes.indexOf("house") &&
+          restores.indexOf("kitchen") < restores.indexOf(task),
+      );
+    });
+
+    expect(reaching).not.toEqual([]);
   });
 });
 
