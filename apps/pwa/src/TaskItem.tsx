@@ -32,9 +32,11 @@ export function TitleShown(props: { title: string }) {
 }
 
 /**
- * A Task where it is shown, in the Journal on the Entry it hangs off or in Attention, finished or
- * reopened from there by its checkbox (section 8.3). Each state that holds is its own mark,
- * Overdue is marked on the date, and nothing is ranked.
+ * A Task where it is shown, in the Journal on the Entry it hangs off or on that Entry's page,
+ * finished or reopened from there by its round control (section 8.3). Each state that holds is its
+ * own mark, Overdue is marked on the date, and nothing is ranked. Under its Entry its title opens
+ * its page, so the control alone finishes it, its target its own, as a Task found in search has it;
+ * on the Entry's page the title is the control's label.
  */
 export function TaskItem(props: {
   task: Task;
@@ -42,6 +44,8 @@ export function TaskItem(props: {
   timeZone: string;
   /** Its id on the page, where it is the place a link to the Task leads. */
   anchor?: string;
+  /** Opens its page, from its title, which is then no longer the control's label. */
+  onOpen?: () => void;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
   onProblem: (message: string) => void;
@@ -61,15 +65,35 @@ export function TaskItem(props: {
       tabIndex={props.anchor === undefined ? undefined : -1}
       classList={{ closed: finishing.closed() }}
     >
-      <label>
-        <input
-          type="checkbox"
-          checked={finishing.shownFinished()}
-          disabled={finishing.sending() || finishing.dropped()}
-          onChange={(event) => void finishing.toggle(event.currentTarget)}
-        />
-        <TitleShown title={props.task.title} />
-      </label>
+      {/* The round control, labelled by the title, or where the title opens the page, named by it. */}
+      <span class="task-head">
+        <label classList={{ "task-control": !!props.onOpen }}>
+          <input
+            type="checkbox"
+            aria-label={props.onOpen ? props.task.title : undefined}
+            checked={finishing.shownFinished()}
+            disabled={finishing.sending() || finishing.dropped()}
+            onChange={(event) => void finishing.toggle(event.currentTarget)}
+          />
+          <Show when={!props.onOpen}>
+            <TitleShown title={props.task.title} />
+          </Show>
+        </label>
+        <Show when={props.onOpen}>
+          {(onOpen) => (
+            // Named as Attention's row that opens the same page, the title it shows in its name.
+            <button
+              type="button"
+              class="task-open"
+              aria-haspopup="dialog"
+              aria-label={`Open “${props.task.title}”`}
+              onClick={() => onOpen()()}
+            >
+              <TitleShown title={props.task.title} />
+            </button>
+          )}
+        </Show>
+      </span>
       <TaskMarks task={props.task} timeZone={props.timeZone} />
       {/* A well-known action, so its icon stands alone, named for the Task (section 8.11). */}
       <button

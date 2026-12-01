@@ -62,6 +62,8 @@ export function Journal(props: {
   contextName: string | undefined;
   /** Bring a Held Change into view in Attention, by its anchor there. */
   onShowHeldChange: (anchor: string) => void;
+  /** Open a Task's page in Attention, from its title under its Entry, the Journal left as it is. */
+  onOpenTask: (id: string) => void;
   /**
    * Hands over the way to bring a record into view by its anchor, for one opened from elsewhere on
    * the screen: an Entry, by its id, or a Task, whose Entry may not be known.
@@ -613,6 +615,7 @@ export function Journal(props: {
                             document.getElementById(JOURNAL_COMPOSER)?.focus();
                           }}
                           onTask={showTask}
+                          onOpenTask={props.onOpenTask}
                           onShowHeldChange={props.onShowHeldChange}
                           onDeleted={(effects) => deleted(entry, effects)}
                           onMoved={(said) => moved(entry, said)}
@@ -787,6 +790,8 @@ function EntryItem(props: {
   /** The person chose to record a Follow-up to it. */
   onFollowUp: () => void;
   onTask: (task: Task) => void;
+  /** Open one of its Tasks' page in Attention, from the Task's title. */
+  onOpenTask: (id: string) => void;
   /** Bring a Held Change on it into view in Attention. */
   onShowHeldChange: (anchor: string) => void;
   /** The Entry went to the Trash, with what went with it: what the delete changed. */
@@ -912,7 +917,13 @@ function EntryItem(props: {
               disabled: marking(),
               onSelect: () => void toggleStanding(),
             },
-            { label: "Move", icon: ArrowRightLeft, onSelect: () => setMoving((shown) => !shown) },
+            // Move and Delete take the Entry away from where it is, so a hairline sets them apart.
+            {
+              label: "Move",
+              icon: ArrowRightLeft,
+              apart: true,
+              onSelect: () => setMoving((shown) => !shown),
+            },
             {
               label: "Delete",
               icon: Trash,
@@ -969,6 +980,7 @@ function EntryItem(props: {
                 task={task}
                 timeZone={props.timeZone}
                 anchor={recordAnchor("task", task.id)}
+                onOpen={() => props.onOpenTask(task.id)}
                 onTask={props.onTask}
                 onProblem={props.onProblem}
               />

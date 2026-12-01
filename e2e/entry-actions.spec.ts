@@ -1,5 +1,7 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+
 import {
+  boxOf,
   callContextTool,
   expect,
   lastShown,
@@ -16,6 +18,9 @@ import {
 // screen, one "⋯" button opening a menu of all six. Mark Standing is behind More, where its word
 // shows, since only a well-known action is an icon alone. Its marks are always shown. Each journey
 // has a Context of its own, so the Entries it reads are its own.
+
+/** Rule, in light: a hairline. */
+const RULE = "rgb(213, 217, 224)";
 
 /** A Context of the journey's own, its Journal open on the Entries recorded in it. */
 async function journalWith(page: Page, testInfo: TestInfo, words: string[]) {
@@ -296,4 +301,48 @@ test("an edited Entry and a Standing Entry show their marks with nothing hovered
     expect(box?.width).toBeGreaterThanOrEqual(44);
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("a hairline sets Move and Delete apart in an Entry's menu, drawn and not heard, on a phone and behind More on a desktop", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  const { shown } = await journalWith(page, testInfo, ["Parted actions"]);
+  const entry = shown("Parted actions");
+  // Mark Standing is last before the hairline, in the phone's menu and behind More alike.
+  const above = "Mark Standing";
+  let menu: Locator;
+  let items: string[];
+  if (onPhone(testInfo)) {
+    const name = "Actions for this Entry";
+    await entry.getByRole("button", { name, exact: true }).click();
+    menu = entry.getByRole("menu", { name, exact: true });
+    items = ["Edit", "Add a Task", "Follow up", "Mark Standing", "Move", "Delete"];
+  } else {
+    await entry.hover();
+    await entry.getByRole("button", { name: /^More: / }).click();
+    menu = entry.getByRole("menu", { name: /^More: / });
+    items = ["Mark Standing", "Move", "Delete"];
+  }
+
+  // One `rule` hairline, between Mark Standing and Move, across the menu.
+  const hairline = menu.locator(".menu-rule");
+  await expect(hairline).toHaveCount(1);
+  await expect(hairline).toHaveCSS("border-top-color", RULE);
+  const [line, before, after, whole] = [
+    await boxOf(hairline),
+    await boxOf(menu.getByRole("menuitem", { name: above, exact: true })),
+    await boxOf(menu.getByRole("menuitem", { name: "Move", exact: true })),
+    await boxOf(menu),
+  ];
+  expect(line.y).toBeGreaterThanOrEqual(before.y + before.height);
+  expect(line.y + line.height).toBeLessThanOrEqual(after.y);
+  expect(line.width).toBeGreaterThan(whole.width - 4);
+
+  // A screen reader hears the same items in the same order, with nothing between them.
+  await expect(menu).toMatchAriaSnapshot(items.map((item) => `- menuitem "${item}"`).join("\n"));
+  // The arrow keys pass from Mark Standing to Move as before.
+  await menu.getByRole("menuitem", { name: above, exact: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Move", exact: true })).toBeFocused();
 });

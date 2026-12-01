@@ -55,6 +55,7 @@ import { inBetween } from "./media.ts";
 import { followNotices } from "./Notices.tsx";
 import { contextCopy, copyFetchedAt, fetchIfMissing, keepCopyFresh } from "./offline-copy.ts";
 import { online } from "./online.ts";
+import type { Opened } from "./open-key.ts";
 import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
 import type { RecordShown } from "./RunFold.tsx";
@@ -157,8 +158,8 @@ export function App() {
   // The Journal's way to bring a record into view, once it is read, reading earlier Entries until
   // an Entry is shown.
   let journalToEntry: ((entry: string | null, anchor: string) => void) | undefined;
-  // Attention's way to open a Project's page, and the Journal's to search for a Person.
-  let attentionToProject: ((id: string) => void) | undefined;
+  // Attention's way to open a Task's or a Project's page, and the Journal's to search for a Person.
+  let attentionToPage: ((record: Opened) => void) | undefined;
   let journalToPerson: ((person: { id: string; name: string }) => void) | undefined;
 
   /**
@@ -169,6 +170,17 @@ export function App() {
     setTab("journal");
     setAttentionOpen(false);
     journalToEntry?.(id, recordAnchor("entry", id));
+  }
+
+  /**
+   * Open a Task's or a Project's page in Attention, from a Run's fold or a Task's title in the
+   * Journal: on a phone Attention's tab shown, in between its layer opened. The Journal stays where
+   * it was (section 8.4).
+   */
+  function toAttentionPage(record: Opened) {
+    setTab("attention");
+    if (inBetween()) setAttentionOpen(true);
+    attentionToPage?.(record);
   }
 
   /**
@@ -282,11 +294,7 @@ export function App() {
    */
   function showRecord(shown: RecordShown) {
     if (shown.in === "trash") return showInTrash(shown.id);
-    if (shown.in === "project") {
-      setTab("attention");
-      if (inBetween()) setAttentionOpen(true);
-      return attentionToProject?.(shown.id);
-    }
+    if (shown.in === "project") return toAttentionPage({ kind: "project", id: shown.id });
     setTab("journal");
     setAttentionOpen(false);
     if (shown.in === "person") return journalToPerson?.(shown);
@@ -717,8 +725,8 @@ export function App() {
                                 giveToList={(toList) => {
                                   attentionToList = toList;
                                 }}
-                                giveToProject={(toProject) => {
-                                  attentionToProject = toProject;
+                                giveToPage={(toPage) => {
+                                  attentionToPage = toPage;
                                 }}
                                 toJournalEntry={toJournalEntry}
                               />
@@ -735,6 +743,7 @@ export function App() {
                                 timeZone={zone}
                                 contextName={current()?.name}
                                 onShowHeldChange={showHeldChange}
+                                onOpenTask={(id) => toAttentionPage({ kind: "task", id })}
                                 giveToEntry={(toEntry) => {
                                   journalToEntry = toEntry;
                                 }}

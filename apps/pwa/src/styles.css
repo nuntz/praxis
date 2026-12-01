@@ -1618,7 +1618,8 @@ button.jump-to-latest {
  */
 .task input[type="checkbox"],
 .search-tick-circle,
-.attention-row-control input[type="checkbox"]::after {
+.attention-row-control input[type="checkbox"]::after,
+.task-control input[type="checkbox"]::after {
   width: 20px;
   height: 20px;
   border: 2px solid var(--muted);
@@ -1627,13 +1628,57 @@ button.jump-to-latest {
 
 .task input[type="checkbox"]:checked,
 .search-task.finished .search-tick-circle,
-.attention-row-control input[type="checkbox"]:checked::after {
+.attention-row-control input[type="checkbox"]:checked::after,
+.task-control input[type="checkbox"]:checked::after {
   border-color: var(--ink);
   background: radial-gradient(var(--ink) 0 4px, transparent 5px);
 }
 
 .task input[type="checkbox"]:disabled {
   cursor: default;
+}
+
+/*
+ * Under its Entry, a Task's round control is a target of its own, and its title the way to its
+ * page: the title's button fills the row's height, 40px with a mouse, and is drawn as the title, a
+ * pointer's hover underlining it.
+ */
+.task-control {
+  display: flex;
+  align-items: center;
+}
+
+/*
+ * The control and the title stay one item of the row, so the title wraps beside the control, as
+ * high as the row's line, whatever sets it: the calendar button, the control or the title.
+ */
+.task-head {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+button.task-open {
+  align-self: stretch;
+  justify-content: flex-start;
+  min-width: 0;
+  /* Its target the row's height, over the row's padding, the words centred on it. */
+  margin-block: -10px;
+  padding: 10px 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font: var(--type-row-title);
+  text-align: start;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.task-open:hover .task-title {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .task-title {
@@ -3717,6 +3762,14 @@ button.quiet.entry-mark {
   text-align: left;
 }
 
+/* What sets apart the actions that take a record away from where it is, across the menu. */
+.menu-rule {
+  flex-shrink: 0;
+  margin: var(--space-1) calc(-1 * var(--space-1));
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
 .menu-list [role="menuitem"]:focus-visible {
   background: var(--inset);
 }
@@ -4585,23 +4638,34 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * A Task's control in Attention is a 44px target, its 20px circle drawn at the centre, where it
-   * sat before, and the row's open button begins where it ends. The checkbox itself is the 44px,
-   * not only its label: a phone's browser moves a tap on a bare label to the nearest control, the
-   * open button.
+   * A Task's control in Attention, and under its Entry in the Journal, is a 44px target, its 20px
+   * circle drawn at the centre, where it sat before, and the row's open button, or its title's,
+   * begins where it ends. The checkbox itself is the 44px, not only its label: a phone's browser
+   * moves a tap on a bare label to the nearest control, the open button.
    */
   .task.attention-row {
     gap: 0;
     padding-left: 0;
   }
 
-  .attention-row-control {
+  .attention-row-control,
+  .task-control {
     justify-content: center;
     width: 44px;
   }
 
+  /*
+   * Under its Entry the control reaches into the row's padding, its circle where it sat, and the
+   * title's target starts where the control's ends, not a gap after it.
+   */
+  .task-control {
+    margin-inline: calc(-1 * var(--space-3));
+  }
+
   .attention-row-control input[type="checkbox"],
-  .attention-row-control input[type="checkbox"]:checked {
+  .attention-row-control input[type="checkbox"]:checked,
+  .task-control input[type="checkbox"],
+  .task-control input[type="checkbox"]:checked {
     position: relative;
     width: 44px;
     height: 44px;
@@ -4612,7 +4676,8 @@ a.entry-mark.held-mark {
   }
 
   /* The circle, drawn as the Task row's (`.task input[type="checkbox"]`). */
-  .attention-row-control input[type="checkbox"]::after {
+  .attention-row-control input[type="checkbox"]::after,
+  .task-control input[type="checkbox"]::after {
     content: "";
     position: absolute;
     /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
