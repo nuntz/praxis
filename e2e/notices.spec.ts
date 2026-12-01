@@ -142,6 +142,27 @@ test("a Brief whose request the provider refused says so in Attention, and not t
   await expect(notice).not.toContainText("a little later");
 });
 
+test("a Brief the model declined to run says so in Attention, and not that it is tried again", async ({
+  page,
+}, testInfo) => {
+  await noticesAre(page, [
+    {
+      kind: "clock_failed",
+      clock: "brief",
+      failure: "model_declined",
+      since: new Date().toISOString(),
+    },
+  ]);
+  await page.goto("/");
+  const notice = (await attention(page, testInfo)).getByTestId("standing-notice");
+
+  await expect(notice.getByTestId("standing-notice-words")).toHaveText(
+    /^The Brief could not run since .+: the model declined to run it\. It is not tried again: the next one runs at its time\.\s*$/,
+  );
+  await expect(notice).not.toContainText("could not be reached");
+  await expect(notice).not.toContainText("refused");
+});
+
 test("a Review whose key the provider refused says so in Attention, and not that it is tried again", async ({
   page,
 }, testInfo) => {

@@ -1042,6 +1042,8 @@ const FAILED: Record<RunFailure, string> = {
     "The model's provider refused this Deployment's key, so the Agent did not answer. Your Message is kept.",
   request_refused:
     "The model's provider refused Praxis's request, so the Agent did not answer. Your Message is kept.",
+  model_declined:
+    "The model declined to answer, so the Agent did not answer. Your Message is kept, and rewording it may get an answer.",
 };
 
 /**

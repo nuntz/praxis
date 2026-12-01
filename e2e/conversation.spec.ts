@@ -168,6 +168,34 @@ test("a Run whose request the provider refused says so under the Message, not th
   await expect(sent.getByText(/refused Praxis's request/)).toHaveCount(0);
 });
 
+test("a Run the model declined says so under the Message, and that rewording it may get an answer", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Declined ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  await lastShown(page, context.id);
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+
+  const words = `Declined once: are you there ${tag}`;
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in Declined ${tag}`, exact: true })
+    .fill(words);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  const sent = messages.filter({ hasText: words });
+  await expect(sent.getByText(/^The model declined/)).toHaveText(
+    "The model declined to answer, so the Agent did not answer. Your Message is kept, and rewording it may get an answer.",
+  );
+  await expect(sent.getByText(/could not be reached|refused/)).toHaveCount(0);
+});
+
 test("the person saves a Run's transcript, then clears the Conversation from the settings", async ({
   page,
 }, testInfo) => {

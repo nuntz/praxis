@@ -772,22 +772,25 @@ export class ContextAgent {
       return;
     }
     const settled = await submission.wait(context);
-    // A Run that reached the limit of model rounds was cut short, which is not a failure.
-    const cutShort = settled.status !== "done" && settled.reason === ROUNDS_REACHED;
-    const failure =
-      settled.status === "done" || cutShort ? null : runFailure(settled.reason, settled.detail);
-    // Why, by the runtime's code and the provider's status and error type, and never the detail's
-    // words, which may quote what was said (ADR 0010).
-    if (failure !== null) {
-      const { status, type } = providerAnswer(settled.detail);
-      console.error(
-        JSON.stringify({ agent: "run_failed", reason: settled.reason, failure, status, type }),
-      );
-    }
     // A Run trying a failed one again places no Message: its records start where it started.
     const first = settled.entry ?? run.from_record;
     const records =
       first === undefined || first === null ? [] : await runtimeRecordsOfRun(root, first);
+    // A Run that reached the limit of model rounds was cut short, which is not a failure.
+    const cutShort = settled.status !== "done" && settled.reason === ROUNDS_REACHED;
+    const failure =
+      settled.status === "done" || cutShort
+        ? null
+        : runFailure(settled.reason, settled.detail, lastStopReason(records));
+    // Why, by the runtime's code and the provider's status and error type, and never the detail's
+    // words, which may quote what was said (ADR 0010). A declining model's detail is its
+    // explanation, which holds neither, so nothing is read from it.
+    if (failure !== null) {
+      const { status, type } = failure === "model_declined" ? {} : providerAnswer(settled.detail);
+      console.error(
+        JSON.stringify({ agent: "run_failed", reason: settled.reason, failure, status, type }),
+      );
+    }
     endRun(
       this.#host.sql,
       run.id,
@@ -1198,6 +1201,18 @@ function personMessage(data: MessageData): PersonMessage {
 /** The Notice under a person's Message whose newest Run failed. */
 function noticeOf(run: RunRow): { run: string; failure: RunFailure } {
   return { run: run.id, failure: run.failure ?? "model_unavailable" };
+}
+
+/**
+ * The stop reason the provider gave the last answer of a Run that ended in an error, as it named
+ * it: `refusal` when the model declined to answer. Undefined when that answer ended otherwise, or
+ * there is none.
+ */
+function lastStopReason(records: EntryRecord[]): string | undefined {
+  const last = records
+    .flatMap((record) => record.model ?? [])
+    .findLast((message): message is AssistantMessage => message.role === "assistant");
+  return last?.stopReason === "error" ? last.rawStopReason : undefined;
 }
 
 /**

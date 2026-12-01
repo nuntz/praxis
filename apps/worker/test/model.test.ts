@@ -9,6 +9,7 @@ import {
 } from "../src/model.ts";
 import {
   providerError as answer,
+  DECLINED_WITHOUT_EXPLANATION,
   KEY_REFUSED,
   lastWords,
   REQUEST_REFUSED,
@@ -161,6 +162,25 @@ describe("why a Run failed, from the provider's answer", () => {
     ["fetch failed"],
   ])("the model not reached, which waiting mends, is unavailable: %s", (said) => {
     expect(runFailure("model_error", said)).toBe("model_unavailable");
+  });
+
+  test.each([
+    ["I won't help with that."],
+    // Its explanation may hold any words, those of a refused key or a refused request too.
+    ["I can't discuss billing for room 403."],
+    [answer(400, "invalid_request_error", "No.")],
+    [DECLINED_WITHOUT_EXPLANATION],
+  ])("a model that declined to answer, by the provider's stop reason, declined: %s", (said) => {
+    expect(runFailure("model_error", said, "refusal")).toBe("model_declined");
+  });
+
+  test("a model that declined with no explanation declines by pi-ai's own sentence alone", () => {
+    expect(runFailure("model_error", DECLINED_WITHOUT_EXPLANATION)).toBe("model_declined");
+  });
+
+  test("an answer that ended otherwise is not read as declined", () => {
+    expect(runFailure("model_error", "fetch failed", "end_turn")).toBe("model_unavailable");
+    expect(runFailure("model_error", "billing", undefined)).toBe("key_refused");
   });
 });
 

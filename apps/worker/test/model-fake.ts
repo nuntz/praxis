@@ -1,4 +1,5 @@
 import {
+  type AssistantMessage,
   createModels,
   type FauxResponseFactory,
   fauxAssistantMessage,
@@ -316,4 +317,27 @@ export const REQUEST_REFUSED = refusedRequest();
 /** A script whose every answer is the provider's error, in these words. */
 export function failing(error: string): Script {
   return () => fauxAssistantMessage([], { stopReason: "error", errorMessage: error });
+}
+
+/** pi-ai's own sentence for a model that declines to answer and gives no explanation. */
+export const DECLINED_WITHOUT_EXPLANATION = "The model refused to complete the request";
+
+/**
+ * The model declining to answer (stop reason `refusal`), as pi-ai passes it on: an error whose
+ * text is the model's explanation, or its own sentence when there is none, with the provider's
+ * stop reason kept beside it.
+ */
+export function declined(explanation?: string): AssistantMessage {
+  return {
+    ...fauxAssistantMessage([], {
+      stopReason: "error",
+      errorMessage: explanation ?? DECLINED_WITHOUT_EXPLANATION,
+    }),
+    rawStopReason: "refusal",
+  };
+}
+
+/** A script whose every answer is the model declining to answer, with this explanation if any. */
+export function declining(explanation?: string): Script {
+  return () => declined(explanation);
 }

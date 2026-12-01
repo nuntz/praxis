@@ -177,6 +177,7 @@ const CLOCK_FAILED: Record<RunFailure, string> = {
   model_unavailable: "the model could not be reached.",
   key_refused: "the model's provider refused this Deployment's key.",
   request_refused: "the model's provider refused Praxis's request.",
+  model_declined: "the model declined to run it.",
 };
 
 /**

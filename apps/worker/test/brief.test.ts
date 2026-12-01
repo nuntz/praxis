@@ -12,6 +12,7 @@ import {
   answering,
   answeringAtCost,
   calling,
+  declining,
   failing,
   KEY_REFUSED,
   lastWords,
@@ -540,6 +541,43 @@ describe("a Brief whose request the provider refuses", () => {
     };
     expect(notices).toEqual([failed]);
     expect(stillNoticed).toEqual([failed]);
+    expect(await messages(context)).toMatchObject([
+      { words: "Brief 2.", clock: { kind: "brief", taken: "2026-11-17T07:00:00.000Z" } },
+    ]);
+    expect(value(await context.call(hand, "list_notices", {})).items).toEqual([]);
+  });
+});
+
+describe("a Brief the model declines to run", () => {
+  test("is not tried again: the next runs at its own time, and Attention says why until one runs", async () => {
+    let declines = true;
+    const declined = declining("I won't write that.");
+    const answered = answering("Brief 2.");
+    const faux = scriptModel((...args) => (declines ? declined(...args) : answered(...args)));
+    const context = newContext("2026-11-16T06:59:00.000Z");
+    context.advance(MINUTE);
+    await wake(context);
+    const asked = faux.state.callCount;
+    const notices = value(await context.call(hand, "list_notices", {})).items;
+
+    // Waiting through every gap a Brief the model could not be reached for is tried again after.
+    context.advance(2 * HOUR);
+    await wake(context);
+    const later = faux.state.callCount;
+    declines = false;
+    context.advance(DAY - 2 * HOUR);
+    await wake(context);
+
+    expect(asked).toBe(1);
+    expect(later).toBe(asked);
+    expect(notices).toEqual([
+      {
+        kind: "clock_failed",
+        clock: "brief",
+        failure: "model_declined",
+        since: "2026-11-16T07:00:00.000Z",
+      },
+    ]);
     expect(await messages(context)).toMatchObject([
       { words: "Brief 2.", clock: { kind: "brief", taken: "2026-11-17T07:00:00.000Z" } },
     ]);
