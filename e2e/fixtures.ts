@@ -85,6 +85,45 @@ export function dayAfter(day: string, days: number): string {
   return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
 }
 
+/** The day an instant falls on in a zone, `YYYY-MM-DD`. */
+function dayIn(at: number, zone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
+}
+
+/** The Device's time zone, and a Context's zone where now falls on another day. */
+export type ZonesApart = { device: string; zone: string };
+
+/**
+ * A zone for a Context where the next ten minutes fall on another day than on the Device, and the
+ * Device's zone: the project's, or, in the ten minutes before its midnight, a zone hours from its
+ * own. Across the Device's midnight no zone on Earth is on neither of its two days, so the Device
+ * stands elsewhere until it is past. None of these zones keeps summer time, so a day in each is 24
+ * hours: Kiritimati is 14 hours ahead of UTC, Pago Pago 11 behind, Tokyo 9 ahead and Kolkata 5½.
+ */
+export function zonesApart(project: string, now: number): ZonesApart {
+  for (const device of [project, "Asia/Tokyo", "Asia/Kolkata"]) {
+    const zone = ["Pacific/Pago_Pago", "Pacific/Kiritimati"].find((each) =>
+      [now, now + 10 * 60 * 1000].every((at) => dayIn(at, each) !== dayIn(at, device)),
+    );
+    if (zone !== undefined) return { device, zone };
+  }
+  throw new Error(`No zone on another day than ${project} now, nor than its stand-ins`);
+}
+
+/**
+ * The journeys that need a Context on another day than the Device. Each takes the two zones from
+ * `zonesApart`, and its page is in the Device's, which is the project's away from its midnight.
+ */
+export const testOnDaysApart = test.extend<{ zonesApart: ZonesApart }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads which fixtures it takes from it.
+  zonesApart: async ({}, use, testInfo) => {
+    await use(zonesApart(testInfo.project.use.timezoneId as string, Date.now()));
+  },
+  timezoneId: async ({ zonesApart: chosen }, use) => {
+    await use(chosen.device);
+  },
+});
+
 /** Today in a Context, by its settings, as the server keeps it there. */
 export async function todayOf(page: Page, id: string): Promise<string> {
   const { today } = await callContextTool(page, id, "get_settings", {});

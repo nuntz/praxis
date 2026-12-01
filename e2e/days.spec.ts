@@ -7,13 +7,13 @@ import {
   makeContext,
   openJournal,
   showTab,
-  test,
+  testOnDaysApart as test,
 } from "./fixtures.ts";
 
 // The Journal and the Conversation are parted into days, "Today", "Yesterday", then the weekday and
 // the date, reckoned in the Context's time zone (section 8.1). Each journey makes a Context of its
 // own, in a zone where now falls on another day than on the Device, so a day reckoned in the
-// Device's zone shows under another caption.
+// Device's zone shows under another caption: `testOnDaysApart` gives it the two zones.
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -21,23 +21,6 @@ const DAY = 24 * HOUR;
 /** The day an instant falls on in a zone, `YYYY-MM-DD`. */
 function dayIn(at: number, zone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
-}
-
-/** The Device's zone, which the project gives it. */
-function deviceZone(testInfo: TestInfo): string {
-  return testInfo.project.use.timezoneId as string;
-}
-
-/**
- * A zone where the next few minutes fall on another day than on the Device. Neither has summer
- * time, so a day there is 24 hours. Kiritimati is 14 hours ahead of UTC, Pago Pago 11 behind.
- */
-function zoneApartFrom(device: string, now: number): string {
-  const zone = ["Pacific/Pago_Pago", "Pacific/Kiritimati"].find((each) =>
-    [now, now + 10 * 60 * 1000].every((at) => dayIn(at, each) !== dayIn(at, device)),
-  );
-  if (zone === undefined) throw new Error(`No zone on another day than ${device} now`);
-  return zone;
 }
 
 /**
@@ -90,11 +73,11 @@ async function captionOver(captions: Locator, item: Locator): Promise<string> {
 
 test("the Journal is parted into days in the Context's time zone, an Entry under its own day there", async ({
   page,
+  zonesApart,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
-  const device = deviceZone(testInfo);
+  const { device, zone } = zonesApart;
   const now = Date.now();
-  const zone = zoneApartFrom(device, now);
   const context = await makeContext(page, { name: `Days ${tag}`, time_zone: zone, accent: "moss" });
   const today = dayIn(now, zone);
   const yesterday = dayIn(now - DAY, zone);
@@ -164,11 +147,11 @@ test("the Journal is parted into days in the Context's time zone, an Entry under
 
 test("the Conversation is parted into days in the Context's time zone, as the Journal is", async ({
   page,
+  zonesApart,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
-  const device = deviceZone(testInfo);
+  const { device, zone } = zonesApart;
   const now = Date.now();
-  const zone = zoneApartFrom(device, now);
   const name = `Talk days ${tag}`;
   const context = await makeContext(page, { name, time_zone: zone, accent: "rust" });
   await callContextTool(page, context.id, "send_message", { words: `Say: First ${tag}` });
@@ -219,11 +202,11 @@ async function conversationShown(page: Page, testInfo: TestInfo) {
 
 test("a Brief says when it was taken in the Context's time zone, under its day", async ({
   page,
+  zonesApart,
 }, testInfo) => {
   // The Brief comes at the next minute on the clock, which can be most of two away.
   test.setTimeout(150_000);
-  const device = deviceZone(testInfo);
-  const zone = zoneApartFrom(device, Date.now());
+  const { zone } = zonesApart;
   // A Context named so, the journeys' scripted model leaves a Brief with something to raise.
   const context = await makeContext(page, {
     name: `Briefed ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`,

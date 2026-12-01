@@ -8,6 +8,7 @@ import {
   openJournal,
   pickTime,
   test,
+  testOnDaysApart,
 } from "./fixtures.ts";
 
 // Chips under the search field narrow what is found (section 8.4). The time chip keeps a search to
@@ -25,18 +26,6 @@ function dayIn(at: number, zone: string): string {
 /** The day `days` after this one, by the calendar. */
 function addDays(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-}
-
-/**
- * A zone where the next few minutes fall on another day than on the Device. Neither has summer
- * time, so a day there is 24 hours. Kiritimati is 14 hours ahead of UTC, Pago Pago 11 behind.
- */
-function zoneApartFrom(device: string, now: number): string {
-  const zone = ["Pacific/Pago_Pago", "Pacific/Kiritimati"].find((each) =>
-    [now, now + 10 * 60 * 1000].every((at) => dayIn(at, each) !== dayIn(at, device)),
-  );
-  if (zone === undefined) throw new Error(`No zone on another day than ${device} now`);
-  return zone;
 }
 
 /** An instant on this day in the Context's zone that falls on another day in the Device's. */
@@ -199,93 +188,93 @@ test("the time chip keeps a search to recent days, says what it holds, and lifts
   await expect(excerpts).toHaveText([`Just now ${tag}`]);
 });
 
-test("the time chip reckons its days in the Context's zone, a range of days held at both ends, and is worked from the keyboard", async ({
-  page,
-}, testInfo) => {
-  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
-  const device = testInfo.project.use.timezoneId as string;
-  const now = Date.now();
-  const zone = zoneApartFrom(device, now);
-  const context = await contextOfOwn(page, testInfo, "Zoned", zone);
-  const today = dayIn(now, zone);
-  const [first, last] = [addDays(today, -4), addDays(today, -3)];
-  // Each made on a day the Device's zone would put on another, or at the very end of its day.
-  const made: [string, number][] = [
-    ["Before the range", endOfDay(addDays(first, -1), zone, now)],
-    ["First day", onDayApart(first, zone, device, now)],
-    ["Last day", endOfDay(last, zone, now)],
-    ["After the range", onDayApart(addDays(last, 1), zone, device, now)],
-    ["Yesterday", onDayApart(addDays(today, -1), zone, device, now)],
-  ];
-  for (const [words, at] of made) {
-    await callContextTool(page, context.id, "record_entry", {
-      words: `${words} ${tag}`,
-      made_at: new Date(at).toISOString(),
-    });
-  }
-  await callContextTool(page, context.id, "record_entry", { words: `Today ${tag}` });
-  const { journal, field, chips, found, excerpts, foundWords } = await openSearch(page, testInfo);
-  const status = found.getByRole("status");
-  await field.fill(tag);
-  await expect(excerpts).toHaveCount(6);
+testOnDaysApart(
+  "the time chip reckons its days in the Context's zone, a range of days held at both ends, and is worked from the keyboard",
+  async ({ page, zonesApart }, testInfo) => {
+    const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+    const { device, zone } = zonesApart;
+    const now = Date.now();
+    const context = await contextOfOwn(page, testInfo, "Zoned", zone);
+    const today = dayIn(now, zone);
+    const [first, last] = [addDays(today, -4), addDays(today, -3)];
+    // Each made on a day the Device's zone would put on another, or at the very end of its day.
+    const made: [string, number][] = [
+      ["Before the range", endOfDay(addDays(first, -1), zone, now)],
+      ["First day", onDayApart(first, zone, device, now)],
+      ["Last day", endOfDay(last, zone, now)],
+      ["After the range", onDayApart(addDays(last, 1), zone, device, now)],
+      ["Yesterday", onDayApart(addDays(today, -1), zone, device, now)],
+    ];
+    for (const [words, at] of made) {
+      await callContextTool(page, context.id, "record_entry", {
+        words: `${words} ${tag}`,
+        made_at: new Date(at).toISOString(),
+      });
+    }
+    await callContextTool(page, context.id, "record_entry", { words: `Today ${tag}` });
+    const { journal, field, chips, found, excerpts, foundWords } = await openSearch(page, testInfo);
+    const status = found.getByRole("status");
+    await field.fill(tag);
+    await expect(excerpts).toHaveCount(6);
 
-  // Today is the Context's, which is another day on the Device.
-  const anyTime = chips.getByRole("button", { name: "Any time" });
-  await anyTime.focus();
-  await page.keyboard.press("Enter");
-  const picker = journal.getByRole("dialog", { name: "Time" });
-  await expect(picker.getByRole("button", { name: "Any time" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(picker.getByRole("button", { name: "Today" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  const todayChip = chips.getByRole("button", { name: "Time: Today, remove" });
-  await expect(todayChip).toBeFocused();
-  await expect(excerpts).toHaveText([`Today ${tag}`]);
-  await page.keyboard.press("Enter");
-  await expect(anyTime).toBeFocused();
-  await expect(excerpts).toHaveCount(6);
+    // Today is the Context's, which is another day on the Device.
+    const anyTime = chips.getByRole("button", { name: "Any time" });
+    await anyTime.focus();
+    await page.keyboard.press("Enter");
+    const picker = journal.getByRole("dialog", { name: "Time" });
+    await expect(picker.getByRole("button", { name: "Any time" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(picker.getByRole("button", { name: "Today" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const todayChip = chips.getByRole("button", { name: "Time: Today, remove" });
+    await expect(todayChip).toBeFocused();
+    await expect(excerpts).toHaveText([`Today ${tag}`]);
+    await page.keyboard.press("Enter");
+    await expect(anyTime).toBeFocused();
+    await expect(excerpts).toHaveCount(6);
 
-  // A range of days, its two fields named and reached by Tab, both ends included.
-  await page.keyboard.press("Enter");
-  const from = picker.getByLabel("From", { exact: true });
-  await tabTo(page, from);
-  await from.fill(first);
-  const to = picker.getByLabel("To", { exact: true });
-  await tabTo(page, to);
-  await to.fill(last);
-  await page.keyboard.press("Enter");
-  const range = await rangeWritten(page, first, last, today);
-  const rangeChip = chips.getByRole("button", { name: `Time: ${range}, remove`, exact: true });
-  await expect(rangeChip).toHaveText(range);
-  await foundWords().toEqual([`First day ${tag}`, `Last day ${tag}`]);
-  // With no words, the range lists what was made in its days, the count naming them as the chip.
-  await field.fill("");
-  await expect(status).toHaveText(`Everything from ${range}, newest first`);
-  await expect(excerpts).toHaveText([`Last day ${tag}`, `First day ${tag}`]);
-  await field.fill(tag);
-  await rangeChip.click();
+    // A range of days, its two fields named and reached by Tab, both ends included.
+    await page.keyboard.press("Enter");
+    const from = picker.getByLabel("From", { exact: true });
+    await tabTo(page, from);
+    await from.fill(first);
+    const to = picker.getByLabel("To", { exact: true });
+    await tabTo(page, to);
+    await to.fill(last);
+    await page.keyboard.press("Enter");
+    const range = await rangeWritten(page, first, last, today);
+    const rangeChip = chips.getByRole("button", { name: `Time: ${range}, remove`, exact: true });
+    await expect(rangeChip).toHaveText(range);
+    await foundWords().toEqual([`First day ${tag}`, `Last day ${tag}`]);
+    // With no words, the range lists what was made in its days, the count naming them as the chip.
+    await field.fill("");
+    await expect(status).toHaveText(`Everything from ${range}, newest first`);
+    await expect(excerpts).toHaveText([`Last day ${tag}`, `First day ${tag}`]);
+    await field.fill(tag);
+    await rangeChip.click();
 
-  // With no words, Today lists what was made today there, and not what was made the day before.
-  await pickTime(page, "Today");
-  await field.fill("");
-  await expect(status).toHaveText("Everything from today, newest first");
-  await expect(excerpts).toHaveText([`Today ${tag}`]);
-  await field.fill(tag);
-  await todayChip.click();
+    // With no words, Today lists what was made today there, and not what was made the day before.
+    await pickTime(page, "Today");
+    await field.fill("");
+    await expect(status).toHaveText("Everything from today, newest first");
+    await expect(excerpts).toHaveText([`Today ${tag}`]);
+    await field.fill(tag);
+    await todayChip.click();
 
-  // Escape puts the picker away and leaves the search as it was.
-  await expect(excerpts).toHaveCount(6);
-  await anyTime.click();
-  await expect(picker).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(picker).toHaveCount(0);
-  await expect(anyTime).toBeFocused();
-  await expect(field).toHaveValue(tag);
+    // Escape puts the picker away and leaves the search as it was.
+    await expect(excerpts).toHaveCount(6);
+    await anyTime.click();
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(anyTime).toBeFocused();
+    await expect(field).toHaveValue(tag);
 
-  // Left open, so the accessibility check sees the picker and its fields.
-  await anyTime.click();
-  await expect(picker.getByLabel("From", { exact: true })).toBeVisible();
-});
+    // Left open, so the accessibility check sees the picker and its fields.
+    await anyTime.click();
+    await expect(picker.getByLabel("From", { exact: true })).toBeVisible();
+  },
+);
 
 test("chips holding long names stay one line, their pickers stay inside the Journal, and on a phone the row scrolls sideways", async ({
   page,
