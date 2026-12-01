@@ -67,8 +67,8 @@ test("a day being typed in a Task's dates in the Journal is kept while the Task 
   await task.getByRole("button", { name: `Dates for ${title}`, exact: true }).click();
   const due = task.getByLabel("Due Date", { exact: true });
 
-  // The person types the month and the day, the 11th of November, which reads the same whichever
-  // the Device's order puts first. Meanwhile the Task's Due Date is set elsewhere, and the read of
+  // The person types the month and the day, the 11th of November, which reads the same in both
+  // projects, the desktop laying a date out month first and the phone day first. Meanwhile the Task's Due Date is set elsewhere, and the read of
   // the Task the live channel brings is held until it is typed.
   const read = await holdNext(page, new RegExp(`/api/contexts/${context.id}/tools/get_task$`));
   await due.focus();
