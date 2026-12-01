@@ -2,6 +2,7 @@ import type { Effect } from "@praxis/domain";
 import { contextObject } from "../src/context-object.ts";
 import { deploymentObject } from "../src/deployment-object.ts";
 import type { Move, MovedBy } from "../src/move-rows.ts";
+import type { SpendReport } from "../src/spend-rows.ts";
 import { CONTEXT_LADDER, DEPLOYMENT_LADDER } from "../src/steps/index.ts";
 import { refusableBucket } from "./bucket.ts";
 import { harnessFault } from "./harness-faults.ts";
@@ -9,6 +10,7 @@ import { testMeaning } from "./meaning-fake.ts";
 import { testModel } from "./model-fake.ts";
 import { nextMoveFault } from "./move-faults.ts";
 import { fakePush } from "./push-fake.ts";
+import { befallCorrection } from "./spend-faults.ts";
 import { ladderOf, testRelease } from "./upgrade-faults.ts";
 import { testVoice } from "./voice-fake.ts";
 
@@ -16,7 +18,8 @@ import { testVoice } from "./voice-fake.ts";
 // scripted model the test chose (test/model-fake.ts), so no test calls a real model, its meaning
 // index on the fake (test/meaning-fake.ts), its Notifications sent to the fake push service
 // (test/push-fake.ts), its Calls set up at the fake voice provider (test/voice-fake.ts), its Backups kept in a bucket a test can make refuse them
-// (test/bucket.ts), a move into a Context made to fail as a test says (test/move-faults.ts), and
+// (test/bucket.ts), a move into a Context made to fail as a test says (test/move-faults.ts), a
+// correction of a month's spend refused or held as a test says (test/spend-faults.ts), and
 // each object waking under the release a test names, with steps a test gives it
 // (test/upgrade-faults.ts). The plugin runs it in the tests' own isolate, which is how a test
 // scripts the model and reads what was pushed.
@@ -34,6 +37,12 @@ export class DeploymentObject extends deploymentObject(
 ) {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, { ...underRelease(env), BACKUPS: refusableBucket(env.BACKUPS) });
+  }
+
+  /** A report that corrects a month is refused or held, when the test says so. */
+  override async takeSpendReport(report: SpendReport): Promise<void> {
+    if (report.corrects === true) await befallCorrection();
+    return super.takeSpendReport(report);
   }
 }
 

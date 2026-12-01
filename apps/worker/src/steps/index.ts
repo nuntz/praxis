@@ -2,6 +2,7 @@ import contextStep1 from "./context-0001.ts";
 import contextStep2 from "./context-0002.ts";
 import contextStep3 from "./context-0003.ts";
 import contextStep4 from "./context-0004.ts";
+import contextStep5 from "./context-0005.ts";
 import deploymentStep1 from "./deployment-0001.ts";
 import deploymentStep2 from "./deployment-0002.ts";
 import deploymentStep3 from "./deployment-0003.ts";
@@ -23,6 +24,7 @@ export const CONTEXT_LADDER: readonly Step[] = [
   contextStep2,
   contextStep3,
   contextStep4,
+  contextStep5,
 ];
 
 /** The Deployment object's ladder, step 1 first. A new step goes at the end, in a file of its own. */

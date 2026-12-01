@@ -1,0 +1,303 @@
+{
+ "format_version": 2,
+ "made_at": "2026-11-22T10:03:00.000Z",
+ "files": [
+  {
+   "path": "deployment.json",
+   "content": {
+    "format": "praxis-export",
+    "format_version": 2,
+    "made_at": "2026-11-22T10:03:00.000Z",
+    "kind": "deployment",
+    "contexts": [
+     {
+      "id": "b96a956758dd5dd70aa87f78c8c155e507c0caf4e1f9543e164dfaf132fc81e7",
+      "name": "Personal",
+      "accent": "blue",
+      "retired": false,
+      "file": "contexts/b96a956758dd5dd70aa87f78c8c155e507c0caf4e1f9543e164dfaf132fc81e7.json"
+     }
+    ],
+    "spend_cap": 30,
+    "deleted_contexts_spend": [],
+    "connections": [
+     {
+      "id": "PooYz2jzSqgfQ4gFqyaqRw",
+      "name": "Claude",
+      "context_id": "b96a956758dd5dd70aa87f78c8c155e507c0caf4e1f9543e164dfaf132fc81e7"
+     }
+    ]
+   }
+  },
+  {
+   "path": "contexts/b96a956758dd5dd70aa87f78c8c155e507c0caf4e1f9543e164dfaf132fc81e7.json",
+   "content": {
+    "format": "praxis-export",
+    "format_version": 2,
+    "made_at": "2026-11-22T10:03:00.000Z",
+    "kind": "context",
+    "context": {
+     "id": "b96a956758dd5dd70aa87f78c8c155e507c0caf4e1f9543e164dfaf132fc81e7",
+     "name": "Personal",
+     "time_zone": "Europe/Paris",
+     "brief_time": "07:00",
+     "review_day": "sunday",
+     "review_time": "17:00",
+     "notifications": true
+    },
+    "entries": [
+     {
+      "id": "385b784c-32b4-4c80-87e3-1908f3e28fe8",
+      "words": "MARKERa91d77e2a4274ac7bf98a8d649c5673f The boiler is making that noise again",
+      "at": "2026-11-20T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "through_conversation": false,
+      "follow_up_to": null,
+      "links": [
+       {
+        "to": {
+         "kind": "person",
+         "id": "bdfe1a58-1acb-42c4-a581-319efe58c913"
+        },
+        "anchor": null
+       }
+      ],
+      "standing": true,
+      "versions": []
+     },
+     {
+      "id": "c8193c98-8344-48b3-a9de-754d9ff0baa1",
+      "words": "MARKER8aa996c05f55468c83224cf1ceb61a52 Quote for the new tiles came in, a little high",
+      "at": "2026-11-20T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "through_conversation": false,
+      "follow_up_to": "385b784c-32b4-4c80-87e3-1908f3e28fe8",
+      "links": [],
+      "standing": false,
+      "versions": [
+       {
+        "version": 0,
+        "words": "MARKERf91d6f41fbb44732bc341f70f56e7770 Quote for the new tiles came in",
+        "changed": {
+         "by": {
+          "kind": "person"
+         },
+         "at": "2026-11-20T09:00:00.000Z"
+        }
+       }
+      ]
+     },
+     {
+      "id": "439eee92-8147-4df2-bd64-0b1f9338343d",
+      "words": "MARKER9e2aa9f943544715aa4f4400cb40dd46 Nothing to keep",
+      "at": "2026-11-20T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "through_conversation": false,
+      "follow_up_to": null,
+      "links": [],
+      "standing": false,
+      "versions": []
+     },
+     {
+      "id": "dcdbe896-d794-4dfd-a29a-6dfb336a2cf9",
+      "words": "MARKER404fc38638124de58c21782633b224ae Noted from elsewhere",
+      "at": "2026-11-21T09:00:00.000Z",
+      "author": {
+       "kind": "connection",
+       "name": "Claude"
+      },
+      "through_conversation": false,
+      "follow_up_to": null,
+      "links": [],
+      "standing": false,
+      "versions": []
+     }
+    ],
+    "tasks": [
+     {
+      "id": "e82c44ed-7152-477f-a791-823d11b3e32d",
+      "title": "MARKER64667117e4d64a1c9095e01884695e98 Call the plumber",
+      "origin_entry": "385b784c-32b4-4c80-87e3-1908f3e28fe8",
+      "at": "2026-11-20T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "project": null,
+      "due_date": "2026-11-23",
+      "defer_date": "2026-11-21",
+      "recurrence": null,
+      "events": [
+       {
+        "what": "waited_on",
+        "at": "2026-11-20T09:00:00.000Z",
+        "on": {
+         "kind": "project",
+         "id": "17f75054-7974-4d19-a171-c17c88b24b7d"
+        }
+       },
+       {
+        "what": "finished",
+        "at": "2026-11-21T09:00:00.000Z"
+       }
+      ]
+     },
+     {
+      "id": "cba68c35-5586-49ce-b869-cfbea406d15f",
+      "title": "MARKER1bb36c19fdad41e8a8098fc6ba3257d8 Find the warranty",
+      "origin_entry": "385b784c-32b4-4c80-87e3-1908f3e28fe8",
+      "at": "2026-11-20T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "project": null,
+      "due_date": null,
+      "defer_date": null,
+      "recurrence": null,
+      "events": [
+       {
+        "what": "delegated",
+        "at": "2026-11-20T09:00:00.000Z",
+        "person": "bdfe1a58-1acb-42c4-a581-319efe58c913"
+       }
+      ]
+     },
+     {
+      "id": "6f9de751-dfaa-42dc-a0f0-5e82f46a6fb2",
+      "title": "MARKERa319c1575ddd4f7d9ecd4b8c8875cd99 Choose the tiles",
+      "origin_entry": "c8193c98-8344-48b3-a9de-754d9ff0baa1",
+      "at": "2026-11-20T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "project": "17f75054-7974-4d19-a171-c17c88b24b7d",
+      "due_date": null,
+      "defer_date": null,
+      "recurrence": null,
+      "events": []
+     },
+     {
+      "id": "1fc4539b-5222-4a0d-bfbd-11fdfd637d4f",
+      "title": "MARKERd67ff3f1f8844de4809e5ddead6a4081 A Task gone with it",
+      "origin_entry": "439eee92-8147-4df2-bd64-0b1f9338343d",
+      "at": "2026-11-20T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "project": null,
+      "due_date": null,
+      "defer_date": null,
+      "recurrence": null,
+      "events": []
+     },
+     {
+      "id": "34607cb7-7d3f-4b77-8c59-a5a42c5774a2",
+      "title": "MARKER64667117e4d64a1c9095e01884695e98 Call the plumber",
+      "origin_entry": "385b784c-32b4-4c80-87e3-1908f3e28fe8",
+      "at": "2026-11-21T09:00:00.000Z",
+      "author": {
+       "kind": "person"
+      },
+      "project": null,
+      "due_date": "2026-11-30",
+      "defer_date": "2026-11-28",
+      "recurrence": {
+       "kind": "weeks",
+       "every": 1,
+       "on": [
+        "monday"
+       ],
+       "from": "2026-11-23"
+      },
+      "events": []
+     }
+    ],
+    "projects": [
+     {
+      "id": "17f75054-7974-4d19-a171-c17c88b24b7d",
+      "name": "MARKERa695f1547bff4c06b844886403fe8b32 Kitchen",
+      "at": "2026-11-20T09:00:00.000Z",
+      "due_date": null,
+      "events": []
+     }
+    ],
+    "persons": [
+     {
+      "id": "bdfe1a58-1acb-42c4-a581-319efe58c913",
+      "name": "MARKER9a2401b25fc2431abdcc83214fac2420 Sam",
+      "at": "2026-11-20T09:00:00.000Z"
+     }
+    ],
+    "trash": [
+     {
+      "deleted": {
+       "kind": "entry",
+       "id": "439eee92-8147-4df2-bd64-0b1f9338343d"
+      },
+      "went_with": [
+       {
+        "kind": "task",
+        "id": "1fc4539b-5222-4a0d-bfbd-11fdfd637d4f"
+       }
+      ],
+      "at": "2026-11-21T09:00:00.000Z",
+      "dormant_links": []
+     }
+    ],
+    "runs": [
+     {
+      "id": "861cd2d1-132f-4c7e-995e-df53206d5271",
+      "started_by": "message",
+      "at": "2026-11-21T09:00:00.000Z",
+      "model": "claude-sonnet-5-5",
+      "tokens": {
+       "input": 0,
+       "output": 2,
+       "cache_read": 0,
+       "cache_write": 10429
+      },
+      "cost": 0.0260925,
+      "ended": "answered",
+      "failure": null
+     },
+     {
+      "id": "6f5a045e-c95f-40f9-875a-fcf09bfef4f6",
+      "started_by": "message",
+      "at": "2026-11-21T09:00:00.000Z",
+      "model": "claude-sonnet-5-5",
+      "tokens": {
+       "input": 0,
+       "output": 2,
+       "cache_read": 10429,
+       "cache_write": 218
+      },
+      "cost": 0.0016079,
+      "ended": "answered",
+      "failure": null
+     },
+     {
+      "id": "66b88f81-a99e-4f78-9b4f-66b6fbddd1d7",
+      "started_by": "brief",
+      "at": "2026-11-21T09:02:45.000Z",
+      "model": "claude-sonnet-5-5",
+      "tokens": {
+       "input": 0,
+       "output": 2,
+       "cache_read": 653,
+       "cache_write": 4203
+      },
+      "cost": 0.0105928,
+      "ended": "answered",
+      "failure": null
+     }
+    ],
+    "moving": []
+   }
+  }
+ ]
+}

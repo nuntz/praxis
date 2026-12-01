@@ -33,7 +33,14 @@ import type { Move, MovedBy } from "./move-rows.ts";
 import type { PushSender } from "./push.ts";
 import type { RestoreToolName } from "./restore.ts";
 import { newContextObject } from "./routing.ts";
-import { capChosen, deletedContextsSpend, readCap, readSpend, writeCap } from "./spend-rows.ts";
+import {
+  capChosen,
+  deletedContextsSpend,
+  readCap,
+  readSpend,
+  takeSpendReport,
+  writeCap,
+} from "./spend-rows.ts";
 import { noteUpgrade } from "./upgrade-rows.ts";
 
 /** What a Deployment tool is given to run. Like a Context tool, it never reads the real clock. */
@@ -164,6 +171,8 @@ export const deploymentHandlers: Omit<
     // one refused or failed is still listed, retired, and can be deleted again.
     const deleted = await env.CONTEXT.get(env.CONTEXT.idFromString(found.id)).deleteForGood();
     if (!deleted.ok) return deleted;
+    // What it corrected of its spend and could not tell before, taken with its deletion.
+    for (const correction of deleted.value) takeSpendReport(sql, correction);
     const connections = connectionsByRule(
       sql.exec<ConnectionByRule>(
         `DELETE FROM connections WHERE context_id = ? RETURNING seq, id, name`,

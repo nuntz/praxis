@@ -17,6 +17,7 @@ import {
   unresolvedRequests,
 } from "./model-fake.ts";
 import { setPushFailing, setPushKeyed } from "./push-fake.ts";
+import { clearSpendFaults } from "./spend-faults.ts";
 import { clearUpgradeFaults } from "./upgrade-faults.ts";
 import { resetVoice } from "./voice-fake.ts";
 
@@ -33,6 +34,7 @@ beforeEach(() => {
   forgetMeanings();
   holdEmbedding()();
   clearUpgradeFaults();
+  clearSpendFaults();
   resetVoice();
 });
 

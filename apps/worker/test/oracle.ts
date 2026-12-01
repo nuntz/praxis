@@ -70,9 +70,10 @@ const trashTables: Record<string, Retention> = {
 };
 
 /**
- * Whether the Context's alarm removes a table's rows once they are old enough (section 10.5), so
- * the alarm stays armed while any row is there: a Context nothing else wakes, as one with no
- * Agent's key and so no Brief or Review, would otherwise keep them for good.
+ * Whether the Context's alarm removes a table's rows, once they are old enough (section 10.5) or
+ * once what they wait for is done, as a correction of a month's spend the Deployment object takes
+ * (section 5.7), so the alarm stays armed while any row is there: a Context nothing else wakes, as
+ * one with no Agent's key and so no Brief or Review, would otherwise keep them for good.
  */
 type Retention = "kept" | "pruned by the alarm";
 
@@ -107,6 +108,9 @@ const otherTables: Record<string, Retention> = {
   // here, as a caller sees it, and made there.
   moves_out: "kept",
   moves_in: "pruned by the alarm",
+  // The months whose spend the Deployment object has yet to take a correction of (section 5.7),
+  // which the alarm sends until it does, and takes off then: the alarm stays armed for them.
+  spend_corrections: "pruned by the alarm",
   // Where the object stands on its upgrade ladder (section 11), which no call changes.
   ladder: "kept",
 };

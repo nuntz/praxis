@@ -51,6 +51,11 @@ export function monthBounds(at: number): { start: number; end: number } {
   return { start: Date.UTC(year, month, 1), end: Date.UTC(year, month + 1, 1) };
 }
 
+/** The first instant of a calendar month given as YYYY-MM, and of the month after, in UTC. */
+export function boundsOfMonth(month: string): { start: number; end: number } {
+  return monthBounds(Date.parse(`${month}-01T00:00:00.000Z`));
+}
+
 /** An amount in US dollars as people read it: "20 US dollars", "12.50 US dollars". */
 export function dollars(amount: number): string {
   const shown = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
