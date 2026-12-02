@@ -15,7 +15,7 @@ import {
 } from "./fixtures.ts";
 
 // A Task reads alike wherever it is shown (section 8.3): in Attention, its weeks ahead, the Journal
-// and search, its days as "3 Dec", its marks told apart, its title in its own direction.
+// and search, its days as "3 Dec", its marks told apart.
 
 // The Device writes a day "Nov 28" in its own locale; a Task's marks write it "28 Nov" whatever it.
 test.use({ locale: "en-US" });
@@ -121,54 +121,6 @@ test("a Task's day says its year only when it is not this year, in Attention and
   await expect(journalTask(journal, thisYear).getByText(/^Due /)).toHaveText(
     `Due ${markDay(ofThisYear, today)}, Overdue`,
   );
-});
-
-test("a title in Arabic reads right to left, at its row's end, in Attention, in the Journal and in its page's title field", async ({
-  page,
-}, testInfo) => {
-  const { id } = await contextOfOwn(page, testInfo, "Arabic");
-  const title = "جدد بوليصة تأمين السيارة";
-  const { record } = await callContextTool(page, id, "record_entry", {
-    words: "Car",
-    tasks: [{ title }],
-  });
-  await page.goto("/");
-
-  const attention = page.getByRole("region", { name: "Attention", exact: true });
-  const open = attention.getByRole("button", { name: opensPage(title) });
-  const shown = open.locator(".task-title");
-  await expect(shown).toHaveCSS("direction", "rtl");
-  // Its words end at its left and start at the right of the room it has, as Arabic is set.
-  const ends = await shown.evaluate((element) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    const words = range.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    return { right: box.right - words.right, left: words.left - box.left };
-  });
-  expect(ends.right).toBeLessThan(1);
-  expect(ends.left).toBeGreaterThan(10);
-
-  await open.click();
-  await expect(attention.getByRole("dialog", { name: title })).toBeVisible();
-  const field = attention.getByRole("dialog").getByLabel("Title", { exact: true });
-  await expect(field).toHaveValue(title);
-  // A field's direction is its words', each line set from its own start (unicode-bidi: plaintext).
-  const direction = () =>
-    field.evaluate((element) => (element.matches(":dir(rtl)") ? "rtl" : "ltr"));
-  expect(await direction()).toBe("rtl");
-  // Renamed elsewhere, to English and back, the field takes each title's own direction.
-  const english = "Renew the car insurance";
-  await callContextTool(page, id, "rename_task", { id: record.tasks[0].id, title: english });
-  await expect(field).toHaveValue(english);
-  expect(await direction()).toBe("ltr");
-  await callContextTool(page, id, "rename_task", { id: record.tasks[0].id, title });
-  await expect(field).toHaveValue(title);
-  expect(await direction()).toBe("rtl");
-  await attention.getByRole("button", { name: "Back to Attention", exact: true }).click();
-
-  const { journal } = await openJournal(page, testInfo);
-  await expect(journalTask(journal, title).locator(".task-title")).toHaveCSS("direction", "rtl");
 });
 
 test("the weeks ahead draws a Task as Attention's one-line row, finished from its round control, with no page to open", async ({

@@ -622,7 +622,6 @@ export function createSearch(props: {
                 ref={field}
                 id="journal-search-words"
                 type="search"
-                dir="auto"
                 // Within a Project, the field does not name it: the chip does, and a long name is cut.
                 placeholder={
                   narrowing().project ? "Search within this Project" : `Search ${context()}`

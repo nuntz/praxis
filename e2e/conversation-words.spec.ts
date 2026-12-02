@@ -95,7 +95,8 @@ test("Return that confirms an input method's choice never sends: while it compos
   test.skip(onPhone(testInfo), "On a touch screen Return never sends.");
   const { tag, composer, messages } = await conversationOfOwn(page, testInfo, "Composing");
   const sends = sendsCounted(page);
-  const words = `Say: 東京で会いましょう ${tag}`;
+  // An emoji picked from an input method, as IBus picks one on Linux: Return confirms the choice.
+  const words = `Say: see you at the party 🎉 ${tag}`;
   await composer.fill(words);
 
   // Each Return is left to the input method, its default untouched, as one that sends is not.
@@ -108,7 +109,7 @@ test("Return that confirms an input method's choice never sends: while it compos
   expect(leftAlone).toBe(true);
   // As desktop Safari says it: the composition ended, then the Return that confirmed it.
   const afterComposing = await composer.evaluate((field) => {
-    field.dispatchEvent(new CompositionEvent("compositionend", { data: "東京", bubbles: true }));
+    field.dispatchEvent(new CompositionEvent("compositionend", { data: "🎉", bubbles: true }));
     return field.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true, cancelable: true }),
     );

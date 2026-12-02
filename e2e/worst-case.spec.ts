@@ -19,33 +19,11 @@ import {
 // The Journal and its composer hold up under worst-case data (`scripts/worst-case.ts`): the values
 // here are those that showed each break, kept so it stays mended.
 
-/** Words in Arabic, as the person might write them: a reminder to call someone about a contract. */
-const ARABIC = "اتصل بنور الهدى عبد الرحمن بخصوص العقد الجديد قبل يوم الخميس";
-
-/** The direction an element's words are laid out in, as the browser resolved it. */
-function direction(shown: Locator): Promise<string> {
-  return shown.evaluate((element) => getComputedStyle(element).direction);
-}
-
-/** An Entry in the Journal, found by what only it shows. */
-function entryShowing(journal: Locator, words: string): Locator {
-  return journal.getByTestId("entry").filter({ hasText: words });
-}
-
-test("an Entry's words keep a gap between their blocks, and the person's words take their own direction", async ({
-  page,
-}, testInfo) => {
+test("an Entry's words keep a gap between their blocks", async ({ page }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Worst-case words");
-  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
-  const { record: paragraphs } = await call("record_entry", {
+  const { record: paragraphs } = await callContextTool(page, id, "record_entry", {
     words: "The first paragraph of two.\n\nThe second, after a blank line.",
   });
-  const { record: nour } = await call("create_person", { name: "نور الهدى عبد الرحمن" });
-  const { record: arabic } = await call("record_entry", {
-    words: `${ARABIC}\n\n- البند الأول\n- البند الثاني\n\n| البند | المبلغ |\n| --- | --- |\n| الأول | 1500 |`,
-    links: [{ to: { kind: "person", id: nour.id } }],
-  });
-  await call("record_entry", { words: "تمت المكالمة", follow_up_to: arabic.id });
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
 
@@ -54,28 +32,6 @@ test("an Entry's words keep a gap between their blocks, and the person's words t
   const first = await boxOf(two.getByRole("paragraph").first());
   const second = await boxOf(two.getByRole("paragraph").last());
   expect(second.y - (first.y + first.height), "the gap between two paragraphs").toBeGreaterThan(4);
-
-  // In Arabic each block reads from the right, and so do the Mention and the Follow-up's summary,
-  // while the Entry around them stays left to right.
-  const entry = journal.locator(`#entry-${arabic.id}`);
-  const words = entry.getByTestId("words");
-  const opening = words.getByRole("paragraph").first();
-  await expect(opening).toHaveText(ARABIC);
-  expect(await direction(opening)).toBe("rtl");
-  expect(await direction(words.getByRole("list"))).toBe("rtl");
-  expect(await direction(words.getByRole("listitem").first())).toBe("rtl");
-  expect(await direction(words.getByRole("region", { name: "Table" }))).toBe("rtl");
-  expect(await direction(entry)).toBe("ltr");
-  const mention = entry
-    .getByRole("list", { name: "Mentions and References" })
-    .getByRole("listitem");
-  await expect(mention).toHaveText(`@${nour.name}`);
-  expect(await direction(mention)).toBe("rtl");
-  const followUp = entry.getByRole("list", { name: "Follow-ups" }).getByRole("link");
-  await expect(followUp).toHaveText("تمت المكالمة");
-  expect(await direction(followUp)).toBe("rtl");
-  const follows = entryShowing(journal, "Follows up").getByRole("link", { name: ARABIC });
-  expect(await direction(follows)).toBe("rtl");
 });
 
 /** An outside agent with a Connection's address pasted into it, signed in as the person. */

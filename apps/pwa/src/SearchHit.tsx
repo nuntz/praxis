@@ -2,7 +2,6 @@ import type { Excerpt, ProjectState, SearchHit, Task } from "@praxis/domain";
 import { Index, type JSX, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { recordAnchor } from "./Journal.tsx";
-import { directionOf, InOwnDirection } from "./own-direction.tsx";
 import { createFinishing, DueMark, finishedSaid, reopenedSaid, TaskMarks } from "./TaskItem.tsx";
 
 /** What each kind of record a search finds is called. */
@@ -92,7 +91,7 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
       >
         {kind}
         <Made hit={hit} actions={props.actions} />
-        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
+        <ExcerptShown excerpt={hit.excerpt} />
       </a>
     </li>
   );
@@ -175,7 +174,7 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
           }}
         >
           <span class="visually-hidden">{KIND.task}, </span>
-          <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
+          <ExcerptShown excerpt={hit.excerpt} />
           <span class="search-hit-meta">
             <Made hit={hit} actions={props.actions} />
             <TaskMarks
@@ -200,7 +199,7 @@ function Narrowing(props: { hit: NarrowsTo; actions: HitActions; children?: JSX.
     <li class={`search-hit search-${hit.kind}`} data-testid="search-hit">
       <button type="button" class="search-hit-body" onClick={() => props.actions.onNarrowTo(hit)}>
         <span class="visually-hidden">{KIND[hit.kind]}, </span>
-        <ExcerptShown excerpt={hit.excerpt} directionFrom={hit.summary} />
+        <ExcerptShown excerpt={hit.excerpt} />
         <span class="search-hit-meta">
           <span>{TAP_LEADS_TO[hit.kind]}</span>
           {props.children}
@@ -256,13 +255,8 @@ function authorShown(hit: SearchHit): string | null {
   return hit.author.kind === "person" ? null : authorName(hit.author);
 }
 
-/**
- * An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). It
- * takes the direction of the record it is cut from, `directionFrom` being the start of its words or
- * its title or name, since one cut at a name in Arabic inside an English Entry still reads left to
- * right.
- */
-function ExcerptShown(props: { excerpt: Excerpt; directionFrom: string }) {
+/** An excerpt as typed, with what matched marked: never rendered as Markdown (section 8.4). */
+function ExcerptShown(props: { excerpt: Excerpt }) {
   const parts = () => {
     const { text, matches } = props.excerpt;
     const cut: { text: string; matched: boolean }[] = [];
@@ -276,25 +270,15 @@ function ExcerptShown(props: { excerpt: Excerpt; directionFrom: string }) {
     return cut;
   };
   return (
-    // Typed by the person, it takes its record's direction, as an Arabic sentence ends at its left:
-    // made anew as its words change, since a browser keeps the direction "auto" first found.
-    <InOwnDirection words={props.excerpt.text}>
-      {() => (
-        <span
-          class="search-excerpt"
-          data-testid="search-excerpt"
-          dir={directionOf(props.directionFrom)}
-        >
-          {/* Each part follows its place as the excerpt changes, from first words to marked words. */}
-          <Index each={parts()}>
-            {(part) => (
-              <Show when={part().matched} fallback={part().text}>
-                <mark>{part().text}</mark>
-              </Show>
-            )}
-          </Index>
-        </span>
-      )}
-    </InOwnDirection>
+    <span class="search-excerpt" data-testid="search-excerpt">
+      {/* Each part follows its place as the excerpt changes, from first words to marked words. */}
+      <Index each={parts()}>
+        {(part) => (
+          <Show when={part().matched} fallback={part().text}>
+            <mark>{part().text}</mark>
+          </Show>
+        )}
+      </Index>
+    </span>
   );
 }
