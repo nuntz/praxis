@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./released.ts";
 
-// Every size and line height in the screen's stylesheet comes from a type token (`--type-<name>`,
-// `--size-<name>`, `--line-<name>`), or is relative to what it sits in (`inherit`, `em`), so text in
-// one role is drawn the same in each column. A Task's page's fields, an Entry's page's words and
+// Every size in the screen's stylesheet comes from a style's size token (`--size-<name>`) and every
+// line height from its line token (`--line-<name>`), or is relative to what it sits in (`inherit`,
+// `em`), so text in one role is drawn the same in each column. The other token of the pair, or the
+// `font` shorthand's `--type-<name>`, is a mistake: a size at a line's height, or no size at all. A Task's page's fields, an Entry's page's words and
 // the composers' line were once typed in px, a copy of a token's value that a change to the token
 // would have left behind.
 //
@@ -20,8 +21,11 @@ import { root } from "./released.ts";
 
 const styles = readFileSync(join(root, "apps/pwa/src/styles.css"), "utf8");
 
-/** A value from a type token, or relative to what it sits in. */
-const FROM_A_TOKEN = /^(var\(--(type|size|line)-[\w-]+\)|inherit|[\d.]+em)$/;
+/** A value from the property's own token, or relative to what it sits in. */
+const FROM_A_TOKEN = {
+  "font-size": /^(var\(--size-[\w-]+\)|inherit|[\d.]+em)$/,
+  "line-height": /^(var\(--line-[\w-]+\)|inherit|[\d.]+em)$/,
+};
 
 /** Each `font-size` or `line-height` declared other than from a token or relative, as written. */
 function typedSizes(css: string): string[] {
@@ -31,7 +35,8 @@ function typedSizes(css: string): string[] {
       const written = value?.trim().replace(/\s+/g, " ") ?? "";
       // The touch screen's floor.
       if (property === "font-size" && written === "16px !important") return false;
-      return !FROM_A_TOKEN.test(written.replace(/ !important$/, ""));
+      const own = FROM_A_TOKEN[property as keyof typeof FROM_A_TOKEN];
+      return !own.test(written.replace(/ !important$/, ""));
     })
     .map(([declaration]) => declaration.trim());
 }
@@ -40,7 +45,7 @@ test("every size and line height in the screen's stylesheet is a type token, rel
   expect(typedSizes(styles)).toEqual([]);
 });
 
-test("a size or line height typed in px or rem is reported; tokens, relative values, the floor and comments are not", () => {
+test("a size or line height typed in px or rem, or from the other property's token, is reported; its own token, relative values, the floor and comments are not", () => {
   const css = `
     /* Once typed: font-size: 17px; */
     .words code { font-size: 0.88em; }
@@ -52,11 +57,17 @@ test("a size or line height typed in px or rem is reported; tokens, relative val
     .tall { line-height: 16px !important; }
     .field { font-size: 1rem; }
     .page-add input { font-size: 16px; }
+    .at-a-line { font-size: var(--line-words); }
+    .no-size { font-size: var(--type-words); }
+    .at-a-size { line-height: var(--size-words); }
   `;
   expect(typedSizes(css)).toEqual([
     "line-height: 18px",
     "line-height: 16px !important",
     "font-size: 1rem",
     "font-size: 16px",
+    "font-size: var(--line-words)",
+    "font-size: var(--type-words)",
+    "line-height: var(--size-words)",
   ]);
 });
