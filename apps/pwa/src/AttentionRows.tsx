@@ -392,7 +392,7 @@ function LeadMark(props: { lead: Lead | null; kept: number | undefined }): JSX.E
  * Makes room in a row for its title (roomFor) once it is shown, again each time its width
  * changes, and each time what it shows does. A change of its height alone, as its title takes a
  * line more or less, is not looked at again. The row is no size container: iOS Safari locks up for
- * good when a row's marks are laid out again and again inside one (#187). `body` is what holds its
+ * good when a row's marks are laid out again and again inside one. `body` is what holds its
  * title and marks, the part of the row that opens its page or, in a row with none, the same line;
  * `keep` sets how many words of a Delegated mark's Person's name the row shows.
  */

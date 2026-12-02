@@ -46,6 +46,15 @@ export function ticketsClosing(args: string[]): number[] {
   return tickets;
 }
 
+/**
+ * Whether a placeholder can still wait on a ticket in this state, as `gh issue view` gives it: an
+ * open one alone. A pull request comes back MERGED, and named in a comment it is history, which
+ * the commit that made it already keeps.
+ */
+export function waitsOn(state: string): boolean {
+  return state === "OPEN";
+}
+
 async function main(): Promise<void> {
   const files = Bun.spawnSync(["git", "ls-files", "*.ts", "*.tsx"]).stdout.toString().split("\n");
   const found: Placeholder[] = [];
@@ -61,13 +70,13 @@ async function main(): Promise<void> {
     if (closed.has(ticket)) continue;
     const view = Bun.spawnSync(["gh", "issue", "view", String(ticket), "--json", "state"]);
     if (view.exitCode !== 0) throw new Error(`gh could not read #${ticket}: ${view.stderr}`);
-    if (JSON.parse(view.stdout.toString()).state === "CLOSED") closed.add(ticket);
+    if (!waitsOn(JSON.parse(view.stdout.toString()).state)) closed.add(ticket);
   }
 
   const stale = found.filter((each) => closed.has(each.ticket));
   for (const { file, line, ticket } of stale) {
     console.error(
-      `${file}:${line} names #${ticket}, which is closed or closing: do what it waited for.`,
+      `${file}:${line} names #${ticket}, which is closed, closing or a merged pull request: do what it waited for, or drop the history.`,
     );
   }
   console.log(
