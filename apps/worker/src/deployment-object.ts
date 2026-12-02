@@ -253,10 +253,14 @@ export function deploymentObject(
      */
     async carryMove(move: Move, to: string, by: MovedBy): Promise<"taken" | "gone"> {
       this.serving();
-      // Thrown outside, since a throw inside would reset this object.
-      const outcome = await this.ctx.blockConcurrencyWhile(() =>
-        carryMove(this.ctx.storage.sql, this.env, move, to, by),
-      );
+      const outcome = await this.ctx.blockConcurrencyWhile(async () => {
+        try {
+          return await carryMove(this.ctx.storage.sql, this.env, move, to, by);
+        } catch {
+          // Thrown outside, since a throw here would reset this object.
+          return "failed" as const;
+        }
+      });
       if (outcome === "failed") throw new Error("The move could not be carried");
       return outcome;
     }

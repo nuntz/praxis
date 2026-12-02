@@ -85,15 +85,19 @@ export const deploymentHandlers: Omit<
     // The Context's object is made first, so the list never names one that is not there yet.
     const object = newContextObject(env);
     // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
-    // Made again, it is a new object, and the one that did not answer is listed nowhere.
+    // Made perhaps, and listed nowhere, its object is deleted for good first, as a failed restore's
+    // are: left, its alarm would run and spend for good where nothing reaches it.
     const madeThere = await object.stub
       .make({ name: input.name, time_zone: input.time_zone }, deploymentId, arrivedAt)
-      .catch(() =>
-        refusal(
+      .catch(async () => {
+        await object.stub.deleteForGood().catch(() => {
+          console.error(JSON.stringify({ create: "object_left" }));
+        });
+        return refusal(
           "The new Context did not answer as it was made, so none was made: make it again.",
           [],
-        ),
-      );
+        );
+      });
     // A new object stuck on its upgrade is a release that cannot make a Context at all.
     if (!madeThere.ok) return madeThere;
     const made: ContextListing = {
@@ -111,9 +115,9 @@ export const deploymentHandlers: Omit<
   async rename_context({ caller, input, arrivedAt, sql, env }) {
     const found = listing(sql, input.id);
     if (found === null) return noSuchContext();
-    if (found.name === input.name) return success(written(found, []));
     // The Context's own object keeps its name too, for its settings and the summary of an Effect
-    // on it, so the rename is in its change log for whoever reads that Context.
+    // on it, so the rename is in its change log for whoever reads that Context. It is asked even
+    // for the name the list has, since after an answer lost it may hold the other.
     // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
     // Renamed again, its object answers a name it has already as done, and logs nothing twice.
     const renamedThere = await contextObjectOf(env, found.id)
@@ -124,6 +128,9 @@ export const deploymentHandlers: Omit<
         ]),
       );
     if (!renamedThere.ok) return renamedThere;
+    if (found.name === input.name && !renamedThere.value.changed) {
+      return success(written(found, []));
+    }
     sql.exec(`UPDATE contexts SET name = ? WHERE id = ?`, input.name, found.id);
     const renamed = { ...found, name: input.name };
     return success(written(renamed, [effectOnContext(renamed, "changed")]));

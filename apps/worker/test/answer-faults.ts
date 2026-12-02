@@ -15,20 +15,34 @@ export type Asked =
 /** For each call, how many of the next lose their answer. */
 const lost = new Map<Asked, number>();
 
+/** Each object's id that answered nothing, and what it was asked from then on, in order. */
+const unheard = new Map<string, Asked[]>();
+
 /** The next call of this kind is done, and its answer lost on the way back. */
 export function loseNextAnswer(call: Asked): void {
   lost.set(call, (lost.get(call) ?? 0) + 1);
 }
 
-/** Whether this call's answer is lost, as the test set it. */
-export function answerLost(call: Asked): boolean {
+/** Whether this call to the object with this id loses its answer, as the test set it. */
+export function answerLost(call: Asked, id: string): boolean {
+  unheard.get(id)?.push(call);
   const left = lost.get(call) ?? 0;
   if (left === 0) return false;
   lost.set(call, left - 1);
+  if (!unheard.has(id)) unheard.set(id, [call]);
   return true;
+}
+
+/**
+ * Each object whose answer was lost, by id, with what it was asked from the lost call on: how a
+ * test reaches an object that the Deployment object never heard of, as one made unanswered.
+ */
+export function askedOfUnheard(): Map<string, Asked[]> {
+  return new Map(unheard);
 }
 
 /** Nothing goes wrong from here on, for the next test. */
 export function clearAnswerFaults(): void {
   lost.clear();
+  unheard.clear();
 }

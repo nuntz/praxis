@@ -1,6 +1,6 @@
 import type { Entry, Task } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
-import { loseNextAnswer } from "./answer-faults.ts";
+import { askedOfUnheard, loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
 import { failMeaningAfter, heldEmbeddings, setMeaningFailing } from "./meaning-fake.ts";
 import { heldAnswer, scriptModel } from "./model-fake.ts";
@@ -103,7 +103,7 @@ describe("create_context", () => {
     expect(await listed(deployment)).toEqual([value(first).record]);
   });
 
-  test("an answer lost from the new Context's object is refused, not thrown, and none is listed until it is made again", async () => {
+  test("an answer lost from the new Context's object is refused, not thrown, its object deleted, and none is listed until it is made again", async () => {
     const deployment = newDeployment();
     const input = { name: "Work", time_zone: "Europe/Paris", accent: "rust" };
     // The object is made and its answer never reaches the Deployment object, which refuses and
@@ -115,6 +115,9 @@ describe("create_context", () => {
       error: { code: "refused" },
     });
     expect(await listed(deployment)).toEqual([]);
+    // Made and never listed, it would keep its alarm for good, spending against the cap where
+    // nothing reaches it: it is deleted for good before the refusal.
+    expect([...askedOfUnheard().values()]).toEqual([["make", "deleteForGood"]]);
 
     const made = value(await deployment.call(hand, "create_context", input));
     expect(await listed(deployment)).toEqual([made.record]);
@@ -193,6 +196,21 @@ describe("rename_context", () => {
     expect(value(await deployment.context(id).call(agent, "list_changes", {})).items).toHaveLength(
       1,
     );
+  });
+
+  test("an answer lost, then the name the list still has given back, leaves its object with that name too", async () => {
+    const { deployment, id } = await contextWithItsDeployment();
+    loseNextAnswer("rename");
+    await deployment.callUnjudged(hand, "rename_context", { id, name: "Studio" });
+
+    // The list says Work and its object Studio: the name given back is asked of the object too.
+    const back = value(await deployment.call(hand, "rename_context", { id, name: "Work" }));
+
+    expect(back.changed).toBe(true);
+    expect(await listed(deployment)).toEqual([
+      { id, name: "Work", accent: "blue", retired: false },
+    ]);
+    expect(value(await deployment.context(id).call(agent, "get_settings", {})).name).toBe("Work");
   });
 });
 

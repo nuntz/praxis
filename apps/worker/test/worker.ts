@@ -83,7 +83,7 @@ export class ContextObject extends ContextObjectBase {
   /** What the Deployment object asks loses its answer once done, when the test says so. */
   async #answered<T>(asked: Asked, done: Promise<T>): Promise<T> {
     const result = await done;
-    if (answerLost(asked)) {
+    if (answerLost(asked, this.ctx.id.toString())) {
       // What it did is written first, so what is lost is the answer alone.
       await this.ctx.storage.sync();
       throw new Error(`The answer to ${asked} was lost`);
