@@ -90,7 +90,7 @@ export function switchScript(states: StateShown[]): string {
  * so a test holds them to that (worst-case.test.ts).
  */
 export const WORDS = {
-  /** The Connection whose edit's mark the toolbar covered (#190). */
+  /** The Connection whose edit's mark the toolbar covered. */
   connection: "Claude Desktop on Aleksandra's work laptop (Northwind Industries Holdings)",
   longPerson: "Maximiliana Alexandra Wolfeschlegelsteinhausen-Bergerdorff",
   email: "aleksandra.konstantinopoulou-northwind-industries-holdings@procurement.example.com",

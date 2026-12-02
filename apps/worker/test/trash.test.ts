@@ -699,7 +699,7 @@ type RecordName = keyof typeof tools;
 const recordNames = Object.keys(tools) as RecordName[];
 
 /**
- * Everything the Journal reads as, with the one thing #86 lets a restore change taken out: the
+ * Everything the Journal reads as, with the one thing a restore may change taken out: the
  * time a resumed wait or a delegation given back runs from (`since`), which is the restore's.
  * Attention orders Delegated Tasks by it, and this Journal has one.
  */

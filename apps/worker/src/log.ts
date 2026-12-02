@@ -24,9 +24,9 @@ export function logCall(
 
 /**
  * One line as a Run's record ends, or is written already ended at the cap, so the month's spend
- * can be split and counted outside the screen (#97): how it ended, what started it, the model, its
- * tokens and its cost, and why when it failed, read back from the record, so the line always
- * equals it. Codes and figures alone (ADR 0010).
+ * can be split and counted outside the screen (SPEC 5.8): how it ended, what started it, the
+ * model, its tokens and its cost, and why when it failed, read back from the record, so the line
+ * always equals it. Codes and figures alone (ADR 0010).
  */
 export function logRun(run: RunRow & { ended: RunEnd }): void {
   const line: Record<string, string | number> = {
