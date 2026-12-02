@@ -1910,12 +1910,11 @@ button.task-dates-toggle[aria-expanded="true"] {
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);
-  line-height: 18px;
   outline-offset: -2px;
 }
 
 .attention-said[data-said] {
-  padding: calc((var(--said-target) - 18px) / 2 + 2px) var(--space-5);
+  padding: calc((var(--said-target) - var(--line-meta)) / 2 + 2px) var(--space-5);
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
 }
@@ -1927,13 +1926,13 @@ button.task-dates-toggle[aria-expanded="true"] {
 
 /* A control the focus moves to is scrolled clear of the line drawn over the list's top. */
 .peer.attention:has(.attention-said[data-said]) .attention-body {
-  scroll-padding-top: calc(var(--said-target) + 4px + 2 * 18px);
+  scroll-padding-top: calc(var(--said-target) + 4px + 2 * var(--line-meta));
 }
 
 /* Reopen's target fills the line and runs a little past its word, which stays where it would be. */
 .attention-said button {
   min-height: var(--said-target);
-  margin: calc((18px - var(--said-target)) / 2) calc(-1 * var(--space-2));
+  margin: calc((var(--line-meta) - var(--said-target)) / 2) calc(-1 * var(--space-2));
   padding-inline: var(--space-2);
   vertical-align: top;
 }
@@ -2467,7 +2466,7 @@ button.inspector-choice > .inspector-choice-check {
   background: transparent;
   color: var(--ink);
   font: var(--type-body-phone);
-  line-height: 26px;
+  line-height: var(--line-words);
   resize: none;
 }
 
@@ -2916,6 +2915,7 @@ button.call-control {
 /* Saving a transcript is for debugging: a quiet button at meta size, after what matters. */
 .run-transcript button.quiet {
   font: var(--type-meta);
+  font-weight: 600;
 }
 
 .run-notice .run-transcript {
@@ -3032,15 +3032,11 @@ button.call-control {
     top: calc(var(--space-5) - 2px);
     right: var(--space-5);
     /*
-     * Wide enough that "Search within this Project" is whole beside the Esc key cap, the wider of
-     * the field's two, which a Project chip set shows, with room for a browser that draws it a
-     * little wider (#285).
+     * Wide enough that "Search within this Project" is whole in Body on a phone beside the Esc key
+     * cap, the wider of the field's two, which a Project chip set shows, with room for a browser
+     * that draws it a little wider (#285, #309).
      */
-    width: min(280px, calc(100% - 150px));
-  }
-
-  .journal-search .search-field input {
-    font: var(--type-body);
+    width: min(300px, calc(100% - 150px));
   }
 
   .journal-search:not(.in-use) .search-chips {
@@ -4580,7 +4576,7 @@ a.entry-mark.held-mark {
   }
 
   .task.entry-page-add input {
-    font-size: 16px;
+    font-size: var(--size-body-phone);
   }
 }
 
@@ -4884,6 +4880,11 @@ a.entry-mark.held-mark {
     font: var(--type-body-phone);
   }
 
+  /* The Agent's answer is the size of the Conversation around it, as the person's Message is. */
+  .message .words {
+    font: var(--type-body-phone);
+  }
+
   .top-bar {
     gap: 10px;
     min-height: 60px;
@@ -5043,11 +5044,6 @@ a.entry-mark.held-mark {
   .peer-header,
   .inspector-head {
     padding: var(--space-1) var(--space-4) var(--space-2);
-  }
-
-  .peer-title {
-    font: var(--type-screen-title);
-    letter-spacing: var(--tracking-screen-title);
   }
 
   /* The 4px over what it holds is the focus outline's reach, as wider; the header gave it up. */
@@ -5315,11 +5311,11 @@ a.entry-mark.held-mark {
 
   .entry-page-words {
     background: var(--surface);
-    font-size: 17px;
+    font-size: var(--size-words);
   }
 
   .task.entry-page-add input {
-    font-size: 17px;
+    font-size: var(--size-words);
   }
 
   /*
@@ -5358,7 +5354,7 @@ a.entry-mark.held-mark {
 
   .inspector .inspector-date input,
   .inspector .choice-field {
-    font-size: 16px;
+    font-size: var(--size-body-phone);
   }
 
   .call-unavailable {
