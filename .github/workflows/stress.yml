@@ -16,7 +16,8 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
+      # Tried again on failure, as the CI journeys' is (scripts/install-chromium.sh).
+      - run: bash scripts/install-chromium.sh
       - run: bun run test:e2e:stress
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

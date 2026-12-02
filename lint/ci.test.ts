@@ -12,9 +12,10 @@ const repo = join(import.meta.dir, "..");
 
 /**
  * What the workflow runs to set up, which a local run already has: the last release, which
- * lint/released.ts reads as origin/master here, comes in by `git fetch`.
+ * lint/released.ts reads as origin/master here, comes in by `git fetch`, and Chromium for the
+ * journeys by scripts/install-chromium.sh, which tries again when an apt mirror fails.
  */
-const SETUP = [/^bun install\b/, /^bunx playwright install\b/, /^git fetch\b/];
+const SETUP = [/^bun install\b/, /^bash scripts\/install-chromium\.sh$/, /^git fetch\b/];
 
 /** A check by what it runs: a script's name, or a tool's, whatever its flags. */
 function checkOf(command: string): string {
@@ -105,7 +106,7 @@ describe("the CI guard", () => {
         "      - name: Biome",
         "        run: bunx biome ci .",
         "      - run: bun run typecheck",
-        "      - run: bunx playwright install --with-deps chromium",
+        "      - run: bash scripts/install-chromium.sh",
         "        run: bun run check:tickets",
         "",
         "  journeys:",

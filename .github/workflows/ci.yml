@@ -64,8 +64,10 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      # Tried again on failure, since its system packages come from apt mirrors that fail to
+      # connect at times; a cache of the browser would still reach apt (scripts/install-chromium.sh).
       - name: Install Chromium for Playwright
-        run: bunx playwright install --with-deps chromium
+        run: bash scripts/install-chromium.sh
       - name: Browser journeys (Playwright, desktop and phone)
         run: bun run test:e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
