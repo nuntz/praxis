@@ -699,9 +699,8 @@ type RecordName = keyof typeof tools;
 const recordNames = Object.keys(tools) as RecordName[];
 
 /**
- * Everything the Journal reads as, with the one thing taken out that a restore changes when nothing
- * moved while it was away (SPEC 3.8): the time a resumed wait or a delegation given back runs from
- * (`since`), which is the restore's.
+ * Everything the Journal reads as, with the one thing a restore may change taken out: the
+ * time a resumed wait or a delegation given back runs from (`since`), which is the restore's.
  * Attention orders Delegated Tasks by it, and this Journal has one.
  */
 async function readBack(context: Context, ids: Record<RecordName, string>) {
