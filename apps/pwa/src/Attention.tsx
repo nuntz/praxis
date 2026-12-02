@@ -560,7 +560,7 @@ export function Attention(props: {
                     {(task) => taskRow(task)}
                   </Section>
                   <Show when={nothingOpen()}>
-                    <p class="peer-note">Nothing is open to act on.</p>
+                    <p class="attention-empty">Nothing is open to act on.</p>
                   </Show>
                 </>
               );

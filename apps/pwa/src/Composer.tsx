@@ -400,6 +400,7 @@ export function Composer(props: {
               growWithWords(element, () => [words(), props.followingUp, aim()]);
             }}
             id={JOURNAL_COMPOSER}
+            class="entry-draft"
             aria-label={named()}
             rows={2}
             aria-keyshortcuts="r"

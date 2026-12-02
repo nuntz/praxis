@@ -1166,6 +1166,14 @@ button.accent-swatch[aria-pressed="true"] {
   font: var(--type-meta);
 }
 
+/*
+ * Attention with nothing open says so in the base, Body and Body on a phone, as the Journal and the
+ * Conversation do, though under its sections rather than centred (section 8.1).
+ */
+.attention-empty {
+  color: var(--muted);
+}
+
 /* A Journal or a Conversation with nothing in it says so, centred in the column (section 8.1). */
 .peer-empty {
   align-self: stretch;
@@ -1808,15 +1816,22 @@ button.task-dates-toggle[aria-expanded="true"] {
   width: 100%;
 }
 
-/* A section's heading, Attention's and the groups of what a search finds alike (SectionTitle). */
+/*
+ * A heading over a list, in Caption as a day's label is: a section's heading, Attention's and the
+ * groups of what a search finds alike (SectionTitle), and a day of the weeks ahead.
+ */
+.section-title,
+.weeks-ahead-day-title {
+  color: var(--muted);
+  font: var(--type-caption);
+  letter-spacing: var(--tracking-caption);
+}
+
 .section-title {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font: var(--type-meta);
-  font-weight: 600;
 }
 
 .section-count {
@@ -1850,8 +1865,6 @@ button.task-dates-toggle[aria-expanded="true"] {
 
 .weeks-ahead-day-title {
   margin: 0;
-  font: var(--type-meta);
-  font-weight: 600;
 }
 
 .task.future-occurrence {
@@ -1910,12 +1923,11 @@ button.task-dates-toggle[aria-expanded="true"] {
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);
-  line-height: 18px;
   outline-offset: -2px;
 }
 
 .attention-said[data-said] {
-  padding: calc((var(--said-target) - 18px) / 2 + 2px) var(--space-5);
+  padding: calc((var(--said-target) - var(--line-meta)) / 2 + 2px) var(--space-5);
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
 }
@@ -1927,13 +1939,13 @@ button.task-dates-toggle[aria-expanded="true"] {
 
 /* A control the focus moves to is scrolled clear of the line drawn over the list's top. */
 .peer.attention:has(.attention-said[data-said]) .attention-body {
-  scroll-padding-top: calc(var(--said-target) + 4px + 2 * 18px);
+  scroll-padding-top: calc(var(--said-target) + 4px + 2 * var(--line-meta));
 }
 
 /* Reopen's target fills the line and runs a little past its word, which stays where it would be. */
 .attention-said button {
   min-height: var(--said-target);
-  margin: calc((18px - var(--said-target)) / 2) calc(-1 * var(--space-2));
+  margin: calc((var(--line-meta) - var(--said-target)) / 2) calc(-1 * var(--space-2));
   padding-inline: var(--space-2);
   vertical-align: top;
 }
@@ -2467,8 +2479,16 @@ button.inspector-choice > .inspector-choice-check {
   background: transparent;
   color: var(--ink);
   font: var(--type-body-phone);
-  line-height: 26px;
+  line-height: var(--line-words);
   resize: none;
+}
+
+/*
+ * The Journal's draft is set in the Words it becomes, at every width, so it wraps where its Entry
+ * will (section 8.2). A Message is set smaller than the Conversation's composer, never larger.
+ */
+.composer .entry-draft {
+  font: var(--type-words);
 }
 
 .composer textarea:focus-visible {
@@ -2916,6 +2936,7 @@ button.call-control {
 /* Saving a transcript is for debugging: a quiet button at meta size, after what matters. */
 .run-transcript button.quiet {
   font: var(--type-meta);
+  font-weight: 600;
 }
 
 .run-notice .run-transcript {
@@ -3032,15 +3053,11 @@ button.call-control {
     top: calc(var(--space-5) - 2px);
     right: var(--space-5);
     /*
-     * Wide enough that "Search within this Project" is whole beside the Esc key cap, the wider of
-     * the field's two, which a Project chip set shows, with room for a browser that draws it a
-     * little wider (#285).
+     * Wide enough that "Search within this Project" is whole in Body on a phone beside the Esc key
+     * cap, the wider of the field's two, which a Project chip set shows, with room for a browser
+     * that draws it a little wider (#285, #309).
      */
-    width: min(280px, calc(100% - 150px));
-  }
-
-  .journal-search .search-field input {
-    font: var(--type-body);
+    width: min(300px, calc(100% - 150px));
   }
 
   .journal-search:not(.in-use) .search-chips {
@@ -4564,12 +4581,14 @@ a.entry-mark.held-mark {
  * (section 8.11): a phone held sideways is wider than 720px. One rule for every field, so one added
  * later is held too. It is a floor, never a ceiling, but no CSS takes the larger of 16px and the
  * size a field's own rule gives it, so each field drawn larger is named here and left at its size:
- * the Words, edited at their 17px (the Words Lead Rule), and a page's title, at the column title's
- * 20px. The field that adds a Task is 17px on a phone and 15px wider: it takes its 16px here, as
- * its own, and the phone's 17px, later in the file, takes the place of that.
+ * the Words, drafted in the Journal's composer and edited at their 17px (the Words Lead Rule), and
+ * a page's title, at the column title's 20px. The field that adds a Task is 17px on a phone and
+ * 15px wider: it takes its 16px here, as its own, and the phone's 17px, later in the file, takes
+ * the place of that.
  */
 @media (any-pointer: coarse) {
   :is(input, textarea, select):not(
+    .entry-draft,
     .entry-page-words,
     .entry-editor textarea,
     .inspector-title,
@@ -4580,7 +4599,7 @@ a.entry-mark.held-mark {
   }
 
   .task.entry-page-add input {
-    font-size: 16px;
+    font-size: var(--size-body-phone);
   }
 }
 
@@ -4884,6 +4903,11 @@ a.entry-mark.held-mark {
     font: var(--type-body-phone);
   }
 
+  /* The Agent's answer is the size of the Conversation around it, as the person's Message is. */
+  .message .words {
+    font: var(--type-body-phone);
+  }
+
   .top-bar {
     gap: 10px;
     min-height: 60px;
@@ -5043,11 +5067,6 @@ a.entry-mark.held-mark {
   .peer-header,
   .inspector-head {
     padding: var(--space-1) var(--space-4) var(--space-2);
-  }
-
-  .peer-title {
-    font: var(--type-screen-title);
-    letter-spacing: var(--tracking-screen-title);
   }
 
   /* The 4px over what it holds is the focus outline's reach, as wider; the header gave it up. */
@@ -5315,11 +5334,11 @@ a.entry-mark.held-mark {
 
   .entry-page-words {
     background: var(--surface);
-    font-size: 17px;
+    font-size: var(--size-words);
   }
 
   .task.entry-page-add input {
-    font-size: 17px;
+    font-size: var(--size-words);
   }
 
   /*
@@ -5358,7 +5377,7 @@ a.entry-mark.held-mark {
 
   .inspector .inspector-date input,
   .inspector .choice-field {
-    font-size: 16px;
+    font-size: var(--size-body-phone);
   }
 
   .call-unavailable {

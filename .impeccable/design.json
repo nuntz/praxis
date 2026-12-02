@@ -680,19 +680,19 @@
       },
       "words": {
         "displayName": "Words",
-        "purpose": "An Entry's words, one step larger than the interface; also a phone's text fields."
+        "purpose": "An Entry's words, one step larger than the interface; also the Journal's composer, at every width, and a phone's text fields."
       },
       "body-phone": {
         "displayName": "Body on a phone",
-        "purpose": "The base size below 720px, and the composers' text."
+        "purpose": "The base size below 720px, in each of Body's roles there, and the Conversation's composer's text, on the Words' 26px line."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "The interface's base on a desktop, and a Message's words."
+        "purpose": "The interface's base on a desktop: a Message's words, the person's and the Agent's; a Notice's words, in the Conversation and a standing Notice, its title at 700; the empty line of each column."
       },
       "row-title": {
         "displayName": "Row title",
-        "purpose": "A Task's or a search hit's title."
+        "purpose": "A search hit's title, and a Task's at every width, with no phone step."
       },
       "button": {
         "displayName": "Button",
@@ -704,11 +704,11 @@
       },
       "meta": {
         "displayName": "Meta",
-        "purpose": "A time, an author, a Task's mark."
+        "purpose": "A time, an author, a Task's mark, a note inside a section."
       },
       "caption": {
         "displayName": "Caption",
-        "purpose": "A day's label, a tab's name."
+        "purpose": "A day's label, a heading over a list, a key cap, a tab's name."
       },
       "code-block": {
         "displayName": "Code block",
@@ -800,7 +800,7 @@
       "refersTo": "composer",
       "description": "The Journal's composer at rest: one line on the accent's tint, its label where the words will go, Record at its end.",
       "html": "<form class=\"ds-composer\"><label class=\"ds-composer-label\" for=\"ds-c\">Write in Work</label><textarea id=\"ds-c\" rows=\"1\"></textarea><button class=\"ds-composer-send\" type=\"button\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Record</button></form>",
-      "css": ".ds-composer { position: relative; display: flex; align-items: center; gap: 12px; max-width: 520px; padding: 6px 6px 6px 16px; border: 1.5px solid var(--accent, #2B55C4); border-radius: 20px; background: var(--accent-tint, #E6ECFA); } .ds-composer:focus-within { outline: 2px solid var(--accent, #2B55C4); outline-offset: 2px; } .ds-composer-label { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--accent, #2B55C4); font: 700 13px/18px \"Figtree Variable\", system-ui, sans-serif; pointer-events: none; } .ds-composer:focus-within .ds-composer-label { display: none; } .ds-composer textarea { flex: 1; min-width: 0; height: 40px; padding: 8px 0 0; border: 0; background: transparent; color: var(--ink, #1A1D23); font: 400 16px/26px \"Figtree Variable\", system-ui, sans-serif; resize: none; } .ds-composer textarea:focus-visible { outline: none; } .ds-composer-send { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 40px; padding: 0 16px; background: var(--accent, #2B55C4); color: var(--on-accent, #FFFFFF); }"
+      "css": ".ds-composer { position: relative; display: flex; align-items: center; gap: 12px; max-width: 520px; padding: 6px 6px 6px 16px; border: 1.5px solid var(--accent, #2B55C4); border-radius: 20px; background: var(--accent-tint, #E6ECFA); } .ds-composer:focus-within { outline: 2px solid var(--accent, #2B55C4); outline-offset: 2px; } .ds-composer-label { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--accent, #2B55C4); font: 700 13px/18px \"Figtree Variable\", system-ui, sans-serif; pointer-events: none; } .ds-composer:focus-within .ds-composer-label { display: none; } .ds-composer textarea { flex: 1; min-width: 0; height: 40px; padding: 8px 0 0; border: 0; background: transparent; color: var(--ink, #1A1D23); font: 400 17px/26px \"Figtree Variable\", system-ui, sans-serif; resize: none; } .ds-composer textarea:focus-visible { outline: none; } .ds-composer-send { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 40px; padding: 0 16px; background: var(--accent, #2B55C4); color: var(--on-accent, #FFFFFF); }"
     },
     {
       "name": "Search field",

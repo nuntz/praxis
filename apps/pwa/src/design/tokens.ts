@@ -179,6 +179,11 @@ export function tokensCss(): string {
       `line-${name}`,
       `${style.line}px`,
     ]),
+    // Each style's size, for a field that takes a style's size and keeps its own line and weight.
+    ...Object.entries(typography).map(([name, style]): [string, string] => [
+      `size-${name}`,
+      `${style.size}px`,
+    ]),
     ...Object.entries({ ...spacing, ...radius }).map(([name, px]): [string, string] => [
       name,
       `${px}px`,
