@@ -109,3 +109,30 @@ test("each column's head is Column title at every width, and a section of Settin
       : columnTitle,
   );
 });
+
+test("the Journal's composer sets its words in Words at every width, and the Conversation's in Body on a phone, both on the Words' line", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Composer type");
+  await page.goto("/");
+  const words = { size: "17px", line: "26px", weight: "400" };
+  const bodyOnPhone = { size: "16px", line: "26px", weight: "400" };
+  const widths = onPhone(testInfo) ? [412] : [1280, 1000];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [tab, title, named, type] of [
+      ["Journal", "Journal", /^Record an Entry in /, words],
+      ["Agent", "Conversation", /^Message the Agent in /, bodyOnPhone],
+    ] as const) {
+      await showTab(page, testInfo, tab);
+      const field = page
+        .getByRole("region", { name: title, exact: true })
+        .getByRole("textbox", { name: named });
+      await expect(field).toBeVisible();
+      expect(await typeOf(field), `${title}'s at ${width}px, at rest`).toMatchObject(type);
+      await field.focus();
+      expect(await typeOf(field), `${title}'s at ${width}px, open`).toMatchObject(type);
+      await field.blur();
+    }
+  }
+});

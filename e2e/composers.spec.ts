@@ -93,6 +93,99 @@ test("open, each composer's send takes a row of its own under its field, at its 
   }
 });
 
+/**
+ * Which of a draft's words start a line in the Journal's composer, read off the field itself: the
+ * draft shown a word at a time, a line more as a word wraps. The field is laid out uncapped and
+ * unscrolled for the measure, then given back its draft and its height.
+ */
+function fieldBreaks(field: Locator) {
+  return field.evaluate((shown) => {
+    if (!(shown instanceof HTMLTextAreaElement)) throw new Error("The composer's field");
+    const [draft, height, overflow] = [shown.value, shown.style.height, shown.style.overflow];
+    const words = draft.split(" ");
+    const line = Number.parseFloat(getComputedStyle(shown).lineHeight);
+    shown.style.overflow = "hidden";
+    shown.style.height = "0px";
+    const starts: number[] = [];
+    let lines = 1;
+    for (let at = 1; at < words.length; at++) {
+      shown.value = words.slice(0, at + 1).join(" ");
+      const now = Math.round(shown.scrollHeight / line);
+      if (now > lines) starts.push(at);
+      lines = now;
+    }
+    Object.assign(shown, { value: draft });
+    Object.assign(shown.style, { height, overflow });
+    return { starts, width: shown.clientWidth };
+  });
+}
+
+/**
+ * Which of an Entry's words start a line, by where each is drawn, its paragraph laid out at `width`
+ * for the measure when one is given, then given back its own.
+ */
+function entryBreaks(words: Locator, width?: number) {
+  return words.evaluate((shown, width) => {
+    const paragraphs = shown.querySelectorAll("p");
+    const [paragraph] = paragraphs;
+    const node = paragraph?.firstChild;
+    if (!paragraph || paragraphs.length !== 1 || !(node instanceof Text)) {
+      throw new Error("One paragraph of text");
+    }
+    const own = paragraph.style.width;
+    if (width !== undefined) paragraph.style.width = `${width}px`;
+    const starts: number[] = [];
+    let [at, top] = [0, Number.NEGATIVE_INFINITY];
+    for (const [index, word] of node.data.split(" ").entries()) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + word.length);
+      const drawn = range.getClientRects()[0];
+      if (!drawn) throw new Error("A word is drawn");
+      if (index > 0 && drawn.top > top + 1) starts.push(index);
+      top = drawn.top;
+      at += word.length + 1;
+    }
+    const measured = paragraph.clientWidth;
+    paragraph.style.width = own;
+    return { starts, width: measured };
+  }, width);
+}
+
+test("a draft of several lines in the Journal's composer breaks its lines where the Entry recorded from it does, as wide as the field", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Where lines break");
+  await page.goto("/");
+  const widths = testInfo.project.name === "phone" ? [412] : [1280, 1000];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
+    const shown = await show(page, "Journal", "Journal");
+    const field = shown.getByRole("textbox", { name: /^Record an Entry in / });
+    const tag = crypto.randomUUID().slice(0, 8);
+    const draft = `Walked ${tag} round the allotment before the rain and found the brassicas netted at last, the onions lifted and drying along the fence, the water butt half full, and a note from the neighbour about sharing a delivery of manure in spring if the committee agrees to the new rota for the gate and the shed keys, which it may not.`;
+    await field.fill(draft);
+    const drafted = await fieldBreaks(field);
+    expect(drafted.starts.length, `the draft at ${width}px`).toBeGreaterThanOrEqual(2);
+
+    await shown.getByRole("button", { name: "Record", exact: true }).click();
+    const entry = shown.getByTestId("entry").filter({ hasText: tag });
+    await expect(entry).toBeVisible();
+    const words = entry.getByTestId("words");
+    // Set alike, the draft wraps as its Entry would at the field's width. The two widths are a few
+    // px apart, which the annotation says, so the Entry is measured at the field's.
+    const atField = await entryBreaks(words, drafted.width);
+    expect(drafted.starts, `the lines at ${width}px`).toEqual(atField.starts);
+
+    const own = await entryBreaks(words);
+    const alike = JSON.stringify(own.starts) === JSON.stringify(drafted.starts);
+    testInfo.annotations.push({
+      type: "widths",
+      description: `${width}px: field ${drafted.width}px, an Entry's words ${own.width}px; lines ${alike ? "alike" : "apart"} at their own widths`,
+    });
+  }
+});
+
 test("each composer's label names the Context, In <Context> and To the Agent in <Context>, and a long name is cut at its end, never before it", async ({
   page,
 }, testInfo) => {

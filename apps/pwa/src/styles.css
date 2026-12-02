@@ -2470,6 +2470,14 @@ button.inspector-choice > .inspector-choice-check {
   resize: none;
 }
 
+/*
+ * The Journal's draft is set in the Words it becomes, at every width, so it wraps where its Entry
+ * will (section 8.2). A Message is set smaller than the Conversation's composer, never larger.
+ */
+.composer .entry-draft {
+  font: var(--type-words);
+}
+
 .composer textarea:focus-visible {
   outline: none;
 }
@@ -4560,12 +4568,14 @@ a.entry-mark.held-mark {
  * (section 8.11): a phone held sideways is wider than 720px. One rule for every field, so one added
  * later is held too. It is a floor, never a ceiling, but no CSS takes the larger of 16px and the
  * size a field's own rule gives it, so each field drawn larger is named here and left at its size:
- * the Words, edited at their 17px (the Words Lead Rule), and a page's title, at the column title's
- * 20px. The field that adds a Task is 17px on a phone and 15px wider: it takes its 16px here, as
- * its own, and the phone's 17px, later in the file, takes the place of that.
+ * the Words, drafted in the Journal's composer and edited at their 17px (the Words Lead Rule), and
+ * a page's title, at the column title's 20px. The field that adds a Task is 17px on a phone and
+ * 15px wider: it takes its 16px here, as its own, and the phone's 17px, later in the file, takes
+ * the place of that.
  */
 @media (any-pointer: coarse) {
   :is(input, textarea, select):not(
+    .entry-draft,
     .entry-page-words,
     .entry-editor textarea,
     .inspector-title,
