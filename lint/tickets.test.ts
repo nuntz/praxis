@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { placeholdersIn, ticketsClosing } from "./tickets.ts";
+import { placeholdersIn, ticketsClosing, waitsOn } from "./tickets.ts";
 
 // What counts as a placeholder naming a ticket. Whether the ticket is closed is asked of GitHub,
 // in CI, by `bun run check:tickets`, or taken from `--closing` before a ticket is closed.
@@ -32,6 +32,14 @@ describe("the ticket placeholders", () => {
     ].join("\n");
 
     expect(placeholdersIn("f.ts", source)).toEqual([]);
+  });
+});
+
+describe("what a placeholder can wait on", () => {
+  test("is an open ticket alone: a closed one is done, and a merged pull request is history", () => {
+    expect(waitsOn("OPEN")).toBe(true);
+    expect(waitsOn("CLOSED")).toBe(false);
+    expect(waitsOn("MERGED")).toBe(false);
   });
 });
 

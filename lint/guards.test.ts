@@ -198,8 +198,8 @@ const fixtures: Record<string, string> = {
     "  return current() ? [listed, id] : null;",
     "}",
   ].join("\n"),
-  // No read on the screen is ordered by a counter of its own, however the counter is bumped: #164
-  // first wrote `sends += 1; const mine = sends`, which the guard let through.
+  // No read on the screen is ordered by a counter of its own, however the counter is bumped: a
+  // change once wrote `sends += 1; const mine = sends`, which the guard let through.
   "apps/pwa/src/counted.ts": [
     "let sends = 0;",
     "let reads = 0;",

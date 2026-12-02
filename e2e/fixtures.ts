@@ -23,7 +23,7 @@ const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 export const test = base.extend<{ accessible: undefined; throwsNothing: undefined }>({
   /**
    * A journey fails on an error thrown on any page of its context, with each error's message and
-   * stack, though the screen looks right after it. Before #164 `SettlingField` sent a pick from its
+   * stack, though the screen looks right after it. `SettlingField` once sent a pick from its
    * cleanup as the page was torn down, Solid threw and the page stayed open, and the journey said
    * only that a dialog was not shown: the throw came to light four probe runs later. A throw is
    * thrown again outside the journey's own awaits, which Playwright takes as the test's failure and
