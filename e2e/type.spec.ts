@@ -1,4 +1,3 @@
-import type { Locator } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
@@ -7,24 +6,12 @@ import {
   openSettings,
   showTab,
   test,
+  typeOf,
 } from "./fixtures.ts";
 
 // The type roles of DESIGN.md held by measuring the screen as rendered, so text drawn in one role
 // looks the same in each column: a Message's words and the Agent's answer at one size, a quiet
 // button in `meta` at 600, and each column's head in Column title, on a phone too.
-
-/** What the screen drew a piece of text in, as computed. */
-async function typeOf(text: Locator) {
-  return text.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      size: style.fontSize,
-      line: style.lineHeight,
-      weight: style.fontWeight,
-      tracking: style.letterSpacing,
-    };
-  });
-}
 
 test("a Message's words and the Agent's answer are one size, Body on a phone below 720px and Body wider, its Markdown at the answer's size", async ({
   page,
@@ -45,19 +32,25 @@ test("a Message's words and the Agent's answer are one size, Body on a phone bel
   const body = onPhone(testInfo)
     ? { size: "16px", line: "23px", weight: "400" }
     : { size: "15px", line: "22px", weight: "400" };
-  expect(await typeOf(messages.first().locator(".message-words")), "the person's").toMatchObject(
-    body,
-  );
+  expect(
+    await typeOf(
+      messages
+        .first()
+        .getByRole("paragraph")
+        .filter({ hasText: /^Say: / }),
+    ),
+    "the person's",
+  ).toMatchObject(body);
   expect(await typeOf(answer.getByText("A line with")), "the answer's").toMatchObject(body);
   // A heading, a list and a quote at the answer's size; inline code at 0.88em of it.
   for (const [named, shown] of [
     ["a heading", answer.getByRole("heading", { name: "A heading" })],
     ["a list", answer.getByRole("listitem")],
-    ["a quote", answer.locator("blockquote")],
+    ["a quote", answer.getByRole("blockquote")],
   ] as const) {
     expect((await typeOf(shown)).size, named).toBe(body.size);
   }
-  const code = Number.parseFloat((await typeOf(answer.locator("code"))).size);
+  const code = Number.parseFloat((await typeOf(answer.getByRole("code"))).size);
   expect(code).toBeCloseTo(0.88 * Number.parseFloat(body.size), 1);
 });
 

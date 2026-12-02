@@ -8,6 +8,7 @@ import {
   openJournal,
   pickTime,
   test,
+  typeOf,
 } from "./fixtures.ts";
 
 // The Project chip narrows search to a Project, with words or without, and a Project found leads
@@ -190,13 +191,7 @@ test("on a desktop the field says “Search within this Project” whole beside 
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 800 });
     // In DESIGN.md's search field type, Body on a phone, with a mouse alone too.
-    expect(
-      await field.evaluate((input) => {
-        const { fontSize, lineHeight } = getComputedStyle(input);
-        return { fontSize, lineHeight };
-      }),
-      `at ${width}px`,
-    ).toEqual({ fontSize: "16px", lineHeight: "23px" });
+    expect(await typeOf(field), `at ${width}px`).toMatchObject({ size: "16px", line: "23px" });
     await field.focus();
     await expect(keycap).toBeVisible();
     await fits(`focused at ${width}px`);

@@ -10,24 +10,28 @@ import { root } from "./released.ts";
 // would have left behind.
 //
 // The one px value is the touch screen's floor, DESIGN.md's Do: a field a finger can reach is 16px
-// or larger, so the page does not zoom. It is no role's size, and stays as DESIGN.md writes it.
+// or larger, so the page does not zoom. It is written once, with the `!important` no field's own
+// rule may go under, and stays as DESIGN.md writes it. A field the floor leaves out, as the field
+// that adds a Task on an Entry's page is, takes its 16px from Body on a phone, the role it is drawn
+// in there.
 //
 // It reads the stylesheet as written, its comments left out, and only `font-size` and
 // `line-height` declarations: the `font` shorthand takes a token everywhere already.
 
 const styles = readFileSync(join(root, "apps/pwa/src/styles.css"), "utf8");
 
-/** The touch screen's floor for a field, written once with the `!important` it needs. */
-const FLOOR = "font-size: 16px !important";
+/** A value from a type token, or relative to what it sits in. */
+const FROM_A_TOKEN = /^(var\(--(type|size|line)-[\w-]+\)|inherit|[\d.]+em)$/;
 
 /** Each `font-size` or `line-height` declared other than from a token or relative, as written. */
 function typedSizes(css: string): string[] {
   const uncommented = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  return [...uncommented.matchAll(/(?<![\w-])(?:font-size|line-height)\s*:\s*([^;}]+)/g)]
-    .filter(([declaration, value]) => {
-      if (declaration.trim() === FLOOR) return false;
-      const written = value?.trim().replace(/\s*!important$/, "") ?? "";
-      return !/^(var\(--(type|size|line)-[\w-]+\)|inherit|[\d.]+(em|lh)|normal)$/.test(written);
+  return [...uncommented.matchAll(/(?<![\w-])(font-size|line-height)\s*:\s*([^;}]+)/g)]
+    .filter(([, property, value]) => {
+      const written = value?.trim().replace(/\s+/g, " ") ?? "";
+      // The touch screen's floor.
+      if (property === "font-size" && written === "16px !important") return false;
+      return !FROM_A_TOKEN.test(written.replace(/ !important$/, ""));
     })
     .map(([declaration]) => declaration.trim());
 }
@@ -41,12 +45,18 @@ test("a size or line height typed in px or rem is reported; tokens, relative val
     /* Once typed: font-size: 17px; */
     .words code { font-size: 0.88em; }
     .composer textarea { line-height: var(--line-words); }
-    .entry-page-words { font-size: var(--size-words); }
-    .stamp { line-height: 1lh; } .row { line-height: inherit; }
-    :is(input, textarea) { font-size: 16px !important; }
+    .entry-page-words { font-size: var(--size-words) !important; }
+    .row { line-height: inherit; }
+    :is(input, textarea) { font-size:16px  !important; }
     .said { line-height: 18px; }
+    .tall { line-height: 16px !important; }
     .field { font-size: 1rem; }
     .page-add input { font-size: 16px; }
   `;
-  expect(typedSizes(css)).toEqual(["line-height: 18px", "font-size: 1rem", "font-size: 16px"]);
+  expect(typedSizes(css)).toEqual([
+    "line-height: 18px",
+    "line-height: 16px !important",
+    "font-size: 1rem",
+    "font-size: 16px",
+  ]);
 });

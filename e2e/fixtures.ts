@@ -86,6 +86,19 @@ export async function boxOf(locator: Locator) {
   return box;
 }
 
+/** What the screen drew a piece of text in, as computed: its size, line, weight and tracking. */
+export async function typeOf(text: Locator) {
+  return text.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      size: style.fontSize,
+      line: style.lineHeight,
+      weight: style.fontWeight,
+      tracking: style.letterSpacing,
+    };
+  });
+}
+
 /**
  * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
  * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
