@@ -23,7 +23,8 @@ const KEPT_FOR = 30 * 24 * 60 * 60 * 1000;
  * Make the daily Backup as at `at` (section 10.1, ADR 0018): the Export's file, the same zip the
  * person downloads, kept in the Deployment's bucket under the day it was made. A Context whose
  * object is stuck on its upgrade writes no file: the Backup carries on for the others, and the
- * last that holds it is kept until it upgrades (section 11). Then every other Backup made 30 days
+ * last that holds it is kept until it upgrades (section 11). One whose object does not answer
+ * fails it, to be tried again the next day, rather than be left out. Then every other Backup made 30 days
  * or more before it is deleted, whether this one was made or not, so nothing removed for good
  * outlives its 30 days in a Backup (ADR 0018). A failure is logged and answered, never thrown,
  * since nothing waits on the daily trigger: the standing Notice is how the person learns.

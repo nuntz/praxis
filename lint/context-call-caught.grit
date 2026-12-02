@@ -1,8 +1,9 @@
 language js
 
 // A call awaited on a Context's object, spelled contextObjectOf(...), env.CONTEXT.get(...) or
-// newContextObject(...).stub, directly or through a name or parameter that holds one: caught by a
-// `try` around it or a `.catch(` after it. Reads are held to it too, which keeps the rule simple.
+// newContextObject(...).stub, directly, through a const that holds one, or through a parameter
+// typed by contextObjectOf or as a ContextStub: caught by a `try` around it or a `.catch(` after
+// it. Reads are held to it too, which keeps the rule simple.
 `await $call` as $awaited where {
   $call <: `$object.$method($_)`,
   or {
@@ -22,7 +23,10 @@ language js
         `const $object = contextObjectOf($_)`,
         `const $object = $_.CONTEXT.get($_)`,
         JsFormalParameter(binding=$object, type_annotation=$type) where {
-          $type <: contains `contextObjectOf`
+          $type <: contains or {
+            `contextObjectOf`,
+            `ContextStub`
+          }
         }
       }
     },

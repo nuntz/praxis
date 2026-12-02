@@ -227,8 +227,8 @@ const fixtures: Record<string, string> = {
     "}",
   ].join("\n"),
   // A Deployment write that calls a Context's object catches what it throws, since a throw inside
-  // the write resets the Deployment object: #302 found one in delete_context, and rename_context
-  // had another.
+  // the write resets the Deployment object, however the object is named: called on at once, held
+  // in a name, made new, or given to a helper by its type.
   "apps/worker/src/deployment-tools.ts": [
     "type Stub = { rename(name: string): Promise<number>; other(): Promise<number> };",
     "type Env = { CONTEXT: { get(id: string): Stub; idFromString(id: string): string } };",
@@ -249,6 +249,10 @@ const fixtures: Record<string, string> = {
     "  }",
     "}",
     "export async function given(object: ReturnType<typeof contextObjectOf>) {",
+    "  return await object.other();",
+    "}",
+    "type ContextStub = Stub;",
+    "export async function typed(object: ContextStub) {",
     "  return await object.other();",
     "}",
     "export async function caught(unrelated: { other(): Promise<number> }) {",
@@ -410,7 +414,7 @@ describe("the lint guards", () => {
 
   test("a call to a Context's object in the Deployment's writes is caught, however the object is named", () => {
     expect(rulesAt("apps/worker/src/deployment-tools.ts")).toEqual(
-      Array(7).fill(uncaughtContextCall),
+      Array(8).fill(uncaughtContextCall),
     );
   });
 

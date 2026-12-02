@@ -16,15 +16,15 @@ export type Asked =
 const lost = new Map<Asked, number>();
 
 /** The next call of this kind is done, and its answer lost on the way back. */
-export function loseNextAnswer(to: Asked): void {
-  lost.set(to, (lost.get(to) ?? 0) + 1);
+export function loseNextAnswer(call: Asked): void {
+  lost.set(call, (lost.get(call) ?? 0) + 1);
 }
 
 /** Whether this call's answer is lost, as the test set it. */
-export function answerLost(to: Asked): boolean {
-  const left = lost.get(to) ?? 0;
+export function answerLost(call: Asked): boolean {
+  const left = lost.get(call) ?? 0;
   if (left === 0) return false;
-  lost.set(to, left - 1);
+  lost.set(call, left - 1);
   return true;
 }
 

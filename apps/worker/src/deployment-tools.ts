@@ -233,7 +233,7 @@ export const deploymentHandlers: Omit<
       .beginMove({ id: crypto.randomUUID(), record: input.record, unit: input.unit, to: to.id }, by)
       .catch(() =>
         refusal(
-          `${from.name} did not answer, so the record may not have moved yet: move it again.`,
+          `${from.name} did not answer, so the record may not have moved: move it again, unless it is in ${to.name} by then.`,
           [contextInTheWay(from)],
         ),
       );
@@ -329,7 +329,7 @@ export const deploymentHandlers: Omit<
     const answer = await contextObjectOf(env, listed.id)
       .runTranscript(input.run_id)
       .catch(() =>
-        refusal("The Context did not answer, so no transcript was saved: try again.", [
+        refusal("The Context did not answer, so no Run Transcript was saved: try again.", [
           contextInTheWay(listed),
         ]),
       );
