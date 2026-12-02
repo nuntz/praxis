@@ -52,8 +52,11 @@ jobs:
   # tables, is held by the checks above (section 13). Each journey runs once, and once more if it
   # fails, so one that passes on its retry is reported flaky, not red. One red on master is filed,
   # since nothing else holds it up to be seen: #245 merged with one red at both widths, and two
-  # merges after it stayed red unseen.
+  # merges after it stayed red unseen. They run on master alone, once a change has merged: on a
+  # pull request their 20 minutes held nothing back but the wait for every check to report, and a
+  # change to the screen runs them locally first (`bun run test:e2e`).
   journeys:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
