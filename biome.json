@@ -35,6 +35,14 @@
       "plugins": ["./lint/outside-jurisdiction.grit"]
     },
     {
+      "includes": [
+        "apps/worker/src/deployment-tools.ts",
+        "apps/worker/src/deployment-object.ts",
+        "apps/worker/src/restore.ts"
+      ],
+      "plugins": ["./lint/context-call-caught.grit"]
+    },
+    {
       "includes": ["packages/domain/src/**", "apps/worker/src/**", "apps/pwa/src/**"],
       "plugins": ["./lint/day-start.grit"]
     },

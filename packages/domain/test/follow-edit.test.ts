@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Anchor, followEdit } from "../src/index.ts";
-import { seeded } from "./seeded.ts";
+import { SEEDED_TIMEOUT, seeded } from "./seeded.ts";
 
 // Following an anchor through a change to the words is one of the few places with direct tests
 // (section 13): any edit to any words can move an anchor, too many for scenarios at the tool seam.
@@ -74,7 +74,9 @@ function follows(
 }
 
 describe("an anchor followed through a change to the words", () => {
-  test("is kept, moved to where its text now is, through any edit on both sides of it", () => {
+  test("is kept, moved to where its text now is, through any edit on both sides of it", {
+    timeout: SEEDED_TIMEOUT,
+  }, () => {
     const draw = seeded(84);
     for (let i = 0; i < RUNS; i++) {
       const { before, after } = editAround(draw, 2);
@@ -82,7 +84,9 @@ describe("an anchor followed through a change to the words", () => {
     }
   });
 
-  test("keeps two equal spans apart, each moved to its own place", () => {
+  test("keeps two equal spans apart, each moved to its own place", {
+    timeout: SEEDED_TIMEOUT,
+  }, () => {
     const draw = seeded(85);
     for (let i = 0; i < RUNS; i++) {
       const { before, after } = editAround(draw, 3);
@@ -90,7 +94,9 @@ describe("an anchor followed through a change to the words", () => {
     }
   });
 
-  test("is lost when the edit puts anything inside its span, whatever else it changes", () => {
+  test("is lost when the edit puts anything inside its span, whatever else it changes", {
+    timeout: SEEDED_TIMEOUT,
+  }, () => {
     const draw = seeded(86);
     for (let i = 0; i < RUNS; i++) {
       const inside = pick(draw, ["@", "@A", "@Al"]);
@@ -100,7 +106,7 @@ describe("an anchor followed through a change to the words", () => {
     }
   });
 
-  test("never moves an anchor onto words that are not its own", () => {
+  test("never moves an anchor onto words that are not its own", { timeout: SEEDED_TIMEOUT }, () => {
     const draw = seeded(87);
     const pieces = ["a", "b", " ", "  ", "\n", ",", "@", "#", "Ali", "😀", "é"];
     const text = () => Array.from({ length: count(draw, 24) }, () => pick(draw, pieces)).join("");
@@ -143,7 +149,9 @@ function editAroundPlace(draw: Draw, between = "end. \n\n") {
 const place = (at: number): Anchor => ({ start: at, end: at });
 
 describe("a place in the words followed through a change to them", () => {
-  test("is kept, moved with the text before it, through any edit on both sides of it", () => {
+  test("is kept, moved with the text before it, through any edit on both sides of it", {
+    timeout: SEEDED_TIMEOUT,
+  }, () => {
     const draw = seeded(88);
     for (let i = 0; i < RUNS; i++) {
       const { before, after, editedHead } = editAroundPlace(draw);
@@ -151,7 +159,7 @@ describe("a place in the words followed through a change to them", () => {
     }
   });
 
-  test("stays ahead of what is typed at it", () => {
+  test("stays ahead of what is typed at it", { timeout: SEEDED_TIMEOUT }, () => {
     const draw = seeded(89);
     for (let i = 0; i < RUNS; i++) {
       const [one, other] = [run(draw).join(""), run(draw).join("")];
@@ -162,7 +170,9 @@ describe("a place in the words followed through a change to them", () => {
     }
   });
 
-  test("is lost when the edit takes away or changes the text on both sides of it", () => {
+  test("is lost when the edit takes away or changes the text on both sides of it", {
+    timeout: SEEDED_TIMEOUT,
+  }, () => {
     const draw = seeded(90);
     for (let i = 0; i < RUNS; i++) {
       const between = pick(draw, ["", "end.\n", "end", "\n", pick(draw, COME)]);

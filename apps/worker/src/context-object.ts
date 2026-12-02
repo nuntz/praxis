@@ -478,7 +478,8 @@ export function contextObject(
       const sql = this.ctx.storage.sql;
       const before = lastChange(sql);
       this.ctx.storage.transactionSync(() => {
-        renameContext(sql, name);
+        // Asked again after its answer was lost, it has the name already and logs nothing twice.
+        if (!renameContext(sql, name)) return;
         appendChange(sql, {
           at: by.at,
           caller: by.caller,

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
 import {
   answering,
@@ -239,6 +240,18 @@ describe("save_run_transcript", () => {
     const [never] = value(await context.call(hand, "list_runs", {})).items;
     expect(never).toMatchObject({ ended: "cap_reached" });
     expect(await save(never?.id)).toMatchObject({ ok: false, error: { code: "refused" } });
+  });
+
+  test("is refused, not thrown, when the Context's object does not answer", async () => {
+    const { deployment, id } = await contextWithItsDeployment();
+    loseNextAnswer("runTranscript");
+
+    expect(
+      await deployment.call(hand, "save_run_transcript", { context_id: id, run_id: "a-run" }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "refused", in_the_way: [{ kind: "context", id, summary: "Work" }] },
+    });
   });
 
   test("is not found for a Run there never was, or in a Context retired or never made", async () => {

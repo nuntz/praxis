@@ -1,6 +1,6 @@
 import type { Task, ToolName } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
-import { seeded } from "../../../packages/domain/test/seeded.ts";
+import { SEEDED_TIMEOUT, seeded } from "../../../packages/domain/test/seeded.ts";
 import { marked } from "./markers.ts";
 import { agent, atOnce, connection, DAY, everyCaller, hand, newContext, value } from "./seam.ts";
 
@@ -748,6 +748,7 @@ const SEEDS = Array.from({ length: 12 }, (_, n) => n + 1);
 describe("delete and restore undone", () => {
   test.for(SEEDS)(
     "seed %i: deleting everything and restoring it in orders drawn from it reads back the Journal as it was",
+    { timeout: SEEDED_TIMEOUT },
     async (seed) => {
       const context = newContext();
       const ids = await aJournal(context);

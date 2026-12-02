@@ -2,7 +2,7 @@ import type { CallRecord, CallStarted, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { CAP_SAID } from "../src/context-object.ts";
 import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "../src/voice/gpt-live-1.1.ts";
-import { loseNextDeleteAnswer } from "./delete-faults.ts";
+import { loseNextAnswer } from "./answer-faults.ts";
 import { noModel } from "./model-fake.ts";
 import {
   clock,
@@ -467,7 +467,7 @@ describe("end_call", () => {
       value(await deployment.call(hand, "retire_context", { id }));
       // The object deletes its storage, and its answer never reaches the Deployment object, which
       // refuses and says to delete it again, having taken its correction already.
-      loseNextDeleteAnswer();
+      loseNextAnswer("deleteForGood");
       const unanswered = await deployment.callUnjudged(hand, "delete_context", {
         id,
         name: "Work",

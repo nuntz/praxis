@@ -33,7 +33,9 @@ export async function backUp(sql: SqlStorage, env: Env, at: number): Promise<Bac
   countBackupsFrom(sql, at);
   let outcome: BackupOutcome = "made";
   try {
-    const { made, stuck, filed } = await exportOf(sql, env, at);
+    const { made, stuck, unanswered, filed } = await exportOf(sql, env, at);
+    // A Context that did not answer is not left out as one stuck is: tried again the next day.
+    if (unanswered.length > 0) throw new Error("A Context did not answer");
     // Waking each object is how a Context stuck on its upgrade, or no longer, is found out when it
     // could not say so itself. Noted as each answered, whatever was noted meanwhile: an object
     // stays stuck or not for as long as it lives under one release, so what it said then holds.

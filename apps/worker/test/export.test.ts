@@ -1,5 +1,6 @@
 import type { ContextFile, DeploymentFile, Export, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
+import { loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
 import { answering, scriptModel } from "./model-fake.ts";
 import {
@@ -74,6 +75,18 @@ describe("make_export", () => {
       review_time: "17:00",
       notifications: true,
     });
+  });
+
+  test("a Context whose object does not answer is refused, not thrown, and none is made", async () => {
+    const deployment = newDeployment();
+    const { id } = await contextIn(deployment, "Work");
+    loseNextAnswer("exportFile");
+
+    expect(await deployment.call(hand, "make_export", {})).toMatchObject({
+      ok: false,
+      error: { code: "refused", in_the_way: [{ kind: "context", id, summary: "Work" }] },
+    });
+    expect(value(await deployment.call(hand, "make_export", {})).files).toHaveLength(2);
   });
 
   test("holds the spend cap and every Connection, ended ones too, and no Context's spend while it is not deleted", async () => {

@@ -1,5 +1,6 @@
 import { exportZip } from "@praxis/domain";
 import { beforeEach, describe, expect, test } from "vitest";
+import { loseNextAnswer } from "./answer-faults.ts";
 import { emptyBucket, holdKeeping, keptBackups, setBucketRefusing } from "./bucket.ts";
 import { marked } from "./markers.ts";
 import {
@@ -127,6 +128,15 @@ describe("the daily Backup", () => {
     expect(value(await work.call(hand, "list_notices", {})).items).toEqual([
       { kind: "no_backup", last_made: "2026-11-15T03:00:00.000Z" },
     ]);
+  });
+
+  test("fails while a Context's object does not answer, rather than leave it out", async () => {
+    const deployment = newDeployment();
+    await contextIn(deployment, "Work");
+    loseNextAnswer("exportFile");
+
+    expect(await deployment.backUp()).toBe("failed");
+    expect(await deployment.backUp()).toBe("made");
   });
 
   test("is deleted once it is 30 days old by the Backup tried that day, even one that fails", async () => {
