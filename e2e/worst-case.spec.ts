@@ -16,8 +16,8 @@ import {
   todayOf,
 } from "./fixtures.ts";
 
-// The Journal and its composer hold up under worst-case data (#190): the values here are those that
-// showed each break, kept so it stays mended.
+// The Journal and its composer hold up under worst-case data (`scripts/worst-case.ts`): the values
+// here are those that showed each break, kept so it stays mended.
 
 /** Words in Arabic, as the person might write them: a reminder to call someone about a contract. */
 const ARABIC = "اتصل بنور الهدى عبد الرحمن بخصوص العقد الجديد قبل يوم الخميس";
