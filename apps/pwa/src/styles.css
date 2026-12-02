@@ -1168,7 +1168,7 @@ button.accent-swatch[aria-pressed="true"] {
 
 /*
  * Attention with nothing open says so in the base, Body and Body on a phone, as the Journal and the
- * Conversation do, where it is, under its sections (section 8.1).
+ * Conversation do, though under its sections rather than centred (section 8.1).
  */
 .attention-empty {
   color: var(--muted);
@@ -1817,17 +1817,21 @@ button.task-dates-toggle[aria-expanded="true"] {
 }
 
 /*
- * A section's heading, Attention's and the groups of what a search finds alike (SectionTitle): a
- * heading over a list, in Caption as a day's label is.
+ * A heading over a list, in Caption as a day's label is: a section's heading, Attention's and the
+ * groups of what a search finds alike (SectionTitle), and a day of the weeks ahead.
  */
+.section-title,
+.weeks-ahead-day-title {
+  color: var(--muted);
+  font: var(--type-caption);
+  letter-spacing: var(--tracking-caption);
+}
+
 .section-title {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font: var(--type-caption);
-  letter-spacing: var(--tracking-caption);
 }
 
 .section-count {
@@ -1859,12 +1863,8 @@ button.task-dates-toggle[aria-expanded="true"] {
   gap: var(--space-2);
 }
 
-/* A day's heading is a heading over a list, in Caption as Attention's sections are. */
 .weeks-ahead-day-title {
   margin: 0;
-  color: var(--muted);
-  font: var(--type-caption);
-  letter-spacing: var(--tracking-caption);
 }
 
 .task.future-occurrence {

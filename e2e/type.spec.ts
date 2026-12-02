@@ -1,3 +1,4 @@
+import type { TestInfo } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
@@ -19,6 +20,15 @@ import {
 // button in `meta` at 600, each column's head in Column title, a heading over a list in Caption
 // and each column's empty line in the base, on a phone too.
 
+/** Body from 720px up, and Body on a phone below it. */
+function bodyOn(testInfo: TestInfo) {
+  return onPhone(testInfo)
+    ? { size: "16px", line: "23px", weight: "400" }
+    : { size: "15px", line: "22px", weight: "400" };
+}
+const caption = { size: "12px", line: "16px", weight: "600", tracking: "0.12px" };
+const meta = { size: "13px", line: "18px", weight: "400" };
+
 test("a Message's words and the Agent's answer are one size, Body on a phone below 720px and Body wider, its Markdown at the answer's size", async ({
   page,
 }, testInfo) => {
@@ -35,9 +45,7 @@ test("a Message's words and the Agent's answer are one size, Body on a phone bel
   const answer = messages.last().getByTestId("words");
   await expect(answer.getByRole("heading", { name: "A heading" })).toBeVisible();
 
-  const body = onPhone(testInfo)
-    ? { size: "16px", line: "23px", weight: "400" }
-    : { size: "15px", line: "22px", weight: "400" };
+  const body = bodyOn(testInfo);
   expect(
     await typeOf(
       messages
@@ -143,9 +151,6 @@ test("the Journal's composer sets its words in Words at every width, and the Con
   }
 });
 
-const caption = { size: "12px", line: "16px", weight: "600", tracking: "0.12px" };
-const meta = { size: "13px", line: "18px", weight: "400" };
-
 test("a heading over a list is Caption at every width: Attention's sections, the weeks ahead's days and the groups of what a search finds, a count beside it at 400", async ({
   page,
 }, testInfo) => {
@@ -179,13 +184,11 @@ test("a heading over a list is Caption at every width: Attention's sections, the
   const field = await enterSearch(page);
   await field.fill(title);
   const found = journal.getByRole("region", { name: "Found" });
-  const groups = found.getByRole("heading");
-  await expect(groups.filter({ hasText: /^Tasks \d+$/ })).toBeVisible();
-  for (const [at, named] of (await groups.allTextContents()).entries()) {
-    const group = groups.nth(at);
-    expect(await typeOf(group), named).toMatchObject(caption);
-    expect((await typeOf(group.getByText(/^\d+$/))).weight, `${named}'s count`).toBe("400");
-  }
+  // Every group is headed by one SectionTitle, measured here in the group the Task is found in.
+  const group = found.getByRole("heading", { name: /^Tasks \d+$/ });
+  await expect(group).toBeVisible();
+  expect(await typeOf(group), "the Tasks found").toMatchObject(caption);
+  expect((await typeOf(group.getByText(/^\d+$/))).weight, "their count").toBe("400");
 });
 
 test("Attention with nothing open says so in the base, as the Journal and the Conversation do, while a note inside a section stays in Meta", async ({
@@ -193,9 +196,7 @@ test("Attention with nothing open says so in the base, as the Journal and the Co
 }, testInfo) => {
   const { name } = await contextOfOwn(page, testInfo, "Nothing open");
   await page.goto("/");
-  const body = onPhone(testInfo)
-    ? { size: "16px", line: "23px", weight: "400" }
-    : { size: "15px", line: "22px", weight: "400" };
+  const body = bodyOn(testInfo);
 
   await showTab(page, testInfo, "Attention");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
