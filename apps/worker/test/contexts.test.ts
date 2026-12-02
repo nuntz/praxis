@@ -1,5 +1,6 @@
 import type { Entry, Task } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
+import { askedOfUnheard, loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
 import { failMeaningAfter, heldEmbeddings, setMeaningFailing } from "./meaning-fake.ts";
 import { heldAnswer, scriptModel } from "./model-fake.ts";
@@ -101,6 +102,26 @@ describe("create_context", () => {
     expect(otherTool).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(await listed(deployment)).toEqual([value(first).record]);
   });
+
+  test("an answer lost from the new Context's object is refused, not thrown, its object deleted, and none is listed until it is made again", async () => {
+    const deployment = newDeployment();
+    const input = { name: "Work", time_zone: "Europe/Paris", accent: "rust" };
+    // The object is made and its answer never reaches the Deployment object, which refuses and
+    // says to make it again: thrown inside the write, it would reset the Deployment object.
+    loseNextAnswer("make");
+
+    expect(await deployment.callUnjudged(hand, "create_context", input)).toMatchObject({
+      ok: false,
+      error: { code: "refused" },
+    });
+    expect(await listed(deployment)).toEqual([]);
+    // Made and never listed, it would keep its alarm for good, spending against the cap where
+    // nothing reaches it: it is deleted for good before the refusal.
+    expect([...askedOfUnheard().values()]).toEqual([["make", "deleteForGood"]]);
+
+    const made = value(await deployment.call(hand, "create_context", input));
+    expect(await listed(deployment)).toEqual([made.record]);
+  });
 });
 
 describe("list_contexts", () => {
@@ -153,6 +174,43 @@ describe("rename_context", () => {
     expect(
       await deployment.call(hand, "rename_context", { id: "no-such-context", name: "Home" }),
     ).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+
+  test("an answer lost from the Context's object is refused, not thrown, and asked again the rename is done once", async () => {
+    const { deployment, id } = await contextWithItsDeployment();
+    // The Context's object renames itself and its answer never reaches the Deployment object,
+    // which refuses and says to rename it again: thrown inside the write, it would reset.
+    loseNextAnswer("rename");
+
+    expect(
+      await deployment.callUnjudged(hand, "rename_context", { id, name: "Studio" }),
+    ).toMatchObject({ ok: false, error: { code: "refused" } });
+    expect(await listed(deployment)).toEqual([
+      { id, name: "Work", accent: "blue", retired: false },
+    ]);
+
+    value(await deployment.call(hand, "rename_context", { id, name: "Studio" }));
+    expect(await listed(deployment)).toEqual([
+      { id, name: "Studio", accent: "blue", retired: false },
+    ]);
+    expect(value(await deployment.context(id).call(agent, "list_changes", {})).items).toHaveLength(
+      1,
+    );
+  });
+
+  test("an answer lost, then the name the list still has given back, leaves its object with that name too", async () => {
+    const { deployment, id } = await contextWithItsDeployment();
+    loseNextAnswer("rename");
+    await deployment.callUnjudged(hand, "rename_context", { id, name: "Studio" });
+
+    // The list says Work and its object Studio: the name given back is asked of the object too.
+    const back = value(await deployment.call(hand, "rename_context", { id, name: "Work" }));
+
+    expect(back.changed).toBe(true);
+    expect(await listed(deployment)).toEqual([
+      { id, name: "Work", accent: "blue", retired: false },
+    ]);
+    expect(value(await deployment.context(id).call(agent, "get_settings", {})).name).toBe("Work");
   });
 });
 

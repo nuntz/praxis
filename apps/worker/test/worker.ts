@@ -1,11 +1,11 @@
-import type { Effect, ToolResult } from "@praxis/domain";
+import type { Effect } from "@praxis/domain";
 import { contextObject } from "../src/context-object.ts";
 import { deploymentObject } from "../src/deployment-object.ts";
 import type { Move, MovedBy } from "../src/move-rows.ts";
 import type { SpendReport } from "../src/spend-rows.ts";
 import { CONTEXT_LADDER, DEPLOYMENT_LADDER } from "../src/steps/index.ts";
+import { type Asked, answerLost } from "./answer-faults.ts";
 import { refusableBucket } from "./bucket.ts";
-import { deleteAnswerLost } from "./delete-faults.ts";
 import { harnessFault } from "./harness-faults.ts";
 import { testMeaning } from "./meaning-fake.ts";
 import { testModel } from "./model-fake.ts";
@@ -21,7 +21,7 @@ import { testVoice } from "./voice-fake.ts";
 // (test/push-fake.ts), its Calls set up at the fake voice provider (test/voice-fake.ts), its Backups kept in a bucket a test can make refuse them
 // (test/bucket.ts), a move into a Context made to fail as a test says (test/move-faults.ts), a
 // correction of a month's spend refused or held as a test says (test/spend-faults.ts), the answer
-// to a Context's deletion lost as a test says (test/delete-faults.ts), and
+// to what the Deployment object asks of a Context lost as a test says (test/answer-faults.ts), and
 // each object waking under the release a test names, with steps a test gives it
 // (test/upgrade-faults.ts). The plugin runs it in the tests' own isolate, which is how a test
 // scripts the model and reads what was pushed.
@@ -60,9 +60,12 @@ const ALARM_SLACK = 60 * 1000;
  * it stands from. One armed at a test's time unconverted would wake the object at the real time
  * while the test runs, starting a Brief or pruning by a date the test never set: that fails here.
  */
-export class ContextObject extends contextObject(testModel, testMeaning, testVoice, (id) =>
+const ContextObjectBase = contextObject(testModel, testMeaning, testVoice, (id) =>
   ladderOf(CONTEXT_LADDER, id),
-) {
+);
+type ContextObjectBase = InstanceType<typeof ContextObjectBase>;
+
+export class ContextObject extends ContextObjectBase {
   constructor(ctx: DurableObjectState, env: Env) {
     const setAlarm = ctx.storage.setAlarm.bind(ctx.storage);
     ctx.storage.setAlarm = (time, options) => {
@@ -77,15 +80,39 @@ export class ContextObject extends contextObject(testModel, testMeaning, testVoi
     super(ctx, underRelease(env));
   }
 
-  /** Deleting it for good loses its answer once done, when the test says so. */
-  override async deleteForGood(): Promise<ToolResult<SpendReport[]>> {
-    const result = await super.deleteForGood();
-    if (deleteAnswerLost()) {
-      // Its storage gone for good first, so what is lost is the answer alone.
+  /** What the Deployment object asks loses its answer once done, when the test says so. */
+  async #answered<T>(asked: Asked, done: Promise<T>): Promise<T> {
+    const result = await done;
+    if (answerLost(asked, this.ctx.id.toString())) {
+      // What it did is written first, so what is lost is the answer alone.
       await this.ctx.storage.sync();
-      throw new Error("The answer to the deletion was lost");
+      throw new Error(`The answer to ${asked} was lost`);
     }
     return result;
+  }
+
+  override make(...asked: Parameters<ContextObjectBase["make"]>) {
+    return this.#answered("make", super.make(...asked));
+  }
+
+  override rename(...asked: Parameters<ContextObjectBase["rename"]>) {
+    return this.#answered("rename", super.rename(...asked));
+  }
+
+  override beginMove(...asked: Parameters<ContextObjectBase["beginMove"]>) {
+    return this.#answered("beginMove", super.beginMove(...asked));
+  }
+
+  override deleteForGood() {
+    return this.#answered("deleteForGood", super.deleteForGood());
+  }
+
+  override runTranscript(...asked: Parameters<ContextObjectBase["runTranscript"]>) {
+    return this.#answered("runTranscript", super.runTranscript(...asked));
+  }
+
+  override exportFile(...asked: Parameters<ContextObjectBase["exportFile"]>) {
+    return this.#answered("exportFile", super.exportFile(...asked));
   }
 
   /** Taking a move fails before or after it takes the unit, when the test says so. */

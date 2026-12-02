@@ -47,9 +47,11 @@ export function deploymentOfContext(sql: SqlStorage): string | null {
   );
 }
 
-/** Give the Context the name the Deployment object now lists it by. */
-export function renameContext(sql: SqlStorage, name: string): void {
-  sql.exec(`UPDATE context_settings SET name = ?`, name);
+/** Give the Context the name the Deployment object now lists it by: false if it had it already. */
+export function renameContext(sql: SqlStorage, name: string): boolean {
+  return (
+    sql.exec(`UPDATE context_settings SET name = ? WHERE name != ?`, name, name).rowsWritten > 0
+  );
 }
 
 /** The Context's time zone. */

@@ -5,7 +5,7 @@ import {
   summarizeWords,
 } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
-import { seeded } from "../../../packages/domain/test/seeded.ts";
+import { SEEDED_TIMEOUT, seeded } from "../../../packages/domain/test/seeded.ts";
 import { marked } from "./markers.ts";
 import {
   embeddingHeld,
@@ -514,7 +514,9 @@ describe("embedding's spend", () => {
 });
 
 describe("search by meaning over deletes, restores and edits undone", () => {
-  test("over orderings drawn from a seeded source, with the index catching up or not between steps, undoing every step finds by meaning what was found before", async () => {
+  test("over orderings drawn from a seeded source, with the index catching up or not between steps, undoing every step finds by meaning what was found before", {
+    timeout: SEEDED_TIMEOUT,
+  }, async () => {
     meanAlike("dentist", "molar");
     const draw = seeded(58);
     const alike = ["The molar aches", "A molar again"];

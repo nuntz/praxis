@@ -472,22 +472,27 @@ export function contextObject(
      * Give this Context the name the Deployment object lists it by, on `rename_context`. A change
      * to its settings is an Effect on it, so the rename goes in its change log with the caller.
      */
-    async rename(name: string, by: { caller: Caller; at: number }): Promise<ToolResult<null>> {
+    async rename(
+      name: string,
+      by: { caller: Caller; at: number },
+    ): Promise<ToolResult<{ changed: boolean }>> {
       if (this.#stuck !== null) return stuckRefusal(this.#stuck);
       await this.restartClock(by.at);
       const sql = this.ctx.storage.sql;
       const before = lastChange(sql);
-      this.ctx.storage.transactionSync(() => {
-        renameContext(sql, name);
+      const changed = this.ctx.storage.transactionSync(() => {
+        // Asked again after its answer was lost, it has the name already and logs nothing twice.
+        if (!renameContext(sql, name)) return false;
         appendChange(sql, {
           at: by.at,
           caller: by.caller,
           tool: "rename_context",
           effects: [contextEffect(sql)],
         });
+        return true;
       });
       await this.afterWrite(before);
-      return success(null);
+      return success({ changed });
     }
 
     /**

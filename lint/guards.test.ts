@@ -226,6 +226,48 @@ const fixtures: Record<string, string> = {
     "  other = 0;",
     "}",
   ].join("\n"),
+  // A Deployment write that calls a Context's object catches what it throws, since a throw inside
+  // the write resets the Deployment object, however the object is named: called on at once, held
+  // in a name, made new, or given to a helper by its type.
+  "apps/worker/src/deployment-tools.ts": [
+    "type Stub = { rename(name: string): Promise<number>; other(): Promise<number> };",
+    "type Env = { CONTEXT: { get(id: string): Stub; idFromString(id: string): string } };",
+    "declare const env: Env;",
+    "declare function contextObjectOf(env: Env, id: string): Stub;",
+    "declare function newContextObject(env: Env): { stub: Stub };",
+    "export async function uncaught() {",
+    '  await contextObjectOf(env, "a").rename("b");',
+    '  await env.CONTEXT.get(env.CONTEXT.idFromString("a")).rename("b");',
+    '  const object = contextObjectOf(env, "a");',
+    "  await object.other();",
+    "  const made = newContextObject(env);",
+    "  await made.stub.other();",
+    "  try {",
+    "    await object.other();",
+    "  } finally {",
+    "    await object.other();",
+    "  }",
+    "}",
+    "export async function given(object: ReturnType<typeof contextObjectOf>) {",
+    "  return await object.other();",
+    "}",
+    "type ContextStub = Stub;",
+    "export async function typed(object: ContextStub) {",
+    "  return await object.other();",
+    "}",
+    "export async function caught(unrelated: { other(): Promise<number> }) {",
+    '  await contextObjectOf(env, "a").rename("b").catch(() => 0);',
+    '  await env.CONTEXT.get(env.CONTEXT.idFromString("a")).rename("b").catch(() => 0);',
+    '  const object = contextObjectOf(env, "a");',
+    "  try {",
+    "    await object.other();",
+    "  } catch {",
+    "    return 0;",
+    "  }",
+    "  await newContextObject(env).stub.other().catch(() => 0);",
+    "  return await unrelated.other();",
+    "}",
+  ].join("\n"),
   // The recommended rules are on.
   "apps/pwa/src/recommended.ts": "export function f(a: number) {\n  debugger;\n  return a;\n}",
 };
@@ -270,6 +312,7 @@ const stoodIn = "plugin";
 const boundField = "plugin";
 const unlatestRead = "plugin";
 const numberedRead = "plugin";
+const uncaughtContextCall = "plugin";
 
 describe("the lint guards", () => {
   test("the domain package cannot import Cloudflare or Bun", () => {
@@ -367,6 +410,12 @@ describe("the lint guards", () => {
   test("a test cannot rest on a call not throwing, in a seam or domain test or a journey", () => {
     expect(rulesAt("packages/domain/test/unthrown.test.ts")).toEqual([unthrown, unthrown]);
     expect(rulesAt("e2e/unthrown.spec.ts")).toEqual([unthrown]);
+  });
+
+  test("a call to a Context's object in the Deployment's writes is caught, however the object is named", () => {
+    expect(rulesAt("apps/worker/src/deployment-tools.ts")).toEqual(
+      Array(8).fill(uncaughtContextCall),
+    );
   });
 
   test("the screen touches the browser's storage only in stored.ts", () => {

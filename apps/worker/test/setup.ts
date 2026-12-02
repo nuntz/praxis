@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect } from "vitest";
+import { clearAnswerFaults } from "./answer-faults.ts";
 import { setBucketRefusing } from "./bucket.ts";
-import { clearDeleteFaults } from "./delete-faults.ts";
 import { takeHarnessFaults } from "./harness-faults.ts";
 import { captureConsole, forget, leakedMarkers } from "./markers.ts";
 import {
@@ -36,7 +36,7 @@ beforeEach(() => {
   holdEmbedding()();
   clearUpgradeFaults();
   clearSpendFaults();
-  clearDeleteFaults();
+  clearAnswerFaults();
   resetVoice();
 });
 

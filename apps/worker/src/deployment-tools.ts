@@ -84,11 +84,20 @@ export const deploymentHandlers: Omit<
   async create_context({ input, arrivedAt, sql, env, deploymentId }) {
     // The Context's object is made first, so the list never names one that is not there yet.
     const object = newContextObject(env);
-    const madeThere = await object.stub.make(
-      { name: input.name, time_zone: input.time_zone },
-      deploymentId,
-      arrivedAt,
-    );
+    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
+    // Made perhaps, and listed nowhere, its object is deleted for good first, as a failed restore's
+    // are: left, its alarm would run and spend for good where nothing reaches it.
+    const madeThere = await object.stub
+      .make({ name: input.name, time_zone: input.time_zone }, deploymentId, arrivedAt)
+      .catch(async () => {
+        await object.stub.deleteForGood().catch(() => {
+          console.error(JSON.stringify({ create: "object_left" }));
+        });
+        return refusal(
+          "The new Context did not answer as it was made, so none was made: make it again.",
+          [],
+        );
+      });
     // A new object stuck on its upgrade is a release that cannot make a Context at all.
     if (!madeThere.ok) return madeThere;
     const made: ContextListing = {
@@ -106,14 +115,22 @@ export const deploymentHandlers: Omit<
   async rename_context({ caller, input, arrivedAt, sql, env }) {
     const found = listing(sql, input.id);
     if (found === null) return noSuchContext();
-    if (found.name === input.name) return success(written(found, []));
     // The Context's own object keeps its name too, for its settings and the summary of an Effect
-    // on it, so the rename is in its change log for whoever reads that Context.
-    const renamedThere = await env.CONTEXT.get(env.CONTEXT.idFromString(found.id)).rename(
-      input.name,
-      { caller, at: arrivedAt },
-    );
+    // on it, so the rename is in its change log for whoever reads that Context. It is asked even
+    // for the name the list has, since after an answer lost it may hold the other.
+    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
+    // Renamed again, its object answers a name it has already as done, and logs nothing twice.
+    const renamedThere = await contextObjectOf(env, found.id)
+      .rename(input.name, { caller, at: arrivedAt })
+      .catch(() =>
+        refusal("The Context did not answer, so it may not be renamed yet: rename it again.", [
+          contextInTheWay(found),
+        ]),
+      );
     if (!renamedThere.ok) return renamedThere;
+    if (found.name === input.name && !renamedThere.value.changed) {
+      return success(written(found, []));
+    }
     sql.exec(`UPDATE contexts SET name = ? WHERE id = ?`, input.name, found.id);
     const renamed = { ...found, name: input.name };
     return success(written(renamed, [effectOnContext(renamed, "changed")]));
@@ -217,10 +234,16 @@ export const deploymentHandlers: Omit<
       );
     }
     const by: MovedBy = { caller, at: arrivedAt };
-    const begun = await source.beginMove(
-      { id: crypto.randomUUID(), record: input.record, unit: input.unit, to: to.id },
-      by,
-    );
+    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
+    // Moved again, the source answers as it did, and the unit arrives once.
+    const begun = await source
+      .beginMove({ id: crypto.randomUUID(), record: input.record, unit: input.unit, to: to.id }, by)
+      .catch(() =>
+        refusal(
+          `${from.name} did not answer, so the record may not have moved: move it again, unless it is in ${to.name} by then.`,
+          [contextInTheWay(from)],
+        ),
+      );
     if (!begun.ok) return begun;
     // The source lets the unit go only once the destination has said it took it. Until then the
     // unit is in neither Context's view, and the source's alarm carries it.
@@ -310,7 +333,13 @@ export const deploymentHandlers: Omit<
     const listed = listing(sql, input.context_id);
     if (listed === null || listed.retired) return noSuchContext();
     // The Context's object writes it, and this one carries it and reads none of it (ADR 0006).
-    const answer = await contextObjectOf(env, listed.id).runTranscript(input.run_id);
+    const answer = await contextObjectOf(env, listed.id)
+      .runTranscript(input.run_id)
+      .catch(() =>
+        refusal("The Context did not answer, so no Run Transcript was saved: try again.", [
+          contextInTheWay(listed),
+        ]),
+      );
     if (!answer.ok) return answer;
     return success({
       kind: "run_transcript",
@@ -321,7 +350,13 @@ export const deploymentHandlers: Omit<
   },
 
   async make_export({ sql, env, arrivedAt }) {
-    const { made, stuck } = await exportOf(sql, env, arrivedAt);
+    const { made, stuck, unanswered } = await exportOf(sql, env, arrivedAt);
+    if (unanswered.length > 0) {
+      return refusal(
+        `An Export is always the whole Deployment, and ${unanswered.map(({ name }) => name).join(", ")} did not answer, so none was made: try again.`,
+        unanswered.map(contextInTheWay),
+      );
+    }
     // An Export is always the whole Deployment (section 10.1): a Context stuck on its upgrade
     // writes no file, so none is made, and only a release that mends it lets one be.
     if (stuck.length > 0) {
@@ -337,8 +372,9 @@ export const deploymentHandlers: Omit<
 /**
  * The Deployment's Export as at `at`, for an Export the person makes or the daily Backup: every
  * Context, retired ones too, since it is always the whole Deployment (section 10.1), but each
- * whose object is stuck on its upgrade and writes no file (section 11). Those are left out, with
- * their Connections, and listed apart; the Contexts it holds a file of are listed too.
+ * whose object is stuck on its upgrade and writes no file (section 11), or did not answer. Those
+ * are left out, with their Connections, and listed apart; the Contexts it holds a file of are
+ * listed too.
  */
 export async function exportOf(
   sql: SqlStorage,
@@ -347,14 +383,20 @@ export async function exportOf(
 ): Promise<{
   made: Export;
   stuck: (ContextListing & { stuck: StuckUpgrade })[];
+  unanswered: ContextListing[];
   filed: string[];
 }> {
   // Each Context's object writes its own file. This object carries them and reads none (ADR 0006).
   const answers = await Promise.all(
     everyContext(sql).map(async (listed) => ({
       listed,
-      answer: await env.CONTEXT.get(env.CONTEXT.idFromString(listed.id)).exportFile(at),
+      answer: await contextObjectOf(env, listed.id)
+        .exportFile(at)
+        .catch(() => ({ unanswered: true as const })),
     })),
+  );
+  const unanswered = answers.flatMap(({ listed, answer }) =>
+    "unanswered" in answer ? [listed] : [],
   );
   const stuck = answers.flatMap(({ listed, answer }) =>
     "stuck" in answer ? [{ ...listed, stuck: answer.stuck }] : [],
@@ -385,6 +427,7 @@ export async function exportOf(
       files: [deployment, ...files.map(({ file, content }) => ({ path: file, content }))],
     },
     stuck,
+    unanswered,
     filed: [...filed],
   };
 }
@@ -499,9 +542,14 @@ export async function carryMove(
   move: Move,
   to: string,
   by: MovedBy,
-): Promise<"taken" | "gone"> {
+): Promise<"taken" | "gone" | "failed"> {
   if (listing(sql, to) === null) return "gone";
-  await contextObjectOf(env, to).takeMove(move, by);
+  try {
+    await contextObjectOf(env, to).takeMove(move, by);
+  } catch {
+    // Thrown by the caller outside the write, since a throw inside would reset this object.
+    return "failed";
+  }
   return "taken";
 }
 

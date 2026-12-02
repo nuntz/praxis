@@ -1,5 +1,6 @@
 import type { Entry, MoveUnit, Task } from "@praxis/domain";
 import { afterEach, describe, expect, test } from "vitest";
+import { loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
 import { clearMoveFaults, failMovesInto } from "./move-faults.ts";
 import {
@@ -614,6 +615,31 @@ describe("move_record", () => {
       ),
     ).toHaveLength(1);
     await from.fireAlarm();
+    expect(value(await to.call(hand, "list_changes", {})).items).toHaveLength(1);
+  });
+
+  test("a source whose answer is lost is refused, not thrown, and moved again the unit arrives once", async () => {
+    const { deployment, work, home, from, to } = await twoContexts();
+    const entry = await anEntry(from, marked("Garden"));
+    const shown = await unitOf(from, "entry", entry.id);
+    const asked = {
+      from: work.id,
+      to: home.id,
+      record: { kind: "entry" as const, id: entry.id },
+      unit: ids(shown.unit),
+    };
+    // The source takes the unit out and its answer never reaches the Deployment object, which
+    // refuses and says to move it again: thrown inside the write, it would reset.
+    loseNextAnswer("beginMove");
+
+    expect(await deployment.callUnjudged(hand, "move_record", asked)).toMatchObject({
+      ok: false,
+      error: { code: "refused" },
+    });
+
+    const moved = value(await deployment.call(hand, "move_record", asked));
+    expect(moved.record.arrived).toBe(true);
+    expect(ids(value(await to.call(hand, "list_entries", {})).items)).toEqual([entry.id]);
     expect(value(await to.call(hand, "list_changes", {})).items).toHaveLength(1);
   });
 

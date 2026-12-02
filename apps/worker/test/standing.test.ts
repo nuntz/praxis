@@ -1,7 +1,7 @@
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { summarizeWords } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
-import { seeded } from "../../../packages/domain/test/seeded.ts";
+import { SEEDED_TIMEOUT, seeded } from "../../../packages/domain/test/seeded.ts";
 import { marked } from "./markers.ts";
 import { scriptModel, textOf } from "./model-fake.ts";
 import { agent, connection, DAY, hand, newContext, readOnlyConnection, value } from "./seam.ts";
@@ -379,7 +379,9 @@ describe("list_entries narrowed to Standing Entries", () => {
 });
 
 describe("mark_standing and unmark_standing undone", () => {
-  test("over orderings drawn from a seeded source, undoing every step reads back what was there", async () => {
+  test("over orderings drawn from a seeded source, undoing every step reads back what was there", {
+    timeout: SEEDED_TIMEOUT,
+  }, async () => {
     const draw = seeded(63);
     for (let run = 0; run < 8; run++) {
       const context = newContext();

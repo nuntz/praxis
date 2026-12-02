@@ -1,0 +1,49 @@
+language js
+
+// A call awaited on a Context's object, spelled contextObjectOf(...), env.CONTEXT.get(...) or
+// newContextObject(...).stub, directly, through a const that holds one, or through a parameter
+// typed by contextObjectOf or as a ContextStub: caught by a `try` around it or a `.catch(` after
+// it. Reads are held to it too, which keeps the rule simple.
+`await $call` as $awaited where {
+  $call <: `$object.$method($_)`,
+  or {
+    $object <: or {
+      `contextObjectOf($_)`,
+      `$_.CONTEXT.get($_)`,
+      `newContextObject($_).stub`
+    },
+    $awaited <: within or {
+      JsFunctionDeclaration(),
+      JsArrowFunctionExpression(),
+      JsFunctionExpression(),
+      JsMethodObjectMember(),
+      JsMethodClassMember()
+    } as $function where {
+      $function <: contains or {
+        `const $object = contextObjectOf($_)`,
+        `const $object = $_.CONTEXT.get($_)`,
+        JsFormalParameter(binding=$object, type_annotation=$type) where {
+          $type <: contains or {
+            `contextObjectOf`,
+            `ContextStub`
+          }
+        }
+      }
+    },
+    and {
+      $object <: `$made.stub`,
+      $awaited <: within or {
+        JsFunctionDeclaration(),
+        JsArrowFunctionExpression(),
+        JsFunctionExpression(),
+        JsMethodObjectMember(),
+        JsMethodClassMember()
+      } as $function where { $function <: contains `const $made = newContextObject($_)` }
+    }
+  },
+  not $awaited <: within or {
+    JsTryStatement(body=$tried),
+    JsTryFinallyStatement(body=$tried, catch_clause=JsCatchClause())
+  } where { $awaited <: within $tried },
+  register_diagnostic(span=$awaited, message="Catch a call to a Context's object, with a try around it or a .catch( after it, and refuse: a throw inside a Deployment write resets the Deployment object, as delete_context and rename_context refuse an answer lost (CODING_STANDARDS.md).")
+}
