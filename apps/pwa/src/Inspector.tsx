@@ -832,21 +832,20 @@ function TitleField(props: {
   label: string;
   onCommit: (title: string) => Promise<void>;
 }) {
-  // The field as now drawn, and whether it was typed in since its words were put in it.
-  let field: HTMLTextAreaElement | undefined;
+  // The field, and whether it was typed in since its words were put in it.
+  let field!: HTMLTextAreaElement;
   let typed = false;
-  // Words put in the field, not typed, are put in a field made anew, which takes their own
-  // direction: Chrome keeps the direction it found for the words a field first held
-  // (CODING_STANDARDS.md, The screen). The new field takes the focus the old one had.
-  const [put, setPut] = createSignal({ words: untrack(() => props.value), focused: false });
+  const size = () => {
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  };
+  // Words put in the field, not typed: the focus stays where it is.
   const show = (words: string) => {
-    if (field?.value === words) return;
-    setPut({ words, focused: field !== undefined && document.activeElement === field });
+    if (field.value === words) return;
+    field.value = words;
+    size();
   };
-  const size = (shown: HTMLTextAreaElement) => {
-    shown.style.height = "auto";
-    shown.style.height = `${shown.scrollHeight}px`;
-  };
+  onMount(size);
   createEffect(
     on(
       () => props.value,
@@ -856,57 +855,40 @@ function TitleField(props: {
       { defer: true },
     ),
   );
-  async function commit(typedIn: HTMLTextAreaElement) {
+  async function commit() {
     if (!typed) return;
     typed = false;
-    await props.onCommit(typedIn.value);
+    await props.onCommit(field.value);
     // Kept or refused, the field shows the title as it now is, unless typed in again meanwhile.
     if (!typed) show(props.value);
   }
   return (
-    <Show when={put()} keyed>
-      {(shown) => {
-        let made!: HTMLTextAreaElement;
-        onMount(() => {
-          field = made;
-          size(made);
-          if (!shown.focused) return;
-          made.focus();
-          made.setSelectionRange(made.value.length, made.value.length);
-        });
-        return (
-          <textarea
-            ref={(element) => {
-              made = element;
-              element.value = shown.words;
-            }}
-            class="inspector-title"
-            // Typed by the person, in its own direction (DESIGN.md).
-            dir="auto"
-            rows={1}
-            aria-label={props.label}
-            onInput={(event) => {
-              typed = true;
-              size(event.currentTarget);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                event.currentTarget.blur();
-              } else if (event.key === "Escape") {
-                typed = false;
-                // What was typed is put back, and this Escape goes no further: the next one goes
-                // back.
-                if (event.currentTarget.value === props.value) return;
-                event.preventDefault();
-                show(props.value);
-              }
-            }}
-            onBlur={(event) => void commit(event.currentTarget)}
-          />
-        );
+    <textarea
+      ref={(element) => {
+        field = element;
+        element.value = untrack(() => props.value);
       }}
-    </Show>
+      class="inspector-title"
+      rows={1}
+      aria-label={props.label}
+      onInput={() => {
+        typed = true;
+        size();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          typed = false;
+          // What was typed is put back, and this Escape goes no further: the next one goes back.
+          if (event.currentTarget.value === props.value) return;
+          event.preventDefault();
+          show(props.value);
+        }
+      }}
+      onBlur={() => void commit()}
+    />
   );
 }
 

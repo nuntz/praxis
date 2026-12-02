@@ -1984,8 +1984,7 @@ button.task-dates-toggle[aria-expanded="true"] {
 
 /*
  * The part of a row that opens its page, or in the weeks ahead, where a Task's row opens none, the
- * same line drawn without a chevron. Each title takes its own direction, so one in Arabic is set
- * from its right (text-align: start).
+ * same line drawn without a chevron.
  */
 .attention-row-open {
   display: flex;

@@ -99,13 +99,8 @@ export function Chip(props: {
         <Show when={props.icon}>
           {(icon) => <Dynamic component={icon()} class="chip-icon" size={14} aria-hidden="true" />}
         </Show>
-        {/* Its own direction is taken anew for each thing it says: a browser keeps the first. */}
-        <Show when={props.held?.shown ?? props.label} keyed>
-          {(words) => (
-            <span class="chip-words" dir="auto">
-              {words}
-            </span>
-          )}
+        <Show when={props.held?.shown ?? props.label}>
+          {(words) => <span class="chip-words">{words()}</span>}
         </Show>
         <Dynamic
           component={props.held === null ? ChevronDown : X}

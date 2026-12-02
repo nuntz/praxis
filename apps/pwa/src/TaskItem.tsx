@@ -10,26 +10,14 @@ import {
 import Calendar from "lucide-solid/icons/calendar";
 import { createSignal, Index, Show } from "solid-js";
 import { todayIn } from "./days.tsx";
-import { InOwnDirection } from "./own-direction.tsx";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
 
-/**
- * A Task's title or a Project's name as the person typed it, in its own direction (DESIGN.md), so
- * one in Arabic reads right to left and ends at its left.
- */
+/** A Task's title or a Project's name as the person typed it. */
 export function TitleShown(props: { title: string }) {
-  return (
-    <InOwnDirection words={props.title}>
-      {(title) => (
-        <span class="task-title" dir="auto">
-          {title}
-        </span>
-      )}
-    </InOwnDirection>
-  );
+  return <span class="task-title">{props.title}</span>;
 }
 
 /**

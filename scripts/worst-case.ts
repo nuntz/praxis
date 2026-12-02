@@ -98,13 +98,9 @@ export const WORDS = {
     "https://contracts.example.com/regional/eu-uk-ch/templates/data-residency/v2026-11/annex-b-supplementary-measures-final-final-v3.pdf",
   residency: "Regional data residency for the EU, UK and Switzerland contract templates",
   onboarding: "Supplier onboarding and due diligence questionnaire for Northwind Industries",
-  arabic: "اتصل بنور الهدى عبد الرحمن بخصوص العقد الجديد قبل يوم الخميس",
-  arabicPerson: "نور الهدى عبد الرحمن",
   vietnamese:
     "Gọi cho chị Nguyễn Thị Phương Thảo về hợp đồng mới trước thứ Năm, nhớ mang theo bản nháp.",
   vietnamesePerson: "Nguyễn Thị Phương Thảo",
-  chinese: "下周四之前给王小明打电话，讨论新合同的数据驻留条款，并确认欧盟、英国和瑞士的模板。",
-  chinesePerson: "王小明",
   emoji: "Launch day 🚀🎉 team lunch 🍜🍣🥟, thanks to everyone 👩🏽‍💻👨🏿‍🔬🧑‍🚀 and the 🇨🇭 office",
   spaces: "Spaces    between     words,          and   a  run    at the end      ",
   image:
@@ -281,9 +277,7 @@ const FILLS: Record<StateKey, Fill> = {
     const mention = (to: { id: string }) => ({ to: { kind: "person", id: to.id } });
 
     const longPerson = await person(WORDS.longPerson);
-    const arabicPerson = await person(WORDS.arabicPerson);
     const vietnamesePerson = await person(WORDS.vietnamesePerson);
-    const chinesePerson = await person(WORDS.chinesePerson);
     const priya = await person("Priya Raman");
     const residency = await project(WORDS.residency);
     const onboarding = await project(WORDS.onboarding);
@@ -296,10 +290,8 @@ const FILLS: Record<StateKey, Fill> = {
     await entry(pasted(), { made_at: hoursAgo(78) });
     await entry(WORDS.markdown, { made_at: hoursAgo(76) });
 
-    // Words in other scripts, emoji, one letter, runs of spaces, an image that does not load.
-    await entry(WORDS.arabic, { links: [mention(arabicPerson)], made_at: hoursAgo(54) });
+    // Words with diacritics, emoji, one letter, runs of spaces, an image that does not load.
     await entry(WORDS.vietnamese, { links: [mention(vietnamesePerson)], made_at: hoursAgo(53) });
-    await entry(WORDS.chinese, { links: [mention(chinesePerson)], made_at: hoursAgo(52) });
     await entry(WORDS.emoji, { made_at: hoursAgo(51) });
     await entry("a", { made_at: hoursAgo(50) });
     await entry(WORDS.spaces, { made_at: hoursAgo(49) });

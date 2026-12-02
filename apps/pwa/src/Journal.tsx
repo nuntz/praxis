@@ -33,7 +33,6 @@ import { useLive } from "./live-context.ts";
 import { MoveRecord } from "./Move.tsx";
 import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
-import { InOwnDirection } from "./own-direction.tsx";
 import { createSearch } from "./Search.tsx";
 import type { UnsentEntry } from "./stored.ts";
 import { TaskItem } from "./TaskItem.tsx";
@@ -990,14 +989,7 @@ function EntryItem(props: {
             fallback={<p class="entry-follows">Continues a deleted Entry</p>}
           >
             <p class="entry-follows">
-              Follows up{" "}
-              <InOwnDirection words={to().summary}>
-                {(summary) => (
-                  <a href={`#${recordAnchor("entry", to().id)}`} dir="auto">
-                    “{summary}”
-                  </a>
-                )}
-              </InOwnDirection>
+              Follows up <a href={`#${recordAnchor("entry", to().id)}`}>“{to().summary}”</a>
             </p>
           </Show>
         )}
@@ -1046,13 +1038,7 @@ function EntryItem(props: {
             <For each={props.entry.follow_ups}>
               {(each) => (
                 <li>
-                  <InOwnDirection words={each.summary}>
-                    {(summary) => (
-                      <a href={`#${recordAnchor("entry", each.id)}`} dir="auto">
-                        {summary}
-                      </a>
-                    )}
-                  </InOwnDirection>
+                  <a href={`#${recordAnchor("entry", each.id)}`}>{each.summary}</a>
                 </li>
               )}
             </For>
@@ -1064,28 +1050,23 @@ function EntryItem(props: {
 }
 
 /**
- * A Mention, a tinted pill, or a Reference, an inset pill, kept beside the Entry's words, in the
- * direction of the name it holds. One to a record in the Trash is dormant, and says it is deleted.
+ * A Mention, a tinted pill, or a Reference, an inset pill, kept beside the Entry's words. One to a
+ * record in the Trash is dormant, and says it is deleted.
  */
 function LinkItem(props: { link: Link }) {
   return (
-    <InOwnDirection words={props.link.to.summary}>
-      {(summary) => (
-        <li
-          class="link"
-          dir="auto"
-          classList={{
-            [props.link.kind]: !props.link.to.deleted,
-            deleted: !!props.link.to.deleted,
-          }}
-        >
-          {props.link.kind === "mention" ? "@" : "#"}
-          {summary}
-          <Show when={props.link.to.deleted}>
-            <span class="link-deleted">, deleted</span>
-          </Show>
-        </li>
-      )}
-    </InOwnDirection>
+    <li
+      class="link"
+      classList={{
+        [props.link.kind]: !props.link.to.deleted,
+        deleted: !!props.link.to.deleted,
+      }}
+    >
+      {props.link.kind === "mention" ? "@" : "#"}
+      {props.link.to.summary}
+      <Show when={props.link.to.deleted}>
+        <span class="link-deleted">, deleted</span>
+      </Show>
+    </li>
   );
 }

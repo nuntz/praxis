@@ -24,7 +24,7 @@ The Worst case Context holds:
 
 - an unbreakable email and address, and a Person with a long name, mentioned, and a Project with a long name referenced;
 - a pasted Entry of 2,000 characters, and Markdown at its limits: three heading levels, a list ten deep, a nested quote, a code block and a table wider than any column, and raw HTML, a footnote, strikethrough, a rule and a task-list box, all shown as typed;
-- Entries in Arabic, Vietnamese and Chinese, each mentioning a Person named in that script; one of emoji; one of a single letter; one with runs of spaces; and one with an image on a host that does not answer;
+- an Entry in Vietnamese, mentioning a Person named in it; one of emoji; one of a single letter; one with runs of spaces; and one with an image on a host that does not answer;
 - Tasks in every state: `Renew`, with a Due Date and a Defer Date; one waiting on a Task and two long-named Projects; one Overdue and Recurring; one Delegated to the long-named Person; one Deferred; one Dropped; one Finished; and one in every state at once;
 - an Entry with six Follow-ups, a Follow-up to an Entry since deleted, and a Mention of a Person since deleted;
 - a Standing Entry, and an Entry edited by a Connection named `Claude Desktop on Aleksandra's work laptop (Northwind Industries Holdings)`;

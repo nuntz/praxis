@@ -13,8 +13,7 @@ export function showCut(box: HTMLElement, { padded = false } = {}): () => void {
     const [start, end] = style
       ? [Number.parseFloat(style.paddingInlineStart), Number.parseFloat(style.paddingInlineEnd)]
       : [0, 0];
-    // Scrolled from its start, whichever way its words run: negative from the right to left.
-    const along = Math.abs(box.scrollLeft);
+    const along = box.scrollLeft;
     const cut = [
       along > start + 0.5 ? "start" : null,
       along + box.clientWidth < box.scrollWidth - end - 0.5 ? "end" : null,

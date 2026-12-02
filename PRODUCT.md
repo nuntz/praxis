@@ -51,7 +51,7 @@ The full set is in SPEC.md. Constraints that bear on design:
 - The main screen is three peers, none hosting the others, and each composer has one send (ADR 0022, SPEC section 8.1). Where the person types decides what happens.
 - The layout at each width in SPEC section 8.1 is fixed.
 - Light and dark follow the Device, with no switch.
-- The interface is in English, with no translation layer. An Entry can be in any language. Dates and numbers follow the Device's locale.
+- The interface is in English, with no translation layer. An Entry's words are kept exactly as typed, in any script, but the screen is laid out left to right and search by words finds words written with spaces between them: Chinese, Japanese and scripts written right to left are not supported (`.out-of-scope/other-scripts.md`). Dates and numbers follow the Device's locale.
 - An Entry's words are Markdown only on the screen, and an image loads by itself only when the person wrote it by hand (ADR 0025).
 - No outside assets but Lucide icons and the Figtree typeface, both shipped with the app; it fetches nothing from elsewhere (SPEC section 8.11).
 - Out of scope: more than one user, attachments, times of day on a Due Date, reminders, and the other items in SPEC section 14.

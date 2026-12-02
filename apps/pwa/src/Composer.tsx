@@ -23,7 +23,6 @@ import { ComposerKey, JOURNAL_COMPOSER } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { pointerHovers } from "./media.ts";
 import { type Aim, putTasksMadeIn, takeAim } from "./next-task.ts";
-import { InOwnDirection } from "./own-direction.tsx";
 import {
   type Choice,
   ChoiceList,
@@ -357,11 +356,7 @@ export function Composer(props: {
           {(earlier) => (
             <p class="composer-follow-up">
               <span id={FOLLOWING_UP} class="composer-follow-up-words">
-                Following up “
-                <InOwnDirection words={earlier().summary}>
-                  {(summary) => <span dir="auto">{summary}</span>}
-                </InOwnDirection>
-                ”
+                Following up “{earlier().summary}”
               </span>
               <button
                 type="button"
@@ -378,10 +373,7 @@ export function Composer(props: {
           {(aimed) => (
             <p class="composer-follow-up">
               <span id={AIMED_AT} class="composer-follow-up-words">
-                Next Task for{" "}
-                <InOwnDirection words={aimed().project.name}>
-                  {(name) => <span dir="auto">{name}</span>}
-                </InOwnDirection>
+                Next Task for {aimed().project.name}
               </span>
               <button
                 type="button"
