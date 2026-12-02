@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), and for Search in its second review (#292).
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), and for Search in its second review (#292). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
 
 ## Attention in between, and the keys
 
@@ -76,6 +76,14 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - Offline on a desktop the field's × and the chips cannot be used, so Escape is the way out: SPEC 8.4, "Offline, the field is shown but cannot be used".
 - Text covered by an open chip's picker (`text-occlusion` under `div.chip-picker`): DESIGN.md, Chips, "Its picker is a `surface` box … It opens inside its column".
 - With many pages shown, each change reads every page shown again, ten `search` calls with five hundred found: SPEC 8.4, what is found "follows each change as the Journal does", and "what it brings joins its kind's group, so no group is cut short".
+
+## Type
+
+- An Entry's words are 17px beside a Message's 15px, the Agent's answer as the person's, and a Task's title under its Entry 2px under the words: DESIGN.md, the Words Lead Rule, "An Entry's words are always the largest running text on the screen (17px)", and Body, "a Message's words".
+- Inline code is 0.88em of its words, so 14.96px in an Entry and 13.2px in the Agent's answer, while a code block is 14px in both, 1px under a Message's words: DESIGN.md, the Words Lead Rule, "inline code at 0.88em, a code block in `code block`".
+- Below 720px the base is 16px while Row title, Button, Label, Meta and Caption keep their sizes: DESIGN.md, Body on a phone, "the base size below 720px".
+- A Task's title is 15px on a phone, under the phone's 16px base, in Attention as under its Entry: Row title at every width, as #311 writes it into DESIGN.md's Typography.
+- A Notice's words, in the Conversation and in a standing Notice, are set in the base, 15px from 720px up and 16px below, not in Meta: Body and Body on a phone, as #311 writes it into DESIGN.md's Typography.
 
 ## Elsewhere
 
