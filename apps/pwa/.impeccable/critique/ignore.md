@@ -82,8 +82,8 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - An Entry's words are 17px beside a Message's 15px, the Agent's answer as the person's, and a Task's title under its Entry 2px under the words: DESIGN.md, the Words Lead Rule, "An Entry's words are always the largest running text on the screen (17px)", and Body, "a Message's words".
 - Inline code is 0.88em of its words, so 14.96px in an Entry and 13.2px in the Agent's answer, while a code block is 14px in both, 1px under a Message's words: DESIGN.md, the Words Lead Rule, "inline code at 0.88em, a code block in `code block`".
 - Below 720px the base is 16px while Row title, Button, Label, Meta and Caption keep their sizes: DESIGN.md, Body on a phone, "the base size below 720px".
-- A Task's title is 15px on a phone, under the phone's 16px base, in Attention as under its Entry: Row title at every width, as #311 writes it into DESIGN.md's Typography.
-- A Notice's words, in the Conversation and in a standing Notice, are set in the base, 15px from 720px up and 16px below, not in Meta: Body and Body on a phone, as #311 writes it into DESIGN.md's Typography.
+- A Task's title is 15px on a phone, under the phone's 16px base, in Attention as under its Entry: DESIGN.md, Row title, "a Task's at every width, in Attention, under its Entry and on its page, with no phone step".
+- A Notice's words, in the Conversation and in a standing Notice, are set in the base, 15px from 720px up and 16px below, not in Meta: DESIGN.md, Body, "a Notice's words, in the Conversation and in a standing Notice in Attention", and "Below 720px each is Body on a phone".
 
 ## Elsewhere
 

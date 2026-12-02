@@ -318,13 +318,13 @@ An accent is used three ways. Solid, under `on-accent`, for the one primary butt
 - **Wordmark** (700, 22px/28px, −0.02em): "Praxis" beside the mark in the top bar, from 720px up.
 - **Column title** (700, 20px/26px, −0.01em): the head of each peer, and a section's heading in Settings on a desktop, under the top bar's "Settings".
 - **Words** (400, 17px/26px): an Entry's words, the person's own, one step larger than the interface, and an Entry found's excerpt. Also the size they are drafted at, in the Journal's composer at every width, so a draft wraps as the Entry it becomes, and edited at, on an Entry's page and in its editor.
-- **Body on a phone** (400, 16px/23px): the base size below 720px, and the Conversation's composer's text at every width, on the Words' 26px line, since a Message is set smaller than it, never larger.
-- **Body** (400, 15px/22px): the interface's base on a desktop, and a Message's words.
-- **Row title** (500, 15px/22px): a Task's or a search hit's title.
+- **Body on a phone** (400, 16px/23px): the base size below 720px, where it takes Body's place in each of Body's roles, and the Conversation's composer's text at every width, on the Words' 26px line, since a Message is set smaller than it, never larger.
+- **Body** (400, 15px/22px): the interface's base on a desktop. From 720px up, a Message's words, the person's and the Agent's; a Notice's words, in the Conversation and in a standing Notice in Attention, the standing Notice's title at 700 at the same size; and the empty line of each column, Attention's "Nothing is open to act on." under its sections as the Journal's and the Conversation's centred in theirs. Below 720px each is Body on a phone.
+- **Row title** (500, 15px/22px): a search hit's title, and a Task's at every width, in Attention, under its Entry and on its page, with no phone step.
 - **Button** (700, 15px/22px): every button's word.
 - **Label** (700, 13px/18px, +0.01em): a composer's label, a group heading in Settings, a chip, every badge but a tab's.
-- **Meta** (400, 13px/18px): a time, an author, a Task's mark ("Due today" at 700 in `muted`, "Overdue" at 700 in `warn`, a Project's "Needs a next Task" at 700 in `ink`).
-- **Caption** (600, 12px/16px, +0.01em): a day's label, a tab's name, a tab's badge.
+- **Meta** (400, 13px/18px): a time, an author, a Task's mark ("Due today" at 700 in `muted`, "Overdue" at 700 in `warn`, a Project's "Needs a next Task" at 700 in `ink`), and a note inside a section, a step smaller than a column's empty line, such as Due's "Nothing due today." or the weeks ahead's "Nothing is due or Deferred until …".
+- **Caption** (600, 12px/16px, +0.01em): a day's label and, beside it, a heading over a list, both in `muted`: Attention's sections, the weeks ahead's days and the groups of what a search finds, a section's count beside its title at 400. Also a key cap (search's `/` and Esc, a composer's key), a tab's name and a tab's badge.
 - **Code block** (400, 14px/22px, mono): code in an Entry's words.
 
 ### Named Rules

@@ -1,17 +1,23 @@
 import {
   callContextTool,
   contextOfOwn,
+  contextWith,
+  dayAfter,
+  enterSearch,
   expect,
   onPhone,
+  openJournal,
   openSettings,
   showTab,
   test,
+  todayOf,
   typeOf,
 } from "./fixtures.ts";
 
 // The type roles of DESIGN.md held by measuring the screen as rendered, so text drawn in one role
 // looks the same in each column: a Message's words and the Agent's answer at one size, a quiet
-// button in `meta` at 600, and each column's head in Column title, on a phone too.
+// button in `meta` at 600, each column's head in Column title, a heading over a list in Caption
+// and each column's empty line in the base, on a phone too.
 
 test("a Message's words and the Agent's answer are one size, Body on a phone below 720px and Body wider, its Markdown at the answer's size", async ({
   page,
@@ -134,5 +140,85 @@ test("the Journal's composer sets its words in Words at every width, and the Con
       expect(await typeOf(field), `${title}'s at ${width}px, open`).toMatchObject(type);
       await field.blur();
     }
+  }
+});
+
+const caption = { size: "12px", line: "16px", weight: "600", tracking: "0.12px" };
+const meta = { size: "13px", line: "18px", weight: "400" };
+
+test("a heading over a list is Caption at every width: Attention's sections, the weeks ahead's days and the groups of what a search finds, a count beside it at 400", async ({
+  page,
+}, testInfo) => {
+  const title = "Repot the fern";
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    due_date: dayAfter(await todayOf(page, id), 2),
+  });
+  await page.goto("/");
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+
+  for (const [named, heading] of [
+    ["Due", attention.getByRole("heading", { name: "Due", exact: true })],
+    ["Loose", attention.getByRole("heading", { name: "Loose", exact: true })],
+  ] as const) {
+    await expect(heading).toBeVisible();
+    expect(await typeOf(heading), named).toMatchObject(caption);
+  }
+  // Nothing is due today, which Due says a step smaller, under its heading.
+  expect(await typeOf(attention.getByText("Nothing due today.")), "Due's note").toMatchObject(meta);
+
+  await attention.getByRole("button", { name: "The weeks ahead" }).click();
+  const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
+  const day = ahead.getByRole("heading", { level: 4 });
+  await expect(day).toHaveCount(1);
+  expect(await typeOf(day), "a day of the weeks ahead").toMatchObject(caption);
+
+  const { journal } = await openJournal(page, testInfo);
+  const field = await enterSearch(page);
+  await field.fill(title);
+  const found = journal.getByRole("region", { name: "Found" });
+  const groups = found.getByRole("heading");
+  await expect(groups.filter({ hasText: /^Tasks \d+$/ })).toBeVisible();
+  for (const [at, named] of (await groups.allTextContents()).entries()) {
+    const group = groups.nth(at);
+    expect(await typeOf(group), named).toMatchObject(caption);
+    expect((await typeOf(group.getByText(/^\d+$/))).weight, `${named}'s count`).toBe("400");
+  }
+});
+
+test("Attention with nothing open says so in the base, as the Journal and the Conversation do, while a note inside a section stays in Meta", async ({
+  page,
+}, testInfo) => {
+  const { name } = await contextOfOwn(page, testInfo, "Nothing open");
+  await page.goto("/");
+  const body = onPhone(testInfo)
+    ? { size: "16px", line: "23px", weight: "400" }
+    : { size: "15px", line: "22px", weight: "400" };
+
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const empty = attention.getByText("Nothing is open to act on.", { exact: true });
+  await expect(empty).toBeVisible();
+  expect(await typeOf(empty), "Attention's").toMatchObject(body);
+
+  await attention.getByRole("button", { name: "The weeks ahead" }).click();
+  const nothingAhead = attention
+    .getByRole("region", { name: "The weeks ahead", exact: true })
+    .getByText(/^Nothing is due or Deferred until /);
+  await expect(nothingAhead).toBeVisible();
+  expect(await typeOf(nothingAhead), "the weeks ahead's note").toMatchObject(meta);
+
+  for (const [tab, title, words] of [
+    ["Journal", "Journal", `Nothing recorded in ${name} yet.`],
+    ["Agent", "Conversation", `Nothing said to the Agent in ${name} yet.`],
+  ] as const) {
+    await showTab(page, testInfo, tab);
+    const line = page.getByRole("region", { name: title, exact: true }).getByText(words, {
+      exact: true,
+    });
+    await expect(line).toBeVisible();
+    expect(await typeOf(line), `the ${title}'s`).toMatchObject(body);
   }
 });
