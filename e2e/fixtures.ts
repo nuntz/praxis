@@ -648,6 +648,35 @@ export async function installedApp(page: Page) {
 }
 
 /**
+ * Hold the changes the live channel brings, from `hold()` until released, so a read the screen
+ * sends of its own is overtaken by the one a change makes it send, whichever would come first.
+ */
+export async function holdLiveChanges(page: Page) {
+  let holding = false;
+  const held: string[] = [];
+  let toScreen: ((message: string) => void) | undefined;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    const server = socket.connectToServer();
+    toScreen = (message) => socket.send(message);
+    server.onMessage((message) => {
+      if (!holding || JSON.parse(String(message)).kind !== "changes") return socket.send(message);
+      held.push(String(message));
+    });
+  });
+  return {
+    /** Hold the changes brought from now on. */
+    hold: () => {
+      holding = true;
+    },
+    /** Let the held changes through to the screen, in the order they came, and hold no more. */
+    release: () => {
+      holding = false;
+      for (const message of held.splice(0)) toScreen?.(message);
+    },
+  };
+}
+
+/**
  * Hold the Agent's Messages on the live channel until released, so a journey sees the screen while
  * the Agent is at work: the journeys' scripted model answers at once, and the Worker sends nothing
  * of an answer being written.

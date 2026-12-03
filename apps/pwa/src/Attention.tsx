@@ -364,10 +364,13 @@ export function Attention(props: {
       // said meanwhile stays said.
       if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
       await read();
-      // The line had the focus, and it is gone: the row it brought back has it, or the column.
+      // The line had the focus, and it is gone: the row it brought back has it, or the column
+      // until a later read draws the row. The list stays put meanwhile: focused, it would be
+      // scrolled to, and the row given the focus after scrolled only as far as it is in view.
       if (!focusLost()) return;
       const row = shown.returnsTo && list && rowOf(list, shown.returnsTo);
-      (row || list)?.focus();
+      if (row) row.focus();
+      else list?.focus({ preventScroll: true });
       comingBack = row ? null : (shown.returnsTo ?? null);
     } catch (error) {
       setProblem(unreachableMessage(error));

@@ -6,6 +6,8 @@ import {
   contextWith,
   dayAfter,
   expect,
+  holdAnswers,
+  holdLiveChanges,
   markDay,
   onPhone,
   openJournal,
@@ -769,6 +771,7 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
 }, testInfo) => {
   const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
   await contextWith(page, testInfo, titles);
+  const changes = await holdLiveChanges(page);
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
@@ -799,7 +802,17 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   // Reopen is a 40px target with a mouse, 44px under a finger.
   expect((await boxOf(reopen)).height).toBeGreaterThanOrEqual(onPhone(testInfo) ? 44 : 40);
 
+  // Reopen's own read is overtaken by the one the live channel's change makes, and its answer
+  // dropped: the row comes back with the later read, the list holding the focus until then (#321).
+  changes.hold();
+  const reads = await holdAnswers(page, "view_attention");
+  const ownRead = page.waitForRequest(/\/tools\/view_attention$/);
   await accepted(page, "reopen_task", () => page.keyboard.press("Enter"));
+  await ownRead;
+  const liveRead = page.waitForRequest(/\/tools\/view_attention$/);
+  changes.release();
+  await liveRead;
+  await reads.stop();
   await expect(said).toHaveText("Reopened “Errand 20”.");
   await expect(loose.getByRole("button", { name: opensPage("Errand 20") })).toBeFocused();
   expect((await boxOf(above)).y).toBe(aboveAt);
