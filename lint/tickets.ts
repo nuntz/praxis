@@ -3,7 +3,9 @@
  * a placeholder: it stands until that ticket is built, and the ticket's work replaces it. This finds each placeholder in the
  * code and fails while one names a closed ticket, so none outlives its ticket. CI runs it with a
  * token for `gh`; run it by hand with `bun run check:tickets`. Before closing a ticket, run it with
- * `--closing <n>`, which counts that ticket closed already, and clear what it names.
+ * `--closing <n>`, which counts that ticket closed already, and clear what it names. On a pull
+ * request CI gives its number as `PULL_REQUEST`, and the tickets it closes count closed already:
+ * a comment naming one fails the pull request, rather than reopening the ticket once it merges.
  */
 
 /** A ticket named in a comment, where. */
@@ -28,6 +30,14 @@ export function placeholdersIn(file: string, source: string): Placeholder[] {
       ticket: Number(match[1]),
     }));
   });
+}
+
+/** The tickets a pull request closes once merged, from `gh pr view --json closingIssuesReferences`. */
+export function ticketsClosedBy(view: string): number[] {
+  const { closingIssuesReferences } = JSON.parse(view) as {
+    closingIssuesReferences: { number: number }[];
+  };
+  return closingIssuesReferences.map((ticket) => ticket.number);
 }
 
 /** The tickets given as about to be closed, each after `--closing`, which count as closed. */
@@ -66,6 +76,21 @@ async function main(): Promise<void> {
   }
 
   const closed = new Set(ticketsClosing(Bun.argv.slice(2)));
+  const pullRequest = process.env.PULL_REQUEST;
+  if (pullRequest) {
+    const view = Bun.spawnSync([
+      "gh",
+      "pr",
+      "view",
+      pullRequest,
+      "--json",
+      "closingIssuesReferences",
+    ]);
+    if (view.exitCode !== 0) {
+      throw new Error(`gh could not read pull request ${pullRequest}: ${view.stderr}`);
+    }
+    for (const ticket of ticketsClosedBy(view.stdout.toString())) closed.add(ticket);
+  }
   for (const ticket of new Set(found.map((each) => each.ticket))) {
     if (closed.has(ticket)) continue;
     const view = Bun.spawnSync(["gh", "issue", "view", String(ticket), "--json", "state"]);

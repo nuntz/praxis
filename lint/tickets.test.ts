@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { placeholdersIn, ticketsClosing, waitsOn } from "./tickets.ts";
+import { placeholdersIn, ticketsClosedBy, ticketsClosing, waitsOn } from "./tickets.ts";
 
 // What counts as a placeholder naming a ticket. Whether the ticket is closed is asked of GitHub,
 // in CI, by `bun run check:tickets`, or taken from `--closing` before a ticket is closed.
@@ -54,5 +54,15 @@ describe("the tickets about to be closed", () => {
     expect(() => ticketsClosing(["--closing"])).toThrow(/--closing takes a ticket's number/);
     expect(() => ticketsClosing(["--closing", "#52"])).toThrow(/--closing takes/);
     expect(() => ticketsClosing(["--clsoing", "52"])).toThrow(/--clsoing/);
+  });
+  test("are each one a pull request closes once merged, as gh gives them", () => {
+    const view = JSON.stringify({
+      closingIssuesReferences: [
+        { id: "I_1", number: 321, repository: { name: "praxis" }, url: "https://example.test/321" },
+        { id: "I_2", number: 325, repository: { name: "praxis" }, url: "https://example.test/325" },
+      ],
+    });
+    expect(ticketsClosedBy(view)).toEqual([321, 325]);
+    expect(ticketsClosedBy(JSON.stringify({ closingIssuesReferences: [] }))).toEqual([]);
   });
 });

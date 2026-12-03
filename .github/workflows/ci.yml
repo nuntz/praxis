@@ -38,10 +38,12 @@ jobs:
         run: bun run test:lint
       - name: The deploy's own code (infra, the wizard's scripts)
         run: bun run test:deploy
-      - name: No placeholder names a closed ticket
+      - name: No placeholder names a closed ticket, nor one this pull request closes
         run: bun run check:tickets
         env:
           GH_TOKEN: ${{ github.token }}
+          # Empty on a push to master, where nothing is closing.
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
       - name: Domain package (bun test)
         run: bun run test:domain
       - name: PWA (bun test)
