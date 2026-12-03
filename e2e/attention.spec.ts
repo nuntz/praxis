@@ -5,6 +5,7 @@ import {
   callContextTool,
   contextWith,
   dayAfter,
+  drawnAt,
   expect,
   holdAnswers,
   holdLiveChanges,
@@ -818,6 +819,51 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   await expect(said).toHaveText("Reopened “Errand 20”.");
   await expect(loose.getByRole("button", { name: opensPage("Errand 20") })).toBeFocused();
   expect((await boxOf(above)).y).toBe(aboveAt);
+});
+
+test("a Task set waiting from its page with Attention scrolled leaves the list where it was as the page shuts, the list taking the focus", async ({
+  page,
+}, testInfo) => {
+  const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  await contextWith(page, testInfo, titles);
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  const scroller = attention.locator(".attention-body");
+  await expect(loose.getByRole("listitem")).toHaveCount(titles.length);
+
+  // Scrolled down to an errand, the one above it is where the eye is.
+  const errand = loose.getByRole("button", { name: opensPage("Errand 20") });
+  const above = loose.getByRole("button", { name: opensPage("Errand 19") });
+  await errand.scrollIntoViewIfNeeded();
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  const aboveAt = (await boxOf(above)).y;
+
+  await errand.click();
+  const opened = attention.getByRole("dialog", { name: "Errand 20" });
+  await opened.getByRole("button", { name: /^Waits on Nothing/ }).click();
+  await opened
+    .getByRole("combobox", { name: "Find a Task or Project to wait on" })
+    .fill("Errand 01");
+  await accepted(page, "wait_on", () => opened.getByRole("option", { name: /^Errand 01/ }).click());
+  await expect(opened.getByRole("button", { name: /^Waits on Errand 01/ })).toBeVisible();
+  // Shut once the row has left, as the person sees it go behind the page: shut before, the row
+  // takes the focus and a later read hands it on to the next row, not to the list.
+  const words = "“Errand 20” waits on “Errand 01”, and leaves Attention until that ends.";
+  await expect(attention.getByRole("status").first()).toHaveText(words);
+  await expect(errand).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+
+  // The row has gone and the line offers nothing to press: the list has the focus, and keeps the
+  // scroll. A Project moved to another Context from its page shuts it the same way, its line
+  // offering nothing either, so this stands for it too.
+  await expect(attention.locator(".attention-list")).toBeFocused();
+  expect((await boxOf(above)).y).toBe(aboveAt);
+  // The line is what is drawn at the list's top edge, which it covers.
+  const top = await boxOf(scroller);
+  expect(await drawnAt(page, top.x + top.width / 2, top.y + 1)).toBe(words);
 });
 
 /** How many lines a said line's words take as drawn, its Reopen's word among them. */
