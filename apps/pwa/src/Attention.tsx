@@ -236,13 +236,12 @@ export function Attention(props: {
   function closed() {
     const from = openedFrom;
     openedFrom = null;
-    // The row is scrolled to, as a change on its page may have moved it out of view. The list is
-    // never what the eye was on, so it keeps the scroll, as in undo().
+    // Only the row is scrolled to, as a change on its page may have moved it out of view. The
+    // line's button and the list take its place, so the list keeps the scroll, as in undo().
     const focusRow = () => {
       const row = from && list && rowOf(list, from.key, openKey(from.record));
-      const to = row || line?.querySelector<HTMLElement>("button");
-      if (to) to.focus();
-      else list?.focus({ preventScroll: true });
+      if (row) row.focus();
+      else (line?.querySelector<HTMLElement>("button") ?? list)?.focus({ preventScroll: true });
     };
     queueMicrotask(focusRow);
     void read().then(() => {
