@@ -4,6 +4,9 @@ on:
   push:
     branches: [master]
   pull_request:
+    # Edited too: a "Closes #N" added to the body changes which tickets the ticket check counts
+    # closing, so a check passed before it no longer stands.
+    types: [opened, synchronize, reopened, edited]
   # By hand, on any branch: how a pull request's journeys run when asked (`gh workflow run CI --ref`).
   workflow_dispatch:
 
