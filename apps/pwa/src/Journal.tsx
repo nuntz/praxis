@@ -158,27 +158,50 @@ export function Journal(props: {
   }
 
   /**
+   * The page being read, while it is. Its answer is from before what the screen showed meanwhile,
+   * so each of those steps is shown again over it once it lands.
+   */
+  let pageOut: PageOut | null = null;
+
+  /**
+   * A page read lands, or ends with none: what showed while it was out is shown again over what
+   * the Journal shows now, in order. One a later read overtook has nothing to show.
+   */
+  function pageLanded(out: PageOut) {
+    if (pageOut !== out) return;
+    pageOut = null;
+    for (const step of out.meanwhile) step();
+  }
+
+  /**
    * Read the newest page, or with a cursor the one before the earliest shown: one read, so the last
-   * asked wins, and a change meanwhile drops what a read still out answers and reads it again, as an
-   * Entry it holds may have gone (CODING_STANDARDS.md, Reads and changes).
+   * asked wins. A change heard while it is out does not have it read again, as a burst of them
+   * would keep it from ever showing: its records are placed by id, and what the changes' own reads
+   * showed meanwhile, which is newer, is shown again over them (CODING_STANDARDS.md, Reads and
+   * changes).
    */
   const pages = latestRead(async (current, cursor?: string) => {
+    const out: PageOut = { newest: cursor === undefined, meanwhile: [], heard: [] };
+    pageOut = out;
     try {
       const result = await callTool("list_entries", cursor === undefined ? {} : { cursor });
       if (!current()) return;
       if (!result.ok) return setProblem(result.error.message);
-      // An Entry the live channel brought while the page was read is shown once. An earlier page
-      // goes above, keeping what is in view where it was.
-      const show = () =>
+      // An Entry already shown is shown once. An earlier page goes above, keeping what is in view
+      // where it was.
+      const show = () => {
         setEntries((shown) => {
           const page = result.value.items.filter((read) => !shown.some((e) => e.id === read.id));
           return [...page.toReversed(), ...shown];
         });
+        setEarlierCursor(result.value.next_cursor);
+        pageLanded(out);
+      };
       if (cursor === undefined) {
         show();
         setNewestRead(true);
       } else column.keepPlace(show);
-      setEarlierCursor(result.value.next_cursor);
+      void readReferringIn(new Set(result.value.items.map((entry) => entry.id)), out.heard);
     } catch (error) {
       if (!current()) return;
       // With no network the Journal is the Offline Copy's, as last fetched (section 8.8): the
@@ -195,6 +218,9 @@ export function Journal(props: {
       setEarlierCursor(null);
       setFromCopy(true);
       readingCopy(contextId, true);
+    } finally {
+      // Not read, what showed meanwhile is shown over what the Journal shows now.
+      pageLanded(out);
     }
   });
 
@@ -216,10 +242,7 @@ export function Journal(props: {
   onCleanup(
     live.listen({
       // Awaited, as the channel holds what comes after a change until the Journal shows it.
-      changed: (change) => {
-        pages.changed();
-        return patch(change.effects);
-      },
+      changed: (change) => patch(change.effects),
       readAfresh,
     }),
   );
@@ -254,17 +277,35 @@ export function Journal(props: {
 
   /** Show what a change did, by reading each record its Effects name as it now is. */
   async function patch(effects: Effect[]) {
+    pageOut?.heard.push(...effects);
     for (const effect of effects) {
       // Back from the Trash, however it came back, an Entry is no longer said to be there.
       const back = effect.kind === "entry" && effect.what !== "deleted";
       if (back && told()?.restores === effect.id) setTold(null);
-      if (effect.kind === "entry") await refreshAround(effect.id);
+      // Gone, a record is not shown from a page being read, which answers from before, even while
+      // its own read is still out.
+      if (effect.what === "deleted" && effect.kind === "entry") {
+        pageOut?.meanwhile.push(() => dropEntry(effect.id));
+      }
+      if (effect.what === "deleted" && effect.kind === "task") {
+        pageOut?.meanwhile.push(() => dropTask(effect.id));
+      }
+      if (effect.kind === "entry") await readEntry(effect.id);
       if (effect.kind === "task") await readTask(effect.id);
       if (effect.what === "changed") renameLinksTo(effect);
-      // Sent to the Trash or back from it, a record's links show it deleted or not.
-      else await refreshEntriesLinking(effect.id);
-      await refreshTasksNaming(effect.id);
+      await readReferring(effect);
     }
+  }
+
+  /**
+   * Read again what is shown, of the Entries `among` holds, that refers to the record an Effect is
+   * about: an Entry a Follow-up ties to it, one linking to it once it was sent to the Trash or back,
+   * which shows it deleted or not, and an open Task waiting on it or Delegated to it.
+   */
+  async function readReferring(effect: Effect, among: Among = everyEntry) {
+    if (effect.kind === "entry") await refreshFollowUps(effect.id, among);
+    if (effect.what !== "changed") await refreshEntriesLinking(effect.id, among);
+    await refreshTasksNaming(effect.id, among);
   }
 
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
@@ -288,6 +329,14 @@ export function Journal(props: {
    */
   async function refreshAround(id: string) {
     await readEntry(id);
+    await refreshFollowUps(id);
+  }
+
+  /**
+   * Read again each Entry shown, of those `among` holds, that a Follow-up ties to this one: one
+   * following it up, or the one it follows up.
+   */
+  async function refreshFollowUps(id: string, among: Among = everyEntry) {
     const entry = entries.find((shown) => shown.id === id);
     const related = new Set(
       entries
@@ -300,8 +349,18 @@ export function Journal(props: {
     if (entry?.follow_up_to) related.add(entry.follow_up_to.id);
     related.delete(id);
     for (const each of related) {
-      if (entries.some((shown) => shown.id === each)) await readEntry(each);
+      const shown = entries.find((placed) => placed.id === each);
+      if (shown && among(shown)) await readEntry(each);
     }
+  }
+
+  /**
+   * Read again what a page brought that refers to a record a change named while it was out
+   * (`readReferring`): the change's own reads (`patch`) read only what was shown then, and the page
+   * answers from before the change.
+   */
+  async function readReferringIn(brought: ReadonlySet<string>, effects: Effect[]) {
+    for (const effect of effects) await readReferring(effect, (entry) => brought.has(entry.id));
   }
 
   /**
@@ -314,7 +373,7 @@ export function Journal(props: {
     if (!current()) return;
     if (!result.ok) {
       if (result.error.code === "not_found") {
-        changeEntries((shown) => shown.filter((e) => e.id !== id));
+        dropEntry(id);
         if (entryPage()?.id === id && !entryPage()?.gone) await learnWhereGone(current, id);
       }
       return;
@@ -359,14 +418,18 @@ export function Journal(props: {
   }
 
   /**
-   * Show an Entry as a read or a write gave it: in place, or in time order. Its page, if open, has
-   * it too, though it is not shown, as an Entry older than those read is not.
+   * Show an Entry as a read or a write gave it, now and over a page being read: in place, or in
+   * time order. Its page, if open, has it too, though it is not shown, as an Entry older than those
+   * read is not.
    */
   function showEntry(entry: Entry) {
+    pageOut?.meanwhile.push(() => showEntry(entry));
     if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
     if (at !== -1) return setEntries(at, reconcile(entry, { key: "id" }));
+    // With the newest page still to come, it shows once that page does, if it falls within it.
+    if (pageOut?.newest) return;
     const oldest = entries[0];
     // Earlier than the earliest shown, with earlier ones still to load: it shows when they do.
     if (earlierCursor() !== null && oldest && entry.at < oldest.at) return;
@@ -409,15 +472,30 @@ export function Journal(props: {
     const result = await callTool("get_task", { id });
     if (!current()) return;
     if (result.ok) return showTask(result.value);
-    if (result.error.code !== "not_found") return;
+    if (result.error.code === "not_found") dropTask(id);
+  });
+
+  /** An Entry gone from the Context is no longer shown, now nor over a page being read. */
+  function dropEntry(id: string) {
+    pageOut?.meanwhile.push(() => dropEntry(id));
+    changeEntries((shown) => shown.filter((e) => e.id !== id));
+  }
+
+  /** A Task gone is taken off the Entry it hung off, now and over a page being read. */
+  function dropTask(id: string) {
+    pageOut?.meanwhile.push(() => dropTask(id));
     const hangsOff = (entry: Entry) => entry.tasks.some((task) => task.id === id);
     const without = (tasks: Task[]) => tasks.filter((task) => task.id !== id);
     setEntries(hangsOff, "tasks", without);
     changeCopyTasks(hangsOff, without);
-  });
+  }
 
-  /** A record's summary is what a link to it shows: a Task's title, a Project's or Person's name. */
+  /**
+   * A record's summary is what a link to it shows: a Task's title, a Project's or Person's name.
+   * Renamed, its links show the new one, now and over a page being read.
+   */
   function renameLinksTo(effect: Effect) {
+    pageOut?.meanwhile.push(() => renameLinksTo(effect));
     setEntries(
       (entry) => entry.links.some((link) => link.to.id === effect.id),
       "links",
@@ -428,15 +506,21 @@ export function Journal(props: {
     );
   }
 
-  /** Read again each Entry shown that links to this record. */
-  async function refreshEntriesLinking(id: string) {
-    const linking = entries.filter((entry) => entry.links.some((link) => link.to.id === id));
+  /** Read again each Entry shown, of those `among` holds, that links to this record. */
+  async function refreshEntriesLinking(id: string, among: Among = everyEntry) {
+    const linking = entries.filter(
+      (entry) => among(entry) && entry.links.some((link) => link.to.id === id),
+    );
     for (const entry of linking) await readEntry(entry.id);
   }
 
-  /** Read again each Task shown that names this record, waiting on it or Delegated to it. */
-  async function refreshTasksNaming(id: string) {
+  /**
+   * Read again each Task shown, on the Entries `among` holds, that names this record, waiting on
+   * it or Delegated to it.
+   */
+  async function refreshTasksNaming(id: string, among: Among = everyEntry) {
     const naming = entries
+      .filter(among)
       .flatMap((entry) => entry.tasks)
       .filter((task) => {
         if (task.id === id || task.state.is !== "open") return false;
@@ -452,6 +536,12 @@ export function Journal(props: {
    */
   function showTask(task: Task) {
     setProblem(null);
+    placeTask(task);
+  }
+
+  /** A Task on the Entry it hangs off, now and over a page being read, as `showTask` places it. */
+  function placeTask(task: Task) {
+    pageOut?.meanwhile.push(() => placeTask(task));
     const onEntry = (entry: Entry) => entry.id === task.origin_entry;
     const shown = entries.find(onEntry)?.tasks.some((each) => each.id === task.id);
     // Patched in place, so what is open on it stays open.
@@ -774,6 +864,19 @@ type EntryPageShown = {
 
 /** What the Journal's status line says, and the Entry its Restore brings back, where it has one. */
 type Told = { text: string; restores?: string };
+
+/**
+ * A page of Entries being read: whether it is the newest; each step that showed something
+ * while it was out, to show again over it once it lands, in order; and the Effects of the changes
+ * heard meanwhile, to read again what the page brings that refers to their records.
+ */
+type PageOut = { newest: boolean; meanwhile: (() => void)[]; heard: Effect[] };
+
+/** Which of the Entries shown a read again goes through. */
+type Among = (entry: Entry) => boolean;
+
+/** Every Entry shown. */
+const everyEntry: Among = () => true;
 
 /** Said when the composer's draft comes from another Context, whose records its links were to. */
 const LINKS_LEFT_OFF =
