@@ -766,7 +766,7 @@ test("a Task finished from its row is said with Reopen, which has the focus, and
   await expect(loose.getByRole("button", { name: opensPage("Fix the gate") })).toBeFocused();
 });
 
-test("a row finished with Attention scrolled leaves it where it was, the line at its top in view with Reopen focused, and Reopen is said there", async ({
+test("a row finished with Attention scrolled leaves it where it was, the line at its top in view with Reopen focused, and Reopen is said there, the list still where it was when Reopen's own read is overtaken", async ({
   page,
 }, testInfo) => {
   const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
@@ -803,7 +803,9 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   expect((await boxOf(reopen)).height).toBeGreaterThanOrEqual(onPhone(testInfo) ? 44 : 40);
 
   // Reopen's own read is overtaken by the one the live channel's change makes, and its answer
-  // dropped: the row comes back with the later read, the list holding the focus until then (#321).
+  // dropped: the row comes back with the later read, the list holding the focus until then. Held
+  // so on every run; where Reopen's own read draws the row, as the journey above has it, the row
+  // takes the focus at once.
   changes.hold();
   const reads = await holdAnswers(page, "view_attention");
   const ownRead = page.waitForRequest(/\/tools\/view_attention$/);

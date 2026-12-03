@@ -8,7 +8,7 @@ import {
   type Route,
   type TestInfo,
 } from "@playwright/test";
-import type { Accent, ContextListing } from "@praxis/domain";
+import type { Accent, ContextListing, LiveMessage } from "@praxis/domain";
 
 /** WCAG 2.2 AA, and the levels under it (section 8.11). */
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -648,21 +648,41 @@ export async function installedApp(page: Page) {
 }
 
 /**
- * Hold the changes the live channel brings, from `hold()` until released, so a read the screen
- * sends of its own is overtaken by the one a change makes it send, whichever would come first.
+ * Hold the live channel's messages that `held` picks until released, the rest let through to the
+ * screen as they come. The holds below are each a way of picking.
  */
-export async function holdLiveChanges(page: Page) {
-  let holding = false;
-  const held: string[] = [];
+async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
+  const holding: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
   await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {
-      if (!holding || JSON.parse(String(message)).kind !== "changes") return socket.send(message);
-      held.push(String(message));
+      if (!held(JSON.parse(String(message)))) return socket.send(message);
+      holding.push(String(message));
     });
   });
+  return {
+    /** How many messages are held. */
+    held: () => holding.length,
+    /**
+     * Let the held messages through to the screen, in the order they came: every one, or as many
+     * as `count` of the first held, the rest still held.
+     */
+    release: (count = holding.length) => {
+      for (const message of holding.splice(0, count)) toScreen?.(message);
+    },
+  };
+}
+
+/**
+ * Hold the changes the live channel brings, from `hold()` until released, so the read a change
+ * makes the screen send goes out after a read the screen sends of its own, and overtakes it, even
+ * where the change would have come first.
+ */
+export async function holdLiveChanges(page: Page) {
+  let holding = false;
+  const live = await holdLive(page, (heard) => holding && heard.kind === "changes");
   return {
     /** Hold the changes brought from now on. */
     hold: () => {
@@ -671,7 +691,7 @@ export async function holdLiveChanges(page: Page) {
     /** Let the held changes through to the screen, in the order they came, and hold no more. */
     release: () => {
       holding = false;
-      for (const message of held.splice(0)) toScreen?.(message);
+      live.release();
     },
   };
 }
@@ -681,27 +701,6 @@ export async function holdLiveChanges(page: Page) {
  * the Agent is at work: the journeys' scripted model answers at once, and the Worker sends nothing
  * of an answer being written.
  */
-export async function holdAgentMessages(page: Page) {
-  const held: string[] = [];
-  let toScreen: ((message: string) => void) | undefined;
-  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
-    const server = socket.connectToServer();
-    toScreen = (message) => socket.send(message);
-    server.onMessage((message) => {
-      const heard = JSON.parse(String(message));
-      if (heard.kind !== "message" || heard.message.from !== "agent") return socket.send(message);
-      held.push(String(message));
-    });
-  });
-  return {
-    /** How many of the Agent's Messages are held. */
-    held: () => held.length,
-    /**
-     * Let the held Messages through to the screen, in the order they came: every one, or as many
-     * as `count` of the first held, the rest still held.
-     */
-    release: (count = held.length) => {
-      for (const message of held.splice(0, count)) toScreen?.(message);
-    },
-  };
+export function holdAgentMessages(page: Page) {
+  return holdLive(page, (heard) => heard.kind === "message" && heard.message.from === "agent");
 }

@@ -365,8 +365,10 @@ export function Attention(props: {
       if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
       await read();
       // The line had the focus, and it is gone: the row it brought back has it, or the column
-      // until a later read draws the row. The list stays put meanwhile: focused, it would be
-      // scrolled to, and the row given the focus after scrolled only as far as it is in view.
+      // until a later read draws the row. The row is scrolled to, as it may come back out of view
+      // or under the line, as from a page or the weeks ahead; in view, nothing moves. The list is
+      // never what the eye was on, so it keeps the scroll: scrolled to its top, the row's focus
+      // after would scroll back only as far as the row is in view, the rows lower than they were.
       if (!focusLost()) return;
       const row = shown.returnsTo && list && rowOf(list, shown.returnsTo);
       if (row) row.focus();
