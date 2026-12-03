@@ -237,7 +237,8 @@ export function Attention(props: {
     const from = openedFrom;
     openedFrom = null;
     // Only the row is scrolled to, as a change on its page may have moved it out of view. The
-    // line's button and the list take its place, so the list keeps the scroll, as in undo().
+    // line's button and the list take its place, so the list keeps the scroll, as when a read
+    // takes away the row the focus is on.
     const focusRow = () => {
       const row = from && list && rowOf(list, from.key, openKey(from.record));
       if (row) row.focus();

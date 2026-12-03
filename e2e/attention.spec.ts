@@ -5,6 +5,7 @@ import {
   callContextTool,
   contextWith,
   dayAfter,
+  drawnAt,
   expect,
   holdAnswers,
   holdLiveChanges,
@@ -847,18 +848,22 @@ test("a Task set waiting from its page with Attention scrolled leaves the list w
     .fill("Errand 01");
   await accepted(page, "wait_on", () => opened.getByRole("option", { name: /^Errand 01/ }).click());
   await expect(opened.getByRole("button", { name: /^Waits on Errand 01/ })).toBeVisible();
+  // Shut once the row has left, as the person sees it go behind the page: shut before, the row
+  // takes the focus and a later read hands it on to the next row, not to the list.
+  const words = "“Errand 20” waits on “Errand 01”, and leaves Attention until that ends.";
+  await expect(attention.getByRole("status").first()).toHaveText(words);
+  await expect(errand).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(opened).toHaveCount(0);
 
   // The row has gone and the line offers nothing to press: the list has the focus, and keeps the
   // scroll. A Project moved to another Context from its page shuts it the same way, its line
   // offering nothing either, so this stands for it too.
-  await expect(attention.getByRole("status").first()).toHaveText(
-    "“Errand 20” waits on “Errand 01”, and leaves Attention until that ends.",
-  );
-  await expect(errand).toHaveCount(0);
   await expect(attention.locator(".attention-list")).toBeFocused();
   expect((await boxOf(above)).y).toBe(aboveAt);
+  // The line is what is drawn at the list's top edge, which it covers.
+  const top = await boxOf(scroller);
+  expect(await drawnAt(page, top.x + top.width / 2, top.y + 1)).toBe(words);
 });
 
 /** How many lines a said line's words take as drawn, its Reopen's word among them. */
