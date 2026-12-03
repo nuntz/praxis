@@ -181,7 +181,7 @@ export function Journal(props: {
    * changes).
    */
   const pages = latestRead(async (current, cursor?: string) => {
-    const out: PageOut = { cursor, meanwhile: [], heard: [] };
+    const out: PageOut = { newest: cursor === undefined, meanwhile: [], heard: [] };
     pageOut = out;
     try {
       const result = await callTool("list_entries", cursor === undefined ? {} : { cursor });
@@ -201,7 +201,7 @@ export function Journal(props: {
         show();
         setNewestRead(true);
       } else column.keepPlace(show);
-      void readAgainAmong(out.heard, new Set(result.value.items.map((entry) => entry.id)));
+      void readReferringIn(new Set(result.value.items.map((entry) => entry.id)), out.heard);
     } catch (error) {
       if (!current()) return;
       // With no network the Journal is the Offline Copy's, as last fetched (section 8.8): the
@@ -290,13 +290,22 @@ export function Journal(props: {
       if (effect.what === "deleted" && effect.kind === "task") {
         pageOut?.meanwhile.push(() => dropTask(effect.id));
       }
-      if (effect.kind === "entry") await refreshAround(effect.id);
+      if (effect.kind === "entry") await readEntry(effect.id);
       if (effect.kind === "task") await readTask(effect.id);
       if (effect.what === "changed") renameLinksTo(effect);
-      // Sent to the Trash or back from it, a record's links show it deleted or not.
-      else await refreshEntriesLinking(effect.id);
-      await refreshTasksNaming(effect.id);
+      await readReferring(effect);
     }
+  }
+
+  /**
+   * Read again what is shown, of the Entries `among` holds, that refers to the record an Effect is
+   * about: an Entry a Follow-up ties to it, one linking to it once it was sent to the Trash or back,
+   * which shows it deleted or not, and an open Task waiting on it or Delegated to it.
+   */
+  async function readReferring(effect: Effect, among: Among = everyEntry) {
+    if (effect.kind === "entry") await refreshFollowUps(effect.id, among);
+    if (effect.what !== "changed") await refreshEntriesLinking(effect.id, among);
+    await refreshTasksNaming(effect.id, among);
   }
 
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
@@ -346,18 +355,12 @@ export function Journal(props: {
   }
 
   /**
-   * Read again what a page brought that refers to a record a change named while it was out: an
-   * Entry a Follow-up ties to it, or linking to it once it was sent to the Trash or back, and an
-   * open Task waiting on it or Delegated to it. The change's own reads (`patch`) read only what was
-   * shown then, and the page answers from before the change.
+   * Read again what a page brought that refers to a record a change named while it was out
+   * (`readReferring`): the change's own reads (`patch`) read only what was shown then, and the page
+   * answers from before the change.
    */
-  async function readAgainAmong(effects: Effect[], brought: ReadonlySet<string>) {
-    const among = (entry: Entry) => brought.has(entry.id);
-    for (const effect of effects) {
-      if (effect.kind === "entry") await refreshFollowUps(effect.id, among);
-      if (effect.what !== "changed") await refreshEntriesLinking(effect.id, among);
-      await refreshTasksNaming(effect.id, among);
-    }
+  async function readReferringIn(brought: ReadonlySet<string>, effects: Effect[]) {
+    for (const effect of effects) await readReferring(effect, (entry) => brought.has(entry.id));
   }
 
   /**
@@ -426,7 +429,7 @@ export function Journal(props: {
     // Patched in place, so what is open on it stays open.
     if (at !== -1) return setEntries(at, reconcile(entry, { key: "id" }));
     // With the newest page still to come, it shows once that page does, if it falls within it.
-    if (pageOut !== null && pageOut.cursor === undefined) return;
+    if (pageOut?.newest) return;
     const oldest = entries[0];
     // Earlier than the earliest shown, with earlier ones still to load: it shows when they do.
     if (earlierCursor() !== null && oldest && entry.at < oldest.at) return;
@@ -863,11 +866,11 @@ type EntryPageShown = {
 type Told = { text: string; restores?: string };
 
 /**
- * A page of Entries being read: its cursor, none for the newest; each step that showed something
+ * A page of Entries being read: whether it is the newest; each step that showed something
  * while it was out, to show again over it once it lands, in order; and the Effects of the changes
  * heard meanwhile, to read again what the page brings that refers to their records.
  */
-type PageOut = { cursor: string | undefined; meanwhile: (() => void)[]; heard: Effect[] };
+type PageOut = { newest: boolean; meanwhile: (() => void)[]; heard: Effect[] };
 
 /** Which of the Entries shown a read again goes through. */
 type Among = (entry: Entry) => boolean;

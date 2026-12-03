@@ -40,15 +40,42 @@ function readOf(page: Page, context: string, tool: string, id: string) {
 }
 
 /** An Entry's words as kept, read from its editor, which is closed again. */
-async function wordsKept(page: Page, entry: Locator, testInfo: TestInfo) {
+async function expectWordsKept(page: Page, entry: Locator, words: string, testInfo: TestInfo) {
   await (await entryAction(entry, "Edit", testInfo)).click();
   const editor = page.getByRole("dialog", { name: /^The Entry of / });
-  const words = await editor
-    .getByRole("textbox", { name: "The Entry's words", exact: true })
-    .inputValue();
+  await expect(editor.getByRole("textbox", { name: "The Entry's words", exact: true })).toHaveValue(
+    words,
+  );
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
-  return words;
+}
+
+/** The ids of the Entries the Journal shows, in order, once they are these. */
+async function expectShown(journal: Locator, ids: string[]) {
+  await expect
+    .poll(() =>
+      journal
+        .getByTestId("entry")
+        .evaluateAll((shown) => shown.map((entry) => entry.id.replace(/^entry-/, ""))),
+    )
+    .toEqual(ids);
+}
+
+/**
+ * Five Entries, then 50 newer: a page is 50, so the five are on the page before the newest.
+ * Returns each, oldest first.
+ */
+async function olderThanAPage(page: Page, context: string, tag: string) {
+  const record = async (words: string) =>
+    (await callContextTool(page, context, "record_entry", { words })).record as {
+      id: string;
+      version: number;
+    };
+  const old = [];
+  for (let at = 1; at <= 5; at++) old.push(await record(`Old ${at} ${tag}`));
+  const newer = [];
+  for (let at = 1; at <= 50; at++) newer.push(await record(`Newer ${at} ${tag}`));
+  return { old, newer };
 }
 
 test("an Entry changed elsewhere while the Journal reads it shows its newest words once that read is in", async ({
@@ -152,19 +179,9 @@ test("an earlier page, its answer held while Entries on it are deleted and edite
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Earlier page");
   const tag = crypto.randomUUID().slice(0, 8);
-  // A page is 50 Entries, so these five are on the page before the first shown.
-  const old: { id: string; version: number }[] = [];
-  for (let at = 1; at <= 5; at++) {
-    const { record } = await callContextTool(page, id, "record_entry", {
-      words: `Old ${at} ${tag}`,
-    });
-    old.push(record);
-  }
-  for (let at = 1; at <= 50; at++) {
-    await callContextTool(page, id, "record_entry", { words: `Newer ${at} ${tag}` });
-  }
-  const [first, , third] = old;
-  if (!first || !third) throw new Error("Five Entries were recorded");
+  const { old } = await olderThanAPage(page, id, tag);
+  const [first, second, third, fourth, fifth] = old;
+  if (!first || !second || !third || !fourth || !fifth) throw new Error("Five were recorded");
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
   const entries = journal.getByTestId("entry");
@@ -189,9 +206,9 @@ test("an earlier page, its answer held while Entries on it are deleted and edite
   const entryReads = await holdAnswers(page, "get_entry");
   await pages.release();
   await expect(entries).toHaveCount(54);
-  await expect(journal.locator(`[id="entry-${third.id}"]`)).toHaveCount(0);
   await expect(entries.first()).toHaveAttribute("id", `entry-${first.id}`);
-  expect(await wordsKept(page, entries.first(), testInfo)).toBe(`Old 1 edited ${tag}`);
+  await expect(journal.locator(`[id="entry-${third.id}"]`)).toHaveCount(0);
+  await expectWordsKept(page, entries.first(), `Old 1 edited ${tag}`, testInfo);
   await entryReads.stop();
   await pages.stop();
 });
@@ -212,7 +229,9 @@ test("the newest page, its answer held while Entries on it are deleted and edite
     words: `Gutters ${tag}`,
     tasks: [{ title }],
   });
-  await callContextTool(page, id, "record_entry", { words: `Untouched ${tag}` });
+  const { record: untouched } = await callContextTool(page, id, "record_entry", {
+    words: `Untouched ${tag}`,
+  });
   const [clear] = gutters.tasks as { id: string }[];
   if (!clear) throw new Error("The Entry was recorded with its Task");
 
@@ -243,19 +262,63 @@ test("the newest page, its answer held while Entries on it are deleted and edite
   const entryReads = await holdAnswers(page, "get_entry");
   const taskReads = await holdAnswers(page, "get_task");
   await pages.release();
-  const entries = journal.getByTestId("entry");
-  await expect(entries).toHaveCount(3);
-  await expect(journal.locator(`[id="entry-${lease.id}"]`)).toHaveCount(0);
+  await expectShown(journal, [rent.id, gutters.id, untouched.id]);
   await expect(
     journal
       .locator(`[id="entry-${gutters.id}"]`)
       .getByRole("checkbox", { name: title, exact: true }),
   ).toBeChecked();
-  expect(await wordsKept(page, journal.locator(`[id="entry-${rent.id}"]`), testInfo)).toBe(
+  await expectWordsKept(
+    page,
+    journal.locator(`[id="entry-${rent.id}"]`),
     `Rent is 950 ${tag}`,
+    testInfo,
   );
   await taskReads.stop();
   await entryReads.stop();
+  await pages.stop();
+});
+
+test("a link on the newest page to a record renamed or deleted elsewhere while that page is read shows the record as it now is", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Links under");
+  const tag = crypto.randomUUID().slice(0, 8);
+  // Each on an Entry of its own, so the read again one needs does not mend the other's.
+  const { record: met } = await callContextTool(page, id, "record_entry", {
+    words: `Met ${tag}`,
+    links: [{ to: { kind: "new_person", name: `Maya ${tag}` } }],
+  });
+  const { record: plans } = await callContextTool(page, id, "record_entry", {
+    words: `Plans ${tag}`,
+    links: [{ to: { kind: "new_project", name: `Garden ${tag}` } }],
+  });
+  const maya = met.links[0]?.to.id;
+  const garden = plans.links[0]?.to.id;
+  const pages = await holdAnswers(page, "list_entries");
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await pages.sent({});
+
+  // Meanwhile the Person is renamed and the Project sent to the Trash, elsewhere. An Entry
+  // recorded after them is read once the Journal has heard of both, as the channel brings one
+  // change at a time.
+  await callContextTool(page, id, "rename_person", { id: maya, name: `Maya Okafor ${tag}` });
+  await callContextTool(page, id, "delete_project", { id: garden });
+  const heard = page.waitForResponse(`**/api/contexts/${id}/tools/get_entry`);
+  await callContextTool(page, id, "record_entry", { words: `After ${tag}` });
+  await heard;
+
+  // The page, from before both, shows the new name, which the change says, and the Project
+  // deleted, which the Entry read again says.
+  await pages.release();
+  const links = (entry: string) =>
+    journal
+      .locator(`[id="entry-${entry}"]`)
+      .getByRole("list", { name: "Mentions and References", exact: true })
+      .getByRole("listitem");
+  await expect(links(met.id)).toHaveText([`@Maya Okafor ${tag}`]);
+  await expect(links(plans.id)).toHaveText([`#Garden ${tag}, deleted`]);
   await pages.stop();
 });
 
@@ -264,18 +327,9 @@ test("an Entry older than the newest page, edited while that page is read, shows
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Older edited");
   const tag = crypto.randomUUID().slice(0, 8);
-  const old: { id: string; version: number }[] = [];
-  for (let at = 1; at <= 5; at++) {
-    const { record } = await callContextTool(page, id, "record_entry", {
-      words: `Old ${at} ${tag}`,
-    });
-    old.push(record);
-  }
-  for (let at = 1; at <= 50; at++) {
-    await callContextTool(page, id, "record_entry", { words: `Newer ${at} ${tag}` });
-  }
+  const { old, newer } = await olderThanAPage(page, id, tag);
   const [, , third] = old;
-  if (!third) throw new Error("Five Entries were recorded");
+  if (!third) throw new Error("Five were recorded");
   const pages = await holdAnswers(page, "list_entries");
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
@@ -292,23 +346,31 @@ test("an Entry older than the newest page, edited while that page is read, shows
 
   // The newest page shows, and the Entry, older than all it holds, is not shown below it.
   await pages.release();
-  const entries = journal.getByTestId("entry");
-  await expect(entries).toHaveCount(50);
-  await expect(journal.locator(`[id="entry-${third.id}"]`)).toHaveCount(0);
-  await expect(entries.first()).toHaveText(new RegExp(`Newer 1 ${tag}`));
+  await expectShown(
+    journal,
+    newer.map((entry) => entry.id),
+  );
 
   // Its own page brings it, in its place, with its words as they now are.
   await pages.stop();
   await journal.getByRole("button", { name: "Show earlier Entries", exact: true }).click();
-  await expect(entries).toHaveCount(55);
-  await expect(entries.nth(2)).toHaveAttribute("id", `entry-${third.id}`);
-  expect(await wordsKept(page, entries.nth(2), testInfo)).toBe(`Old 3 edited ${tag}`);
+  await expectShown(
+    journal,
+    [...old, ...newer].map((entry) => entry.id),
+  );
+  await expectWordsKept(
+    page,
+    journal.locator(`[id="entry-${third.id}"]`),
+    `Old 3 edited ${tag}`,
+    testInfo,
+  );
 });
 
 test("an Entry opened from a Task's page while the Journal is first read, as changes come, is brought once that read is in", async ({
   page,
 }, testInfo) => {
-  const { id } = await contextWith(page, testInfo, ["Call the plumber"]);
+  const { id, tasks } = await contextWith(page, testInfo, ["Call the plumber"]);
+  const { origin_entry } = await callContextTool(page, id, "get_task", { id: tasks[0]?.id });
   const pages = await holdAnswers(page, "list_entries");
   await page.goto("/");
   await pages.sent({});
@@ -326,23 +388,20 @@ test("an Entry opened from a Task's page while the Journal is first read, as cha
 
   // Meanwhile Entries are recorded elsewhere, and the Journal reads each as it hears of it.
   const tag = crypto.randomUUID().slice(0, 8);
+  const recorded: string[] = [];
   for (const words of [`Lunch ${tag}`, `Tea ${tag}`]) {
-    const read = page.waitForResponse(`**/api/contexts/${id}/tools/get_entry`);
-    await callContextTool(page, id, "record_entry", { words });
-    await read;
+    const heard = page.waitForResponse(`**/api/contexts/${id}/tools/get_entry`);
+    const { record } = await callContextTool(page, id, "record_entry", { words });
+    await heard;
+    recorded.push(record.id);
   }
   const journal = page.getByRole("region", { name: "Journal" });
-  const entries = journal.getByTestId("entry");
-  await expect(entries).toHaveCount(0);
+  await expect(journal.getByTestId("entry")).toHaveCount(0);
 
   // The first page in, the Entry is brought into view, with those recorded since after it.
   await pages.release();
-  await expect(entries.filter({ hasText: "Errands" })).toBeFocused();
-  await expect(entries).toHaveText([
-    /Errands/,
-    new RegExp(`Lunch ${tag}`),
-    new RegExp(`Tea ${tag}`),
-  ]);
+  await expect(journal.locator(`[id="entry-${origin_entry}"]`)).toBeFocused();
+  await expectShown(journal, [origin_entry, ...recorded]);
   await pages.stop();
 });
 
@@ -354,7 +413,9 @@ test("an Entry deleted elsewhere while the newest page is read never shows, thou
   const { record: lease } = await callContextTool(page, id, "record_entry", {
     words: `Old lease ${tag}`,
   });
-  await callContextTool(page, id, "record_entry", { words: `Kept ${tag}` });
+  const { record: kept } = await callContextTool(page, id, "record_entry", {
+    words: `Kept ${tag}`,
+  });
   const pages = await holdAnswers(page, "list_entries");
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
@@ -367,10 +428,8 @@ test("an Entry deleted elsewhere while the newest page is read never shows, thou
 
   // The page shows without it, from before its read is in, and it never comes.
   await pages.release();
-  const entries = journal.getByTestId("entry");
-  await expect(entries).toHaveText([new RegExp(`Kept ${tag}`)]);
-  await expect(journal.locator(`[id="entry-${lease.id}"]`)).toHaveCount(0);
+  await expectShown(journal, [kept.id]);
   await entryReads.stop();
-  await expect(entries).toHaveText([new RegExp(`Kept ${tag}`)]);
+  await expectShown(journal, [kept.id]);
   await pages.stop();
 });

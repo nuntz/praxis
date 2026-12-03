@@ -190,16 +190,20 @@ export function Conversation(props: {
     const page = await readPage(current);
     if (page === null) return;
     const read = (message: Message) => page.messages.some((each) => each.id === message.id);
-    const placedSince = (message: Message) => !shownBefore.has(message.id);
+    const wasShown = (message: Message) => shownBefore.has(message.id);
     // Holding none of the Messages shown as it was sent, as one read once more than a page was
     // said elsewhere does, the page is newer than all of them: it replaces them, as a Conversation
-    // cleared is read afresh, and the earlier pages read from its cursor bring them back in order.
-    // What was placed while it was out, and it does not hold, is kept once, after it.
-    if (!messages.some((message) => !placedSince(message) && read(message))) {
+    // cleared is read afresh, and the earlier pages read from its cursor bring them back in order,
+    // an earlier page read while it was out too. What was placed after them meanwhile, the live
+    // channel's or the person's own, and it does not hold, is kept once, after it.
+    if (!messages.some((message) => wasShown(message) && read(message))) {
+      const from = messages.findIndex(wasShown);
       // What was shown going, the column opens at its newest, as on opening the Conversation, and
       // counts none of the page as arriving below.
-      if (messages.some((message) => !placedSince(message))) column.toNewest();
-      const kept = messages.filter((message) => placedSince(message) && !read(message));
+      if (from !== -1) column.toNewest();
+      const kept = messages
+        .slice(Math.max(from, 0))
+        .filter((message) => !wasShown(message) && !read(message));
       setMessages(reconcile([...page.messages, ...kept], { key: "id" }));
       setEarlierCursor(page.next_cursor);
       return;
@@ -215,14 +219,15 @@ export function Conversation(props: {
     if (above.length === 0) setEarlierCursor(page.next_cursor);
   });
   /**
-   * The page before the earliest shown, the last asked winning. Cleared meanwhile, the Conversation
-   * no longer reads on from that cursor, so the answer is dropped; a Message gone meanwhile has the
-   * page read again, so it does not come back. The newest page read meanwhile may have moved the
-   * cursor, as one reaching further back does once a Message is gone: the page is read again from
-   * where the Conversation now reads on, so the press is never lost.
+   * The page before the earliest shown, read from where the Conversation reads on as it is sent,
+   * the last asked winning. Cleared meanwhile, the Conversation no longer reads on from there, so
+   * the answer is dropped and nothing more is read; a Message gone meanwhile has the page read
+   * again, so it does not come back. The newest page read meanwhile may have moved the cursor, as
+   * one reaching further back does once a Message is gone: the page is read again from where the
+   * Conversation now reads on, so the press is never lost.
    */
-  const earlier = latestRead(async (current, cursor: string) => {
-    for (let from: string | null = cursor; from !== null; from = earlierCursor()) {
+  const earlier = latestRead(async (current) => {
+    for (let from = earlierCursor(); from !== null; from = earlierCursor()) {
       const asked = from;
       const page = await readPage(() => current() && earlierCursor() === asked, asked);
       if (page !== null) {
@@ -742,11 +747,9 @@ export function Conversation(props: {
       </Show>
       <PeerBody ref={column.scroller} reachedAs="Messages">
         <Show when={online() && earlierCursor()}>
-          {(cursor) => (
-            <button type="button" class="quiet" onClick={() => void earlier.read(cursor())}>
-              Show earlier Messages
-            </button>
-          )}
+          <button type="button" class="quiet" onClick={() => void earlier.read()}>
+            Show earlier Messages
+          </button>
         </Show>
         {/* Read and holding nothing, it says so; one that cannot be opened is not known to be empty. */}
         <Show
