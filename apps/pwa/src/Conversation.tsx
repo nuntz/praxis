@@ -184,48 +184,86 @@ export function Conversation(props: {
    * The newest page, read afresh, the last read's answer winning: a burst of changes to Tasks
    * while a Brief is shown reads it several times (CODING_STANDARDS.md, Reads and changes).
    */
-  const newest = latestRead((current) => loadPage(current));
+  const newest = latestRead(async (current) => {
+    // What is shown as the read is sent, told apart from what is placed while it is out.
+    const shownBefore = new Set(messages.map((message) => message.id));
+    const page = await readPage(current);
+    if (page === null) return;
+    const read = (message: Message) => page.messages.some((each) => each.id === message.id);
+    const placedSince = (message: Message) => !shownBefore.has(message.id);
+    // Holding none of the Messages shown as it was sent, as one read once more than a page was
+    // said elsewhere does, the page is newer than all of them: it replaces them, as a Conversation
+    // cleared is read afresh, and the earlier pages read from its cursor bring them back in order.
+    // What was placed while it was out, and it does not hold, is kept once, after it.
+    if (!messages.some((message) => !placedSince(message) && read(message))) {
+      // What was shown going, the column opens at its newest, as on opening the Conversation, and
+      // counts none of the page as arriving below.
+      if (messages.some((message) => !placedSince(message))) column.toNewest();
+      const kept = messages.filter((message) => placedSince(message) && !read(message));
+      setMessages(reconcile([...page.messages, ...kept], { key: "id" }));
+      setEarlierCursor(page.next_cursor);
+      return;
+    }
+    // Reconciled by id into what is shown, so each Message still there keeps its item: the focus
+    // stays in it, and an open fold stays open. Earlier pages shown stay above it, and what the
+    // live channel brought meanwhile is kept once, after it.
+    const first = messages.findIndex(read);
+    const above = messages.slice(0, first).filter((each) => !read(each));
+    const after = messages.slice(first).filter((each) => !read(each));
+    setMessages(reconcile([...above, ...page.messages, ...after], { key: "id" }));
+    // Earlier Messages kept above go on from where they were read to.
+    if (above.length === 0) setEarlierCursor(page.next_cursor);
+  });
   /**
    * The page before the earliest shown, the last asked winning. Cleared meanwhile, the Conversation
    * no longer reads on from that cursor, so the answer is dropped; a Message gone meanwhile has the
-   * page read again, so it does not come back.
+   * page read again, so it does not come back. The newest page read meanwhile may have moved the
+   * cursor, as one reaching further back does once a Message is gone: the page is read again from
+   * where the Conversation now reads on, so the press is never lost.
    */
-  const earlier = latestRead((current, cursor: string) =>
-    loadPage(() => current() && earlierCursor() === cursor, cursor),
-  );
-
-  async function loadPage(current: Current, cursor?: string) {
-    try {
-      const result = await callTool("list_messages", cursor === undefined ? {} : { cursor });
-      if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
-      setAgent(result.value.agent);
-      setVoice(result.value.voice);
-      const page = result.value.items.toReversed();
-      if (cursor === undefined) {
-        // The newest page, read afresh, reconciled by id into what is shown, so each Message still
-        // there keeps its item: the focus stays in it, and an open fold stays open. Earlier pages
-        // shown stay above it, and what the live channel brought meanwhile is kept once, after it.
-        const read = (message: Message) => page.some((each) => each.id === message.id);
-        const first = messages.findIndex(read);
-        const above = first === -1 ? [] : messages.slice(0, first).filter((each) => !read(each));
-        const after = messages.slice(Math.max(first, 0)).filter((each) => !read(each));
-        setMessages(reconcile([...above, ...page, ...after], { key: "id" }));
-        // Earlier Messages kept above go on from where they were read to.
-        if (above.length === 0) setEarlierCursor(result.value.next_cursor);
-      } else {
+  const earlier = latestRead(async (current, cursor: string) => {
+    for (let from: string | null = cursor; from !== null; from = earlierCursor()) {
+      const asked = from;
+      const page = await readPage(() => current() && earlierCursor() === asked, asked);
+      if (page !== null) {
         // An earlier page goes above, keeping what is in view where it was.
         column.keepPlace(() =>
           setMessages((shown) => [
-            ...page.filter((read) => !shown.some((message) => message.id === read.id)),
+            ...page.messages.filter((read) => !shown.some((message) => message.id === read.id)),
             ...shown,
           ]),
         );
-        setEarlierCursor(result.value.next_cursor);
+        setEarlierCursor(page.next_cursor);
+        return;
       }
+      // Overtaken by a later read or a change, which reads it again itself, or not read, which the
+      // problem shows. Else the cursor moved, and the page is read on from where it is now.
+      if (!current() || earlierCursor() === asked) return;
+    }
+  });
+
+  /**
+   * A page of Messages, oldest first, with the cursor that reads on from it: the newest, or the
+   * one before a cursor. Null once `current` no longer holds, or when it could not be read, which
+   * is shown as the problem.
+   */
+  async function readPage(
+    current: Current,
+    cursor?: string,
+  ): Promise<{ messages: Message[]; next_cursor: string | null } | null> {
+    try {
+      const result = await callTool("list_messages", cursor === undefined ? {} : { cursor });
+      if (!current()) return null;
+      if (!result.ok) {
+        setProblem(result.error.message);
+        return null;
+      }
+      setAgent(result.value.agent);
+      setVoice(result.value.voice);
+      return { messages: result.value.items.toReversed(), next_cursor: result.value.next_cursor };
     } catch (error) {
-      if (!current()) return;
-      setProblem(unreachableMessage(error));
+      if (current()) setProblem(unreachableMessage(error));
+      return null;
     }
   }
 
