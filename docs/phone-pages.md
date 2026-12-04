@@ -41,10 +41,9 @@ Record each run below, replacing the last one: the date, the commit deployed, th
 
 ## The last run
 
-2026-11-29, iOS 27, in Safari and from the Home Screen: the Conversation after its second review (#263), commit cd978ac, its page built as `index-B5Z0ugL0.js`, with made-up records only (three Entries and three Tasks), the Agent on its own key and Calls on the voice key. The table's cases above were not run one by one: the run checked what #263 changed in the Conversation, and the person found each as it should be.
+2026-12-04, in Safari only: the said line at the end of Attention's list (#331), the checkout on commit 577378c, its page built as `index-DGlX2CZI.js`, through the real-phone loop with `--scripted` and `--watch ".attention-list li:last-child"`, and 30 made-up Loose errands written through the local Deployment's tools. The iOS version was not taken. Only the cases below were run.
 
 | Case | Result |
 |---|---|
-| The screen draws | Pass, through the real-phone loop counting Messages: no load froze. Its two silences were the phone taken off the network, after which the same load went on beating. |
-| A composer's words | Pass in the Agent's tab. The loop read the composer `in view, keyboard up` each time the keyboard settled (its field 187–239 of 0–416 shown), and one beat `COVERED` while it moved, the next with no field focused. |
-| The Conversation (#263) | Pass: a table wrapping and drawn cut, a long answer from its top as it streams, a Run's fold in words with 44px links, Messages sent in quick succession each answered under its own, words typed during a send and a draft across the network and a Call kept, and with VoiceOver the answers, "Agent working" and a Call's start and end said. |
+| The screen draws | Pass: 30 rows counted 755 ms into the load, and no load froze. |
+| The said line at the list's end (#331) | Pass. Scrolled to the end, the last row stood at 575–623 of 0–812 shown. A row in the middle of the screen was finished: the count went to 29, the line showed at the top, and the last row never moved, the loop saying nothing more of it. Without the fix it moves 12px, the column's bottom padding. The person saw it as it should be. |

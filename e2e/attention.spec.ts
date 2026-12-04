@@ -874,27 +874,42 @@ test("a Task set waiting from its page with Attention scrolled leaves the list w
  * above it whatever the focus does.
  */
 async function scrolledToErrand(page: Page, testInfo: TestInfo) {
-  const titles = Array.from({ length: 60 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  const { attention, loose, scroller, changes } = await errandsInAttention(page, testInfo, 60);
+  const errand = loose.getByRole("button", { name: opensPage("Errand 20") });
+  const seen = loose.getByRole("button", { name: opensPage("Errand 21") });
+  await errand.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await leftToScroll(scroller)).toBeGreaterThan(0);
+  expect((await boxOf(errand)).y - (await boxOf(scroller)).y).toBeLessThan(10);
+  const seenAt = (await boxOf(seen)).y;
+  return { attention, errand, seen, seenAt, changes };
+}
+
+/**
+ * Attention with as many Loose errands as asked, "Errand 01" on, all drawn, and the live channel's
+ * changes ready to be held. The list scrolls in `scroller`.
+ */
+async function errandsInAttention(page: Page, testInfo: TestInfo, count: number) {
+  const titles = Array.from(
+    { length: count },
+    (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`,
+  );
   await contextWith(page, testInfo, titles);
   const changes = await holdLiveChanges(page);
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const loose = attention.getByRole("region", { name: "Loose", exact: true });
-  await expect(loose.getByRole("listitem")).toHaveCount(titles.length);
-  const errand = loose.getByRole("button", { name: opensPage("Errand 20") });
-  const seen = loose.getByRole("button", { name: opensPage("Errand 21") });
-  await errand.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  await expect(loose.getByRole("listitem")).toHaveCount(count);
   const scroller = attention.locator(".attention-body");
-  expect(await scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  expect(
-    await scroller.evaluate(
-      (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
-    ),
-  ).toBeGreaterThan(0);
-  expect((await boxOf(errand)).y - (await boxOf(scroller)).y).toBeLessThan(10);
-  const seenAt = (await boxOf(seen)).y;
-  return { attention, errand, seen, seenAt, changes };
+  return { attention, loose, scroller, changes };
+}
+
+/** How far the list can still be scrolled down: none at its end. */
+function leftToScroll(scroller: Locator) {
+  return scroller.evaluate(
+    (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+  );
 }
 
 /** How many calls to a tool the screen sends from now on. */
@@ -960,6 +975,43 @@ test("a Task deleted from its page with Attention scrolled, its row under where 
   await expect(errand).toHaveCount(0);
   await expect(said.getByRole("button", { name: "Restore" })).toBeFocused();
   expect((await boxOf(seen)).y).toBe(seenAt);
+  changes.release();
+});
+
+test("a Task deleted from its page with Attention scrolled to the end of its list leaves every row where it was as the line shows", async ({
+  page,
+}, testInfo) => {
+  const { attention, loose, scroller, changes } = await errandsInAttention(page, testInfo, 30);
+  // The list is longer than the column, and scrolled as far as it goes.
+  await scroller.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await leftToScroll(scroller)).toBeLessThan(1);
+  // The last row, and the one above it, where the eye is.
+  const errand = loose.getByRole("button", { name: opensPage("Errand 30") });
+  const above = loose.getByRole("button", { name: opensPage("Errand 29") });
+  await expect(above).toBeInViewport({ ratio: 1 });
+  const aboveAt = (await boxOf(above)).y;
+  await errand.click();
+  const opened = attention.getByRole("dialog", { name: "Errand 30" });
+
+  // The reads that take the row away are held, so what moves as the line shows is the line's own
+  // doing: a row taken away at the end of the scroll moves the rows above it by its height.
+  changes.hold();
+  const reads = await holdAnswers(page, "view_attention");
+  await accepted(page, "delete_task", () =>
+    opened.getByRole("button", { name: /^Delete/ }).click(),
+  );
+  await expect(opened).toHaveCount(0);
+  const words = "“Errand 30” is in the Trash. Restore";
+  await expect(attention.getByRole("status").first()).toHaveText(words);
+  await expect(errand).toBeFocused();
+  expect((await boxOf(above)).y).toBe(aboveAt);
+  // The line is what is drawn at the list's top edge, which it covers.
+  const top = await boxOf(scroller);
+  expect(await drawnAt(page, top.x + top.width / 2, top.y + 1)).toBe(words);
+  await reads.stop();
   changes.release();
 });
 
