@@ -969,6 +969,7 @@ test("a Task whose Due Date, set from its page, sorts it out of view once the pa
   const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
   const { id, tasks } = await contextWith(page, testInfo, titles);
   const today = await todayOf(page, id);
+  const changes = await holdLiveChanges(page);
   // Every errand was due yesterday, so one due today sorts to the end of Due.
   await Promise.all(
     tasks.map((task) =>
@@ -989,11 +990,13 @@ test("a Task whose Due Date, set from its page, sorts it out of view once the pa
   const opened = attention.getByRole("dialog", { name: "Errand 01" });
 
   // The read that sorts the row to the end comes once the page has shut, the row keeping its
-  // element and the focus, which a read hands on only from a row it takes away.
+  // element and the focus, which a read hands on only from a row it takes away. The page's own
+  // read draws it, the live channel's change held until it has.
+  changes.hold();
   const reads = await holdAnswers(page, "view_attention");
-  await accepted(page, "set_task_dates", () =>
-    opened.getByLabel("Due Date", { exact: true }).fill(today),
-  );
+  await opened.getByLabel("Due Date", { exact: true }).fill(today);
+  // The page says it once the write's answer is in.
+  await expect(opened.getByText("Due today", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(opened).toHaveCount(0);
   await expect(first).toBeFocused();
@@ -1001,6 +1004,7 @@ test("a Task whose Due Date, set from its page, sorts it out of view once the pa
   await expect(due.getByRole("listitem").last()).toContainText("Errand 01");
   await expect(first).toBeFocused();
   await expect(first).toBeInViewport({ ratio: 1 });
+  changes.release();
 });
 
 /** How many lines a said line's words take as drawn, its Reopen's word among them. */

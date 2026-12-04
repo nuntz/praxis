@@ -140,8 +140,18 @@ export function Attention(props: {
   let comingBack: string | null = null;
 
   // What a page shut gives the focus to once the first read since is drawn (closed()), and none
-  // once that read is drawn or another page opened.
+  // once that read is drawn, another page opened or an undo pressed. A read that failed draws
+  // nothing to wait for: a later one, minutes on, would scroll a list the person has moved in.
   let afterShut: (() => void) | null = null;
+  createEffect(
+    on(
+      problem,
+      (shown) => {
+        if (shown !== null) afterShut = null;
+      },
+      { defer: true },
+    ),
+  );
 
   /**
    * A read that takes away the row the focus is on, as a change made elsewhere does, gives the
@@ -379,6 +389,8 @@ export function Attention(props: {
 
   async function undo(shown: Said) {
     if (!shown.undo) return;
+    // The undo gives the focus where its own read draws what it brought back.
+    afterShut = null;
     try {
       const refused = await shown.undo.run(callTool);
       if (refused !== null) {
