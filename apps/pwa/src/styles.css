@@ -1883,10 +1883,10 @@ button.task-dates-toggle[aria-expanded="true"] {
  */
 
 /*
- * It never shrinks below its rows: the min-height the said line sets on it (Attention.tsx) replaces
- * the `auto` that kept it as tall, and shrunk to the column, its rows would overflow it, its column's
- * bottom padding no longer counted in what scrolls, and at the list's end the scroll that makes the
- * line's room would fall short by that padding, moving every row.
+ * The list never shrinks below its rows. While the said line shows, Attention.tsx sets a min-height
+ * on it, which takes the place of the `auto` that kept it as tall as its rows. Let shrink, the list
+ * would overflow, its column's bottom padding would drop out of what scrolls, and at the list's end
+ * the scroll that makes the line's room would fall short by that padding, moving every row.
  */
 .attention-list {
   display: flex;
