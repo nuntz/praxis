@@ -5,7 +5,9 @@
  * token for `gh`; run it by hand with `bun run check:tickets`. Before closing a ticket, run it with
  * `--closing <n>`, which counts that ticket closed already, and clear what it names. On a pull
  * request CI gives its number as `PULL_REQUEST`, and the tickets it closes count closed already:
- * a comment naming one fails the pull request, rather than reopening the ticket once it merges.
+ * a comment naming one fails the pull request, rather than reopening the ticket once it merges. A
+ * pull request whose title ends in a ticket, as "(#N)", fails too unless it closes that ticket or
+ * has a body line starting "Part of #N".
  */
 
 /** A ticket named in a comment, where. */
@@ -32,12 +34,31 @@ export function placeholdersIn(file: string, source: string): Placeholder[] {
   });
 }
 
-/** The tickets a pull request closes once merged, from `gh pr view --json closingIssuesReferences`. */
-export function ticketsClosedBy(view: string): number[] {
-  const { closingIssuesReferences } = JSON.parse(view) as {
+/** A pull request's title, body, and the tickets it closes once merged. */
+export type PullRequest = { title: string; body: string; closes: number[] };
+
+/** A pull request as `gh pr view --json title,body,closingIssuesReferences` gives it. */
+export function pullRequestFrom(view: string): PullRequest {
+  const { title, body, closingIssuesReferences } = JSON.parse(view) as {
+    title: string;
+    body: string;
     closingIssuesReferences: { number: number }[];
   };
-  return closingIssuesReferences.map((ticket) => ticket.number);
+  return { title, body, closes: closingIssuesReferences.map((ticket) => ticket.number) };
+}
+
+/**
+ * The ticket a pull request's title ends in, as "(#N)", when the pull request leaves it open: it
+ * neither closes it nor has a body line starting "Part of #N", as a follow-up to a ticket that
+ * stays open does. A title naming several tickets is not read.
+ */
+export function titleTicketLeftOpen({ title, body, closes }: PullRequest): number | null {
+  const named = /\(#(\d+)\)$/.exec(title.trim());
+  if (!named) return null;
+  const ticket = Number(named[1]);
+  if (closes.includes(ticket)) return null;
+  if (new RegExp(`^Part of #${ticket}\\b`, "m").test(body)) return null;
+  return ticket;
 }
 
 /** The tickets given as about to be closed, each after `--closing`, which count as closed. */
@@ -77,6 +98,7 @@ async function main(): Promise<void> {
 
   const closed = new Set(ticketsClosing(Bun.argv.slice(2)));
   const pullRequest = process.env.PULL_REQUEST;
+  let leftOpen: number | null = null;
   if (pullRequest) {
     const view = Bun.spawnSync([
       "gh",
@@ -84,12 +106,14 @@ async function main(): Promise<void> {
       "view",
       pullRequest,
       "--json",
-      "closingIssuesReferences",
+      "title,body,closingIssuesReferences",
     ]);
     if (view.exitCode !== 0) {
       throw new Error(`gh could not read pull request ${pullRequest}: ${view.stderr}`);
     }
-    for (const ticket of ticketsClosedBy(view.stdout.toString())) closed.add(ticket);
+    const pull = pullRequestFrom(view.stdout.toString());
+    for (const ticket of pull.closes) closed.add(ticket);
+    leftOpen = titleTicketLeftOpen(pull);
   }
   for (const ticket of new Set(found.map((each) => each.ticket))) {
     if (closed.has(ticket)) continue;
@@ -107,7 +131,12 @@ async function main(): Promise<void> {
   console.log(
     `${found.length} placeholders, naming ${new Set(found.map((f) => f.ticket)).size} tickets.`,
   );
-  if (stale.length > 0) process.exit(1);
+  if (leftOpen !== null) {
+    console.error(
+      `The title ends in (#${leftOpen}), but the pull request does not close #${leftOpen}: add "Closes #${leftOpen}" to its body, or a line starting "Part of #${leftOpen}" if the ticket stays open.`,
+    );
+  }
+  if (stale.length > 0 || leftOpen !== null) process.exit(1);
 }
 
 if (import.meta.main) await main();

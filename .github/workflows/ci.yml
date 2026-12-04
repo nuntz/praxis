@@ -4,8 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
-    # Edited too: a "Closes #N" added to the body changes which tickets the ticket check counts
-    # closing, so a check passed before it no longer stands.
+    # Edited too: a "Closes #N" or "Part of #N" added to the body, or a new title, changes what the
+    # ticket check counts, so a check passed before it no longer stands.
     types: [opened, synchronize, reopened, edited]
   # By hand, on any branch: how a pull request's journeys run when asked (`gh workflow run CI --ref`).
   workflow_dispatch:
@@ -41,7 +41,7 @@ jobs:
         run: bun run test:lint
       - name: The deploy's own code (infra, the wizard's scripts)
         run: bun run test:deploy
-      - name: No placeholder names a closed ticket, nor one this pull request closes
+      - name: No placeholder names a closed ticket or one this pull request closes; the ticket a title ends in is closed
         run: bun run check:tickets
         env:
           GH_TOKEN: ${{ github.token }}
