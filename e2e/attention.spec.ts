@@ -963,6 +963,52 @@ test("a Task deleted from its page with Attention scrolled, its row under where 
   changes.release();
 });
 
+test("a Task deleted from its page with Attention scrolled to the end of its list leaves every row where it was as the line shows", async ({
+  page,
+}, testInfo) => {
+  const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  await contextWith(page, testInfo, titles);
+  const changes = await holdLiveChanges(page);
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  await expect(loose.getByRole("listitem")).toHaveCount(titles.length);
+  const scroller = attention.locator(".attention-body");
+  // The list is longer than the column, and scrolled as far as it goes.
+  await scroller.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(
+    await scroller.evaluate(
+      (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+    ),
+  ).toBeLessThan(1);
+  const errand = loose.getByRole("button", { name: opensPage("Errand 30") });
+  const seen = loose.getByRole("button", { name: opensPage("Errand 29") });
+  await expect(seen).toBeInViewport({ ratio: 1 });
+  const seenAt = (await boxOf(seen)).y;
+  await errand.click();
+  const opened = attention.getByRole("dialog", { name: "Errand 30" });
+
+  // The reads that take the row away are held, so what moves as the line shows is the line's own
+  // doing: a row taken away at the end of the scroll moves the rows above it by its height.
+  changes.hold();
+  const reads = await holdAnswers(page, "view_attention");
+  await accepted(page, "delete_task", () =>
+    opened.getByRole("button", { name: /^Delete/ }).click(),
+  );
+  await expect(opened).toHaveCount(0);
+  await expect(attention.getByRole("status").first()).toHaveText(
+    "“Errand 30” is in the Trash. Restore",
+  );
+  await expect(errand).toBeFocused();
+  expect((await boxOf(seen)).y).toBe(seenAt);
+  await reads.stop();
+  changes.release();
+});
+
 test("a Task whose Due Date, set from its page, sorts it out of view once the page has shut keeps the focus, scrolled into view", async ({
   page,
 }, testInfo) => {
