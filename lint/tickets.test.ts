@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { placeholdersIn, ticketsClosedBy, ticketsClosing, waitsOn } from "./tickets.ts";
+import {
+  placeholdersIn,
+  ticketsClosedBy,
+  ticketsClosing,
+  titleTicketLeftOpen,
+  waitsOn,
+} from "./tickets.ts";
 
 // What counts as a placeholder naming a ticket. Whether the ticket is closed is asked of GitHub,
 // in CI, by `bun run check:tickets`, or taken from `--closing` before a ticket is closed.
@@ -64,5 +70,22 @@ describe("the tickets about to be closed", () => {
     });
     expect(ticketsClosedBy(view)).toEqual([321, 325]);
     expect(ticketsClosedBy(JSON.stringify({ closingIssuesReferences: [] }))).toEqual([]);
+  });
+});
+
+describe("the ticket a pull request's title ends in", () => {
+  test("is left open when the pull request does not close it", () => {
+    expect(titleTicketLeftOpen("Keep the list where it was (#325)", "", [])).toBe(325);
+    expect(titleTicketLeftOpen("Keep the list where it was (#325)", "", [321])).toBe(325);
+  });
+
+  test("is not when the pull request closes it, or says it is only part of it", () => {
+    expect(titleTicketLeftOpen("Keep the list where it was (#325)", "", [325])).toBeNull();
+    expect(titleTicketLeftOpen("What the review keeps (#263)", "Part of #263.", [])).toBeNull();
+  });
+
+  test("is none when the title ends in no ticket", () => {
+    expect(titleTicketLeftOpen("From #321's retro: a check", "", [])).toBeNull();
+    expect(titleTicketLeftOpen("A fix (#325) and more", "", [])).toBeNull();
   });
 });

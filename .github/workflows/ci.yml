@@ -41,7 +41,7 @@ jobs:
         run: bun run test:lint
       - name: The deploy's own code (infra, the wizard's scripts)
         run: bun run test:deploy
-      - name: No placeholder names a closed ticket, nor one this pull request closes
+      - name: No placeholder names a closed ticket, nor one this pull request closes, and the ticket its title ends in it closes
         run: bun run check:tickets
         env:
           GH_TOKEN: ${{ github.token }}
