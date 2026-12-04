@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   placeholdersIn,
-  ticketsClosedBy,
+  pullRequestFrom,
   ticketsClosing,
   titleTicketLeftOpen,
   waitsOn,
@@ -63,29 +63,41 @@ describe("the tickets about to be closed", () => {
   });
   test("are each one a pull request closes once merged, as gh gives them", () => {
     const view = JSON.stringify({
+      title: "A fix",
+      body: "",
       closingIssuesReferences: [
         { id: "I_1", number: 321, repository: { name: "praxis" }, url: "https://example.test/321" },
         { id: "I_2", number: 325, repository: { name: "praxis" }, url: "https://example.test/325" },
       ],
     });
-    expect(ticketsClosedBy(view)).toEqual([321, 325]);
-    expect(ticketsClosedBy(JSON.stringify({ closingIssuesReferences: [] }))).toEqual([]);
+    expect(pullRequestFrom(view).closes).toEqual([321, 325]);
+    const none = JSON.stringify({ title: "A fix", body: "", closingIssuesReferences: [] });
+    expect(pullRequestFrom(none).closes).toEqual([]);
   });
 });
 
 describe("the ticket a pull request's title ends in", () => {
+  const titled = (title: string, body = "", closes: number[] = []) => ({ title, body, closes });
+
   test("is left open when the pull request does not close it", () => {
-    expect(titleTicketLeftOpen("Keep the list where it was (#325)", "", [])).toBe(325);
-    expect(titleTicketLeftOpen("Keep the list where it was (#325)", "", [321])).toBe(325);
+    expect(titleTicketLeftOpen(titled("Keep the list where it was (#325)"))).toBe(325);
+    expect(titleTicketLeftOpen(titled("Keep the list where it was (#325)", "", [321]))).toBe(325);
   });
 
-  test("is not when the pull request closes it, or says it is only part of it", () => {
-    expect(titleTicketLeftOpen("Keep the list where it was (#325)", "", [325])).toBeNull();
-    expect(titleTicketLeftOpen("What the review keeps (#263)", "Part of #263.", [])).toBeNull();
+  test("is not when the pull request closes it", () => {
+    expect(titleTicketLeftOpen(titled("Keep the list where it was (#325)", "", [325]))).toBeNull();
+  });
+
+  test("is not when a body line starts by saying it is only part of it", () => {
+    const title = "What the review keeps (#263)";
+    expect(titleTicketLeftOpen(titled(title, "A follow-up."))).toBe(263);
+    expect(titleTicketLeftOpen(titled(title, "A follow-up.\nPart of #263."))).toBeNull();
+    expect(titleTicketLeftOpen(titled(title, "This is not part of #263."))).toBe(263);
+    expect(titleTicketLeftOpen(titled(title, "Part of #2630."))).toBe(263);
   });
 
   test("is none when the title ends in no ticket", () => {
-    expect(titleTicketLeftOpen("From #321's retro: a check", "", [])).toBeNull();
-    expect(titleTicketLeftOpen("A fix (#325) and more", "", [])).toBeNull();
+    expect(titleTicketLeftOpen(titled("From #321's retro: a check"))).toBeNull();
+    expect(titleTicketLeftOpen(titled("A fix (#325) and more"))).toBeNull();
   });
 });
