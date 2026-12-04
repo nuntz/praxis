@@ -100,6 +100,24 @@ const fixtures: Record<string, string> = {
     "  <input readOnly value={shown(props.name)} />,",
     "];",
   ].join("\n"),
+  // Each focus Attention hands on states whether it scrolls: a scroll padding for the said line
+  // scrolls to a control under it, moving the list the eye is on.
+  "apps/pwa/src/Attention.tsx": [
+    "declare const row: HTMLElement;",
+    "declare const list: HTMLElement | undefined;",
+    "declare const rows: HTMLElement[];",
+    "export function unstated() {",
+    "  row.focus();",
+    "  list?.focus();",
+    "  rows[0]?.focus();",
+    "}",
+    "export function stated() {",
+    "  row.focus({ preventScroll: true });",
+    "  list?.focus({ preventScroll: false });",
+    "}",
+  ].join("\n"),
+  // Elsewhere a focus may leave it to the browser.
+  "apps/pwa/src/Elsewhere.tsx": ["declare const row: HTMLElement;", "row.focus();"].join("\n"),
   // The Worker makes or names an object only in routing.ts, in the Deployment's jurisdiction.
   "apps/worker/src/made-elsewhere.ts": [
     "declare const env: Env;",
@@ -310,6 +328,7 @@ const pinned = "plugin";
 const unthrown = "plugin";
 const stoodIn = "plugin";
 const boundField = "plugin";
+const unstatedScroll = "plugin";
 const unlatestRead = "plugin";
 const numberedRead = "plugin";
 const uncaughtContextCall = "plugin";
@@ -366,6 +385,11 @@ describe("the lint guards", () => {
 
   test("a field on the screen cannot be bound to its record's value, only a component's", () => {
     expect(rulesAt("apps/pwa/src/bound.tsx")).toEqual(Array(3).fill(boundField));
+  });
+
+  test("a focus Attention hands on cannot leave its scroll unstated, though one elsewhere can", () => {
+    expect(rulesAt("apps/pwa/src/Attention.tsx")).toEqual(Array(3).fill(unstatedScroll));
+    expect(rulesAt("apps/pwa/src/Elsewhere.tsx")).toEqual([]);
   });
 
   test("a read on the screen cannot be made outside latestRead(), nor given a stand-in current, nor one a type names", () => {
