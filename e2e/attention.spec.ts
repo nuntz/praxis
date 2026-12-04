@@ -866,6 +866,143 @@ test("a Task set waiting from its page with Attention scrolled leaves the list w
   expect(await drawnAt(page, top.x + top.width / 2, top.y + 1)).toBe(words);
 });
 
+/**
+ * Attention with 60 Loose errands, scrolled so "Errand 20" stands at the list's top, where the
+ * line a change says is drawn over it: the errand's row, and the row after it, the first the
+ * person sees under the line once it shows, and where that row stands. There are rows enough
+ * under it that the list is not scrolled to its end, where a row taken away moves every row
+ * above it whatever the focus does.
+ */
+async function scrolledToErrand(page: Page, testInfo: TestInfo) {
+  const titles = Array.from({ length: 60 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  await contextWith(page, testInfo, titles);
+  const changes = await holdLiveChanges(page);
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  await expect(loose.getByRole("listitem")).toHaveCount(titles.length);
+  const errand = loose.getByRole("button", { name: opensPage("Errand 20") });
+  const seen = loose.getByRole("button", { name: opensPage("Errand 21") });
+  await errand.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  const scroller = attention.locator(".attention-body");
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(
+    await scroller.evaluate(
+      (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+    ),
+  ).toBeGreaterThan(0);
+  expect((await boxOf(errand)).y - (await boxOf(scroller)).y).toBeLessThan(10);
+  const seenAt = (await boxOf(seen)).y;
+  return { attention, errand, seen, seenAt, changes };
+}
+
+/** How many calls to a tool the screen sends from now on. */
+function callsTo(page: Page, tool: string) {
+  const address = new RegExp(`/tools/${tool}$`);
+  let sent = 0;
+  page.on("request", (request) => {
+    if (address.test(request.url())) sent += 1;
+  });
+  return () => sent;
+}
+
+test("a Task dropped from its page with Attention scrolled, its row under where the line shows, leaves the list where it was as the page shuts, with Reopen focused, when the page's own read is overtaken", async ({
+  page,
+}, testInfo) => {
+  const { attention, errand, seen, seenAt, changes } = await scrolledToErrand(page, testInfo);
+  await errand.click();
+  const opened = attention.getByRole("dialog", { name: "Errand 20" });
+
+  // The page's own read is overtaken by the one the live channel's change makes, and its answer
+  // dropped: the row goes with the later read. Held so on every run; the Delete journey below
+  // has the page's own read draw it.
+  changes.hold();
+  const reads = await holdAnswers(page, "view_attention");
+  const sent = callsTo(page, "view_attention");
+  await accepted(page, "drop_task", () => opened.getByRole("button", { name: /^Drop/ }).click());
+  await expect(opened).toHaveCount(0);
+  const said = attention.getByRole("status").first();
+  await expect(said).toHaveText("Dropped “Errand 20”. Reopen");
+  // The change's read and the page's, which drops the first, are out. Shut before the row has
+  // gone, the page gives the row the focus, and the list stays where it was, the row under the
+  // line.
+  await expect.poll(sent).toBe(2);
+  await expect(errand).toBeFocused();
+  expect((await boxOf(seen)).y).toBe(seenAt);
+
+  const liveRead = page.waitForRequest(/\/tools\/view_attention$/);
+  changes.release();
+  await liveRead;
+  await reads.stop();
+  await expect(errand).toHaveCount(0);
+  // The row that was under the line is gone, and the one before it takes its place there, out of
+  // sight: what the person sees stays where it was.
+  await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
+  expect((await boxOf(seen)).y).toBe(seenAt);
+});
+
+test("a Task deleted from its page with Attention scrolled, its row under where the line shows, leaves the list where it was as the page shuts, with Restore focused", async ({
+  page,
+}, testInfo) => {
+  const { attention, errand, seen, seenAt, changes } = await scrolledToErrand(page, testInfo);
+  await errand.click();
+  const opened = attention.getByRole("dialog", { name: "Errand 20" });
+
+  // The page's own read draws the row gone, the live channel's change held until it has. A
+  // Project finished, dropped or deleted from its page shuts it the same way.
+  changes.hold();
+  await accepted(page, "delete_task", () =>
+    opened.getByRole("button", { name: /^Delete/ }).click(),
+  );
+  const said = attention.getByRole("status").first();
+  await expect(said).toHaveText("“Errand 20” is in the Trash. Restore");
+  await expect(errand).toHaveCount(0);
+  await expect(said.getByRole("button", { name: "Restore" })).toBeFocused();
+  expect((await boxOf(seen)).y).toBe(seenAt);
+  changes.release();
+});
+
+test("a Task whose Due Date, set from its page, sorts it out of view once the page has shut keeps the focus, scrolled into view", async ({
+  page,
+}, testInfo) => {
+  const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  const { id, tasks } = await contextWith(page, testInfo, titles);
+  const today = await todayOf(page, id);
+  // Every errand was due yesterday, so one due today sorts to the end of Due.
+  await Promise.all(
+    tasks.map((task) =>
+      callContextTool(page, id, "set_task_dates", {
+        id: task.id,
+        due_date: dayAfter(today, -1),
+      }),
+    ),
+  );
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const due = attention.getByRole("region", { name: /^Due/ });
+  await expect(due.getByRole("listitem")).toHaveCount(titles.length);
+  const first = due.getByRole("button", { name: opensPage("Errand 01") });
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await first.click();
+  const opened = attention.getByRole("dialog", { name: "Errand 01" });
+
+  // The read that sorts the row to the end comes once the page has shut, the row keeping its
+  // element and the focus, which a read hands on only from a row it takes away.
+  const reads = await holdAnswers(page, "view_attention");
+  await accepted(page, "set_task_dates", () =>
+    opened.getByLabel("Due Date", { exact: true }).fill(today),
+  );
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+  await expect(first).toBeFocused();
+  await reads.stop();
+  await expect(due.getByRole("listitem").last()).toContainText("Errand 01");
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport({ ratio: 1 });
+});
+
 /** How many lines a said line's words take as drawn, its Reopen's word among them. */
 function linesOf(said: Locator) {
   return said.evaluate((element) => {

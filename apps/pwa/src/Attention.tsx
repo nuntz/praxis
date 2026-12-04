@@ -139,6 +139,10 @@ export function Attention(props: {
   // Deferred is not listed, is not waited for any longer.
   let comingBack: string | null = null;
 
+  // What a page shut gives the focus to once the first read since is drawn (closed()), and none
+  // once that read is drawn or another page opened.
+  let afterShut: (() => void) | null = null;
+
   /**
    * A read that takes away the row the focus is on, as a change made elsewhere does, gives the
    * focus to that row drawn afresh, or to its record's row in another section, else to the row now
@@ -150,13 +154,19 @@ export function Attention(props: {
     on(
       answered,
       () => {
+        // Run before the hand-over below, which then finds the focus where the person would have
+        // it, and leaves it there.
+        const shut = afterShut;
+        afterShut = null;
+        if (shut !== null) queueMicrotask(shut);
         const back = comingBack;
         if (back !== null) {
           queueMicrotask(() => {
             if (comingBack !== back) return;
             comingBack = null;
             const row = list && rowOf(list, back);
-            if (row && focusLost()) row.focus();
+            // Scrolled to, as the undo that brought it back has it.
+            if (row && focusLost()) row.focus({ preventScroll: false });
           });
         }
         const at = document.activeElement;
@@ -222,6 +232,7 @@ export function Attention(props: {
   // What the status line says stays until another change replaces it, so its Reopen or Restore
   // can still be reached after a row is opened.
   function open(page: Page & Opened, key: string) {
+    afterShut = null;
     if (pages().length === 0) openedFrom = { key, record: page };
     setPages([page]);
   }
@@ -236,19 +247,32 @@ export function Attention(props: {
   function closed() {
     const from = openedFrom;
     openedFrom = null;
-    // Only the row is scrolled to, as a change on its page may have moved it out of view. The
-    // line's button and the list take its place, so the list keeps the scroll, as when a read
-    // takes away the row the focus is on.
-    const focusRow = () => {
-      const row = from && list && rowOf(list, from.key, openKey(from.record));
-      if (row) row.focus();
-      else (line?.querySelector<HTMLElement>("button") ?? list)?.focus({ preventScroll: true });
-    };
-    queueMicrotask(focusRow);
-    void read().then(() => {
-      // Only where the focus was lost with the row drawn afresh: the person may have moved on.
-      if (focusLost()) focusRow();
+    const rowNow = () => (from && list ? rowOf(list, from.key, openKey(from.record)) : null);
+    // The line's button and the list take the row's place, so the list keeps the scroll, as when
+    // a read takes away the row the focus is on.
+    const inPlace = () =>
+      (line?.querySelector<HTMLElement>("button") ?? list)?.focus({ preventScroll: true });
+    // Until the change made on the page is read, the row stays where it stood, even under a line
+    // that change has just said: scrolled clear of it, every row would move, and the read may take
+    // the row away.
+    queueMicrotask(() => {
+      const row = rowNow();
+      if (row) row.focus({ preventScroll: true });
+      else inPlace();
     });
+    // Once it is read, the row is scrolled to if it is still there, as the change may have moved
+    // it out of view or under the line, whether the read drew it afresh or kept its element and
+    // the focus on it. Only where the focus is still on the row, or lost with it: the person may
+    // have moved on. The first read drawn is the one waited for: the page's own, or the live
+    // channel's that overtook it, either sent after the change.
+    afterShut = () => {
+      const row = rowNow();
+      if (row && (document.activeElement === row || focusLost())) {
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: "nearest" });
+      } else if (!row && focusLost()) inPlace();
+    };
+    void read();
   }
 
   /**
@@ -375,7 +399,7 @@ export function Attention(props: {
       // after would scroll back only as far as the row is in view, the rows lower than they were.
       if (!focusLost()) return;
       const row = shown.returnsTo && list && rowOf(list, shown.returnsTo);
-      if (row) row.focus();
+      if (row) row.focus({ preventScroll: false });
       else list?.focus({ preventScroll: true });
       comingBack = row ? null : (shown.returnsTo ?? null);
     } catch (error) {

@@ -1,0 +1,9 @@
+language js
+
+// Attention's list has a scroll padding for its said line (CODING_STANDARDS.md, a focus handed on).
+or {
+  `$target.focus()`,
+  `$target?.focus()`
+} as $focus where {
+  register_diagnostic(span=$focus, message="State the focus's scroll: focus({ preventScroll: true }) where it takes the place of something in view, so the list stays where it is, or focus({ preventScroll: false }) where the target is meant to be scrolled to. Left to the browser, the said line's scroll padding scrolls to a control under the line, and every row moves.")
+}
