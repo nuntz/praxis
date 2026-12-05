@@ -1,5 +1,6 @@
 {
   "context": "Life",
+  "journal": "Standup.",
   "calls": [
     {
       "tool": "record_entry",

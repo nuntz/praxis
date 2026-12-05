@@ -4,7 +4,7 @@ A self-hosted, journal-centric personal task manager for one person, with an Age
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/praxis-dark.png">
-  <img alt="Praxis on a desktop: Attention lists what is due, Delegated and in a Project; the Journal shows the day's Entries with the Tasks made from them; the Conversation shows the Agent answering what is due and recording a new Task." src="docs/screenshots/praxis-light.png">
+  <img alt="Praxis on a desktop: Attention lists what is due, Delegated and in a Project; the Journal shows an Entry with the Tasks made from it, one Waiting, one Delegated, one Overdue and one Finished; the Conversation shows the Agent answering what is due and recording a new Task." src="docs/screenshots/praxis-light.png">
 </picture>
 
 <sub>Every record in the screenshot is made up (`scripts/screenshot/seed.json`).</sub>

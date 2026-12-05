@@ -60,6 +60,7 @@ test("a seed's input is filled in against the capture day, in UTC, and the recor
 test("a seed holds the Context's name, its calls and its Conversation, and anything else is refused, saying what it needs", () => {
   const seed = {
     context: "Home",
+    journal: "Errands",
     calls: [{ tool: "record_entry", input: { words: "Errands", made_at: "$at:-2 09:12" } }],
     conversation: [
       { person: "What is due this week?", agent: "The dentist, on Thursday." },
@@ -73,10 +74,11 @@ test("a seed holds the Context's name, its calls and its Conversation, and anyth
   expect(seedOf(JSON.stringify(seed)) as unknown).toEqual(seed);
 
   const needs =
-    'a seed is { "context": its name, "calls": a list of { "tool", "input" }, "conversation": a list of one { "person", "agent", and optionally "call" } or more }';
+    'a seed is { "context": its name, "journal": how the Entry the Journal shows starts, "calls": a list of { "tool", "input" }, "conversation": a list of one { "person", "agent", and optionally "call" } or more }';
   expect(() => seedOf("not JSON")).toThrow(needs);
   expect(() => seedOf(JSON.stringify({ ...seed, conversation: [] }))).toThrow(needs);
   expect(() => seedOf(JSON.stringify({ ...seed, context: "" }))).toThrow(needs);
+  expect(() => seedOf(JSON.stringify({ ...seed, journal: undefined }))).toThrow(needs);
   expect(() => seedOf(JSON.stringify({ ...seed, calls: [{ tool: "Record", input: {} }] }))).toThrow(
     needs,
   );

@@ -22,6 +22,8 @@ import type { Exchange } from "./screenshot/exchange";
 export interface Seed {
   /** The name of the Context they are written into. */
   context: string;
+  /** How the words of the Entry the Journal is scrolled to start. */
+  journal: string;
   /** Written by the person's hand in this order, before the Conversation. */
   calls: SeedCall[];
   /** Sent by the person in this order, each answered before the next is sent: one at least. */
@@ -96,6 +98,7 @@ export function seedOf(text: string): Seed {
   if (
     !isObject(seed) ||
     !isWords(seed.context) ||
+    !isWords(seed.journal) ||
     !Array.isArray(seed.calls) ||
     !seed.calls.every(isSeedCall) ||
     !Array.isArray(seed.conversation) ||
@@ -103,7 +106,7 @@ export function seedOf(text: string): Seed {
     !seed.conversation.every(isExchange)
   ) {
     throw new Error(
-      'a seed is { "context": its name, "calls": a list of { "tool", "input" }, "conversation": a list of one { "person", "agent", and optionally "call" } or more }',
+      'a seed is { "context": its name, "journal": how the Entry the Journal shows starts, "calls": a list of { "tool", "input" }, "conversation": a list of one { "person", "agent", and optionally "call" } or more }',
     );
   }
   return seed as unknown as Seed;
@@ -164,17 +167,17 @@ async function written(origin: string, seed: Seed) {
 }
 
 /**
- * Scroll the Journal so the topmost Entry in view starts under its day's caption, which the
- * Journal's scroll padding leaves room for, rather than showing its time half covered, and settle
- * once the scroll is drawn: two frames on. A Journal with no Entry or no scroller fails the capture.
+ * Scroll the Journal so the Entry whose words start as `starts` begins under its day's caption,
+ * which the Journal's scroll padding leaves room for, and settle once the scroll is drawn, two
+ * frames on. A Journal with no such Entry fails the capture.
  */
-const JOURNAL_SETTLED = `new Promise((settled, failed) => {
-  const entries = [...document.querySelectorAll(".entry-days .entry")];
-  let scroller = entries[0]?.parentElement;
-  while (scroller && getComputedStyle(scroller).overflowY !== "auto") scroller = scroller.parentElement;
-  if (!scroller) return failed(new Error("the Journal shows no Entry in a scroller"));
-  const top = scroller.getBoundingClientRect().top;
-  entries.find((entry) => entry.getBoundingClientRect().bottom > top)?.scrollIntoView({ block: "start" });
+const journalSettledAt = (starts: string) => `new Promise((settled, failed) => {
+  const starts = ${JSON.stringify(starts)};
+  const entry = [...document.querySelectorAll(".entry-days .entry")].find((each) =>
+    [...each.querySelectorAll("p")].some((words) => words.textContent.startsWith(starts)),
+  );
+  if (!entry) return failed(new Error("the Journal shows no Entry whose words start " + starts));
+  entry.scrollIntoView({ block: "start" });
   requestAnimationFrame(() => requestAnimationFrame(() => settled(true)));
 })`;
 
@@ -195,7 +198,7 @@ async function captured(origin: string, seed: Seed) {
       const [last] = seed.conversation.slice(-1) as [Exchange];
       await page.getByText(last.person).last().waitFor();
       await page.evaluate("document.fonts.ready.then(() => true)");
-      await page.evaluate(JOURNAL_SETTLED);
+      await page.evaluate(journalSettledAt(seed.journal));
       const file = join(repo, "docs/screenshots", `praxis-${theme}.png`);
       await page.screenshot({ path: file, animations: "disabled", caret: "hide" });
       console.log(`[screenshot] ${file}`);
