@@ -27,7 +27,8 @@
     "dev": "bun run build && bun run --cwd apps/worker dev",
     "evals": "bun run --cwd apps/worker evals",
     "wizard": "bash scripts/setup-deployment.sh",
-    "trust:pulumi-ci": "bun scripts/trust-pulumi-ci.ts"
+    "trust:pulumi-ci": "bun scripts/trust-pulumi-ci.ts",
+    "screenshot": "bun scripts/screenshot.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

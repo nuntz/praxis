@@ -1,0 +1,273 @@
+{
+  "context": "Personal",
+  "journal": "Planning Mum's 70th",
+  "calls": [
+    {
+      "tool": "record_entry",
+      "input": {
+        "words": "#Kitchen renovation: the quote from @Sam Okafor came in under budget, so we start next month.\n[] Pay the deposit\n[] Choose the worktop\n[] Order the tiles",
+        "tasks": [
+          {
+            "title": "Pay the deposit"
+          },
+          {
+            "title": "Choose the worktop"
+          },
+          {
+            "title": "Order the tiles"
+          }
+        ],
+        "links": [
+          {
+            "to": {
+              "kind": "new_project",
+              "name": "Kitchen renovation"
+            },
+            "anchor": "$span:#Kitchen renovation"
+          },
+          {
+            "to": {
+              "kind": "new_person",
+              "name": "Sam Okafor"
+            },
+            "anchor": "$span:@Sam Okafor"
+          }
+        ],
+        "made_at": "$at:-4 08:40"
+      }
+    },
+    {
+      "tool": "move_task",
+      "input": {
+        "id": "$made:Pay the deposit",
+        "project_id": "$made:Kitchen renovation"
+      }
+    },
+    {
+      "tool": "move_task",
+      "input": {
+        "id": "$made:Choose the worktop",
+        "project_id": "$made:Kitchen renovation"
+      }
+    },
+    {
+      "tool": "move_task",
+      "input": {
+        "id": "$made:Order the tiles",
+        "project_id": "$made:Kitchen renovation"
+      }
+    },
+    {
+      "tool": "set_task_dates",
+      "input": {
+        "id": "$made:Pay the deposit",
+        "due_date": "$day:+2"
+      }
+    },
+    {
+      "tool": "set_project_due_date",
+      "input": {
+        "id": "$made:Kitchen renovation",
+        "due_date": "$day:+24"
+      }
+    },
+    {
+      "tool": "record_entry",
+      "input": {
+        "words": "The dentist moved my check-up to later this week. Fine by me.\n[] Dentist check-up",
+        "tasks": [
+          {
+            "title": "Dentist check-up"
+          }
+        ],
+        "made_at": "$at:-3 12:15"
+      }
+    },
+    {
+      "tool": "set_task_dates",
+      "input": {
+        "id": "$made:Dentist check-up",
+        "due_date": "$day:+3"
+      }
+    },
+    {
+      "tool": "record_entry",
+      "input": {
+        "words": "The kitchen tap is dripping again. @Sam Okafor can fix it on the next visit.\n[] Fix the kitchen tap",
+        "tasks": [
+          {
+            "title": "Fix the kitchen tap"
+          }
+        ],
+        "links": [
+          {
+            "to": {
+              "kind": "person",
+              "id": "$made:Sam Okafor"
+            },
+            "anchor": "$span:@Sam Okafor"
+          }
+        ],
+        "made_at": "$at:-3 18:30"
+      }
+    },
+    {
+      "tool": "delegate_task",
+      "input": {
+        "id": "$made:Fix the kitchen tap",
+        "person_id": "$made:Sam Okafor"
+      }
+    },
+    {
+      "tool": "wait_on",
+      "input": {
+        "id": "$made:Order the tiles",
+        "on": {
+          "kind": "task",
+          "id": "$made:Fix the kitchen tap"
+        }
+      }
+    },
+    {
+      "tool": "record_entry",
+      "input": {
+        "words": "Planning Mum's 70th with @Priya Nair, who is asking the restaurant about a table for twelve. The invitations go out once we have a date.\n[] Ask the restaurant about a table for twelve\n[] Send the invitations\n[] Order the cake\n[] Buy a card for Mum",
+        "tasks": [
+          {
+            "title": "Ask the restaurant about a table for twelve"
+          },
+          {
+            "title": "Send the invitations"
+          },
+          {
+            "title": "Order the cake"
+          },
+          {
+            "title": "Buy a card for Mum"
+          }
+        ],
+        "links": [
+          {
+            "to": {
+              "kind": "new_person",
+              "name": "Priya Nair"
+            },
+            "anchor": "$span:@Priya Nair"
+          }
+        ],
+        "made_at": "$at:-2 09:05"
+      }
+    },
+    {
+      "tool": "delegate_task",
+      "input": {
+        "id": "$made:Ask the restaurant about a table for twelve",
+        "person_id": "$made:Priya Nair"
+      }
+    },
+    {
+      "tool": "wait_on",
+      "input": {
+        "id": "$made:Send the invitations",
+        "on": {
+          "kind": "task",
+          "id": "$made:Ask the restaurant about a table for twelve"
+        }
+      }
+    },
+    {
+      "tool": "set_task_dates",
+      "input": {
+        "id": "$made:Send the invitations",
+        "due_date": "$day:+5"
+      }
+    },
+    {
+      "tool": "set_task_dates",
+      "input": {
+        "id": "$made:Order the cake",
+        "due_date": "$day:-1"
+      }
+    },
+    {
+      "tool": "finish_task",
+      "input": {
+        "id": "$made:Buy a card for Mum",
+        "made_at": "$at:-2 11:20"
+      }
+    },
+    {
+      "tool": "record_entry",
+      "input": {
+        "words": "The plants looked thirsty. Watering them once a week from now on.\n[] Water the plants",
+        "tasks": [
+          {
+            "title": "Water the plants"
+          }
+        ],
+        "made_at": "$at:-1 19:40"
+      }
+    },
+    {
+      "tool": "set_task_dates",
+      "input": {
+        "id": "$made:Water the plants",
+        "due_date": "$day:+1"
+      }
+    },
+    {
+      "tool": "set_recurrence",
+      "input": {
+        "id": "$made:Water the plants",
+        "recurrence": {
+          "kind": "interval",
+          "every": 1,
+          "unit": "weeks"
+        }
+      }
+    },
+    {
+      "tool": "record_entry",
+      "input": {
+        "words": "Slept badly, but a good run this morning. @Sam Okafor says the tap can wait until the tiling starts. The one thing for today: #Order the cake.",
+        "links": [
+          {
+            "to": {
+              "kind": "person",
+              "id": "$made:Sam Okafor"
+            },
+            "anchor": "$span:@Sam Okafor"
+          },
+          {
+            "to": {
+              "kind": "task",
+              "id": "$made:Order the cake"
+            },
+            "anchor": "$span:#Order the cake"
+          }
+        ]
+      }
+    }
+  ],
+  "conversation": [
+    {
+      "person": "What's due in the next few days?",
+      "agent": "Three things are due:\n\n- **Pay the deposit** for the Kitchen renovation, in 2 days\n- **Dentist check-up**, in 3 days\n- **Send the invitations**, in 5 days, once Priya hears back from the restaurant\n\n**Order the cake** has been overdue since yesterday, and **Order the tiles** waits on Sam fixing the tap."
+    },
+    {
+      "person": "Remind me to ask Sam for a quote for the tiling",
+      "call": {
+        "tool": "record_entry",
+        "input": {
+          "words": "[] Ask Sam for a quote for the tiling",
+          "tasks": [
+            {
+              "title": "Ask Sam for a quote for the tiling"
+            }
+          ]
+        }
+      },
+      "agent": "Recorded in your Journal, with the Task **Ask Sam for a quote for the tiling**."
+    }
+  ]
+}
