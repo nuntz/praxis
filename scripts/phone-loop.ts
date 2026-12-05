@@ -292,6 +292,8 @@ interface Options {
   store: string;
   /** The seed's calls and the file they came from, or null for none. */
   seed: { file: string; calls: SeedCall[] } | null;
+  /** The journeys' Worker, its Agent on a scripted model. */
+  scripted: boolean;
 }
 
 const repo = resolve(import.meta.dir, "..");
@@ -307,10 +309,11 @@ function run(command: string, args: string[], cwd: string) {
  * there, `--commit HEAD` once built the worktree's last commit, a week old, not the branch tested.
  */
 export function commitIn(rev: string, repo: string): string {
-  const named = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], {
-    cwd: repo,
-    encoding: "utf8",
-  });
+  const named = spawnSync(
+    "git",
+    ["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`],
+    { cwd: repo, encoding: "utf8" },
+  );
   if (named.status !== 0) throw new Error(`--commit ${rev} names no commit in ${repo}`);
   return named.stdout.trim();
 }
@@ -580,8 +583,13 @@ function replaysIn(folder: string | undefined): Map<string, string> {
   );
 }
 
-if (import.meta.main) {
+/**
+ * A run's options, from its arguments, run from the checkout at `at`. A `--commit` is named there
+ * by `commitIn`, before anything is built.
+ */
+export function optionsFrom(args: string[], at: string = repo): Options {
   const { values } = parseArgs({
+    args,
     options: {
       commit: { type: "string" },
       patch: { type: "string" },
@@ -592,12 +600,12 @@ if (import.meta.main) {
       count: { type: "string", default: ".attention-list li" },
       watch: { type: "string" },
       scripted: { type: "boolean", default: false },
-      store: { type: "string", default: join(repo, ".wrangler/phone-loop") },
+      store: { type: "string", default: join(at, ".wrangler/phone-loop") },
     },
   });
   if (values.patch && !values.commit) throw new Error("--patch is applied to a --commit");
-  const options: Options = {
-    commit: values.commit ? commitIn(values.commit, repo) : null,
+  return {
+    commit: values.commit ? commitIn(values.commit, at) : null,
     patch: values.patch ?? null,
     replays: replaysIn(values.replay),
     port: Number(values.port),
@@ -609,7 +617,12 @@ if (import.meta.main) {
     seed: values.seed
       ? { file: values.seed, calls: seedCalls(readFileSync(values.seed, "utf8")) }
       : null,
+    scripted: values.scripted,
   };
+}
+
+if (import.meta.main) {
+  const options = optionsFrom(process.argv.slice(2));
   const checkout = checkoutFor(options);
   run("bun", ["run", "build"], join(checkout, "apps/pwa"));
   mkdirSync(options.store, { recursive: true });
@@ -621,7 +634,7 @@ if (import.meta.main) {
       String(options.workerPort),
       "--persist-to",
       options.store,
-      ...(values.scripted ? ["test/journey-worker.ts"] : []),
+      ...(options.scripted ? ["test/journey-worker.ts"] : []),
     ],
     { cwd: join(checkout, "apps/worker"), stdio: ["ignore", "ignore", "inherit"] },
   );

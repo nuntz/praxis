@@ -6,6 +6,7 @@ import {
   commitIn,
   FROZEN_AFTER_MS,
   HEARTBEAT,
+  optionsFrom,
   type Placed,
   Pulse,
   replayed,
@@ -14,15 +15,17 @@ import {
   withHeartbeat,
 } from "./phone-loop";
 
-test("a commit to build is named in the checkout it is asked from, so HEAD is the checkout's own, not the loop's worktree's", () => {
+test("a --commit is named in the checkout the loop is run from, so HEAD is the checkout's own, not the loop's worktree's", () => {
   const repo = resolve(import.meta.dir, "..");
-  const head = spawnSync("git", ["rev-parse", "HEAD"], {
-    cwd: repo,
-    encoding: "utf8",
-  }).stdout.trim();
-  expect(commitIn("HEAD", repo)).toBe(head);
-  expect(commitIn(head.slice(0, 7), repo)).toBe(head);
+  const git = (...args: string[]) =>
+    spawnSync("git", args, { cwd: repo, encoding: "utf8" }).stdout.trim();
+  const head = git("rev-parse", "HEAD");
+  expect(optionsFrom(["--commit", "HEAD"], repo).commit).toBe(head);
+  expect(optionsFrom([], repo).commit).toBeNull();
+  expect(commitIn(git("rev-parse", "--short", "HEAD"), repo)).toBe(head);
   expect(() => commitIn("no-such-commit", repo)).toThrow("no-such-commit");
+  // A rev that starts with a dash names no commit, and is refused by its name.
+  expect(() => commitIn("--all", repo)).toThrow("--all");
 });
 
 test("the heartbeat is added to the page's head, and runs before the screen's own script", () => {
