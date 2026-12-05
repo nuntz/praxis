@@ -15,8 +15,9 @@ function composers(page: Page) {
 }
 
 /**
- * The skip link to the Conversation's composer, which comes only with that composer, after the
- * Journal's: Tabs counted past it wait for it, or they land a link further on (#342).
+ * The skip link to the Conversation's composer, second in Tab order. It comes only with that
+ * composer, on that composer's own reads, so the Journal's composer shown says nothing of it:
+ * Tabs counted past it wait for it, or they land a link further on.
  */
 const toConversation = (page: Page) =>
   page.getByRole("link", { name: "Skip to the Conversation's composer" });
