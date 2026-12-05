@@ -273,6 +273,11 @@ test("an element watched says where its scroller and the page are scrolled, so a
   expect(at(5, 146, null, 20)).toEqual([
     'load l1 index-a.js beat 5 at 1250ms: watch ".attention-section" moved: its box 146–216, was 166–236; in no scroller; the page at 20, was 0',
   ]);
+  // Put into a scroller again: that it had none is said, as the move may come from it.
+  expect(at(6, 126, 0, 20)).toEqual([]);
+  expect(at(7, 126, 0, 20)).toEqual([
+    'load l1 index-a.js beat 7 at 1750ms: watch ".attention-section" moved: its box 126–196, was 146–216; its scroller at 0, was in none; the page at 20',
+  ]);
 });
 
 test("a page's own line, posted to the loop's log, is told on one line and cut short", () => {
@@ -281,6 +286,10 @@ test("a page's own line, posted to the loop's log, is told on one line and cut s
   );
   const long = "x".repeat(LOG_LINE_MAX + 10);
   expect(toldFromPage(long)).toBe(`${"x".repeat(LOG_LINE_MAX)}…`);
+  // What would steer the terminal is dropped, and the cut never halves a character.
+  expect(toldFromPage("GREEN\u001b[2J done\u0007")).toBe("GREEN[2J done");
+  const emoji = `${"x".repeat(LOG_LINE_MAX - 1)}🟢🟢`;
+  expect(toldFromPage(emoji)).toBe(`${"x".repeat(LOG_LINE_MAX - 1)}🟢…`);
 });
 
 test("an element watched whose box was never told says where it stands, never what it was", () => {

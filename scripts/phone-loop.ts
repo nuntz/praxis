@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -44,8 +44,11 @@ export const LOG_LINE_MAX = 500;
 
 /** A page's own line as told: on one line, and cut short past LOG_LINE_MAX. */
 export function toldFromPage(text: string): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > LOG_LINE_MAX ? `${line.slice(0, LOG_LINE_MAX)}…` : line;
+  // What would steer the terminal, such as an escape, is dropped; the cut is by character.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it drops.
+  const plain = text.replace(/\s+/g, " ").replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+  const line = [...plain.trim()];
+  return line.length > LOG_LINE_MAX ? `${line.slice(0, LOG_LINE_MAX).join("")}…` : line.join("");
 }
 
 /** How long a shown page may go without a beat before it counts as frozen. */
@@ -75,10 +78,12 @@ export function heartbeatScript(counted: string, watched: string | null = null):
     const view = window.visualViewport;
     const shownTop = view ? view.pageTop - window.scrollY : 0;
     // The nearest scroller round it, overflowing or not, so a move is read as its or the page's.
+    // The body and the root scroll as the page, which scrollY tells.
     let scroller = field.parentElement;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) {
       scroller = scroller.parentElement;
     }
+    if (scroller === document.body || scroller === document.documentElement) scroller = null;
     return {
       name: watched ?? (field.getAttribute("aria-label") || field.labels?.[0]?.textContent?.trim() || field.id || field.tagName),
       watched: Boolean(watched),
@@ -186,10 +191,10 @@ type Told = { box: Span; scrolled: Scrolled | undefined };
 /** How far an element is scrolled, after where it was, as a move's line ends. */
 function scrolledTold(now: Scrolled | undefined, was: Scrolled | undefined): string {
   if (!now) return "";
-  const at = (value: number, before: number | null | undefined) =>
-    before === undefined || before === null || before === value
-      ? `at ${value}`
-      : `at ${value}, was ${before}`;
+  const at = (value: number, before: number | null | undefined) => {
+    if (before === undefined || before === value) return `at ${value}`;
+    return before === null ? `at ${value}, was in none` : `at ${value}, was ${before}`;
+  };
   const scroller =
     now.scroller === null ? "in no scroller" : `its scroller ${at(now.scroller, was?.scroller)}`;
   return `; ${scroller}; the page ${at(now.page, was?.page)}`;
@@ -367,8 +372,10 @@ export function commitIn(rev: string, repo: string): string {
 function checkoutFor(options: Options): string {
   if (!options.commit) return repo;
   const at = join(tmpdir(), `praxis-phone-loop-${basename(repo)}`);
-  // A worktree whose folder went with the temporary folder's clearing is still registered, and
-  // git would refuse to add it again.
+  // A worktree whose folder, or only its .git, went with the temporary folder's clearing is
+  // still registered, and git would refuse to add it again; a folder left with no .git is taken
+  // away whole, as it is the loop's own.
+  if (existsSync(at) && !existsSync(join(at, ".git"))) rmSync(at, { recursive: true, force: true });
   run("git", ["worktree", "prune"], repo);
   if (!existsSync(at)) run("git", ["worktree", "add", "--detach", at, options.commit], repo);
   // What an earlier run patched is put back first, so each build is its commit and its patch only.
