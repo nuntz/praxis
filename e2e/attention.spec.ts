@@ -3,10 +3,12 @@ import {
   accepted,
   boxOf,
   callContextTool,
+  clearOfSaidLine,
   contextWith,
   dayAfter,
   drawnAt,
   expect,
+  firstSectionAt,
   holdAnswers,
   holdLiveChanges,
   markDay,
@@ -1128,6 +1130,38 @@ test("on a 320px phone the said line takes no room at rest, and the longest said
   );
   expect(await linesOf(said)).toBe(2);
   expect(await boxOf(top)).toEqual(topAt);
+});
+
+test("on a phone a said line rewrapped onto a second line by a narrower screen has the room above the list grow with it, and no row moves", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone keeps its layout from this width to a narrower one.");
+  // The row watched is above the one finished, so the finished row leaving moves nothing watched.
+  const [gate, books] = ["Fix the gate", "Return the library books to the old branch"];
+  await contextWith(page, testInfo, [gate, books]);
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = attention.getByRole("status").first();
+  const row = attention.getByRole("button", { name: opensPage(gate) });
+  await expect(row).toBeVisible();
+  const atRest = await firstSectionAt(attention);
+  await accepted(page, "finish_task", () =>
+    attention.getByRole("checkbox", { name: books, exact: true }).check(),
+  );
+  await expect(said).toHaveText(`Finished “${books}”. Reopen`);
+  await expect(attention.getByRole("button", { name: opensPage(books) })).toHaveCount(0);
+  expect(await linesOf(said)).toBe(1);
+  const rowAt = (await boxOf(row)).y;
+
+  // Narrower, the line takes two lines, and as much more room is made, scrolled by at once: the
+  // row stays where it was, and nothing at the list's top is left under the line.
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("The phone's viewport has a size");
+  await page.setViewportSize({ width: 300, height: viewport.height });
+  await expect.poll(() => linesOf(said)).toBe(2);
+  await expect.poll(async () => Math.round((await boxOf(row)).y)).toBe(Math.round(rowAt));
+  await clearOfSaidLine(page, attention, atRest);
 });
 
 test("a finish still Unsent is undone by Reopen with nothing sent, and a recurring Task's finish, once in, is said with its next Due Date and no Reopen", async ({

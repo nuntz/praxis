@@ -15,6 +15,7 @@ import {
   type JSX,
   on,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
@@ -107,22 +108,34 @@ export function Attention(props: {
   // What scrolls under the line. While the line says something, the list has as much room above
   // its first section as the line is tall, and is scrolled down by as much at once, so no row moves
   // as the line shows, changes or goes, and what it covers at the list's top is reached by
-  // scrolling up (section 8.3). One read of the line's height and one write a change: no loop.
+  // scrolling up (section 8.3). Measured as the line's words change, and again as the line or the
+  // column changes size: rewrapped, the phone turned, or drawn again after a phone showed another
+  // tab while the line changed. One read of the line's height and one write a measure, and
+  // what it writes changes neither size observed: no loop.
   let scroller: HTMLDivElement | undefined;
   let room = 0;
-  createEffect(
-    on(said, () => {
-      if (!line || !scroller || !list) return;
-      const height = line.offsetHeight;
-      const grown = height - room;
-      if (grown === 0) return;
-      room = height;
-      // Room to scroll by the line's height, however short the list.
-      list.style.minHeight = height > 0 ? `${scroller.clientHeight}px` : "";
-      scroller.style.setProperty("--said-room", `${height}px`);
-      scroller.scrollTop += grown;
-    }),
-  );
+  function makeRoom() {
+    if (!line || !scroller || !list) return;
+    // Not drawn, as on a phone while another tab is shown: what it reads is no height of the line.
+    if (scroller.getClientRects().length === 0) return;
+    const height = line.offsetHeight;
+    // Room to scroll by the line's height, however short the list, as tall as the column is now.
+    list.style.minHeight = height > 0 ? `${scroller.clientHeight}px` : "";
+    const grown = height - room;
+    if (grown === 0) return;
+    room = height;
+    scroller.style.setProperty("--said-room", `${height}px`);
+    scroller.scrollTop += grown;
+  }
+  createEffect(on(said, makeRoom));
+  onMount(() => {
+    if (!line || !scroller) return;
+    // Border boxes: the room is the scroller's padding, so making it changes no size observed.
+    const resized = new ResizeObserver(makeRoom);
+    resized.observe(line, { box: "border-box" });
+    resized.observe(scroller, { box: "border-box" });
+    onCleanup(() => resized.disconnect());
+  });
 
   // Where a read put the focus once it took away the row the focus was on: the person did not put
   // it there, so a change they make meanwhile takes it from there as from a focus lost.

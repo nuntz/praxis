@@ -1,7 +1,9 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
   callContextTool,
+  clearOfSaidLine,
   expect,
+  firstSectionAt,
   holdNext,
   lastShown,
   makeContext,
@@ -219,6 +221,51 @@ test("a Task made but not put in its Project is said at the top of Attention, wi
       .getByRole("region", { name: "Projects", exact: true })
       .getByRole("button", { name: opensPage("Shed") }),
   ).toContainText("1 actionable");
+});
+
+test("on a phone a Task not put in its Project, said while the Journal's tab is shown, has room made above Attention's list once its tab is shown, so nothing stays under the line", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone hides Attention while the Journal is shown.");
+  await contextWithProject(page, testInfo, "Shed");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const journal = page.getByRole("region", { name: "Journal" });
+  const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
+
+  await page.goto("/");
+  await expect(attention.getByRole("button", { name: opensPage("Shed") })).toBeVisible();
+  const atRest = await firstSectionAt(attention);
+  const shed = await openProject(page, "Shed");
+  await shed.getByRole("button", { name: /^Write its next Task/ }).click();
+  await expect(composer).toBeFocused();
+  await showTab(page, testInfo, "Attention");
+  const deleted = page.waitForResponse(/\/tools\/delete_project$/);
+  await shed.getByRole("button", { name: /^Delete/ }).click();
+  expect((await (await deleted).json()).ok).toBe(true);
+  // The delete is said with Attention shown, before the Journal's tab is.
+  await expect(attention.getByRole("status").first()).not.toHaveText("");
+
+  // Said on Attention's line while the Journal's tab is shown and Attention is not drawn: its words
+  // are read there, hidden, before Attention's tab is shown, or the line could be said once it is.
+  await showTab(page, testInfo, "Journal");
+  await composer.fill("The shed door sticks\n[] Plane the shed door");
+  const moved = page.waitForResponse(/\/tools\/move_task$/);
+  await journal.getByRole("button", { name: "Record" }).click();
+  expect((await (await moved).json()).ok).toBe(false);
+  const hidden = page.getByRole("region", { name: "Attention", exact: true, includeHidden: true });
+  const said = hidden
+    .getByRole("status", { includeHidden: true })
+    .filter({ hasText: "made but not put in" });
+  await expect(said).toHaveText(/^“Plane the shed door” was made but not put in Shed\. Try again$/);
+  await expect(hidden).toBeHidden();
+
+  await showTab(page, testInfo, "Attention");
+  await expect(said).toBeVisible();
+  await expect(
+    attention.getByRole("button", { name: opensPage("Plane the shed door") }),
+  ).toBeVisible();
+  // Scrolled to its top, the list's first section starts below the line, not under it.
+  await clearOfSaidLine(page, attention, atRest);
 });
 
 test("with no network the page does not offer to write its next Task and says it needs the network, and an aimed Entry kept Unsent says its Tasks are not put in", async ({
