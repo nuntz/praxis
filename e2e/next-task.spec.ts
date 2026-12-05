@@ -242,16 +242,24 @@ test("on a phone a Task not put in its Project, said while the Journal's tab is 
   const deleted = page.waitForResponse(/\/tools\/delete_project$/);
   await shed.getByRole("button", { name: /^Delete/ }).click();
   expect((await (await deleted).json()).ok).toBe(true);
+  // The delete is said with Attention shown, before the Journal's tab is.
+  await expect(attention.getByRole("status").first()).not.toHaveText("");
 
-  // Said on Attention's line while the Journal's tab is shown and Attention is not drawn.
+  // Said on Attention's line while the Journal's tab is shown and Attention is not drawn: its words
+  // are read there, hidden, before Attention's tab is shown, or the line could be said once it is.
   await showTab(page, testInfo, "Journal");
   await composer.fill("The shed door sticks\n[] Plane the shed door");
   const moved = page.waitForResponse(/\/tools\/move_task$/);
   await journal.getByRole("button", { name: "Record" }).click();
   expect((await (await moved).json()).ok).toBe(false);
+  const hidden = page.getByRole("region", { name: "Attention", exact: true, includeHidden: true });
+  const said = hidden
+    .getByRole("status", { includeHidden: true })
+    .filter({ hasText: "made but not put in" });
+  await expect(said).toHaveText(/^“Plane the shed door” was made but not put in Shed\. Try again$/);
+  await expect(hidden).toBeHidden();
 
   await showTab(page, testInfo, "Attention");
-  const said = attention.getByRole("status").filter({ hasText: "made but not put in" });
   await expect(said).toBeVisible();
   await expect(
     attention.getByRole("button", { name: opensPage("Plane the shed door") }),
