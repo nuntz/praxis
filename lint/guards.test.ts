@@ -166,6 +166,8 @@ const fixtures: Record<string, string> = {
     'export const at = (await time.getAttribute("datetime")) ?? "";',
     'export const words = (await box.textContent()) || "";',
     "export const x = ((await box.boundingBox()) ?? { x: 0 }).x;",
+    "declare const page: { viewportSize(): { width: number; height: number } | null };",
+    "export const { height } = page.viewportSize() ?? { width: 1280, height: 800 };",
     'export const read = await time.getAttribute("datetime");',
     'export const label = read ?? "unread";',
   ].join("\n"),
@@ -428,7 +430,7 @@ describe("the lint guards", () => {
   });
 
   test("a journey cannot stand a value in for one it could not read off the page", () => {
-    expect(rulesAt("e2e/stood-in.spec.ts")).toEqual([stoodIn, stoodIn, stoodIn]);
+    expect(rulesAt("e2e/stood-in.spec.ts")).toEqual([stoodIn, stoodIn, stoodIn, stoodIn]);
   });
 
   test("a test cannot rest on a call not throwing, in a seam or domain test or a journey", () => {

@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import {
   type Beat,
+  commitIn,
   FROZEN_AFTER_MS,
   HEARTBEAT,
   type Placed,
@@ -10,6 +13,17 @@ import {
   seedCalls,
   withHeartbeat,
 } from "./phone-loop";
+
+test("a commit to build is named in the checkout it is asked from, so HEAD is the checkout's own, not the loop's worktree's", () => {
+  const repo = resolve(import.meta.dir, "..");
+  const head = spawnSync("git", ["rev-parse", "HEAD"], {
+    cwd: repo,
+    encoding: "utf8",
+  }).stdout.trim();
+  expect(commitIn("HEAD", repo)).toBe(head);
+  expect(commitIn(head.slice(0, 7), repo)).toBe(head);
+  expect(() => commitIn("no-such-commit", repo)).toThrow("no-such-commit");
+});
 
 test("the heartbeat is added to the page's head, and runs before the screen's own script", () => {
   // The screen's script is a module, run once the page is parsed, so the plain one added runs first.

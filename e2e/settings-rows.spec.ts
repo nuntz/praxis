@@ -126,7 +126,9 @@ test("on a phone, a section's groups sit on the 16px side gutter and its fields 
   await contextOfOwn(page, testInfo, "Rows");
   await page.goto("/");
   const settings = await openSettings(page, "Brief and Review");
-  const width = page.viewportSize()?.width ?? 0;
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("The phone's viewport has a size");
+  const { width } = viewport;
 
   for (const name of ["Brief, each day", "Review, each week", "Notifications"]) {
     const group = await settings.getByRole("group", { name, exact: true }).boundingBox();

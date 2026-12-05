@@ -301,6 +301,20 @@ function run(command: string, args: string[], cwd: string) {
   if (done.status !== 0) throw new Error(`${command} ${args.join(" ")} failed in ${cwd}`);
 }
 
+/**
+ * The full id of the commit `rev` names in the checkout at `repo`. Named there, before the loop's
+ * own worktree checks it out, since `HEAD` or a branch read in that worktree is its own: read
+ * there, `--commit HEAD` once built the worktree's last commit, a week old, not the branch tested.
+ */
+export function commitIn(rev: string, repo: string): string {
+  const named = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  if (named.status !== 0) throw new Error(`--commit ${rev} names no commit in ${repo}`);
+  return named.stdout.trim();
+}
+
 /** The checkout to build: the repo as it is, or a worktree of its own at the commit, patched. */
 function checkoutFor(options: Options): string {
   if (!options.commit) return repo;
@@ -583,7 +597,7 @@ if (import.meta.main) {
   });
   if (values.patch && !values.commit) throw new Error("--patch is applied to a --commit");
   const options: Options = {
-    commit: values.commit ?? null,
+    commit: values.commit ? commitIn(values.commit, repo) : null,
     patch: values.patch ?? null,
     replays: replaysIn(values.replay),
     port: Number(values.port),

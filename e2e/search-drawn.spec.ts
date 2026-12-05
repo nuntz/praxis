@@ -232,7 +232,9 @@ function lastLine(locator: Locator): Promise<string> {
  * 1100px on a desktop, as at 1000px, and from 320px to the phone's own width.
  */
 async function noneEndsOnOneWord(page: Page, testInfo: TestInfo, notes: Locator[]) {
-  const { width, height } = page.viewportSize() ?? { width: 1280, height: 800 };
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("The Device's viewport has a size");
+  const { width, height } = viewport;
   const [from, to] = onPhone(testInfo) ? [320, width] : [960, 1100];
   for (let at = from; at <= to; at += 7) {
     await page.setViewportSize({ width: at, height });
