@@ -1130,6 +1130,11 @@ test("on a 320px phone the said line takes no room at rest, and the longest said
   );
   expect(await linesOf(said)).toBe(2);
   expect(await boxOf(top)).toEqual(topAt);
+  // And once the read takes the Project's row away. The moment iOS's scroll anchoring took back the
+  // scroll that pays for the line's room, which this browser never did: there it rests on the
+  // real-phone loop (docs/phone-pages.md).
+  await expect(attention.getByRole("button", { name: opensPage("Kitchen") })).toHaveCount(0);
+  expect(await boxOf(top)).toEqual(topAt);
 });
 
 test("on a phone a said line rewrapped onto a second line by a narrower screen has the room above the list grow with it, and no row moves", async ({

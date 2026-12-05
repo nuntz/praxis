@@ -1944,6 +1944,11 @@ button.task-dates-toggle[aria-expanded="true"] {
   padding-top: calc(var(--space-1) + var(--said-room, 0px));
 }
 
+/* Scrolled within the room, no scroll anchoring: Safari on iOS took back the room's scroll. */
+.peer-body.attention-body[data-within-room] {
+  overflow-anchor: none;
+}
+
 /* A control the focus moves to is scrolled clear of the line drawn over the list's top. */
 .peer.attention:has(.attention-said[data-said]) .attention-body {
   scroll-padding-top: calc(var(--said-target) + 4px + 2 * var(--line-meta));
