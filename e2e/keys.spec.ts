@@ -15,14 +15,11 @@ function composers(page: Page) {
 }
 
 /**
- * The skip link to the Conversation's composer comes only with that composer, after the
+ * The skip link to the Conversation's composer, which comes only with that composer, after the
  * Journal's: Tabs counted past it wait for it, or they land a link further on (#342).
  */
-async function conversationSkipLinkCome(page: Page) {
-  await expect(
-    page.getByRole("link", { name: "Skip to the Conversation's composer" }),
-  ).toBeAttached();
-}
+const toConversation = (page: Page) =>
+  page.getByRole("link", { name: "Skip to the Conversation's composer" });
 
 test("on a desktop the first Tab reaches the skip link to the Journal's composer, which gives it the caret", async ({
   page,
@@ -45,12 +42,10 @@ test("on a desktop the first Tab reaches the skip link to the Journal's composer
   // The next two links follow it, and the last focuses Attention's heading.
   await page.reload();
   await expect(entry).toBeVisible();
-  await conversationSkipLinkCome(page);
+  await expect(toConversation(page)).toBeAttached();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("link", { name: "Skip to the Conversation's composer" }),
-  ).toBeFocused();
+  await expect(toConversation(page)).toBeFocused();
   await page.keyboard.press("Tab");
   const toAttention = page.getByRole("link", { name: "Skip to Attention" });
   await expect(toAttention).toBeFocused();
@@ -162,7 +157,7 @@ test("in between, the third skip link and a open Attention, whose button names a
   // The third skip link reads Open Attention, and opens it.
   await page.reload();
   await expect(entry).toBeVisible();
-  await conversationSkipLinkCome(page);
+  await expect(toConversation(page)).toBeAttached();
   for (let presses = 0; presses < 3; presses++) await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Open Attention" });
   await expect(skip).toBeFocused();
@@ -190,7 +185,7 @@ test("on a phone, the skip link to the Conversation's composer shows the Agent t
 
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  const skip = page.getByRole("link", { name: "Skip to the Conversation's composer" });
+  const skip = toConversation(page);
   await expect(skip).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(column(page, "Conversation")).toBeVisible();
