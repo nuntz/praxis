@@ -126,6 +126,15 @@ export function Attention(props: {
     room = height;
     scroller.style.setProperty("--said-room", `${height}px`);
     scroller.scrollTop += grown;
+    markTop();
+  }
+  // At its top, scrolled no further than the room, nothing of the list is above what is shown for
+  // a read to move, and the list is kept from scroll anchoring: there Safari on iOS took back the
+  // scroll that pays for the room as a read took away a row below it, and every row moved (#343).
+  // Scrolled further, anchoring keeps the rows shown still as a read takes away one above them.
+  function markTop() {
+    if (!scroller) return;
+    scroller.toggleAttribute("data-at-top", scroller.scrollTop <= room);
   }
   createEffect(on(said, makeRoom));
   onMount(() => {
@@ -134,7 +143,12 @@ export function Attention(props: {
     const resized = new ResizeObserver(makeRoom);
     resized.observe(line, { box: "border-box" });
     resized.observe(scroller, { box: "border-box" });
-    onCleanup(() => resized.disconnect());
+    scroller.addEventListener("scroll", markTop, { passive: true });
+    markTop();
+    onCleanup(() => {
+      resized.disconnect();
+      scroller?.removeEventListener("scroll", markTop);
+    });
   });
 
   // Where a read put the focus once it took away the row the focus was on: the person did not put

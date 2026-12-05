@@ -1939,13 +1939,13 @@ button.task-dates-toggle[aria-expanded="true"] {
   background: var(--surface);
 }
 
-/*
- * While the line says something, as much room above the list as it is tall (Attention.tsx). The
- * scroll that pays for it is the screen's own: with scroll anchoring, Safari on iOS took it back
- * as a read took away a row below it, and every row moved down by the line's height (#343).
- */
+/* While the line says something, as much room above the list as it is tall (Attention.tsx). */
 .peer-body.attention-body {
   padding-top: calc(var(--space-1) + var(--said-room, 0px));
+}
+
+/* At its top, no scroll anchoring: Safari on iOS took back the scroll that pays for the room (#343). */
+.peer-body.attention-body[data-at-top] {
   overflow-anchor: none;
 }
 
