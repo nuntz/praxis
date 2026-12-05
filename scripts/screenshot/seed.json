@@ -1,6 +1,6 @@
 {
-  "context": "Life",
-  "journal": "Standup.",
+  "context": "Personal",
+  "journal": "Planning Mum's 70th",
   "calls": [
     {
       "tool": "record_entry",
@@ -131,19 +131,19 @@
     {
       "tool": "record_entry",
       "input": {
-        "words": "Standup. The quarterly report can't go out until @Priya Nair sends the sales figures.\n[] Draft the quarterly report\n[] Send the sales figures\n[] Book a room for the review\n[] Send the agenda",
+        "words": "Planning Mum's 70th with @Priya Nair, who is asking the restaurant about a table for twelve. The invitations go out once we have a date.\n[] Ask the restaurant about a table for twelve\n[] Send the invitations\n[] Order the cake\n[] Buy a card for Mum",
         "tasks": [
           {
-            "title": "Draft the quarterly report"
+            "title": "Ask the restaurant about a table for twelve"
           },
           {
-            "title": "Send the sales figures"
+            "title": "Send the invitations"
           },
           {
-            "title": "Book a room for the review"
+            "title": "Order the cake"
           },
           {
-            "title": "Send the agenda"
+            "title": "Buy a card for Mum"
           }
         ],
         "links": [
@@ -161,38 +161,38 @@
     {
       "tool": "delegate_task",
       "input": {
-        "id": "$made:Send the sales figures",
+        "id": "$made:Ask the restaurant about a table for twelve",
         "person_id": "$made:Priya Nair"
       }
     },
     {
       "tool": "wait_on",
       "input": {
-        "id": "$made:Draft the quarterly report",
+        "id": "$made:Send the invitations",
         "on": {
           "kind": "task",
-          "id": "$made:Send the sales figures"
+          "id": "$made:Ask the restaurant about a table for twelve"
         }
       }
     },
     {
       "tool": "set_task_dates",
       "input": {
-        "id": "$made:Draft the quarterly report",
+        "id": "$made:Send the invitations",
         "due_date": "$day:+5"
       }
     },
     {
       "tool": "set_task_dates",
       "input": {
-        "id": "$made:Book a room for the review",
+        "id": "$made:Order the cake",
         "due_date": "$day:-1"
       }
     },
     {
       "tool": "finish_task",
       "input": {
-        "id": "$made:Send the agenda",
+        "id": "$made:Buy a card for Mum",
         "made_at": "$at:-2 11:20"
       }
     },
@@ -229,7 +229,7 @@
     {
       "tool": "record_entry",
       "input": {
-        "words": "Slept badly, but a good run before work. @Sam Okafor says the tap can wait until the tiling. The one thing for today: #Draft the quarterly report.",
+        "words": "Slept badly, but a good run this morning. @Sam Okafor says the tap can wait until the tiling starts. The one thing for today: #Order the cake.",
         "links": [
           {
             "to": {
@@ -241,9 +241,9 @@
           {
             "to": {
               "kind": "task",
-              "id": "$made:Draft the quarterly report"
+              "id": "$made:Order the cake"
             },
-            "anchor": "$span:#Draft the quarterly report"
+            "anchor": "$span:#Order the cake"
           }
         ],
         "made_at": "$at:+0 08:10"
@@ -253,7 +253,7 @@
   "conversation": [
     {
       "person": "What's due in the next few days?",
-      "agent": "Three things are due:\n\n- **Pay the deposit** for the Kitchen renovation, in 2 days\n- **Dentist check-up**, in 3 days\n- **Draft the quarterly report**, in 5 days, still waiting on Priya's sales figures\n\n**Book a room for the review** has been overdue since yesterday, and **Order the tiles** waits on Sam fixing the tap."
+      "agent": "Three things are due:\n\n- **Pay the deposit** for the Kitchen renovation, in 2 days\n- **Dentist check-up**, in 3 days\n- **Send the invitations**, in 5 days, once Priya hears back from the restaurant\n\n**Order the cake** has been overdue since yesterday, and **Order the tiles** waits on Sam fixing the tap."
     },
     {
       "person": "Remind me to ask Sam for a quote for the tiling",
