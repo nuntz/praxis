@@ -131,7 +131,7 @@ export function Attention(props: {
   // Scrolled no further than the room, nothing of the list is above what is shown for a read to
   // move, and the list is kept from scroll anchoring: there, the line said with the list at its
   // top, Safari on iOS took back the scroll that pays for the room as a read took away a row below
-  // it, and every row moved (#343). Scrolled further, as from 10px down, it did not, and anchoring
+  // it, and every row moved. Scrolled further, as from 10px down, it did not, and anchoring
   // keeps the rows shown still as a read takes away one above them. A pixel spare, as iOS may stop
   // a scroll between two.
   function markWithinRoom() {
