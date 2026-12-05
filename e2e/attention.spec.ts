@@ -1130,6 +1130,38 @@ test("on a 320px phone the said line takes no room at rest, and the longest said
   expect(await boxOf(top)).toEqual(topAt);
 });
 
+test("on a phone a said line rewrapped onto a second line by a narrower screen has the room above the list grow with it, and no row moves", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone keeps its layout from this width to a narrower one.");
+  const [books, gate] = ["Return the library books to the old branch", "Fix the gate"];
+  await contextWith(page, testInfo, [books, gate]);
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = attention.getByRole("status").first();
+  await accepted(page, "finish_task", () =>
+    attention.getByRole("checkbox", { name: books, exact: true }).check(),
+  );
+  await expect(said).toHaveText(`Finished “${books}”. Reopen`);
+  expect(await linesOf(said)).toBe(1);
+  const row = attention.getByRole("button", { name: opensPage(gate) });
+  const rowAt = (await boxOf(row)).y;
+
+  // Narrower, the line takes two lines, and as much more room is made, scrolled by at once: the
+  // row stays where it was, and nothing at the list's top is left under the line.
+  const { height } = page.viewportSize() ?? { height: 800 };
+  await page.setViewportSize({ width: 300, height });
+  await expect.poll(() => linesOf(said)).toBe(2);
+  expect((await boxOf(row)).y).toBeCloseTo(rowAt, 0);
+  await attention.locator(".attention-body").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  const line = await boxOf(said);
+  const first = attention.locator(".attention-section").first();
+  expect((await boxOf(first)).y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+});
+
 test("a finish still Unsent is undone by Reopen with nothing sent, and a recurring Task's finish, once in, is said with its next Due Date and no Reopen", async ({
   page,
 }, testInfo) => {

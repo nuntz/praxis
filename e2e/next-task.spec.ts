@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   expect,
   holdNext,
@@ -219,6 +220,45 @@ test("a Task made but not put in its Project is said at the top of Attention, wi
       .getByRole("region", { name: "Projects", exact: true })
       .getByRole("button", { name: opensPage("Shed") }),
   ).toContainText("1 actionable");
+});
+
+test("on a phone a Task not put in its Project, said while the Journal's tab is shown, has room made above Attention's list once its tab is shown, so nothing stays under the line", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone hides Attention while the Journal is shown.");
+  await contextWithProject(page, testInfo, "Shed");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const journal = page.getByRole("region", { name: "Journal" });
+  const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
+
+  await page.goto("/");
+  const shed = await openProject(page, "Shed");
+  await shed.getByRole("button", { name: /^Write its next Task/ }).click();
+  await expect(composer).toBeFocused();
+  await showTab(page, testInfo, "Attention");
+  const deleted = page.waitForResponse(/\/tools\/delete_project$/);
+  await shed.getByRole("button", { name: /^Delete/ }).click();
+  expect((await (await deleted).json()).ok).toBe(true);
+
+  // Said on Attention's line while the Journal's tab is shown and Attention is not drawn.
+  await showTab(page, testInfo, "Journal");
+  await composer.fill("The shed door sticks\n[] Plane the shed door");
+  const moved = page.waitForResponse(/\/tools\/move_task$/);
+  await journal.getByRole("button", { name: "Record" }).click();
+  expect((await (await moved).json()).ok).toBe(false);
+
+  await showTab(page, testInfo, "Attention");
+  const said = attention.getByRole("status").filter({ hasText: "made but not put in" });
+  await expect(said).toBeVisible();
+  // Scrolled to its top, the list's first section starts below the line, not under it.
+  const scroller = attention.locator(".attention-body");
+  await scroller.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  const line = await boxOf(said);
+  const first = attention.locator(".attention-section").first();
+  await expect(first).toBeVisible();
+  expect((await boxOf(first)).y).toBeGreaterThanOrEqual(line.y + line.height - 1);
 });
 
 test("with no network the page does not offer to write its next Task and says it needs the network, and an aimed Entry kept Unsent says its Tasks are not put in", async ({
