@@ -1,6 +1,6 @@
 import type { Change, Effect, ToolResult } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
-import { takeHarnessFaults } from "./harness-faults.ts";
+import { harnessFault, takeHarnessFaults } from "./harness-faults.ts";
 import { forget, leakedMarkers, logs, marked } from "./markers.ts";
 import {
   answering,
@@ -475,5 +475,17 @@ describe("the scripted model", () => {
     await context.runsEnded();
 
     expect(takeHarnessFaults()).toEqual([expect.stringContaining("A script's own late mistake")]);
+  });
+
+  test("keeps a fault a script names itself once, as the standards have a fake name it", async () => {
+    scriptModel(() => {
+      throw harnessFault("A script out of script");
+    });
+    const context = newContext();
+
+    await context.callAny(hand, "send_message", { words: "Hello" });
+    await context.runsEnded();
+
+    expect(takeHarnessFaults()).toEqual(["A script out of script"]);
   });
 });
