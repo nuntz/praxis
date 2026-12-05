@@ -6,4 +6,8 @@ if [ ! -d node_modules ]; then
   echo "pre-commit: no node_modules in $(pwd); run bun install first, as a new worktree has none." >&2
   exit 1
 fi
+# Installed packages that lag bun.lock pass the typecheck against the old versions, as a branch
+# moving Pi to 1.8.0 once checked against 1.7.0. Installing what the lock names is quick when
+# nothing changed, and fails when package.json and the lock disagree.
+bun install --frozen-lockfile --silent || exit 1
 exec bun run check:quick
