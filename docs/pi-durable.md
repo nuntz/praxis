@@ -2,7 +2,7 @@
 
 How the Agent's runtime (ADR 0024) is wired into a Context's object, and what it does that its README does not make plain. Read this before changing `apps/worker/src/agent.ts` or `apps/worker/test/model-fake.ts`.
 
-Pinned at `@earendil-works/pi-durable`, `pi-ai` and `chord` **1.7.0**, which move together. The API is marked experimental and changes between releases: check the installed types, under `node_modules/.bun/@earendil-works+pi-durable@*/node_modules/@earendil-works/pi-durable/dist`, before trusting this page or the README.
+Pinned at `@earendil-works/pi-durable`, `pi-ai` and `chord` **1.8.0**, which move together. The API is marked experimental and changes between releases: check the installed types, under `node_modules/.bun/@earendil-works+pi-durable@*/node_modules/@earendil-works/pi-durable/dist`, before trusting this page or the README.
 
 ## The shape
 
