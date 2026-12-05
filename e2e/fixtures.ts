@@ -149,6 +149,40 @@ export function drawnAt(page: Page, x: number, y: number): Promise<string> {
 }
 
 /**
+ * How far below the top of Attention's column its first section starts, read while its said line
+ * says nothing: the room the line is given while it says something comes on top of it.
+ */
+export async function firstSectionAt(attention: Locator): Promise<number> {
+  const column = await boxOf(attention.locator(".attention-body"));
+  return (await boxOf(attention.locator(".attention-section").first())).y - column.y;
+}
+
+/**
+ * Attention scrolled to its top while its said line says something: its first section starts as
+ * far below the line as it starts below the column's top at rest (`atRest`, from
+ * `firstSectionAt`), so the room is the line's height, no less and no more, and its heading is
+ * what is drawn there, not the line.
+ */
+export async function clearOfSaidLine(page: Page, attention: Locator, atRest: number) {
+  const said = attention.getByRole("status").first();
+  const first = attention.locator(".attention-section").first();
+  await attention.locator(".attention-body").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect
+    .poll(async () => {
+      const line = await boxOf(said);
+      return Math.round((await boxOf(first)).y - (line.y + line.height));
+    })
+    .toBe(Math.round(atRest));
+  const heading = first.getByRole("heading").first();
+  const top = await boxOf(heading);
+  const drawn = await drawnAt(page, top.x + top.width / 2, top.y + 1);
+  expect(drawn).not.toBe("");
+  await expect(heading).toContainText(drawn);
+}
+
+/**
  * The name of the part of a Task's or a Project's row in Attention that opens its page, found by
  * its title: "Open “<title>”", then the mark the row leads with, which changes with its state.
  */

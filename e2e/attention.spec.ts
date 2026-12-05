@@ -3,10 +3,12 @@ import {
   accepted,
   boxOf,
   callContextTool,
+  clearOfSaidLine,
   contextWith,
   dayAfter,
   drawnAt,
   expect,
+  firstSectionAt,
   holdAnswers,
   holdLiveChanges,
   markDay,
@@ -1134,32 +1136,32 @@ test("on a phone a said line rewrapped onto a second line by a narrower screen h
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "Only a phone keeps its layout from this width to a narrower one.");
-  const [books, gate] = ["Return the library books to the old branch", "Fix the gate"];
-  await contextWith(page, testInfo, [books, gate]);
+  // The row watched is above the one finished, so the finished row leaving moves nothing watched.
+  const [gate, books] = ["Fix the gate", "Return the library books to the old branch"];
+  await contextWith(page, testInfo, [gate, books]);
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const said = attention.getByRole("status").first();
+  const row = attention.getByRole("button", { name: opensPage(gate) });
+  await expect(row).toBeVisible();
+  const atRest = await firstSectionAt(attention);
   await accepted(page, "finish_task", () =>
     attention.getByRole("checkbox", { name: books, exact: true }).check(),
   );
   await expect(said).toHaveText(`Finished “${books}”. Reopen`);
+  await expect(attention.getByRole("button", { name: opensPage(books) })).toHaveCount(0);
   expect(await linesOf(said)).toBe(1);
-  const row = attention.getByRole("button", { name: opensPage(gate) });
   const rowAt = (await boxOf(row)).y;
 
   // Narrower, the line takes two lines, and as much more room is made, scrolled by at once: the
   // row stays where it was, and nothing at the list's top is left under the line.
-  const { height } = page.viewportSize() ?? { height: 800 };
-  await page.setViewportSize({ width: 300, height });
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("The phone's viewport has a size");
+  await page.setViewportSize({ width: 300, height: viewport.height });
   await expect.poll(() => linesOf(said)).toBe(2);
-  expect((await boxOf(row)).y).toBeCloseTo(rowAt, 0);
-  await attention.locator(".attention-body").evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  const line = await boxOf(said);
-  const first = attention.locator(".attention-section").first();
-  expect((await boxOf(first)).y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+  await expect.poll(async () => Math.round((await boxOf(row)).y)).toBe(Math.round(rowAt));
+  await clearOfSaidLine(page, attention, atRest);
 });
 
 test("a finish still Unsent is undone by Reopen with nothing sent, and a recurring Task's finish, once in, is said with its next Due Date and no Reopen", async ({

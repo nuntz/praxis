@@ -1,8 +1,9 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
-  boxOf,
   callContextTool,
+  clearOfSaidLine,
   expect,
+  firstSectionAt,
   holdNext,
   lastShown,
   makeContext,
@@ -232,6 +233,8 @@ test("on a phone a Task not put in its Project, said while the Journal's tab is 
   const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
 
   await page.goto("/");
+  await expect(attention.getByRole("button", { name: opensPage("Shed") })).toBeVisible();
+  const atRest = await firstSectionAt(attention);
   const shed = await openProject(page, "Shed");
   await shed.getByRole("button", { name: /^Write its next Task/ }).click();
   await expect(composer).toBeFocused();
@@ -250,15 +253,11 @@ test("on a phone a Task not put in its Project, said while the Journal's tab is 
   await showTab(page, testInfo, "Attention");
   const said = attention.getByRole("status").filter({ hasText: "made but not put in" });
   await expect(said).toBeVisible();
+  await expect(
+    attention.getByRole("button", { name: opensPage("Plane the shed door") }),
+  ).toBeVisible();
   // Scrolled to its top, the list's first section starts below the line, not under it.
-  const scroller = attention.locator(".attention-body");
-  await scroller.evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  const line = await boxOf(said);
-  const first = attention.locator(".attention-section").first();
-  await expect(first).toBeVisible();
-  expect((await boxOf(first)).y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+  await clearOfSaidLine(page, attention, atRest);
 });
 
 test("with no network the page does not offer to write its next Task and says it needs the network, and an aimed Entry kept Unsent says its Tasks are not put in", async ({
