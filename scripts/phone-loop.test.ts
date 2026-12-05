@@ -6,6 +6,8 @@ import {
   type Placed,
   Pulse,
   replayed,
+  seed,
+  seedCalls,
   withHeartbeat,
 } from "./phone-loop";
 
@@ -20,7 +22,7 @@ test("the heartbeat is added to the page's head, and runs before the screen's ow
   expect(withHeartbeat("{}")).toBe("{}");
 });
 
-test("a Context's tool given a replay answers its first read, and nothing else is replayed", () => {
+test("a Context's tool given a replay answers each read of its first page, and nothing else is replayed", () => {
   const replays = new Map([["view_attention", '{"ok":true}']]);
   const tool = "/api/contexts/abc123/tools/view_attention";
   expect(replayed("POST", tool, "{}", replays)).toBe('{"ok":true}');
@@ -30,6 +32,44 @@ test("a Context's tool given a replay answers its first read, and nothing else i
   expect(replayed("POST", "/api/deployment/tools/view_attention", "{}", replays)).toBeNull();
   expect(replayed("POST", "/api/contexts/abc123/tools/list_entries", "{}", replays)).toBeNull();
   expect(replayed("GET", tool, "", replays)).toBeNull();
+});
+
+test("a seed is a list of a Context's tool calls, and anything else is refused, saying what it needs", () => {
+  const calls = [
+    { tool: "record_entry", input: { words: "Errands", tasks: [{ title: "Errand 01" }] } },
+    { tool: "create_project", input: { name: "Kitchen" } },
+  ];
+  expect(seedCalls(JSON.stringify(calls))).toEqual(calls);
+  for (const wrong of [
+    "{}",
+    '[{"tool":"record_entry"}]',
+    '[{"tool":"x y","input":{}}]',
+    "[1]",
+    "not JSON",
+  ]) {
+    expect(() => seedCalls(wrong)).toThrow(
+      'a seed is a JSON list of { "tool": a Context\'s tool, "input": its input }',
+    );
+  }
+});
+
+test("a seed is written, call by call in its order, only into a Context the run has just made", async () => {
+  const calls = [
+    { tool: "record_entry", input: { words: "Errands" } },
+    { tool: "create_project", input: { name: "Kitchen" } },
+  ];
+  const made: string[] = [];
+  const call = async (tool: string) => {
+    made.push(tool);
+  };
+  await seed({ id: "c1", made: true }, calls, call);
+  expect(made).toEqual(["record_entry", "create_project"]);
+  // A store holding a Context holds an earlier run's records: seeded again, they would be twice.
+  made.length = 0;
+  await expect(seed({ id: "c1", made: false }, calls, call)).rejects.toThrow(
+    "not seeded: the store holds a Context already",
+  );
+  expect(made).toEqual([]);
 });
 
 const beat = (over: Partial<Beat>): Beat => ({
@@ -52,6 +92,14 @@ test("a load that drew its rows and goes on beating is told once, and never froz
   ]);
   expect(pulse.heard(beat({ beat: 2, ms: 500, rows: 23 }), 500)).toEqual([]);
   expect(pulse.verdicts(500 + FROZEN_AFTER_MS - 1)).toEqual([]);
+});
+
+test("a load's first beat says the browser it runs in, from which a run's record takes the iOS version", () => {
+  const agent =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 Safari/604.1";
+  expect(new Pulse().heard(beat({ agent }), 0)).toEqual([
+    `load l1 index-a.js beat 0 at 0ms: started, 0 counted, in ${agent}`,
+  ]);
 });
 
 test("a load shown that stops beating is frozen, told once; one hidden or left is not", () => {
@@ -148,6 +196,54 @@ test("an element watched is told by its selector, focused or not, and said not f
   expect(pulse.heard(beat({ beat: 3, ms: 750 }), 750)).toEqual([
     "load l1 index-a.js beat 3 at 750ms: nothing watched found",
   ]);
+});
+
+test("an element watched is told again where it settles once it moves, its verdict the same", () => {
+  const pulse = new Pulse(true);
+  pulse.heard(beat({}), 0);
+  const watched = { name: ".attention-list li:last-child", watched: true, focused: false };
+  const at = (n: number, top: number) =>
+    pulse.heard(
+      beat({
+        beat: n,
+        ms: n * 250,
+        placed: placed({ ...watched, box: { top, bottom: top + 48 } }),
+      }),
+      n * 250,
+    );
+  expect(at(1, 575)).toEqual([
+    'load l1 index-a.js beat 1 at 250ms: watch ".attention-list li:last-child" in view, keyboard down: its box 575–623, shown 0–800',
+  ]);
+  expect(at(2, 575)).toEqual([]);
+  // Moved 12px and still in view: told once it holds still for a beat, not on each beat it moves.
+  expect(at(3, 581)).toEqual([]);
+  expect(at(4, 587)).toEqual([]);
+  expect(at(5, 587)).toEqual([
+    'load l1 index-a.js beat 5 at 1250ms: watch ".attention-list li:last-child" moved: its box 587–635, was 575–623',
+  ]);
+  expect(at(6, 587)).toEqual([]);
+});
+
+test("an element watched whose box was never told says where it stands, never what it was", () => {
+  const pulse = new Pulse(true);
+  pulse.heard(beat({}), 0);
+  const unmeasured = placed({ name: ".row", watched: true, focused: false, shown: null });
+  expect(pulse.heard(beat({ beat: 1, ms: 250, placed: unmeasured }), 250)).toEqual([
+    'load l1 index-a.js beat 1 at 250ms: watch ".row" not measured: no visual viewport',
+  ]);
+  expect(pulse.heard(beat({ beat: 2, ms: 500, placed: unmeasured }), 500)).toEqual([
+    'load l1 index-a.js beat 2 at 500ms: watch ".row" stands: its box 500–544',
+  ]);
+  expect(pulse.heard(beat({ beat: 3, ms: 750, placed: unmeasured }), 750)).toEqual([]);
+});
+
+test("a focused field moving under the same verdict is not told again, as the keyboard moves it", () => {
+  const pulse = new Pulse();
+  pulse.heard(beat({}), 0);
+  pulse.heard(beat({ beat: 1, ms: 250, placed: placed({}) }), 250);
+  const moved = placed({ box: { top: 300, bottom: 344 } });
+  expect(pulse.heard(beat({ beat: 2, ms: 500, placed: moved }), 500)).toEqual([]);
+  expect(pulse.heard(beat({ beat: 3, ms: 750, placed: moved }), 750)).toEqual([]);
 });
 
 test("with no visual viewport to read, a field is said not measured rather than in view", () => {
