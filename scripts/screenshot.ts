@@ -175,8 +175,20 @@ async function written(origin: string, seed: Seed) {
   }
 }
 
+/**
+ * Scroll the Journal so the topmost Entry in view starts under its day's caption, which the
+ * Journal's scroll padding leaves room for, rather than showing its time half covered.
+ */
+const JOURNAL_SETTLED = `(() => {
+  const entries = [...document.querySelectorAll(".entry-days .entry")];
+  let scroller = entries[0]?.parentElement;
+  while (scroller && getComputedStyle(scroller).overflowY !== "auto") scroller = scroller.parentElement;
+  const top = scroller?.getBoundingClientRect().top ?? 0;
+  entries.find((entry) => entry.getBoundingClientRect().bottom > top)?.scrollIntoView({ block: "start" });
+})()`;
+
 /** The desktop screen at `origin`, captured in each theme to docs/screenshots. */
-async function captured(origin: string) {
+async function captured(origin: string, seed: Seed) {
   const browser = await chromium.launch();
   try {
     for (const theme of ["light", "dark"] as const) {
@@ -187,10 +199,14 @@ async function captured(origin: string) {
         timezoneId: "UTC",
       });
       await page.goto(origin);
-      // Drawn once Attention lists its rows and the Conversation shows the Agent's last answer.
+      // Drawn once Attention lists its rows and the Conversation shows the person's last Message.
       await page.locator(".attention-list li").first().waitFor();
-      await page.getByText("with the Task").last().waitFor();
+      await page
+        .getByText(seed.conversation.at(-1)?.person ?? "")
+        .last()
+        .waitFor();
       await page.evaluate("document.fonts.ready.then(() => true)");
+      await page.evaluate(JOURNAL_SETTLED);
       await Bun.sleep(500);
       const file = join(repo, "docs/screenshots", `praxis-${theme}.png`);
       await page.screenshot({ path: file, animations: "disabled", caret: "hide" });
@@ -228,7 +244,7 @@ if (import.meta.main) {
   try {
     await answered(`${origin}/`, 120_000);
     await written(origin, seed);
-    await captured(origin);
+    await captured(origin, seed);
   } finally {
     worker.kill();
     rmSync(store, { recursive: true, force: true });
