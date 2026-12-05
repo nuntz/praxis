@@ -33,6 +33,21 @@ import type { ServerWebSocket } from "bun";
 /** Where the page fetches the heartbeat from, and sends each beat to. */
 export const HEARTBEAT = "/__phone-loop/alive";
 
+/**
+ * Where a page posts a line of its own, such as a probe's verdict from a `--patch` that drives
+ * the screen itself (docs/phone-pages.md), told among the loop's lines.
+ */
+export const LOG = "/__phone-loop/log";
+
+/** The longest line a page posts that is told whole. */
+export const LOG_LINE_MAX = 500;
+
+/** A page's own line as told: on one line, and cut short past LOG_LINE_MAX. */
+export function toldFromPage(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > LOG_LINE_MAX ? `${line.slice(0, LOG_LINE_MAX)}…` : line;
+}
+
 /** How long a shown page may go without a beat before it counts as frozen. */
 export const FROZEN_AFTER_MS = 2000;
 
@@ -59,6 +74,11 @@ export function heartbeatScript(counted: string, watched: string | null = null):
     const box = field.getBoundingClientRect();
     const view = window.visualViewport;
     const shownTop = view ? view.pageTop - window.scrollY : 0;
+    // The nearest scroller round it, overflowing or not, so a move is read as its or the page's.
+    let scroller = field.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
     return {
       name: watched ?? (field.getAttribute("aria-label") || field.labels?.[0]?.textContent?.trim() || field.id || field.tagName),
       watched: Boolean(watched),
@@ -67,6 +87,7 @@ export function heartbeatScript(counted: string, watched: string | null = null):
       // With no visual viewport to read, nothing is said of what is shown.
       shown: view ? { top: Math.round(shownTop), bottom: Math.round(shownTop + view.height) } : null,
       layoutHeight: document.documentElement.clientHeight,
+      scrolled: { scroller: scroller ? Math.round(scroller.scrollTop) : null, page: Math.round(window.scrollY) },
     };
   };
   const send = (state) => {
@@ -149,6 +170,29 @@ export interface Placed {
   shown: Span | null;
   /** The layout viewport's height, which the keyboard does not shrink on iOS. */
   layoutHeight: number;
+  /** How far the element's nearest scroller and the page are scrolled, if the heartbeat read it. */
+  scrolled?: Scrolled;
+}
+
+/** How far the nearest scroller round an element is scrolled, or null in none, and the page. */
+export interface Scrolled {
+  scroller: number | null;
+  page: number;
+}
+
+/** Where an element watched was last told: its box, and how far it was scrolled. */
+type Told = { box: Span; scrolled: Scrolled | undefined };
+
+/** How far an element is scrolled, after where it was, as a move's line ends. */
+function scrolledTold(now: Scrolled | undefined, was: Scrolled | undefined): string {
+  if (!now) return "";
+  const at = (value: number, before: number | null | undefined) =>
+    before === undefined || before === null || before === value
+      ? `at ${value}`
+      : `at ${value}, was ${before}`;
+  const scroller =
+    now.scroller === null ? "in no scroller" : `its scroller ${at(now.scroller, was?.scroller)}`;
+  return `; ${scroller}; the page ${at(now.page, was?.page)}`;
 }
 
 function sameSpan(one: Span, other: Span | null | undefined): boolean {
@@ -181,7 +225,7 @@ function placedTold(placed: Beat["placed"], watching: boolean): string {
 export class Pulse {
   private loads = new Map<
     string,
-    { last: Beat; heardAt: number; told: boolean; placedTold: string; boxBaseline: Span | null }
+    { last: Beat; heardAt: number; told: boolean; placedTold: string; baseline: Told | null }
   >();
 
   /** Whether the loop watches an element by `--watch`, so a beat with none says it was not found. */
@@ -191,20 +235,20 @@ export class Pulse {
   heard(beat: Beat, now: number): string[] {
     const known = this.loads.get(beat.load);
     const told = placedTold(beat.placed, this.watching);
-    const { lines, boxBaseline } = known
+    const { lines, baseline } = known
       ? this.toldSince(known, beat, told)
       : {
           lines: [
             `${this.at(beat)}: started, ${beat.rows} counted${beat.agent ? `, in ${beat.agent}` : ""}`,
           ],
-          boxBaseline: null,
+          baseline: null,
         };
     this.loads.set(beat.load, {
       last: beat,
       heardAt: now,
       told: false,
       placedTold: told,
-      boxBaseline,
+      baseline,
     });
     return lines;
   }
@@ -214,46 +258,47 @@ export class Pulse {
   }
 
   /**
-   * What a beat tells after the one before it, and the box a later move is told from: the last
-   * one told, or null while none has been.
+   * What a beat tells after the one before it, and where a later move is told from: the last
+   * place told, or null while none has been.
    */
   private toldSince(
-    known: { last: Beat; placedTold: string; boxBaseline: Span | null },
+    known: { last: Beat; placedTold: string; baseline: Told | null },
     beat: Beat,
     told: string,
-  ): { lines: string[]; boxBaseline: Span | null } {
+  ): { lines: string[]; baseline: Told | null } {
     const at = this.at(beat);
     if (beat.state === "left") {
-      return { lines: [`${at}: left, ${beat.rows} counted`], boxBaseline: known.boxBaseline };
+      return { lines: [`${at}: left, ${beat.rows} counted`], baseline: known.baseline };
     }
     const lines: string[] = [];
     if (known.last.rows !== beat.rows) lines.push(`${at}: ${beat.rows} counted`);
     const box = beat.placed?.box ?? null;
+    const scrolled = beat.placed?.scrolled;
     // A field's verdict is told as it changes, with the measures it was made from.
     if (known.placedTold !== told) {
       const shown = beat.placed?.shown;
       const measured = box !== null && shown !== null && shown !== undefined;
       const measures = measured
-        ? `: its box ${box.top}–${box.bottom}, shown ${shown.top}–${shown.bottom}`
+        ? `: its box ${box.top}–${box.bottom}, shown ${shown.top}–${shown.bottom}${scrolledTold(scrolled, undefined)}`
         : "";
       lines.push(`${at}: ${told}${measures}`);
-      return { lines, boxBaseline: measured ? box : null };
+      return { lines, baseline: measured ? { box, scrolled } : null };
     }
     // An element watched is told again where it settles, held still for a beat, once it has moved
     // under the same verdict, so that whether a change moved it is read from the loop: a row that
     // should stand still as a line shows, say. A focused field is not, as the keyboard moves it.
     const settled = box !== null && sameSpan(box, known.last.placed?.box);
-    if (!beat.placed?.watched || !settled || sameSpan(box, known.boxBaseline)) {
-      return { lines, boxBaseline: known.boxBaseline };
+    if (!beat.placed?.watched || !settled || sameSpan(box, known.baseline?.box)) {
+      return { lines, baseline: known.baseline };
     }
     const name = JSON.stringify(beat.placed.name);
-    const was = known.boxBaseline;
+    const was = known.baseline;
     lines.push(
       was
-        ? `${at}: watch ${name} moved: its box ${box.top}–${box.bottom}, was ${was.top}–${was.bottom}`
-        : `${at}: watch ${name} stands: its box ${box.top}–${box.bottom}`,
+        ? `${at}: watch ${name} moved: its box ${box.top}–${box.bottom}, was ${was.box.top}–${was.box.bottom}${scrolledTold(scrolled, was.scrolled)}`
+        : `${at}: watch ${name} stands: its box ${box.top}–${box.bottom}${scrolledTold(scrolled, undefined)}`,
     );
-    return { lines, boxBaseline: box };
+    return { lines, baseline: { box, scrolled } };
   }
 
   /**
@@ -322,6 +367,9 @@ export function commitIn(rev: string, repo: string): string {
 function checkoutFor(options: Options): string {
   if (!options.commit) return repo;
   const at = join(tmpdir(), `praxis-phone-loop-${basename(repo)}`);
+  // A worktree whose folder went with the temporary folder's clearing is still registered, and
+  // git would refuse to add it again.
+  run("git", ["worktree", "prune"], repo);
   if (!existsSync(at)) run("git", ["worktree", "add", "--detach", at, options.commit], repo);
   // What an earlier run patched is put back first, so each build is its commit and its patch only.
   run("git", ["reset", "--quiet", "--hard"], at);
@@ -489,6 +537,10 @@ function serveProxy(options: Options) {
       }
       if (url.pathname === HEARTBEAT) {
         tell(pulse.heard(JSON.parse(await request.text()) as Beat, Date.now()));
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === LOG && request.method === "POST") {
+        tell([`said: ${toldFromPage(await request.text())}`]);
         return new Response(null, { status: 204 });
       }
       const input = request.method === "POST" ? await request.text() : "";

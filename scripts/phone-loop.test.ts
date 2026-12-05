@@ -6,12 +6,14 @@ import {
   commitIn,
   FROZEN_AFTER_MS,
   HEARTBEAT,
+  LOG_LINE_MAX,
   optionsFrom,
   type Placed,
   Pulse,
   replayed,
   seed,
   seedCalls,
+  toldFromPage,
   withHeartbeat,
 } from "./phone-loop";
 
@@ -239,6 +241,46 @@ test("an element watched is told again where it settles once it moves, its verdi
     'load l1 index-a.js beat 5 at 1250ms: watch ".attention-list li:last-child" moved: its box 587–635, was 575–623',
   ]);
   expect(at(6, 587)).toEqual([]);
+});
+
+test("an element watched says where its scroller and the page are scrolled, so a move is read as the list's or the page's", () => {
+  const pulse = new Pulse(true);
+  pulse.heard(beat({}), 0);
+  const watched = { name: ".attention-section", watched: true, focused: false };
+  const at = (n: number, top: number, scroller: number | null, page: number) =>
+    pulse.heard(
+      beat({
+        beat: n,
+        ms: n * 250,
+        placed: placed({
+          ...watched,
+          box: { top, bottom: top + 70 },
+          scrolled: { scroller, page },
+        }),
+      }),
+      n * 250,
+    );
+  expect(at(1, 117, 49, 0)).toEqual([
+    'load l1 index-a.js beat 1 at 250ms: watch ".attention-section" in view, keyboard down: its box 117–187, shown 0–800; its scroller at 49; the page at 0',
+  ]);
+  // The list scrolled to its top: the box moves with the scroller, the page stays.
+  expect(at(2, 166, 0, 0)).toEqual([]);
+  expect(at(3, 166, 0, 0)).toEqual([
+    'load l1 index-a.js beat 3 at 750ms: watch ".attention-section" moved: its box 166–236, was 117–187; its scroller at 0, was 49; the page at 0',
+  ]);
+  // The page itself scrolled, and the element in no scroller of its own.
+  expect(at(4, 146, null, 20)).toEqual([]);
+  expect(at(5, 146, null, 20)).toEqual([
+    'load l1 index-a.js beat 5 at 1250ms: watch ".attention-section" moved: its box 146–216, was 166–236; in no scroller; the page at 20, was 0',
+  ]);
+});
+
+test("a page's own line, posted to the loop's log, is told on one line and cut short", () => {
+  expect(toldFromPage("RED: due 117 -> 166\n  scrollTop=0")).toBe(
+    "RED: due 117 -> 166 scrollTop=0",
+  );
+  const long = "x".repeat(LOG_LINE_MAX + 10);
+  expect(toldFromPage(long)).toBe(`${"x".repeat(LOG_LINE_MAX)}…`);
 });
 
 test("an element watched whose box was never told says where it stands, never what it was", () => {
