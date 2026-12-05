@@ -52,6 +52,13 @@ test("a seed's input is filled in against the capture day, in UTC, and the recor
   expect(() => filledIn({ due_date: "$day:3" }, "2026-12-05", made)).toThrow(
     '"$day:3" is none of $day:±N, $at:±N HH:MM, $made:<name> or $span:<text>',
   );
+  // A time of day past 23:59 is refused, rather than rolled into the next day.
+  expect(() => filledIn({ made_at: "$at:-1 24:10" }, "2026-12-05", made)).toThrow(
+    '"$at:-1 24:10" is none of $day:±N, $at:±N HH:MM, $made:<name> or $span:<text>',
+  );
+  expect(() => filledIn({ made_at: "$at:-1 09:60" }, "2026-12-05", made)).toThrow(
+    '"$at:-1 09:60" is none of $day:±N, $at:±N HH:MM, $made:<name> or $span:<text>',
+  );
   expect(() => filledIn({ made_at: "$at:-1 9:12" }, "2026-12-05", made)).toThrow(
     '"$at:-1 9:12" is none of $day:±N, $at:±N HH:MM, $made:<name> or $span:<text>',
   );

@@ -1,5 +1,5 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
@@ -41,7 +41,7 @@ const isExchange = (exchange: unknown): exchange is Exchange =>
   isWords(exchange.agent) &&
   (exchange.call === undefined || isSeedCall(exchange.call));
 
-const FILLED = /^\$(?:day:([+-]\d+)|at:([+-]\d+) (\d\d):(\d\d)|made:(.+)|span:(.+))$/;
+const FILLED = /^\$(?:day:([+-]\d+)|at:([+-]\d+) ([01]\d|2[0-3]):([0-5]\d)|made:(.+)|span:(.+))$/;
 
 /** The day `days` from `today`, both written YYYY-MM-DD, in UTC. */
 function dayFrom(today: string, days: number): Date {
@@ -120,7 +120,11 @@ const PORT = 8840;
 /** How long one of the seed's Messages may go unanswered before the capture stops. */
 const ANSWERED_WITHIN_MS = 30_000;
 
-/** The Agent's answer to the person's Message, once its Run has given one. */
+/**
+ * The Agent's answer to the person's Message, once its Run has ended. A Run that ended otherwise
+ * than answered, or with a call that was not ok, fails the capture, so a seed out of step with the
+ * tools never shows a failed call.
+ */
 async function answerTo(tool: (name: string, input: unknown) => Promise<unknown>, sent: string) {
   const until = Date.now() + ANSWERED_WITHIN_MS;
   while (Date.now() < until) {
@@ -128,7 +132,15 @@ async function answerTo(tool: (name: string, input: unknown) => Promise<unknown>
     const answer = page.items.find(
       (message) => message.from === "agent" && message.answers === sent,
     );
-    if (answer) return answer;
+    if (answer?.from === "agent" && answer.run.ended !== null) {
+      const failed = answer.run.calls.filter((call) => call.result !== "ok");
+      if (answer.run.ended !== "answered" || failed.length > 0) {
+        throw new Error(
+          `the Agent's Run ended ${answer.run.ended}, its calls ${JSON.stringify(answer.run.calls)}`,
+        );
+      }
+      return answer;
+    }
     const mine = page.items.find((message) => message.id === sent);
     if (mine?.from === "person" && mine.notice) {
       throw new Error(`the Agent failed to answer: ${JSON.stringify(mine.notice)}`);
@@ -181,11 +193,15 @@ const journalSettledAt = (starts: string) => `new Promise((settled, failed) => {
   requestAnimationFrame(() => requestAnimationFrame(() => settled(true)));
 })`;
 
-/** The desktop screen at `origin`, captured in each theme to docs/screenshots. */
-async function captured(origin: string, seed: Seed) {
+/**
+ * The desktop screen at `origin`, captured in each theme to docs/screenshots: into `taken` first,
+ * then both copied over the old ones, so a capture that fails leaves no new image beside an old.
+ */
+async function captured(origin: string, seed: Seed, taken: string) {
+  const themes = ["light", "dark"] as const;
   const browser = await chromium.launch();
   try {
-    for (const theme of ["light", "dark"] as const) {
+    for (const theme of themes) {
       const page = await browser.newPage({
         viewport: { width: 1440, height: 900 },
         deviceScaleFactor: 2,
@@ -199,13 +215,17 @@ async function captured(origin: string, seed: Seed) {
       await page.getByText(last.person).last().waitFor();
       await page.evaluate("document.fonts.ready.then(() => true)");
       await page.evaluate(journalSettledAt(seed.journal));
-      const file = join(repo, "docs/screenshots", `praxis-${theme}.png`);
-      await page.screenshot({ path: file, animations: "disabled", caret: "hide" });
-      console.log(`[screenshot] ${file}`);
+      const path = join(taken, `praxis-${theme}.png`);
+      await page.screenshot({ path, animations: "disabled", caret: "hide" });
       await page.close();
     }
   } finally {
     await browser.close();
+  }
+  for (const theme of themes) {
+    const file = join(repo, "docs/screenshots", `praxis-${theme}.png`);
+    copyFileSync(join(taken, `praxis-${theme}.png`), file);
+    console.log(`[screenshot] ${file}`);
   }
 }
 
@@ -217,11 +237,18 @@ if (import.meta.main) {
     stdio: "inherit",
   });
   if (built.status !== 0) throw new Error("the screen did not build");
+  const origin = `http://localhost:${PORT}`;
+  // Something already answering there would be seeded and captured in place of this run's Worker.
+  const taken = await fetch(origin).then(
+    () => true,
+    () => false,
+  );
+  if (taken) throw new Error(`port ${PORT} is taken: stop what listens there, then run this again`);
   const store = mkdtempSync(join(tmpdir(), "praxis-screenshot-"));
   mkdirSync(join(repo, "docs/screenshots"), { recursive: true });
-  const worker: ChildProcess = spawn(
-    "bun",
+  const worker = Bun.spawn(
     [
+      "bun",
       "scripts/access-stand-in.ts",
       "--port",
       String(PORT),
@@ -229,15 +256,24 @@ if (import.meta.main) {
       store,
       "test/screenshot-worker.ts",
     ],
-    { cwd: join(repo, "apps/worker"), stdio: ["ignore", "ignore", "inherit"] },
+    { cwd: join(repo, "apps/worker"), stdin: "ignore", stdout: "ignore", stderr: "inherit" },
   );
-  const origin = `http://localhost:${PORT}`;
+  // The store is removed once the Worker has let go of it, so a failure's own error is what shows.
+  const stopped = async () => {
+    worker.kill();
+    await worker.exited;
+    try {
+      rmSync(store, { recursive: true, force: true });
+    } catch (error) {
+      console.error(`[screenshot] ${store} left behind: ${(error as Error).message}`);
+    }
+  };
+  process.once("SIGINT", () => stopped().then(() => process.exit(130)));
   try {
     await answered(`${origin}/`, 120_000);
     await written(origin, seed);
-    await captured(origin, seed);
+    await captured(origin, seed, store);
   } finally {
-    worker.kill();
-    rmSync(store, { recursive: true, force: true });
+    await stopped();
   }
 }

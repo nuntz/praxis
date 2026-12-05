@@ -342,7 +342,8 @@ export function isSeedCall(call: unknown): call is SeedCall {
     typeof (call as SeedCall).tool === "string" &&
     /^[a-z_]+$/.test((call as SeedCall).tool) &&
     typeof (call as SeedCall).input === "object" &&
-    (call as SeedCall).input !== null
+    (call as SeedCall).input !== null &&
+    !Array.isArray((call as SeedCall).input)
   );
 }
 
