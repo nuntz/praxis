@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import type { ContextListing } from "@praxis/domain";
 import type { ServerWebSocket } from "bun";
 
 /**
@@ -75,7 +76,8 @@ export function heartbeatScript(counted: string, watched: string | null = null):
       ?.split("/")
       .pop();
     const rows = document.querySelectorAll(${JSON.stringify(counted)}).length;
-    const agent = beat === 0 ? navigator.userAgent : undefined;
+    // Each beat names the browser, so a load whose first beat is lost still says it.
+    const agent = navigator.userAgent;
     navigator.sendBeacon("${HEARTBEAT}", JSON.stringify({ load, beat, ms: Date.now() - started, rows, build, state, agent, placed: placed() }));
     beat += 1;
   };
@@ -120,7 +122,7 @@ export interface Beat {
   rows: number;
   build: string;
   state: "shown" | "hidden" | "left";
-  /** The browser's user agent, sent with a load's first beat: on an iPhone, Safari's `Version/`. */
+  /** The browser's user agent, told on a load's first line: in Safari, its `Version/` is the iOS's. */
   agent?: string;
   /**
    * Where the field with the caret is, or the element `--watch` names, if there is one, against
@@ -179,7 +181,7 @@ function placedTold(placed: Beat["placed"], watching: boolean): string {
 export class Pulse {
   private loads = new Map<
     string,
-    { last: Beat; heardAt: number; told: boolean; placedTold: string; boxTold: Span | null }
+    { last: Beat; heardAt: number; told: boolean; placedTold: string; boxBaseline: Span | null }
   >();
 
   /** Whether the loop watches an element by `--watch`, so a beat with none says it was not found. */
@@ -189,38 +191,69 @@ export class Pulse {
   heard(beat: Beat, now: number): string[] {
     const known = this.loads.get(beat.load);
     const told = placedTold(beat.placed, this.watching);
-    const box = beat.placed?.box ?? null;
-    const heard = { last: beat, heardAt: now, told: false, placedTold: told, boxTold: box };
-    this.loads.set(beat.load, heard);
-    const at = `load ${beat.load} ${beat.build} beat ${beat.beat} at ${beat.ms}ms`;
-    if (!known)
-      return [`${at}: started, ${beat.rows} counted${beat.agent ? `, in ${beat.agent}` : ""}`];
-    if (beat.state === "left") return [`${at}: left, ${beat.rows} counted`];
+    const { lines, boxBaseline } = known
+      ? this.toldSince(known, beat, told)
+      : {
+          lines: [
+            `${this.at(beat)}: started, ${beat.rows} counted${beat.agent ? `, in ${beat.agent}` : ""}`,
+          ],
+          boxBaseline: null,
+        };
+    this.loads.set(beat.load, {
+      last: beat,
+      heardAt: now,
+      told: false,
+      placedTold: told,
+      boxBaseline,
+    });
+    return lines;
+  }
+
+  private at(beat: Beat) {
+    return `load ${beat.load} ${beat.build} beat ${beat.beat} at ${beat.ms}ms`;
+  }
+
+  /**
+   * What a beat tells after the one before it, and the box a later move is told from: the last
+   * one told, or null while none has been.
+   */
+  private toldSince(
+    known: { last: Beat; placedTold: string; boxBaseline: Span | null },
+    beat: Beat,
+    told: string,
+  ): { lines: string[]; boxBaseline: Span | null } {
+    const at = this.at(beat);
+    if (beat.state === "left") {
+      return { lines: [`${at}: left, ${beat.rows} counted`], boxBaseline: known.boxBaseline };
+    }
     const lines: string[] = [];
     if (known.last.rows !== beat.rows) lines.push(`${at}: ${beat.rows} counted`);
+    const box = beat.placed?.box ?? null;
     // A field's verdict is told as it changes, with the measures it was made from.
     if (known.placedTold !== told) {
       const shown = beat.placed?.shown;
-      const measures =
-        box && shown
-          ? `: its box ${box.top}–${box.bottom}, shown ${shown.top}–${shown.bottom}`
-          : "";
+      const measured = box !== null && shown !== null && shown !== undefined;
+      const measures = measured
+        ? `: its box ${box.top}–${box.bottom}, shown ${shown.top}–${shown.bottom}`
+        : "";
       lines.push(`${at}: ${told}${measures}`);
-      return lines;
+      return { lines, boxBaseline: measured ? box : null };
     }
-    heard.boxTold = known.boxTold;
     // An element watched is told again where it settles, held still for a beat, once it has moved
     // under the same verdict, so that whether a change moved it is read from the loop: a row that
     // should stand still as a line shows, say. A focused field is not, as the keyboard moves it.
     const settled = box !== null && sameSpan(box, known.last.placed?.box);
-    if (beat.placed?.watched && settled && !sameSpan(box, known.boxTold)) {
-      const was = known.boxTold ? `, was ${known.boxTold.top}–${known.boxTold.bottom}` : "";
-      lines.push(
-        `${at}: watch ${JSON.stringify(beat.placed.name)} moved: its box ${box.top}–${box.bottom}${was}`,
-      );
-      heard.boxTold = box;
+    if (!beat.placed?.watched || !settled || sameSpan(box, known.boxBaseline)) {
+      return { lines, boxBaseline: known.boxBaseline };
     }
-    return lines;
+    const name = JSON.stringify(beat.placed.name);
+    const was = known.boxBaseline;
+    lines.push(
+      was
+        ? `${at}: watch ${name} moved: its box ${box.top}–${box.bottom}, was ${was.top}–${was.bottom}`
+        : `${at}: watch ${name} stands: its box ${box.top}–${box.bottom}`,
+    );
+    return { lines, boxBaseline: box };
   }
 
   /**
@@ -257,6 +290,8 @@ interface Options {
   watched: string | null;
   /** The local Deployment's storage, kept from run to run so each build reads the same. */
   store: string;
+  /** The seed's calls and the file they came from, or null for none. */
+  seed: { file: string; calls: SeedCall[] } | null;
 }
 
 const repo = resolve(import.meta.dir, "..");
@@ -301,7 +336,12 @@ export interface SeedCall {
 
 /** The calls a seed file holds, or an error saying what one holds. */
 export function seedCalls(text: string): SeedCall[] {
-  const calls: unknown = JSON.parse(text);
+  let calls: unknown;
+  try {
+    calls = JSON.parse(text);
+  } catch {
+    calls = null;
+  }
   const isCall = (call: unknown): call is SeedCall =>
     typeof call === "object" &&
     call !== null &&
@@ -317,51 +357,65 @@ export function seedCalls(text: string): SeedCall[] {
 
 /** POST a tool call to the local Deployment, and its answer's value, throwing if it is refused. */
 async function ask(url: string, input: unknown) {
-  const answer = (await (
-    await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-    })
-  ).json()) as { ok: boolean; value: unknown };
-  if (!answer.ok) throw new Error(`${url} refused: ${JSON.stringify(answer)}`);
+  const answered = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const text = await answered.text();
+  let answer: { ok: boolean; value: unknown };
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    throw new Error(`${url} answered ${answered.status}, not JSON: ${text.slice(0, 200)}`);
+  }
+  if (!answer.ok) throw new Error(`${url} refused: ${text}`);
   return answer.value;
 }
 
-/**
- * The local Deployment's first Context, made if it has none, so the screen opens on one: its id,
- * and whether this run made it.
- */
-async function ensureContext(origin: string): Promise<{ id: string; made: boolean }> {
-  const { items } = (await ask(`${origin}/api/deployment/tools/list_contexts`, {})) as {
-    items: { id: string }[];
+/** One of the local Deployment's own tools, at the Worker's origin. */
+function deploymentTool(origin: string, tool: string) {
+  return `${origin}/api/deployment/tools/${tool}`;
+}
+
+/** The local Deployment's first Context, made if it has none, so the screen opens on one. */
+async function ensureContext(origin: string): Promise<Seedable> {
+  const { items } = (await ask(deploymentTool(origin, "list_contexts"), {})) as {
+    items: ContextListing[];
   };
   const first = items[0];
   if (first) return { id: first.id, made: false };
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const { record } = (await ask(`${origin}/api/deployment/tools/create_context`, {
+  const { record } = (await ask(deploymentTool(origin, "create_context"), {
     name: "Phone loop",
     time_zone: zone,
     accent: "blue",
-  })) as { record: { id: string } };
+  })) as { record: ContextListing };
   return { id: record.id, made: true };
+}
+
+/** The Context a seed is written into: its id, and whether this run made it. */
+export interface Seedable {
+  id: string;
+  made: boolean;
 }
 
 /**
  * Write a seed's made-up records into the Context the store has just made, one call after
- * another. A store that held a Context already holds what an earlier run wrote, and is not
- * seeded again: the same records would be there twice.
+ * another through `call`. A store that held a Context already holds what an earlier run wrote,
+ * and is refused: seeded again, the same records would be there twice.
  */
-async function seed(origin: string, context: { id: string; made: boolean }, file: string) {
+export async function seed(
+  context: Seedable,
+  calls: SeedCall[],
+  call: (tool: string, input: SeedCall["input"]) => Promise<unknown>,
+) {
   if (!context.made) {
-    console.log("[phone] not seeded: the store holds a Context already; give a new --store");
-    return;
+    throw new Error(
+      "not seeded: the store holds a Context already, with what an earlier run wrote; give a new --store",
+    );
   }
-  const calls = seedCalls(readFileSync(file, "utf8"));
-  for (const { tool, input } of calls) {
-    await ask(`${origin}/api/contexts/${context.id}/tools/${tool}`, input);
-  }
-  console.log(`[phone] seeded ${calls.length} calls from ${file}`);
+  for (const { tool, input } of calls) await call(tool, input);
 }
 
 /** A live channel passed on: the browser's socket, and one to the Worker behind the proxy. */
@@ -531,6 +585,10 @@ if (import.meta.main) {
     counted: values.count,
     watched: values.watch ?? null,
     store: resolve(values.store),
+    // Read before the build, so a seed that is no seed stops the run before it starts.
+    seed: values.seed
+      ? { file: values.seed, calls: seedCalls(readFileSync(values.seed, "utf8")) }
+      : null,
   };
   const checkout = checkoutFor(options);
   run("bun", ["run", "build"], join(checkout, "apps/pwa"));
@@ -553,9 +611,22 @@ if (import.meta.main) {
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  await answered(`http://localhost:${options.workerPort}/`, 120_000);
-  const context = await ensureContext(`http://localhost:${options.workerPort}`);
-  if (values.seed) await seed(`http://localhost:${options.workerPort}`, context, values.seed);
+  const origin = `http://localhost:${options.workerPort}`;
+  await answered(`${origin}/`, 120_000);
+  const context = await ensureContext(origin);
+  if (options.seed) {
+    const { file, calls } = options.seed;
+    try {
+      await seed(context, calls, (tool, input) =>
+        ask(`${origin}/api/contexts/${context.id}/tools/${tool}`, input),
+      );
+    } catch (error) {
+      console.error(`[phone] ${(error as Error).message}`);
+      worker.kill();
+      process.exit(1);
+    }
+    console.log(`[phone] seeded ${calls.length} calls from ${file}`);
+  }
   serveProxy(options);
   const built = spawnSync("git", ["log", "--oneline", "-1"], { cwd: checkout }).stdout.toString();
   const what = options.commit ? built.trim() : `the checkout as it is, on ${built.trim()}`;

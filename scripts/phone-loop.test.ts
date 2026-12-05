@@ -6,6 +6,7 @@ import {
   type Placed,
   Pulse,
   replayed,
+  seed,
   seedCalls,
   withHeartbeat,
 } from "./phone-loop";
@@ -39,11 +40,36 @@ test("a seed is a list of a Context's tool calls, and anything else is refused, 
     { tool: "create_project", input: { name: "Kitchen" } },
   ];
   expect(seedCalls(JSON.stringify(calls))).toEqual(calls);
-  for (const wrong of ["{}", '[{"tool":"record_entry"}]', '[{"tool":"x y","input":{}}]', "[1]"]) {
+  for (const wrong of [
+    "{}",
+    '[{"tool":"record_entry"}]',
+    '[{"tool":"x y","input":{}}]',
+    "[1]",
+    "not JSON",
+  ]) {
     expect(() => seedCalls(wrong)).toThrow(
       'a seed is a JSON list of { "tool": a Context\'s tool, "input": its input }',
     );
   }
+});
+
+test("a seed is written, call by call in its order, only into a Context the run has just made", async () => {
+  const calls = [
+    { tool: "record_entry", input: { words: "Errands" } },
+    { tool: "create_project", input: { name: "Kitchen" } },
+  ];
+  const made: string[] = [];
+  const call = async (tool: string) => {
+    made.push(tool);
+  };
+  await seed({ id: "c1", made: true }, calls, call);
+  expect(made).toEqual(["record_entry", "create_project"]);
+  // A store holding a Context holds an earlier run's records: seeded again, they would be twice.
+  made.length = 0;
+  await expect(seed({ id: "c1", made: false }, calls, call)).rejects.toThrow(
+    "not seeded: the store holds a Context already",
+  );
+  expect(made).toEqual([]);
 });
 
 const beat = (over: Partial<Beat>): Beat => ({
@@ -196,6 +222,19 @@ test("an element watched is told again where it settles once it moves, its verdi
     'load l1 index-a.js beat 5 at 1250ms: watch ".attention-list li:last-child" moved: its box 587–635, was 575–623',
   ]);
   expect(at(6, 587)).toEqual([]);
+});
+
+test("an element watched whose box was never told says where it stands, never what it was", () => {
+  const pulse = new Pulse(true);
+  pulse.heard(beat({}), 0);
+  const unmeasured = placed({ name: ".row", watched: true, focused: false, shown: null });
+  expect(pulse.heard(beat({ beat: 1, ms: 250, placed: unmeasured }), 250)).toEqual([
+    'load l1 index-a.js beat 1 at 250ms: watch ".row" not measured: no visual viewport',
+  ]);
+  expect(pulse.heard(beat({ beat: 2, ms: 500, placed: unmeasured }), 500)).toEqual([
+    'load l1 index-a.js beat 2 at 500ms: watch ".row" stands: its box 500–544',
+  ]);
+  expect(pulse.heard(beat({ beat: 3, ms: 750, placed: unmeasured }), 750)).toEqual([]);
 });
 
 test("a focused field moving under the same verdict is not told again, as the keyboard moves it", () => {
