@@ -7,7 +7,8 @@
  * request CI gives its number as `PULL_REQUEST`, and the tickets it closes count closed already:
  * a comment naming one fails the pull request, rather than reopening the ticket once it merges. A
  * pull request whose title ends in a ticket, as "(#N)", fails too unless it closes that ticket or
- * has a body line starting "Part of #N".
+ * has a body line starting "Part of #N". Before that pull request exists, the commit-msg hook runs
+ * it with `--message <file>`, counting the ticket a commit's subject ends in as closing.
  */
 
 /** A ticket named in a comment, where. */
@@ -61,6 +62,17 @@ export function titleTicketLeftOpen({ title, body, closes }: PullRequest): numbe
   return ticket;
 }
 
+/**
+ * The ticket a commit closes: the one its subject ends in, as "(#N)", read as a pull request's
+ * title is, so a commit made before its pull request exists counts that ticket closed already. The
+ * lines starting "#" that git puts before an edited message are not its subject.
+ */
+export function commitCloses(message: string): number | null {
+  const lines = message.split("\n").filter((line) => !line.startsWith("#"));
+  const [title = "", ...body] = lines;
+  return titleTicketLeftOpen({ title, body: body.join("\n"), closes: [] });
+}
+
 /** The tickets given as about to be closed, each after `--closing`, which count as closed. */
 export function ticketsClosing(args: string[]): number[] {
   const tickets: number[] = [];
@@ -87,6 +99,16 @@ export function waitsOn(state: string): boolean {
 }
 
 async function main(): Promise<void> {
+  let args = Bun.argv.slice(2);
+  // From the commit-msg hook: a commit closing no ticket has nothing for the pre-commit run to miss.
+  if (args[0] === "--message") {
+    const file = args[1];
+    if (file === undefined) throw new Error("--message takes the commit message's file");
+    const ticket = commitCloses(await Bun.file(file).text());
+    if (ticket === null) return;
+    args = ["--closing", String(ticket)];
+  }
+
   const files = Bun.spawnSync(["git", "ls-files", "*.ts", "*.tsx"]).stdout.toString().split("\n");
   const found: Placeholder[] = [];
   // The tests of this check name tickets as samples, not as placeholders.
@@ -96,7 +118,7 @@ async function main(): Promise<void> {
     if (await text.exists()) found.push(...placeholdersIn(file, await text.text()));
   }
 
-  const closed = new Set(ticketsClosing(Bun.argv.slice(2)));
+  const closed = new Set(ticketsClosing(args));
   const pullRequest = process.env.PULL_REQUEST;
   let leftOpen: number | null = null;
   if (pullRequest) {

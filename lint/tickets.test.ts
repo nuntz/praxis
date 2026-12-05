@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  commitCloses,
   placeholdersIn,
   pullRequestFrom,
   ticketsClosing,
@@ -99,5 +100,25 @@ describe("the ticket a pull request's title ends in", () => {
   test("is none when the title ends in no ticket", () => {
     expect(titleTicketLeftOpen(titled("From #321's retro: a check"))).toBeNull();
     expect(titleTicketLeftOpen(titled("A fix (#325) and more"))).toBeNull();
+  });
+});
+
+describe("the ticket a commit closes", () => {
+  test("is the one its subject ends in, as a pull request's title says it", () => {
+    expect(commitCloses("The journeys wait for the link (#342)\n\nWhy it raced.\n")).toBe(342);
+    expect(commitCloses("The journeys wait for the link (#342)")).toBe(342);
+  });
+
+  test("is none when a body line says the commit is only part of it", () => {
+    expect(commitCloses("A first step (#263)\n\nPart of #263: the rest follows.\n")).toBeNull();
+  });
+
+  test("is none when the subject ends in no ticket", () => {
+    expect(commitCloses("From #321's retro: a check\n\nIt closes (#325)\n")).toBeNull();
+    expect(commitCloses("")).toBeNull();
+  });
+
+  test("is read past the comment lines git puts before an edited message", () => {
+    expect(commitCloses("# Please enter the commit message\nA fix (#342)\n")).toBe(342);
   });
 });

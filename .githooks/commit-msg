@@ -1,0 +1,5 @@
+#!/bin/sh
+# A commit whose subject ends in "(#N)" closes N, as its pull request will: a comment naming N
+# fails CI there, so it fails here, before any pull request exists. The pre-commit run counts N
+# open and misses it, as #342's did. A commit closing no ticket returns at once.
+exec bun lint/tickets.ts --message "$1"
