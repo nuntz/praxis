@@ -126,28 +126,34 @@ export function Attention(props: {
     room = height;
     scroller.style.setProperty("--said-room", `${height}px`);
     scroller.scrollTop += grown;
-    markTop();
+    markWithinRoom();
   }
-  // At its top, scrolled no further than the room, nothing of the list is above what is shown for
-  // a read to move, and the list is kept from scroll anchoring: there Safari on iOS took back the
-  // scroll that pays for the room as a read took away a row below it, and every row moved (#343).
-  // Scrolled further, anchoring keeps the rows shown still as a read takes away one above them.
-  function markTop() {
+  // Scrolled no further than the room, nothing of the list is above what is shown for a read to
+  // move, and the list is kept from scroll anchoring: there, the line said with the list at its
+  // top, Safari on iOS took back the scroll that pays for the room as a read took away a row below
+  // it, and every row moved (#343). Scrolled further, as from 10px down, it did not, and anchoring
+  // keeps the rows shown still as a read takes away one above them. A pixel spare, as iOS may stop
+  // a scroll between two.
+  function markWithinRoom() {
     if (!scroller) return;
-    scroller.toggleAttribute("data-at-top", scroller.scrollTop <= room);
+    scroller.toggleAttribute("data-within-room", scroller.scrollTop < room + 1);
   }
   createEffect(on(said, makeRoom));
   onMount(() => {
     if (!line || !scroller) return;
     // Border boxes: the room is the scroller's padding, so making it changes no size observed.
-    const resized = new ResizeObserver(makeRoom);
+    // Shown again, or changed in size, the list may be at another place with no scroll heard.
+    const resized = new ResizeObserver(() => {
+      makeRoom();
+      markWithinRoom();
+    });
     resized.observe(line, { box: "border-box" });
     resized.observe(scroller, { box: "border-box" });
-    scroller.addEventListener("scroll", markTop, { passive: true });
-    markTop();
+    scroller.addEventListener("scroll", markWithinRoom, { passive: true });
+    markWithinRoom();
     onCleanup(() => {
       resized.disconnect();
-      scroller?.removeEventListener("scroll", markTop);
+      scroller?.removeEventListener("scroll", markWithinRoom);
     });
   });
 
