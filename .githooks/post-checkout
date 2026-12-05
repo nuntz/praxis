@@ -1,0 +1,12 @@
+#!/bin/sh
+# After a checkout that moves to a commit whose bun.lock differs, install what it names, so a
+# review or a test run on the branch reads the packages the branch pins, where a review of a
+# branch moving Pi to 1.8.0 once read 1.7.0's. A new worktree comes in with no old commit and none
+# installed, so it installs too. A file checkout ($3 = 0) changes no commit and installs nothing.
+[ "$3" = "1" ] || exit 0
+if git diff --quiet "$1" "$2" -- bun.lock 2>/dev/null && [ -d node_modules ]; then
+  exit 0
+fi
+echo "post-checkout: bun.lock differs from the last checkout; running bun install." >&2
+bun install --frozen-lockfile --silent || echo "post-checkout: bun install failed; run it before testing." >&2
+exit 0

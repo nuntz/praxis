@@ -2,7 +2,7 @@
 
 How the Agent's runtime (ADR 0024) is wired into a Context's object, and what it does that its README does not make plain. Read this before changing `apps/worker/src/agent.ts` or `apps/worker/test/model-fake.ts`.
 
-Pinned at `@earendil-works/pi-durable`, `pi-ai` and `chord` **1.8.0**, which move together. The API is marked experimental and changes between releases: check the installed types, under `node_modules/.bun/@earendil-works+pi-durable@*/node_modules/@earendil-works/pi-durable/dist`, before trusting this page or the README.
+Checked against `@earendil-works/pi-durable`, `pi-ai` and `chord` **1.8.0**, which move together (`lint/pi-pin.test.ts` holds this line to the pin). The API is marked experimental and changes between releases: check the installed types, under `apps/worker/node_modules/@earendil-works/pi-durable/dist` (the copy the Worker resolves; the package store holds older ones too), before trusting this page or the README. A release that moves the pin goes through [Upgrading](#upgrading).
 
 ## The shape
 
@@ -36,33 +36,14 @@ Pinned at `@earendil-works/pi-durable`, `pi-ai` and `chord` **1.8.0**, which mov
 - **Clearing the Conversation drops every table under `pi_`** (`dropRuntimeTables`), and the Context's object lets go of its `ContextAgent`, so the next use opens a runtime afresh, which makes them again, empty. The runtime numbers its records and submissions from 1 again, so each Run record's handles on the old Conversation (`submission`, `from_record`) are let go in the same transaction: kept, a new submission would name an old Run. So is `told_through`: the new Conversation was never told what changed, and its first Message is told the newest changes, as one never told. It is refused while any Run has not ended, since the runtime is working in the record it would drop.
 - **Trying a failed Run again is a `continue` submission**, which answers the transcript as it stands, so it can only answer the newest Message. It places no record of its own, so its Run record keeps `from_record`, the first runtime record that may be its own, and its spend is counted from there.
 
-## Upgrading from 1.5.2 to 1.6.0
+## Upgrading
 
-[Pi Durable 1.6.0](https://github.com/earendil-works/pi/blob/v1.6.0/packages/durable/CHANGELOG.md)
-changes `pi.tool` from version 3 to 4 and `pi.generation` from version 2 to 3. Its migrations
-keep these older checkpoints. Praxis does not use the renamed `RunEndTask`, code-mode namespaces,
-parked tools or signal-only sleeps, and does not read tool `durationMs`. No host API change is
-needed. Pi AI's provider schema fixes travel with this upgrade; the tool seam checks that the
-model sees the schema without the write key, that a missing required argument makes no write, and that
-a valid call still works. These tests use the scripted provider, not a live provider request.
+A release that moves the pin is checked against the release before it, installed side by side. Check out the branch so its packages are installed (`.githooks/post-checkout` does it), and compare `apps/worker/node_modules/@earendil-works/pi-durable/dist` with the earlier copy under `node_modules/.bun/@earendil-works+pi-durable@<old>*`, or with the earlier release's npm tarball:
 
-`test/fixtures/pi-1.5.2-pending/pending.json` was captured on master
-`ec80ef02cf818d5e206885e319afea05b3a75bc1` with all three packages still at 1.5.2, using the fixture
-Worker test configuration and `dumpObject` on native workerd Durable Object SQLite. A scripted
-model called `record_entry`, then its second response was held with `heldAnswer`. The dump was
-taken before releasing that response: submission 8 is still `placed`, generation 14 is running
-in phase `request` at version 2, and tool 12 is already terminal at version 3. The fixture is
-synthetic and contains no user data. It is separate from the ladder fixtures because no Praxis
-ladder step changed.
+- **The types Praxis imports**: the `.d.ts` files that differ, read against `agent.ts`, `model.ts`, `compaction.ts` and `context-object.ts`.
+- **This page's claims**: each runtime name it cites (`planTools` in `harness/prompt.js`, `compactionFailure` in `harness/generation.js`, pi-ai's `isRetryableAssistantError`, `task_too_old`) is still there and still does what the page says. Then change the release named at the top.
+- **Storage**: a new step in `storage/sqlite/migrations.js` makes its tables with the prefix, so `dropRuntimeTables` still drops all of them, and refuses nothing a Conversation Praxis wrote could hold. 1.8.0's schema 3 refuses an empty or NUL request ID, document key or task kind; Praxis's are record ids and UUIDs.
+- **Entry points**: a new subpath or dependency reaches the Worker only through what `apps/worker/src` imports (`pi-durable`, its `storage/sqlite/cloudflare`, `pi-ai` and its Anthropic provider, chord's `context`). 1.8.0's `images/` and `pi-images` are not imported.
+- **Checkpoints**: a release that moves a task's version (`pi.tool`, `pi.generation`) moves the versions `upgrade.test.ts` expects of the Conversation it restores, left pending under 1.5.2 (how it was captured is beside the test).
 
-`upgrade.test.ts` restores both objects, opens the Conversation under 1.6.0, checks that the
-completed tool result reaches the next model request, and makes a second write. The original Run
-ends answered, each Entry and change appears once, the pending generation becomes terminal at
-version 3, a new tool runs at version 4, and another object restart preserves the results. This
-covers a pending generation following a completed tool; it does not establish migration of a
-tool interrupted during execution, a pending compaction, or the new signal/park paths.
-
-Do not roll the Worker back to 1.5.2 after opening these objects under 1.6.0. The older Harness
-can block newer tasks with `task_too_old` and treats a sleep without `until` as due. The runtime's
-tables remain outside Praxis's ladder, so the ladder's newer-step guard cannot establish runtime
-rollback safety. Follow ADR 0019: fix forward or restore a Backup into a fresh Deployment.
+Every release so far has changed the runtime's tables in a way the one before cannot read: 1.6.0 moved task versions, which an older Harness blocks with `task_too_old`, and 1.8.0 moved its schema to 3. The tables are outside Praxis's ladder, so its newer-step guard cannot tell. A deploy is a one-way door (ADR 0019): fix forward, or restore a Backup into a fresh Deployment, whose Conversations start empty.
