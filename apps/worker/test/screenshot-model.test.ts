@@ -9,7 +9,7 @@ import { hand, newContext, value } from "./seam.ts";
 // (scripts/screenshot/seed.json) with its own words, so the README's screenshots show none of a
 // journey's script.
 
-const lines = [
+const exchanges = [
   { person: "What is due this week?", agent: "The dentist, on Thursday." },
   {
     person: "Remind me to buy tiles for the kitchen",
@@ -20,7 +20,7 @@ const lines = [
 
 describe("the screenshot model", () => {
   test("answers the person's words with the seed's answer", async () => {
-    scriptModel(screenshotScript(lines));
+    scriptModel(screenshotScript(exchanges));
     const context = newContext();
 
     await context.callAny(hand, "send_message", { words: "What is due this week?" });
@@ -36,7 +36,7 @@ describe("the screenshot model", () => {
   });
 
   test("makes the seed's call first, then answers", async () => {
-    scriptModel(screenshotScript(lines));
+    scriptModel(screenshotScript(exchanges));
     const context = newContext();
 
     await context.callAny(hand, "send_message", {
@@ -56,7 +56,7 @@ describe("the screenshot model", () => {
   });
 
   test("words the seed does not hold are the harness's fault", async () => {
-    scriptModel(screenshotScript(lines));
+    scriptModel(screenshotScript(exchanges));
     const context = newContext();
 
     await context.callAny(hand, "send_message", { words: "Something else" });

@@ -334,6 +334,18 @@ export interface SeedCall {
   input: Record<string, unknown>;
 }
 
+/** Whether a value is one call of a seed: a tool's name, and an object for its input. */
+export function isSeedCall(call: unknown): call is SeedCall {
+  return (
+    typeof call === "object" &&
+    call !== null &&
+    typeof (call as SeedCall).tool === "string" &&
+    /^[a-z_]+$/.test((call as SeedCall).tool) &&
+    typeof (call as SeedCall).input === "object" &&
+    (call as SeedCall).input !== null
+  );
+}
+
 /** The calls a seed file holds, or an error saying what one holds. */
 export function seedCalls(text: string): SeedCall[] {
   let calls: unknown;
@@ -342,14 +354,7 @@ export function seedCalls(text: string): SeedCall[] {
   } catch {
     calls = null;
   }
-  const isCall = (call: unknown): call is SeedCall =>
-    typeof call === "object" &&
-    call !== null &&
-    typeof (call as SeedCall).tool === "string" &&
-    /^[a-z_]+$/.test((call as SeedCall).tool) &&
-    typeof (call as SeedCall).input === "object" &&
-    (call as SeedCall).input !== null;
-  if (!Array.isArray(calls) || !calls.every(isCall)) {
+  if (!Array.isArray(calls) || !calls.every(isSeedCall)) {
     throw new Error('a seed is a JSON list of { "tool": a Context\'s tool, "input": its input }');
   }
   return calls;

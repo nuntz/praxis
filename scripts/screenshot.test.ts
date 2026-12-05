@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { filledIn, seedOf } from "./screenshot";
 
 test("a seed's input is filled in against the capture day, in UTC, and the records made before it", () => {
@@ -68,11 +70,12 @@ test("a seed holds the Context's name, its calls and its Conversation, and anyth
       },
     ],
   };
-  expect(seedOf(JSON.stringify(seed))).toEqual(seed);
+  expect(seedOf(JSON.stringify(seed)) as unknown).toEqual(seed);
 
   const needs =
-    'a seed is { "context": its name, "calls": a list of { "tool", "input" }, "conversation": a list of { "person", "agent", and optionally "call" } }';
+    'a seed is { "context": its name, "calls": a list of { "tool", "input" }, "conversation": a list of one { "person", "agent", and optionally "call" } or more }';
   expect(() => seedOf("not JSON")).toThrow(needs);
+  expect(() => seedOf(JSON.stringify({ ...seed, conversation: [] }))).toThrow(needs);
   expect(() => seedOf(JSON.stringify({ ...seed, context: "" }))).toThrow(needs);
   expect(() => seedOf(JSON.stringify({ ...seed, calls: [{ tool: "Record", input: {} }] }))).toThrow(
     needs,
@@ -85,4 +88,20 @@ test("a seed holds the Context's name, its calls and its Conversation, and anyth
       JSON.stringify({ ...seed, conversation: [{ person: "Hi", agent: "Hello", call: "x" }] }),
     ),
   ).toThrow(needs);
+});
+
+test("the screenshots' own seed is a seed, and each of its calls fills in", () => {
+  const seed = seedOf(readFileSync(join(import.meta.dir, "screenshot/seed.json"), "utf8"));
+  // Every name made earlier stands for an id here: the Deployment gives the real ones.
+  const made = new Map(
+    seed.calls.flatMap(
+      ({ input }) =>
+        JSON.stringify(input)
+          .match(/"\$made:[^"]+"/g)
+          ?.map((name) => [name.slice('"$made:'.length, -1), "id"] as const) ?? [],
+    ),
+  );
+  for (const call of seed.calls) {
+    expect(JSON.stringify(filledIn(call.input, "2026-12-05", made))).not.toContain('"$');
+  }
 });

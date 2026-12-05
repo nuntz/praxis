@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import type { Effect, MessagesPage, PersonMessage } from "@praxis/domain";
-import { answered, ask, type SeedCall } from "./phone-loop";
+import { answered, ask, isSeedCall, type SeedCall } from "./phone-loop";
+import type { Exchange } from "./screenshot/exchange";
 
 /**
  * The README's screenshots (docs/screenshots), taken again from the records of
@@ -17,40 +18,26 @@ import { answered, ask, type SeedCall } from "./phone-loop";
  *   bun run screenshot
  */
 
-/** One exchange of the seed's Conversation: the person's words, and the Agent's answer. */
-export interface SeedLine {
-  person: string;
-  /** A call the Agent makes before it answers, with an input given in full. */
-  call?: SeedCall;
-  agent: string;
-}
-
 /** The made-up records a screenshot shows. */
 export interface Seed {
   /** The name of the Context they are written into. */
   context: string;
   /** Written by the person's hand in this order, before the Conversation. */
   calls: SeedCall[];
-  /** Sent by the person in this order, each answered before the next is sent. */
-  conversation: SeedLine[];
+  /** Sent by the person in this order, each answered before the next is sent: one at least. */
+  conversation: [Exchange, ...Exchange[]];
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isCall = (call: unknown): call is SeedCall =>
-  isRecord(call) &&
-  typeof call.tool === "string" &&
-  /^[a-z_]+$/.test(call.tool) &&
-  isRecord(call.input);
 
 const isWords = (words: unknown): words is string => typeof words === "string" && words !== "";
 
-const isLine = (line: unknown): line is SeedLine =>
-  isRecord(line) &&
-  isWords(line.person) &&
-  isWords(line.agent) &&
-  (line.call === undefined || isCall(line.call));
+const isExchange = (exchange: unknown): exchange is Exchange =>
+  isObject(exchange) &&
+  isWords(exchange.person) &&
+  isWords(exchange.agent) &&
+  (exchange.call === undefined || isSeedCall(exchange.call));
 
 const FILLED = /^\$(?:day:([+-]\d+)|at:([+-]\d+) (\d\d):(\d\d)|made:(.+)|span:(.+))$/;
 
@@ -69,10 +56,10 @@ function dayFrom(today: string, days: number): Date {
  * input's `words` that is that text.
  */
 export function filledIn<T>(input: T, today: string, made: ReadonlyMap<string, string>): T {
-  const words = isRecord(input) && typeof input.words === "string" ? input.words : "";
+  const words = isObject(input) && typeof input.words === "string" ? input.words : "";
   const fill = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(fill);
-    if (isRecord(value)) {
+    if (isObject(value)) {
       return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, fill(field)]));
     }
     if (typeof value !== "string" || !value.startsWith("$")) return value;
@@ -107,15 +94,16 @@ export function seedOf(text: string): Seed {
     seed = null;
   }
   if (
-    !isRecord(seed) ||
+    !isObject(seed) ||
     !isWords(seed.context) ||
     !Array.isArray(seed.calls) ||
-    !seed.calls.every(isCall) ||
+    !seed.calls.every(isSeedCall) ||
     !Array.isArray(seed.conversation) ||
-    !seed.conversation.every(isLine)
+    seed.conversation.length === 0 ||
+    !seed.conversation.every(isExchange)
   ) {
     throw new Error(
-      'a seed is { "context": its name, "calls": a list of { "tool", "input" }, "conversation": a list of { "person", "agent", and optionally "call" } }',
+      'a seed is { "context": its name, "calls": a list of { "tool", "input" }, "conversation": a list of one { "person", "agent", and optionally "call" } or more }',
     );
   }
   return seed as unknown as Seed;
@@ -167,8 +155,8 @@ async function written(origin: string, seed: Seed) {
       if (effect.what === "made") made.set(effect.summary, effect.id);
     }
   }
-  for (const line of seed.conversation) {
-    const { message } = (await tool("send_message", { words: line.person })) as {
+  for (const exchange of seed.conversation) {
+    const { message } = (await tool("send_message", { words: exchange.person })) as {
       message: PersonMessage;
     };
     await answerTo(tool, message.id);
@@ -177,15 +165,18 @@ async function written(origin: string, seed: Seed) {
 
 /**
  * Scroll the Journal so the topmost Entry in view starts under its day's caption, which the
- * Journal's scroll padding leaves room for, rather than showing its time half covered.
+ * Journal's scroll padding leaves room for, rather than showing its time half covered, and settle
+ * once the scroll is drawn: two frames on. A Journal with no Entry or no scroller fails the capture.
  */
-const JOURNAL_SETTLED = `(() => {
+const JOURNAL_SETTLED = `new Promise((settled, failed) => {
   const entries = [...document.querySelectorAll(".entry-days .entry")];
   let scroller = entries[0]?.parentElement;
   while (scroller && getComputedStyle(scroller).overflowY !== "auto") scroller = scroller.parentElement;
-  const top = scroller?.getBoundingClientRect().top ?? 0;
+  if (!scroller) return failed(new Error("the Journal shows no Entry in a scroller"));
+  const top = scroller.getBoundingClientRect().top;
   entries.find((entry) => entry.getBoundingClientRect().bottom > top)?.scrollIntoView({ block: "start" });
-})()`;
+  requestAnimationFrame(() => requestAnimationFrame(() => settled(true)));
+})`;
 
 /** The desktop screen at `origin`, captured in each theme to docs/screenshots. */
 async function captured(origin: string, seed: Seed) {
@@ -201,13 +192,10 @@ async function captured(origin: string, seed: Seed) {
       await page.goto(origin);
       // Drawn once Attention lists its rows and the Conversation shows the person's last Message.
       await page.locator(".attention-list li").first().waitFor();
-      await page
-        .getByText(seed.conversation.at(-1)?.person ?? "")
-        .last()
-        .waitFor();
+      const [last] = seed.conversation.slice(-1) as [Exchange];
+      await page.getByText(last.person).last().waitFor();
       await page.evaluate("document.fonts.ready.then(() => true)");
       await page.evaluate(JOURNAL_SETTLED);
-      await Bun.sleep(500);
       const file = join(repo, "docs/screenshots", `praxis-${theme}.png`);
       await page.screenshot({ path: file, animations: "disabled", caret: "hide" });
       console.log(`[screenshot] ${file}`);
