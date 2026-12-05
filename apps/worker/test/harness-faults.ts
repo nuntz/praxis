@@ -8,10 +8,20 @@
 
 const faults: string[] = [];
 
+/** The errors given for the faults kept, so one passed on is not kept a second time. */
+const given = new WeakSet<Error>();
+
 /** Keep this fault, and give the error to throw for it. */
 export function harnessFault(message: string): Error {
   faults.push(message);
-  return new Error(message);
+  const error = new Error(message);
+  given.add(error);
+  return error;
+}
+
+/** Whether an error is one `harnessFault` gave, its fault kept already. */
+export function isHarnessFault(error: unknown): boolean {
+  return error instanceof Error && given.has(error);
 }
 
 /**
