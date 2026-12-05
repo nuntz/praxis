@@ -356,7 +356,7 @@ export function seedCalls(text: string): SeedCall[] {
 }
 
 /** POST a tool call to the local Deployment, and its answer's value, throwing if it is refused. */
-async function ask(url: string, input: unknown) {
+export async function ask(url: string, input: unknown) {
   const answered = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
