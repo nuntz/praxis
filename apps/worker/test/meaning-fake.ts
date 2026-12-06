@@ -1,4 +1,4 @@
-import { MEANING_DIMENSIONS, type MeaningIndex } from "../src/meaning.ts";
+import { MEANING_DIMENSIONS, MEANING_REMOVAL_BATCH, type MeaningIndex } from "../src/meaning.ts";
 import { harnessFault } from "./harness-faults.ts";
 
 // The meaning index is one of the faked things (section 13): Workers AI's embeddings and the
@@ -19,6 +19,8 @@ const parts = new Map<string, Map<string, number[]>>();
 
 let present = true;
 let failing = false;
+/** How many Entries the fake takes out in one call: Vectorize's limit, unless a test lowers it. */
+let removalBatch = MEANING_REMOVAL_BATCH;
 /** How many calls the fake answers before it fails every one, or null to go on answering. */
 let answersLeft: number | null = null;
 /** While held, embedding waits until the test lets it go. */
@@ -91,6 +93,9 @@ function check(): void {
 }
 
 export const fakeMeaning: MeaningIndex = {
+  get removalBatch() {
+    return removalBatch;
+  },
   async embed(texts) {
     check();
     const embeddings = texts.map(fakeEmbedding);
@@ -104,6 +109,11 @@ export const fakeMeaning: MeaningIndex = {
     for (const { entry, embedding } of embeddings) part.set(entry, embedding);
   },
   async remove(context, entries) {
+    if (entries.length > removalBatch) {
+      throw harnessFault(
+        `The fake takes out ${removalBatch} at once, and was given ${entries.length}`,
+      );
+    }
     check();
     const part = partOf(context);
     for (const entry of entries) part.delete(entry);
@@ -136,6 +146,17 @@ export function setMeaningPresent(to: boolean): void {
 export function setMeaningFailing(to: boolean): void {
   failing = to;
   answersLeft = null;
+}
+
+/** Take this many Entries out in one call, as an index with a smaller limit than Vectorize's would. */
+export function setRemovalBatch(count: number): void {
+  // One that takes none out would leave whatever takes them out looping for good.
+  if (!Number.isInteger(count) || count < 1) {
+    throw harnessFault(
+      `The fake takes out a whole number of Entries at once, 1 or more: not ${count}`,
+    );
+  }
+  removalBatch = count;
 }
 
 /** Answer this many more calls, then fail every one, as an outage begun part-way would. */

@@ -2,7 +2,12 @@ import type { Entry, Task } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { askedOfUnheard, loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
-import { failMeaningAfter, heldEmbeddings, setMeaningFailing } from "./meaning-fake.ts";
+import {
+  failMeaningAfter,
+  heldEmbeddings,
+  setMeaningFailing,
+  setRemovalBatch,
+} from "./meaning-fake.ts";
 import { heldAnswer, scriptModel } from "./model-fake.ts";
 import {
   agent,
@@ -453,14 +458,16 @@ describe("delete_context", () => {
     const { id: work } = await contextIn(deployment, "Work");
     await contextIn(deployment, "Home");
     const there = deployment.context(work);
-    // More than are taken out at once, so the outage begins part-way.
-    for (let n = 0; n < 101; n += 1) {
+    // More than are taken out at once, so the outage begins part-way. An index that takes two at
+    // once needs three Entries; Vectorize's hundred would need 101, each a call the oracle snapshots.
+    setRemovalBatch(2);
+    for (let n = 0; n < 3; n += 1) {
       atOnce(await there.call(hand, "record_entry", { words: marked(`Note ${n}`) }));
     }
     await there.meaningSettled();
     const before = heldEmbeddings(work);
     const embedded = [...before.keys()].sort();
-    expect(embedded).toHaveLength(101);
+    expect(embedded).toHaveLength(3);
     value(await deployment.call(hand, "retire_context", { id: work }));
     failMeaningAfter(1);
 
@@ -468,7 +475,7 @@ describe("delete_context", () => {
       { ok: false, error: { code: "refused" } },
     );
 
-    expect(heldEmbeddings(work).size).toBeLessThan(101);
+    expect(heldEmbeddings(work).size).toBe(1);
     setMeaningFailing(false);
     value(await deployment.call(hand, "bring_back_context", { id: work }));
     expect(value(await there.call(hand, "search", { words: "Note" })).words_only).toBe("stale");

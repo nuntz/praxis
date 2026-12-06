@@ -88,7 +88,7 @@ import { heldWaiting } from "./held-change-rows.ts";
 import { forgetOldKeys, holdsKeys, rememberKey, repeatedKey } from "./keys.ts";
 import { climb, releaseOf, type StuckUpgrade, stuckWords } from "./ladder.ts";
 import { logCall } from "./log.ts";
-import { LIKE_ENOUGH, MEANING_REMOVAL_BATCH, type MeaningIndex, NEAREST } from "./meaning.ts";
+import { LIKE_ENOUGH, type MeaningIndex, NEAREST } from "./meaning.ts";
 import {
   anythingQueued,
   entriesInIndex,
@@ -735,7 +735,7 @@ export function contextObject(
           let takenOut = 0;
           try {
             while (takenOut < entries.length) {
-              const batch = entries.slice(takenOut, takenOut + MEANING_REMOVAL_BATCH);
+              const batch = entries.slice(takenOut, takenOut + index.removalBatch);
               await index.remove(this.contextId(), batch);
               takenOut += batch.length;
             }
@@ -1109,7 +1109,9 @@ export function contextObject(
             finished = true;
             break;
           }
-          const removed = batch.filter((item) => item.what === "remove");
+          const removed = batch
+            .filter((item) => item.what === "remove")
+            .slice(0, index.removalBatch);
           if (removed.length > 0) {
             await index.remove(
               context,

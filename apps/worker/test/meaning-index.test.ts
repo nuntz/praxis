@@ -4,7 +4,6 @@ import {
   embeddingId,
   LIKE_ENOUGH,
   MEANING_DIMENSIONS,
-  MEANING_REMOVAL_BATCH,
   type MeaningBindings,
   type MeaningIndex,
   workersAiMeaning,
@@ -104,7 +103,7 @@ function contract(name: string, service: () => Service) {
         () => index.nearest(context, garden ?? [], 10),
         (found) => found.length === 2,
       );
-      const neverPut = Array.from({ length: MEANING_REMOVAL_BATCH - put.length }, () =>
+      const neverPut = Array.from({ length: index.removalBatch - put.length }, () =>
         crypto.randomUUID(),
       );
 
