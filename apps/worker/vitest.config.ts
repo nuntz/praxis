@@ -1,5 +1,5 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 const { ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_EMAIL, ACCESS_TOKEN, AGENT_API_KEY, AGENT_MODEL } =
   process.env;
@@ -38,8 +38,10 @@ export default defineConfig({
     setupFiles: ["./test/setup.ts"],
     silent: "passed-only",
     // Each test's outcome and time, kept from the last run, so which timed out under load, and
-    // how near the others came, is read afterwards rather than run again for.
-    reporters: ["default", "json"],
+    // how near the others came, is read afterwards rather than run again for. Kept beside Vitest's
+    // own reporters, which are the short one for an agent and CI's annotations on GitHub. A run of
+    // one file replaces the whole run's record, and CI's is not kept: it is for a run here.
+    reporters: [...configDefaults.reporters, "json"],
     outputFile: { json: ".vitest/last-run.json" },
     // A real Access application, given by hand, to run the key set's contract against as well as
     // the fake (test/access.test.ts). CI gives none.
