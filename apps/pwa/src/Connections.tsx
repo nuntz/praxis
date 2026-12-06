@@ -16,9 +16,11 @@ import {
   Show,
 } from "solid-js";
 import { Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
+import { SETTINGS_TYPED } from "./follow-record.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { RecordRow } from "./RecordRow.tsx";
+import { reloadLoses } from "./reload-loses.ts";
 import {
   listedCount,
   type SectionChanges,
@@ -271,6 +273,8 @@ function NewConnection(props: {
 }) {
   const { change, sending, problemAt } = props.changes;
   const readingOnly = createUniqueId();
+  const [named, setNamed] = createSignal(false);
+  reloadLoses(() => (named() ? SETTINGS_TYPED : null));
   let nameField!: HTMLInputElement;
   onMount(() => nameField.focus());
 
@@ -288,6 +292,7 @@ function NewConnection(props: {
     );
     if (made === null) return;
     form.reset();
+    setNamed(false);
     props.onMade(made.record);
   }
 
@@ -301,7 +306,13 @@ function NewConnection(props: {
       <div class="new-record-fields">
         <label>
           Name
-          <input ref={nameField} name="name" type="text" required />
+          <input
+            ref={nameField}
+            name="name"
+            type="text"
+            required
+            onInput={(event) => setNamed(event.currentTarget.value !== "")}
+          />
         </label>
         <label>
           Context

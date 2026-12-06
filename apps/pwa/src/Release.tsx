@@ -1,6 +1,19 @@
 import RefreshCw from "lucide-solid/icons/refresh-cw";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  Index,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
+import { placeMenu } from "./design/Menu.tsx";
+import { offlineCopy } from "./offline-copy.ts";
+import { online } from "./online.ts";
+import { afterPress } from "./press.ts";
 import { watchRelease } from "./release-watch.ts";
+import { type Loss, whatReloadLoses } from "./reload-loses.ts";
 
 /** What the button and the status say of a Release ready (section 8.11). */
 export const RELEASE_READY = "A new Release of Praxis is ready";
@@ -9,6 +22,7 @@ export const RELEASE_READY = "A new Release of Praxis is ready";
 const WAITING_AFTER = 4000;
 
 const RELEASE_WHY = "release-why";
+const RELEASE_BOX = "release-box";
 
 /** Whether a newer Release of the screen is ready (section 8.8), once the watch is following. */
 const [releaseReady, setReleaseReady] = createSignal(false);
@@ -54,13 +68,19 @@ export async function reloadIntoRelease(): Promise<void> {
  * the button reading "Reloading…", at full strength and busy, and saying after a few seconds still
  * on the page that the reload waits on the network. Its status says the Release is ready once,
  * politely, and only while the top bar is shown: a phone's search hides the bar, and the button in
- * it, so it is said once the search is left.
+ * it, so it is said once the search is left. With something only this screen holds, which a reload
+ * would lose or end, the tap asks first instead, in a box under it (`LossBox`), and the button says
+ * with `aria-expanded` whether its box is open.
  */
 export function ReleaseButton() {
   const [reloading, setReloading] = createSignal(false);
   const [waiting, setWaiting] = createSignal(false);
   const [said, setSaid] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
   let status: HTMLParagraphElement | undefined;
+  let button!: HTMLButtonElement;
+  // A press that took the box away began on the button: its click then opens nothing again.
+  let pressedShut = false;
 
   // The status is there all along, and filled once both a Release is ready and the bar is shown.
   function sayIfShown() {
@@ -78,12 +98,33 @@ export function ReleaseButton() {
   let waited: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(waited));
 
-  function reload() {
+  /** The tap: the box opened first while a reload would lose something, else the reload at once. */
+  function tap() {
+    if (pressedShut) {
+      pressedShut = false;
+      return;
+    }
     if (reloading()) return;
-    // #358 asks first here, in a box under the button, when the register holds something a reload
-    // would lose, and sets aria-expanded for it.
+    if (asking()) return shut();
+    if (whatReloadLoses().length > 0) return setAsking(true);
+    void reload([]);
+  }
+
+  /** The box taken away, the focus back on the button. */
+  function shut() {
+    setAsking(false);
+    button.focus();
+  }
+
+  /**
+   * Reload, once what the person chose to end is ended: a Call, so it is over at the provider
+   * before the screen goes, rather than left to end as the page is left.
+   */
+  async function reload(ending: Loss[]) {
+    if (asking()) shut();
     setReloading(true);
     waited = setTimeout(() => setWaiting(true), WAITING_AFTER);
+    await Promise.allSettled(ending.map((loss) => loss.ends?.end()));
     void reloadIntoRelease();
   }
 
@@ -96,12 +137,31 @@ export function ReleaseButton() {
         <span id={RELEASE_WHY} hidden>
           {RELEASE_READY}
         </span>
+        {/* Before the button, which Settings follows in the bar; drawn in the top layer, under it. */}
+        <Show when={asking()}>
+          <LossBox
+            id={RELEASE_BOX}
+            under={button}
+            onClose={(focusBack) => (focusBack ? shut() : setAsking(false))}
+            onPressedButton={() => {
+              setAsking(false);
+              pressedShut = true;
+              afterPress(() => {
+                pressedShut = false;
+              });
+            }}
+            onReload={(ending) => void reload(ending)}
+          />
+        </Show>
         <button
+          ref={button}
           type="button"
           class="release-button"
           aria-describedby={RELEASE_WHY}
           aria-busy={reloading() ? "true" : undefined}
-          onClick={reload}
+          aria-expanded={asking()}
+          aria-controls={asking() ? RELEASE_BOX : undefined}
+          onClick={tap}
         >
           <RefreshCw size={16} aria-hidden="true" />
           <Show
@@ -121,5 +181,124 @@ export function ReleaseButton() {
         </button>
       </Show>
     </>
+  );
+}
+
+/**
+ * The box the Release button asks in (section 8.8): an alert dialog under the button, drawn as a
+ * menu is, named by its first line, each thing a reload would lose on a line of its own as its
+ * holder words it, read live from the register: a line goes as its thing is saved, sent or ended,
+ * and the box closes once nothing is left at stake. With no network and no Offline Copy, it adds
+ * that the Journal and Attention go until the network is back. The focus starts on "Not yet";
+ * Escape, a press outside or the focus leaving it close it, the focus back on the button.
+ */
+function LossBox(props: {
+  id: string;
+  /** The Release button it is drawn under. */
+  under: HTMLButtonElement;
+  /** Close it, with the focus back on the button or left where it went. */
+  onClose: (focusBack: boolean) => void;
+  /** A press on the button itself took it away: the press's click opens nothing. */
+  onPressedButton: () => void;
+  /** Reload, ending first what a reload ends, as a Call. */
+  onReload: (ending: Loss[]) => void;
+}) {
+  const said = createUniqueId();
+  const listed = createUniqueId();
+  const ending = () => whatReloadLoses().filter((loss) => loss.ends);
+  let box!: HTMLDivElement;
+  let notYet!: HTMLButtonElement;
+
+  function place() {
+    const placed = placeMenu(
+      props.under.getBoundingClientRect(),
+      box.getBoundingClientRect(),
+      {
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight,
+      },
+      "under",
+    );
+    box.style.top = `${placed.top}px`;
+    box.style.left = `${placed.left}px`;
+    box.style.maxHeight = `${placed.maxHeight}px`;
+  }
+
+  onMount(() => {
+    box.showPopover();
+    place();
+    notYet.focus();
+    window.addEventListener("resize", place);
+    onCleanup(() => window.removeEventListener("resize", place));
+    // A press outside takes it away, and gives the focus back to the button unless the press gave
+    // it to something else.
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (box.contains(target)) return;
+      if (props.under.contains(target)) return props.onPressedButton();
+      props.onClose(false);
+      afterPress(() => {
+        const fell = document.activeElement;
+        if (fell === null || fell === document.body) props.under.focus();
+      });
+    };
+    document.addEventListener("pointerdown", outside, true);
+    onCleanup(() => document.removeEventListener("pointerdown", outside, true));
+  });
+
+  // Nothing left at stake, it closes, the focus back on the button if it was in the box.
+  createEffect(() => {
+    if (whatReloadLoses().length === 0) props.onClose(box.contains(document.activeElement));
+  });
+
+  return (
+    <div
+      ref={box}
+      id={props.id}
+      class="release-box"
+      popover="manual"
+      role="alertdialog"
+      aria-labelledby={said}
+      aria-describedby={listed}
+      on:keydown={(event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        // Spent here, so Settings or a search around the bar does not take it too.
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose(true);
+      }}
+      onFocusOut={(event) => {
+        const to = event.relatedTarget as Node | null;
+        if (to && !box.contains(to)) props.onClose(true);
+      }}
+    >
+      <p id={said} class="release-box-said">
+        A reload would lose what only this screen holds:
+      </p>
+      <ul id={listed} class="release-box-lines">
+        <Index each={whatReloadLoses()}>
+          {(loss) => (
+            <li>
+              {loss().says}
+              <Show when={loss().ends}>{(ends) => ` ${ends().offer}`}</Show>
+            </li>
+          )}
+        </Index>
+      </ul>
+      <Show when={!online() && offlineCopy() === null}>
+        <p class="release-box-offline">
+          With no network and no Offline Copy, the Journal and Attention go until the network is
+          back.
+        </p>
+      </Show>
+      <div class="release-box-acts">
+        <button ref={notYet} type="button" class="quiet" onClick={() => props.onClose(true)}>
+          Not yet
+        </button>
+        <button type="button" class="release-box-go" onClick={() => props.onReload(ending())}>
+          {ending().length > 0 ? "End and reload" : "Lose them and reload"}
+        </button>
+      </div>
+    </div>
   );
 }

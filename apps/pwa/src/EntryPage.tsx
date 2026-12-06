@@ -6,6 +6,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { Portal } from "solid-js/web";
 import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
 import { focusIn, focusInOrLost } from "./hand-focus.ts";
+import { reloadLoses } from "./reload-loses.ts";
 import { TaskItem } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool } from "./tools.ts";
 
@@ -67,6 +68,7 @@ export function EntryPage(props: {
   // refused, and stays off.
   const [stale, setStale] = createSignal(false);
   const changed = () => words() !== opened().words;
+  reloadLoses(() => (changed() ? "Your changes to an Entry's words, not saved" : null));
   const canSave = () =>
     !saving() && !stale() && props.gone === null && changed() && words().trim() !== "";
   let field!: HTMLTextAreaElement;

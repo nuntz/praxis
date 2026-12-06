@@ -6,6 +6,7 @@ import { deviceTimeZone } from "./device.ts";
 import { EntryActions } from "./EntryActions.tsx";
 import { clearCopy, clearing, copyFetchedAt } from "./offline-copy.ts";
 import { online } from "./online.ts";
+import { reloadLoses } from "./reload-loses.ts";
 import type { Unsent, UnsentEntry } from "./stored.ts";
 import {
   beingSent,
@@ -221,6 +222,9 @@ function UnsentEditor(props: {
 }) {
   const [words, setWords] = createSignal(props.words);
   const canDo = () => !props.busy && words().trim() !== "";
+  reloadLoses(() =>
+    words() !== props.words ? "Your changes to an Unsent Entry, not saved" : null,
+  );
   return (
     <form
       class="entry-editor"

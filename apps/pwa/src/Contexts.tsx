@@ -14,9 +14,11 @@ import type { Action } from "./design/Menu.tsx";
 import { Problem, SettingsGroup } from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { MakeExport } from "./Export.tsx";
+import { SETTINGS_TYPED } from "./follow-record.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { RecordRow } from "./RecordRow.tsx";
+import { reloadLoses } from "./reload-loses.ts";
 import {
   listedCount,
   type SectionChanges,
@@ -425,6 +427,9 @@ export function NewContext(props: {
   const { change, sending, problemAt } = props.changes ?? sectionChanges();
   const [zone, setZone] = createSignal(deviceTimeZone());
   const zoneId = createUniqueId();
+  // A name typed in Settings and not made: the first Context's own screen is no section of it.
+  const [named, setNamed] = createSignal(false);
+  if (props.changes) reloadLoses(() => (named() ? SETTINGS_TYPED : null));
   let nameField!: HTMLInputElement;
   onMount(() => {
     if (props.onCancel) nameField.focus();
@@ -442,6 +447,7 @@ export function NewContext(props: {
     const made = await change("new-context", () => callDeploymentTool("create_context", input));
     if (made === null) return;
     form.reset();
+    setNamed(false);
     setZone(deviceTimeZone());
     props.onMade(made.record);
   }
@@ -457,7 +463,13 @@ export function NewContext(props: {
       <div class="new-record-fields">
         <label>
           Name
-          <input ref={nameField} name="name" type="text" required />
+          <input
+            ref={nameField}
+            name="name"
+            type="text"
+            required
+            onInput={(event) => setNamed(event.currentTarget.value !== "")}
+          />
         </label>
         {/* Not a label round the field: it would name the field by the zones listed under it. */}
         <div class="new-context-zone">

@@ -43,6 +43,7 @@ import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
+import { reloadLoses } from "./reload-loses.ts";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
@@ -133,6 +134,18 @@ export function Conversation(props: {
   const [callEnded, setCallEnded] = createSignal<string | null>(null);
   createEffect(() => setCallGoing(call() !== null));
   onCleanup(() => setCallGoing(false));
+  // A reload ends a Call going: the box under the Release button offers to end it first.
+  reloadLoses(() =>
+    call()
+      ? {
+          says: "Reloading ends the Call.",
+          ends: {
+            offer: "Reload once the Call is over, or end it now.",
+            end: () => call()?.hangUp() ?? Promise.resolve(),
+          },
+        }
+      : null,
+  );
   const say = (text: string) => setSaid({ text });
   onCleanup(() => setSaid(null));
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
@@ -444,6 +457,8 @@ export function Conversation(props: {
   // after the network, a Call or the cap. It is held in memory only, never stored, and never sent
   // by itself (section 8.8).
   const [draft, setDraft] = createSignal("");
+  // Held while the composer gives way to a Notice too, so a reload would lose it all the same.
+  reloadLoses(() => (draft().trim() !== "" ? "Your words to the Agent" : null));
   const [sending, setSending] = createSignal(false);
   // The words on their way as a Message, followed through what is typed meanwhile, so that once it
   // is accepted only they leave the draft: none, once the person typed into them.

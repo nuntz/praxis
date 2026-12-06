@@ -450,6 +450,58 @@ button.release-button {
 }
 
 /*
+ * What a reload would lose, asked under the Release button: drawn as a menu is, a surface box with a
+ * rule border and radius-md, in the top layer so no column cuts it off. Release.tsx sets its top and
+ * left from the button, as a menu's are.
+ */
+.release-box {
+  inset: auto;
+  width: min(360px, calc(100vw - 2 * var(--space-1)));
+  margin: 0;
+  overflow: auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.release-box:popover-open {
+  display: flex;
+}
+
+.release-box-said {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* Each thing on a line of its own. */
+.release-box-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release-box-offline {
+  margin: 0;
+  color: var(--muted);
+}
+
+.release-box-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-4);
+}
+
+/*
  * In Settings below about 900px its bar has no room for the Release button beside the switcher, so
  * it takes a line of its own under the bar, at its own width, as on a phone (below). The fill holds
  * the first line at the bar's own height, so nothing on it moves as the line appears.
@@ -4226,8 +4278,12 @@ button.entry-page-save {
   flex: 1 1 12em;
 }
 
-/* Discard is ink, as Delete is on a record's page: red means late, or a refusal. */
-button.entry-page-discard {
+/*
+ * Discard is ink, as Delete is on a record's page: red means late, or a refusal. So is the Release
+ * box's Lose them and reload.
+ */
+button.entry-page-discard,
+button.release-box-go {
   min-height: 40px;
   padding: 0 var(--space-4);
   background: var(--ink);
@@ -4681,6 +4737,7 @@ a.entry-mark.held-mark {
   button.entry-page-back,
   button.entry-page-save,
   button.entry-page-discard,
+  button.release-box-go,
   button.entry-page-add-button,
   .chip-range input,
   .task.entry-page-add input,
