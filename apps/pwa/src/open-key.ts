@@ -6,6 +6,9 @@
  * days, has where it is listed before it: "due-project-<id>", "ahead-due_date-task-<id>".
  */
 
+/** A row as it is found: by its key, and by its record's own key (`data-record`). */
+export type KeyedRow = { key: string; record: string };
+
 /** A Task or a Project, as a row shows it or a page is of it. */
 export type Opened = { kind: "task" | "project"; id: string };
 
@@ -16,12 +19,36 @@ export function openKey(record: Opened, listed?: string): string {
 }
 
 /**
- * The row with this key, or else one of the same record (`data-record`, its own key) listed
- * elsewhere, as a Project moved from Due to the Projects section is.
+ * Of `rows`, the row with this key, or else one of the same record (its own key) listed elsewhere,
+ * as a Project moved from Due to the Projects section is.
  */
-export function rowOf(within: ParentNode, key: string, record?: string): HTMLElement | null {
+export function rowOf(rows: KeyedRow[], key: string, record?: string): KeyedRow | undefined {
   return (
-    within.querySelector<HTMLElement>(`[data-open-key="${key}"]`) ??
-    (record === undefined ? null : within.querySelector<HTMLElement>(`[data-record="${record}"]`))
+    rows.find((row) => row.key === key) ??
+    (record === undefined ? undefined : rows.find((row) => row.record === record))
   );
+}
+
+/** The part the row with this key is found by, within `within`. */
+export function keyedPart(within: ParentNode, key: string): HTMLElement | null {
+  return within.querySelector<HTMLElement>(`[data-open-key="${key}"]`);
+}
+
+/** Every row drawn within `within` that has a key, in the order drawn. */
+export function rowsIn(within: ParentNode): KeyedRow[] {
+  return [...within.querySelectorAll<HTMLElement>(".attention-row [data-open-key]")].flatMap(
+    (part) => {
+      const { openKey: key, record } = part.dataset;
+      return key === undefined || record === undefined ? [] : [{ key, record }];
+    },
+  );
+}
+
+/**
+ * The part a row is found by, of the row `element` is in within `within`: the element itself, or
+ * the part that opens its page where `element` is another control of it, as its round control.
+ */
+export function keyedPartOf(within: Element, element: Element): HTMLElement | null {
+  if (!within.contains(element)) return null;
+  return element.closest(".attention-row")?.querySelector<HTMLElement>("[data-open-key]") ?? null;
 }

@@ -7,29 +7,20 @@ import Hand from "lucide-solid/icons/hand";
 import List from "lucide-solid/icons/list";
 import Sparkles from "lucide-solid/icons/sparkles";
 import UserRound from "lucide-solid/icons/user-round";
-import {
-  createComputed,
-  createEffect,
-  createSignal,
-  For,
-  type JSX,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
 import { type CameUpSaid, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
 import { SectionTitle } from "./design/SectionTitle.tsx";
+import { createFocusKeeper } from "./focus-keeper.ts";
 import { HeldChangeItem, heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { Inspector, type Page, refusal, type Said } from "./Inspector.tsx";
 import { StandingNotices } from "./Notices.tsx";
 import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
-import { type Opened, openKey, rowOf } from "./open-key.ts";
+import { type Opened, openKey } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
 import { type Finish, finishedSaid, madeNextOccurrence, reopenedSaid } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -94,11 +85,18 @@ export function Attention(props: {
   const [said, setSaid] = createSignal<Said | null>(null);
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
-  // The row the panel was opened from, and its record, which the focus goes back to.
-  let openedFrom: { key: string; record: Opened } | null = null;
   let list: HTMLDivElement | undefined;
   // The line that says what a change did, over the list.
   let line: HTMLParagraphElement | undefined;
+  // Every focus move in the list and the line is the keeper's: the column says what happened. The
+  // weeks ahead are drawn in the list and read on their own, so they give it their read as they
+  // open (`followAhead`).
+  const focusKeeper = createFocusKeeper({
+    list: () => list,
+    line: () => line,
+    read: answered,
+    failed: problem,
+  });
   createEffect(() => {
     const covered = pages().length > 0;
     if (list) list.inert = covered;
@@ -157,107 +155,6 @@ export function Attention(props: {
     });
   });
 
-  // Where a read put the focus once it took away the row the focus was on: the person did not put
-  // it there, so a change they make meanwhile takes it from there as from a focus lost.
-  let refocused: Element | null = null;
-  /** The focus is not where the person put it: lost with what it was on, or put by a read. */
-  function focusLost() {
-    const at = document.activeElement;
-    return at === document.body || at === list || (at !== null && at === refocused);
-  }
-
-  // The row an undo brought back and its own read did not draw, as when a later read, the live
-  // channel's, overtook it: the next read gives it the focus if it draws it, unless the person has
-  // put the focus somewhere since. A row that read does not draw either, as a Task in a Project or
-  // Deferred is not listed, is not waited for any longer.
-  let comingBack: string | null = null;
-
-  // What a page shut gives the focus to once the first read since is drawn (closed()), and none
-  // once that read is drawn, another page opened or an undo pressed. A read that failed draws
-  // nothing to wait for: a later one, minutes on, would scroll a list the person has moved in.
-  let afterShut: (() => void) | null = null;
-  createEffect(
-    on(
-      problem,
-      (shown) => {
-        if (shown !== null) afterShut = null;
-      },
-      { defer: true },
-    ),
-  );
-
-  /**
-   * A read that takes away the row the focus is on, as a change made elsewhere does, gives the
-   * focus to that row drawn afresh, or to its record's row in another section, else to the row now
-   * in its place, else to the one before it, else to Attention's heading (WCAG 2.4.3). Nothing is
-   * said, since the change was not the person's. The rows are taken as they stood before the read
-   * is drawn, run ahead of the screen's own effects, and the focus moved once it is drawn.
-   */
-  createComputed(
-    on(
-      answered,
-      () => {
-        // Run before the hand-over below, which then finds the focus where the person would have
-        // it, and leaves it there.
-        const shut = afterShut;
-        afterShut = null;
-        if (shut !== null) queueMicrotask(shut);
-        const back = comingBack;
-        if (back !== null) {
-          queueMicrotask(() => {
-            if (comingBack !== back) return;
-            comingBack = null;
-            const row = list && rowOf(list, back);
-            // Scrolled to, as the undo that brought it back has it.
-            if (row && focusLost()) row.focus({ preventScroll: false });
-          });
-        }
-        const at = document.activeElement;
-        const row = at && list?.contains(at) ? at.closest(".attention-row") : null;
-        const opens = row?.querySelector<HTMLElement>("[data-open-key]");
-        const from = opens?.dataset.openKey;
-        if (!list || !row || from === undefined) return;
-        const record = opens?.dataset.record;
-        const keys = [...list.querySelectorAll<HTMLElement>(".attention-row [data-open-key]")].map(
-          (open) => open.dataset.openKey,
-        );
-        const index = keys.indexOf(from);
-        queueMicrotask(() => {
-          if (row.isConnected || !focusLost()) return;
-          const shown = (key: string | undefined) =>
-            list?.querySelector<HTMLElement>(`[data-open-key="${key}"]`) ?? undefined;
-          const to =
-            (list && rowOf(list, from, record)) ??
-            keys
-              .slice(index + 1)
-              .map(shown)
-              .find(Boolean) ??
-            keys.slice(0, index).reverse().map(shown).find(Boolean) ??
-            columnHeading();
-          // It takes the place of the row the focus was on, which was in view, so the list stays
-          // put: scrolled clear of the said line, the rows under it would move.
-          to?.focus({ preventScroll: true });
-          refocused = to ?? null;
-          // Once the focus leaves it, the focus put back there is the person's own.
-          to?.addEventListener(
-            "focusout",
-            () => {
-              if (refocused === to) refocused = null;
-            },
-            { once: true },
-          );
-        });
-      },
-      { defer: true },
-    ),
-  );
-
-  /** The heading of the column Attention is shown in. */
-  function columnHeading() {
-    const heading = list?.closest("[aria-labelledby]")?.getAttribute("aria-labelledby");
-    return heading ? (document.getElementById(heading) ?? undefined) : undefined;
-  }
-
   /** Why and when a Task came up, said first on its row: "today" on the day itself. */
   function cameUpSaid(came: CameUp): CameUpSaid {
     const today = todayIn(props.timeZone);
@@ -275,8 +172,7 @@ export function Attention(props: {
   // What the status line says stays until another change replaces it, so its Reopen or Restore
   // can still be reached after a row is opened.
   function open(page: Page & Opened, key: string) {
-    afterShut = null;
-    if (pages().length === 0) openedFrom = { key, record: page };
+    focusKeeper.opened(key, openKey(page));
     setPages([page]);
   }
   // Opened from a Run's fold or the Journal, a page is opened as from its row, wherever that row is.
@@ -284,37 +180,11 @@ export function Attention(props: {
 
   /**
    * The page shut: the focus goes back to the row it was opened from, or to what the status line
-   * offers when that row has left. It is given again once a change made on the page is read,
-   * since the read can move the row, or take it away, with the focus on it.
+   * offers when that row has left, and again once a change made on the page is read, since the read
+   * can move the row, or take it away, with the focus on it.
    */
   function closed() {
-    const from = openedFrom;
-    openedFrom = null;
-    const rowNow = () => (from && list ? rowOf(list, from.key, openKey(from.record)) : null);
-    // The line's button and the list take the row's place, so the list keeps the scroll, as when
-    // a read takes away the row the focus is on.
-    const inPlace = () =>
-      (line?.querySelector<HTMLElement>("button") ?? list)?.focus({ preventScroll: true });
-    // Until the change made on the page is read, the row stays where it stood, even under a line
-    // that change has just said: scrolled clear of it, every row would move, and the read may take
-    // the row away.
-    queueMicrotask(() => {
-      const row = rowNow();
-      if (row) row.focus({ preventScroll: true });
-      else inPlace();
-    });
-    // Once it is read, the row is scrolled to if it is still there, as the change may have moved
-    // it out of view or under the line, whether the read drew it afresh or kept its element and
-    // the focus on it. Only where the focus is still on the row, or lost with it: the person may
-    // have moved on. The first read drawn is the one waited for: the page's own, or the live
-    // channel's that overtook it, either sent after the change.
-    afterShut = () => {
-      const row = rowNow();
-      if (row && (document.activeElement === row || focusLost())) {
-        row.focus({ preventScroll: true });
-        row.scrollIntoView({ block: "nearest" });
-      } else if (!row && focusLost()) inPlace();
-    };
+    focusKeeper.shut();
     void read();
   }
 
@@ -353,9 +223,7 @@ export function Attention(props: {
    */
   function finishedFromRow(finish: Finish, control: HTMLElement) {
     sayFinish(finish);
-    // A control that left with the focus on it leaves the focus on the page: a control gone while
-    // the focus is elsewhere says nothing of whether the person moved on.
-    if (document.activeElement === control || focusLost()) queueMicrotask(focusSaid);
+    focusKeeper.finished(control);
   }
 
   // The finish the status line says, so that one sent later can say what it became.
@@ -374,9 +242,7 @@ export function Attention(props: {
       if (sent.kind !== "finish" || sent.context !== contextId || shown === null) return;
       if (said() !== shown.said || shown.finish.task.id !== sent.task.id) return;
       if (shown.finish.task.recurrence === null) return;
-      const focused = line?.contains(document.activeElement) ?? false;
-      sayFinish({ ...shown.finish, finished: sent.task });
-      if (focused) queueMicrotask(focusSaid);
+      focusKeeper.replaceLine(() => sayFinish({ ...shown.finish, finished: sent.task }));
     }),
   );
 
@@ -415,38 +281,22 @@ export function Attention(props: {
     return shown;
   }
 
-  /** The line's way back has the focus, or the line where it has none, and the list stays put. */
-  function focusSaid() {
-    (line?.querySelector<HTMLElement>("button") ?? line)?.focus({ preventScroll: true });
-  }
-
   async function undo(shown: Said) {
     if (!shown.undo) return;
-    // The undo gives the focus where its own read draws what it brought back.
-    afterShut = null;
+    focusKeeper.undoing();
     try {
       const refused = await shown.undo.run(callTool);
       if (refused !== null) {
         setProblem(refused);
-        // A try that did part of it says the rest on a new line, and the pressed button went with
-        // the old one: the new line takes the focus it had.
-        if (document.activeElement === document.body) queueMicrotask(focusSaid);
+        focusKeeper.refused();
         return;
       }
       // Only what it undid goes from the status line, said undone where it is a Reopen: a change
       // said meanwhile stays said.
       if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
       await read();
-      // The line had the focus, and it is gone: the row it brought back has it, or the column
-      // until a later read draws the row. The row is scrolled to, as it may come back out of view
-      // or under the line, as from a page or the weeks ahead; in view, nothing moves. The list is
-      // never what the eye was on, so it keeps the scroll: scrolled to its top, the row's focus
-      // after would scroll back only as far as the row is in view, the rows lower than they were.
-      if (!focusLost()) return;
-      const row = shown.returnsTo && list && rowOf(list, shown.returnsTo);
-      if (row) row.focus({ preventScroll: false });
-      else list?.focus({ preventScroll: true });
-      comingBack = row ? null : (shown.returnsTo ?? null);
+      // The row it brought back takes the focus the line had, or the list until a read draws it.
+      focusKeeper.undone(shown.returnsTo ?? null);
     } catch (error) {
       setProblem(unreachableMessage(error));
     }
@@ -575,6 +425,7 @@ export function Attention(props: {
                           id="weeks-ahead"
                           timeZone={props.timeZone}
                           onFinished={finishedFromRow}
+                          followRead={focusKeeper.followAhead}
                           onOpenProject={(project, key) =>
                             open({ kind: "project", id: project.id, held: project }, key)
                           }

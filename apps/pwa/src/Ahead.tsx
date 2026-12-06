@@ -1,5 +1,5 @@
 import { type AheadItem, type Project, type Task, utcMidnight } from "@praxis/domain";
-import { For, Show } from "solid-js";
+import { type Accessor, For, Show } from "solid-js";
 import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
@@ -28,12 +28,17 @@ export function WeeksAhead(props: {
   id: string;
   timeZone: string;
   onFinished: OnFinished;
+  /**
+   * Given, as they open, the signal set once each of their reads is drawn, followed while they are
+   * open, so a row a read takes away hands the focus on as Attention's rows do.
+   */
+  followRead: (answered: Accessor<unknown>) => void;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
   onOpenProject: (project: Project, key: string) => void;
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so.
-  const { view, problem, setProblem, read } = followAttentionView({
+  const { view, answered, problem, setProblem, read } = followAttentionView({
     tool: "view_ahead",
     without: (shown, finishedUnsent) => ({
       ...shown,
@@ -54,6 +59,8 @@ export function WeeksAhead(props: {
       ),
     }),
   });
+
+  props.followRead(answered);
 
   // The days by themselves, so a day's heading, and its list, stays as its items change.
   const items = () => view()?.items ?? [];

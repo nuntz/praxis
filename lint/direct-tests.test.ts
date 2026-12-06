@@ -47,6 +47,8 @@ const directTests: Record<string, { namedAt: NamedAt[]; files: Record<string, st
       "change-words.test.ts": "how Changes says what happened",
       "above-keyboard.test.ts": "what of a column is shown above a phone's keyboard",
       "draft.test.ts": "where Entries refused come back into the Journal's composer",
+      "focus-keeper.test.ts":
+        "where the focus goes in Attention's list as a read, a page shut, an undo or a finish changes it",
     },
   },
 };
