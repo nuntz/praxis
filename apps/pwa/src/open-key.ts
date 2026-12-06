@@ -19,14 +19,19 @@ export function openKey(record: Opened, listed?: string): string {
 }
 
 /**
- * The row with this key, or else one of the same record (`data-record`, its own key) listed
- * elsewhere, as a Project moved from Due to the Projects section is.
+ * Of `rows`, the row with this key, or else one of the same record (its own key) listed elsewhere,
+ * as a Project moved from Due to the Projects section is.
  */
-export function rowOf(within: ParentNode, key: string, record?: string): HTMLElement | null {
+export function rowOf(rows: KeyedRow[], key: string, record?: string): KeyedRow | undefined {
   return (
-    within.querySelector<HTMLElement>(`[data-open-key="${key}"]`) ??
-    (record === undefined ? null : within.querySelector<HTMLElement>(`[data-record="${record}"]`))
+    rows.find((row) => row.key === key) ??
+    (record === undefined ? undefined : rows.find((row) => row.record === record))
   );
+}
+
+/** The part the row with this key is found by, within `within`. */
+export function keyedPart(within: ParentNode, key: string): HTMLElement | null {
+  return within.querySelector<HTMLElement>(`[data-open-key="${key}"]`);
 }
 
 /** Every row drawn within `within` that has a key, in the order drawn. */

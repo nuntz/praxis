@@ -1,5 +1,5 @@
 import { type Accessor, createComputed, createEffect, on } from "solid-js";
-import { type KeyedRow, keyedPartOf, rowOf, rowsIn } from "./open-key.ts";
+import { type KeyedRow, keyedPart, keyedPartOf, rowOf, rowsIn } from "./open-key.ts";
 
 /**
  * Attention's focus keeper: every focus move the Attention column makes in its list and its said
@@ -8,8 +8,6 @@ import { type KeyedRow, keyedPartOf, rowOf, rowsIn } from "./open-key.ts";
  * and keeps its own reads. Where the focus goes and whether the list scrolls is decided by
  * `whereFocusGoes()`, from plain data, and carried out here.
  */
-
-export type { KeyedRow };
 
 /** What the Attention column tells its keeper, each for something it did. */
 export type FocusKeeper = {
@@ -27,20 +25,25 @@ export type FocusKeeper = {
   finished: (control: HTMLElement) => void;
   /** The said line replaced by `replace`, keeping the focus where the line had it. */
   replaceLine: (replace: () => void) => void;
+  /**
+   * The weeks ahead's read, the signal set once each of their reads is drawn, given as they open
+   * and followed while they are: a row it takes away hands the focus on as Attention's rows do.
+   */
+  followAhead: (read: Accessor<unknown>) => void;
 };
 
 /**
- * Made once in the Attention column's setup, given its list and its said line, each read late, the
- * reads whose drawing may take a row away (`reads`, each a signal set once a read is), and the
- * signal of a read that failed, which leaves nothing to wait for.
+ * Made once in the Attention column's setup, given its list and its said line, each read late, its
+ * own read (a signal set once each read is drawn), and the signal of a read that failed, which
+ * leaves nothing to wait for.
  */
 export function createFocusKeeper(options: {
   list: () => HTMLElement | undefined;
   line: () => HTMLElement | undefined;
-  reads: Accessor<unknown>[];
+  read: Accessor<unknown>;
   failed: Accessor<unknown>;
 }): FocusKeeper {
-  let pending = NOTHING_PENDING;
+  let awaiting = AWAITING_NOTHING;
   // Where the keeper put the focus itself, until it leaves: a change the person makes meanwhile
   // takes it from there as from a focus lost.
   let put: Element | null = null;
@@ -68,18 +71,18 @@ export function createFocusKeeper(options: {
   }
 
   function happen(happened: Happened): Move | null {
-    const decided = whereFocusGoes(pending, happened, {
+    const decided = whereFocusGoes(awaiting, happened, {
       rows: rows(),
       focus: focus(),
       wayBack: wayBack() !== null,
     });
-    pending = decided.pending;
+    awaiting = decided.awaiting;
     return decided.move;
   }
 
   function target(to: Target): HTMLElement | null {
     const list = options.list();
-    if (typeof to === "object") return list ? rowOf(list, to.row) : null;
+    if (typeof to === "object") return list ? keyedPart(list, to.row) : null;
     if (to === "line") return wayBack() ?? options.line() ?? null;
     if (to === "list") return list ?? null;
     return columnHeading(list);
@@ -90,10 +93,11 @@ export function createFocusKeeper(options: {
     const to = target(move.to);
     to?.focus({ preventScroll: move.scroll !== "to it" });
     if (move.scroll === "nearest") to?.scrollIntoView({ block: "nearest" });
-    if (!move.put) return;
+    // A target that refused the focus has not got it, so the focus is not the keeper's.
+    if (!move.put || to === null || document.activeElement !== to) return;
     put = to;
     // Once the focus leaves it, the focus put back there is the person's own.
-    to?.addEventListener(
+    to.addEventListener(
       "focusout",
       () => {
         if (put === to) put = null;
@@ -102,22 +106,32 @@ export function createFocusKeeper(options: {
     );
   }
 
-  // Each read takes the rows as they stood before it is drawn, run ahead of the screen's own
-  // effects, and the focus is moved once it is drawn: what was waited for first, then the
-  // hand-over, in one microtask.
-  for (const read of options.reads) {
+  /**
+   * A read takes the rows as they stood before it is drawn, run ahead of the screen's own effects,
+   * and the focus is moved once it is drawn: what was waited for first, then the hand-over, in one
+   * microtask. Made in the setup of what reads, so it is followed as long as that is shown.
+   */
+  function follow(read: Accessor<unknown>, by: Reader) {
     createComputed(
       on(
         read,
         () => {
           const before = rows();
           const was = focus();
-          queueMicrotask(() => carryOut(happen({ kind: "read", before, was })));
+          const list = options.list();
+          const at = document.activeElement;
+          const row = list && at && list.contains(at) ? at.closest(".attention-row") : null;
+          queueMicrotask(() => {
+            const stillDrawn = row?.isConnected ?? false;
+            carryOut(happen({ kind: "read", by, before, was, stillDrawn }));
+          });
         },
         { defer: true },
       ),
     );
   }
+
+  follow(options.read, "attention");
   createEffect(
     on(
       options.failed,
@@ -143,6 +157,7 @@ export function createFocusKeeper(options: {
       replace();
       later(happen({ kind: "replaced", lineHadFocus }));
     },
+    followAhead: (read) => follow(read, "weeks ahead"),
   };
 
   /** Carried out once the line said meanwhile is drawn. */
@@ -172,26 +187,39 @@ export type Focus =
   /** Anywhere else, as on a page or another column. `put` where the keeper put it there. */
   | { on: "elsewhere"; put?: true };
 
-/** What the keeper waits for: one thing at a time. */
-export type Pending =
-  | { kind: "none" }
-  /** A page open over the list, and the row it was opened from, which the focus goes back to. */
-  | { kind: "open"; from: KeyedRow }
-  /** A page shut, from its row where it was opened from one: the first read since is waited for. */
+/** What the keeper awaits: one thing at a time. */
+export type Awaiting =
+  | { kind: "nothing" }
+  /** A page over the list, and the row it was opened from, which the focus goes back to. */
+  | { kind: "page"; from: KeyedRow }
+  /** A page shut, from its row where it was opened from one: Attention's first read since. */
   | { kind: "shut"; from: KeyedRow | null }
   /** The row an undo brought back that its own read did not draw, by its key. */
   | { kind: "coming back"; key: string };
 
-export const NOTHING_PENDING: Pending = { kind: "none" };
+export const AWAITING_NOTHING: Awaiting = { kind: "nothing" };
+
+/**
+ * Whose read is drawn: Attention's own, the one a page shut or an undo awaits, sent after the
+ * change as the page's or the undo's own or as the live channel's that overtook it, or the weeks
+ * ahead's, which the same change sets off and which may be drawn first.
+ */
+export type Reader = "attention" | "weeks ahead";
 
 /** What the Attention column, or a read, did. */
 export type Happened =
   | {
       kind: "read";
+      by: Reader;
       /** The rows as they stood before the read was drawn. */
       before: KeyedRow[];
       /** Where the focus was then. */
       was: Focus;
+      /**
+       * The row the focus was in still drawn, the same row and not one drawn afresh, though its
+       * control may have taken the focus with it, as a checkbox disabled does.
+       */
+      stillDrawn: boolean;
     }
   /** A page opened, from the row it was opened from. */
   | { kind: "opened"; from: KeyedRow }
@@ -207,8 +235,11 @@ export type Happened =
   | { kind: "finished"; onControl: boolean }
   /** The said line replaced, as the line had the focus or not. */
   | { kind: "replaced"; lineHadFocus: boolean }
-  /** A read failed: it draws nothing to wait for. */
+  /** A read failed, or an undo was refused: what it showed draws nothing to wait for. */
   | { kind: "failed" };
+
+/** A read drawn. */
+type Read = Extract<Happened, { kind: "read" }>;
 
 /** What is shown now: the rows in order, where the focus is, and whether the line has a way back. */
 export type Now = { rows: KeyedRow[]; focus: Focus; wayBack: boolean };
@@ -227,54 +258,59 @@ export type Move = { to: Target; scroll: Scroll; put?: true };
 
 /**
  * Where the focus goes as something happens in Attention, and whether the list scrolls, from what
- * is shown and what the keeper waits for: no move, or one, and what it waits for after.
+ * is shown and what the keeper awaits: no move, or one, and what it awaits after.
  */
 export function whereFocusGoes(
-  pending: Pending,
+  awaiting: Awaiting,
   happened: Happened,
   now: Now,
-): { move: Move | null; pending: Pending } {
-  // What a page open waits for is kept until it shuts.
-  const stillOpen = pending.kind === "open" ? pending : NOTHING_PENDING;
+): { move: Move | null; awaiting: Awaiting } {
+  // What a page over the list awaits is kept until it shuts.
+  const untilShut = awaiting.kind === "page" ? awaiting : AWAITING_NOTHING;
+  // A page shut awaits its read no more; the row an undo brought back is still awaited.
+  const shutLetGo = awaiting.kind === "shut" ? AWAITING_NOTHING : awaiting;
   switch (happened.kind) {
     case "read":
-      return { move: afterRead(pending, happened.before, happened.was, now), pending: stillOpen };
+      // The weeks ahead's read hands the focus on, and settles nothing awaited: drawn before
+      // Attention's, it would find Attention's rows as they stood before the change.
+      if (happened.by === "weeks ahead") return { move: handedOn(happened, now), awaiting };
+      return { move: afterRead(awaiting, happened, now), awaiting: untilShut };
     case "opened":
       // Opened from a Run's fold or the Journal over a page already open, the focus still goes
       // back to the row the first was opened from.
       return {
         move: null,
-        pending: pending.kind === "open" ? pending : { kind: "open", from: happened.from },
+        awaiting: awaiting.kind === "page" ? awaiting : { kind: "page", from: happened.from },
       };
     case "shut": {
       // Until the change made on the page is read, the row stays where it stood, even under a line
       // that change has just said: scrolled clear of it, every row would move, and the read may
       // take the row away. The line's way back and the list take the place of a row gone.
-      const from = pending.kind === "open" ? pending.from : null;
-      const row = from && drawnRow(now.rows, from.key, from.record);
+      const from = awaiting.kind === "page" ? awaiting.from : null;
+      const row = from && rowOf(now.rows, from.key, from.record);
       return {
         move: row ? { to: { row: row.key }, scroll: "keep" } : inPlace(now),
-        pending: { kind: "shut", from },
+        awaiting: { kind: "shut", from },
       };
     }
     case "undoing":
       // The undo gives the focus where its own read draws what it brought back.
-      return { move: null, pending: pending.kind === "shut" ? NOTHING_PENDING : pending };
+      return { move: null, awaiting: shutLetGo };
     case "undone":
-      return undone(pending, happened.returnsTo, now);
+      return undone(awaiting, happened.returnsTo, now);
     case "refused":
       // A try that did part of it says the rest on a new line, and the pressed button went with
       // the old one: the new line takes the focus it had.
-      return { move: now.focus.on === "nothing" ? toLine : null, pending };
+      return { move: now.focus.on === "nothing" ? toLine : null, awaiting };
     case "finished":
       // A control that left with the focus on it leaves the focus on nothing: a control gone while
       // the focus is elsewhere says nothing of whether the person moved on.
-      return { move: happened.onControl || lost(now.focus) ? toLine : null, pending };
+      return { move: happened.onControl || lost(now.focus) ? toLine : null, awaiting };
     case "replaced":
-      return { move: happened.lineHadFocus ? toLine : null, pending };
+      return { move: happened.lineHadFocus ? toLine : null, awaiting };
     case "failed":
       // A later read, minutes on, would scroll a list the person has moved in.
-      return { move: null, pending: stillOpen };
+      return { move: null, awaiting: shutLetGo };
   }
 }
 
@@ -289,28 +325,31 @@ function inPlace(now: Now): Move {
 }
 
 /**
- * A read drawn: first what the keeper waited for, then the hand-over from a row the read took
- * away, which finds the focus where the first left it.
+ * Attention's read drawn: first what the keeper awaited, then the hand-over from a row the read
+ * took away, which finds the focus where the first left it.
  */
-function afterRead(pending: Pending, before: KeyedRow[], was: Focus, now: Now): Move | null {
+function afterRead(awaiting: Awaiting, read: Read, now: Now): Move | null {
   const waited =
-    pending.kind === "shut"
-      ? afterShut(pending.from, now)
-      : pending.kind === "coming back"
-        ? comingBack(pending.key, now)
+    awaiting.kind === "shut"
+      ? afterShut(awaiting.from, read, now)
+      : awaiting.kind === "coming back"
+        ? comingBack(awaiting.key, read.was, now)
         : null;
   const focus = waited === null ? now.focus : focusOn(waited.to);
-  return handedOn(before, was, { ...now, focus }) ?? waited;
+  return handedOn(read, { ...now, focus }) ?? waited;
 }
 
 /**
  * The first read since a page shut scrolls its row into view if it is still there, as the change
  * may have moved it out of view or under the line, whether the read drew it afresh or kept its
- * element and the focus on it. Only where the focus is still on the row, or lost with it: the
- * person may have moved on.
+ * element and the focus on it. Only where the focus was still on the row the shut gave it, or lost:
+ * the person may have moved on, and a row they moved to that the read takes away is handed on.
  */
-function afterShut(from: KeyedRow | null, now: Now): Move | null {
-  const row = from && drawnRow(now.rows, from.key, from.record);
+function afterShut(from: KeyedRow | null, read: Read, now: Now): Move | null {
+  const given = from && rowOf(read.before, from.key, from.record);
+  const stayed = (read.was.on === "row" && read.was.key === given?.key) || lost(read.was);
+  if (!stayed) return null;
+  const row = from && rowOf(now.rows, from.key, from.record);
   const onRow = now.focus.on === "row" && now.focus.key === row?.key;
   if (row && (onRow || lost(now.focus))) return { to: { row: row.key }, scroll: "nearest" };
   if (!row && lost(now.focus)) return inPlace(now);
@@ -318,35 +357,34 @@ function afterShut(from: KeyedRow | null, now: Now): Move | null {
 }
 
 /**
- * The row an undo brought back, drawn by a later read, as the live channel's that overtook the
- * undo's own: it takes the focus, scrolled to, unless the person has put the focus somewhere since.
- * A read that does not draw it either, as a Task in a Project or Deferred is not listed, ends the
- * wait.
+ * The row an undo brought back, by its record, drawn by a later read, as the live channel's that
+ * overtook the undo's own: it takes the focus, scrolled to, unless the person has put the focus
+ * somewhere since. A read that does not draw it either, as a Task in a Project or Deferred is not
+ * listed, ends the wait.
  */
-function comingBack(key: string, now: Now): Move | null {
-  const drawn = now.rows.some((row) => row.key === key);
-  return drawn && lost(now.focus) ? { to: { row: key }, scroll: "to it" } : null;
+function comingBack(key: string, was: Focus, now: Now): Move | null {
+  const row = rowOf(now.rows, key, key);
+  return row && lost(was) && lost(now.focus) ? { to: { row: row.key }, scroll: "to it" } : null;
 }
 
 /**
  * An undo's own read done. The line had the focus, and it is gone: the row it brought back has
- * it, scrolled to, as it may come back out of view or under the line, as from a page or the weeks
- * ahead; in view, nothing moves. Else the list has it, keeping the scroll, until a later read draws
- * the row: scrolled to its top, the row's focus after would scroll back only as far as the row is
- * in view, the rows lower than they were.
+ * it, found by its record as the weeks ahead list it, scrolled to, as it may come back out of view
+ * or under the line, as from a page or the weeks ahead; in view, nothing moves. Else the list has
+ * it, keeping the scroll, until a later read draws the row: scrolled to its top, the row's focus
+ * after would scroll back only as far as the row is in view, the rows lower than they were.
  */
 function undone(
-  pending: Pending,
+  awaiting: Awaiting,
   returnsTo: string | null,
   now: Now,
-): { move: Move | null; pending: Pending } {
-  if (!lost(now.focus)) return { move: null, pending };
-  if (returnsTo !== null && now.rows.some((row) => row.key === returnsTo)) {
-    return { move: { to: { row: returnsTo }, scroll: "to it" }, pending: NOTHING_PENDING };
-  }
+): { move: Move | null; awaiting: Awaiting } {
+  if (!lost(now.focus)) return { move: null, awaiting };
+  const row = returnsTo === null ? undefined : rowOf(now.rows, returnsTo, returnsTo);
+  if (row) return { move: { to: { row: row.key }, scroll: "to it" }, awaiting: AWAITING_NOTHING };
   return {
     move: toList,
-    pending: returnsTo === null ? NOTHING_PENDING : { kind: "coming back", key: returnsTo },
+    awaiting: returnsTo === null ? AWAITING_NOTHING : { kind: "coming back", key: returnsTo },
   };
 }
 
@@ -358,14 +396,15 @@ function undone(
  * would move. Nothing is said, since the change was not the person's, and the focus put there
  * counts as lost until the person moves it on.
  */
-function handedOn(before: KeyedRow[], was: Focus, now: Now): Move | null {
+function handedOn({ before, was, stillDrawn }: Read, now: Now): Move | null {
   if (was.on !== "row" && was.on !== "control") return null;
-  // A row still drawn keeps the focus on it, put there by the keeper or not.
-  if (now.focus.on === "row" || !lost(now.focus)) return null;
+  // A row still drawn keeps the focus on it, put there by the keeper or not, and a row still drawn
+  // whose control went with the focus, as a checkbox disabled, is not taken away.
+  if (stillDrawn || now.focus.on === "row" || !lost(now.focus)) return null;
   const index = before.findIndex((row) => row.key === was.key);
-  const drawn = (row: KeyedRow) => now.rows.some((shown) => shown.key === row.key);
+  const drawn = (row: KeyedRow) => rowOf(now.rows, row.key) !== undefined;
   const to =
-    drawnRow(now.rows, was.key, before[index]?.record) ??
+    rowOf(now.rows, was.key, before[index]?.record) ??
     before.slice(index + 1).find(drawn) ??
     before.slice(0, index).reverse().find(drawn);
   return { to: to ? { row: to.key } : "heading", scroll: "keep", put: true };
@@ -387,13 +426,6 @@ function lost(focus: Focus): boolean {
 function focusOn(to: Target): Focus {
   if (typeof to === "object") return { on: "row", key: to.row };
   if (to === "line" || to === "list") return { on: to };
+  // The heading the keeper put it on counts as lost, as a row it put it on does.
   return { on: "elsewhere", put: true };
-}
-
-/** The row with this key, or else one of the same record listed elsewhere, as `rowOf()` finds it. */
-function drawnRow(rows: KeyedRow[], key: string, record?: string): KeyedRow | undefined {
-  return (
-    rows.find((row) => row.key === key) ??
-    (record === undefined ? undefined : rows.find((row) => row.record === record))
-  );
 }

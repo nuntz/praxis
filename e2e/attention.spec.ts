@@ -1315,6 +1315,8 @@ async function weeksAheadWith(page: Page, testInfo: TestInfo, titles: string[]) 
     const attentionRead = page.waitForResponse(/\/tools\/view_attention$/);
     await callContextTool(page, id, tool, { id: task?.id });
     await attentionRead;
+    // Only the weeks ahead list these Tasks, so Attention's read draws nothing on the screen to
+    // wait for: a frame after its answer is the one sign it is drawn.
     await page.evaluate(() => new Promise(requestAnimationFrame));
     await reads.sent({});
     await expect(control(title)).toHaveCount(1);
