@@ -150,6 +150,12 @@ export function setMeaningFailing(to: boolean): void {
 
 /** Take this many Entries out in one call, as an index with a smaller limit than Vectorize's would. */
 export function setRemovalBatch(count: number): void {
+  // One that takes none out would leave whatever takes them out looping for good.
+  if (!Number.isInteger(count) || count < 1) {
+    throw harnessFault(
+      `The fake takes out a whole number of Entries at once, 1 or more: not ${count}`,
+    );
+  }
   removalBatch = count;
 }
 
