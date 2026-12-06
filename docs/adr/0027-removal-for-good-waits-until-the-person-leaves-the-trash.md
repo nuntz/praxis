@@ -1,6 +1,6 @@
 # Removal for good waits until the person leaves the Trash
 
-Removing an item for good, or emptying the Trash, is the one act in Praxis that cannot be put back, so it is the one place where "undo over asking" (ADR 0005) has nothing to undo with. A tap on Remove for good or Empty the Trash therefore marks what it would remove and sends nothing: the item says it will be removed for good when the person leaves the Trash, beside a Keep it that takes the mark off. The removals are sent when the Trash section closes, by opening another section of Settings, closing Settings or switching Context. We decided this because it keeps the act a single tap, as the rest of Praxis is, while leaving a moment to take it back, which a confirmation would replace with a question.
+Removing an item for good, or emptying the Trash, is the one act in Praxis that cannot be put back, so it is the one place where "undo over asking" (ADR 0005) has nothing to undo with. A tap on Remove for good or Empty the Trash therefore marks what it would remove and sends nothing: the item says it will be removed for good when the person leaves the Trash, beside a Keep it that takes the mark off. The removals are sent when the Trash section closes, by opening another section of Settings, closing Settings, switching Context or reloading into a new Release from the Release button. We decided this because it keeps the act a single tap, as the rest of Praxis is, while leaving a moment to take it back, which a confirmation would replace with a question.
 
 ## Considered Options
 
@@ -16,3 +16,4 @@ Removing an item for good, or emptying the Trash, is the one act in Praxis that 
 - A removal that cannot be sent removes nothing. When the network is gone, the screen's notice says nothing was removed for good. When a marked item has already left the Trash, restored or past its 30 days, nothing is said, since what is so already holds.
 - `empty_trash` takes the time of the newest delete the screen showed, and removes everything deleted up to it. Anything deleted after that, by the Agent at the person's asking on another Device, stays in the Trash, so emptying never removes what the person was not shown.
 - Removal at 30 days is the Context's alarm, as before, and does not wait for anything.
+- The Release button's reload is a way of leaving the Trash: it sends the removals before the screen goes, and stays to say any that could not be sent. With no network it cannot send them, so its box names them among what a reload would lose, and asks first.

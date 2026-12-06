@@ -10,7 +10,15 @@ import type {
   ToolOutput,
   ToolResult,
 } from "@praxis/domain";
-import { DEVICE_HEADER, SIGN_IN_HEADER, UPGRADE_HEADER } from "@praxis/domain";
+import {
+  conversationTools,
+  DEVICE_HEADER,
+  isConversationToolName,
+  isDeploymentWrite,
+  isWrite,
+  SIGN_IN_HEADER,
+  UPGRADE_HEADER,
+} from "@praxis/domain";
 import { createContext, createSignal, useContext } from "solid-js";
 import { thisDevice } from "./device.ts";
 
@@ -28,11 +36,37 @@ const [signInLapsed, setSignInLapsed] = createSignal(false);
 /** Whether a call has found the person's Access sign-in lapsed since the screen was loaded. */
 export { signInLapsed };
 
-/** Call a tool at its address, as the person's hand. */
-async function post<T>(
+/** The writes on their way: each from its call until it has its answer or fails. */
+const writing = new Set<Promise<unknown>>();
+
+/**
+ * Settles once every write on its way now has its answer or has failed, as the Release button's
+ * reload waits for (section 8.8). A write called after is not waited for.
+ */
+export async function writesOnTheirWay(): Promise<void> {
+  await Promise.allSettled([...writing]);
+}
+
+/** Call a tool at its address, as the person's hand, a write followed until it is answered. */
+function post<T>(
   path: string,
   input: unknown,
+  write: boolean,
   headers: Record<string, string> = {},
+): Promise<ToolResult<T>> {
+  const called = reach<T>(path, input, headers);
+  if (!write) return called;
+  writing.add(called);
+  const done = () => writing.delete(called);
+  called.then(done, done);
+  return called;
+}
+
+/** Reach a tool at its address, for its result. */
+async function reach<T>(
+  path: string,
+  input: unknown,
+  headers: Record<string, string>,
 ): Promise<ToolResult<T>> {
   let response: Response;
   try {
@@ -78,7 +112,12 @@ export function callDeploymentTool<N extends DeploymentToolName>(
   input: DeploymentToolInput<N>,
 ): Promise<ToolResult<DeploymentToolOutput[N]>> {
   const device = thisDevice();
-  return post(`/api/deployment/tools/${tool}`, input, device ? { [DEVICE_HEADER]: device } : {});
+  return post(
+    `/api/deployment/tools/${tool}`,
+    input,
+    isDeploymentWrite(tool),
+    device ? { [DEVICE_HEADER]: device } : {},
+  );
 }
 
 /** What a Deployment write returns as its record: a Context or a Connection, as it now is. */
@@ -135,7 +174,11 @@ export type CallTool = <N extends InContext>(
 /** The caller of one Context's tools. */
 export function contextTools(contextId: string): CallTool {
   return (tool, input) =>
-    post(`/api/contexts/${encodeURIComponent(contextId)}/tools/${tool}`, input);
+    post(
+      `/api/contexts/${encodeURIComponent(contextId)}/tools/${tool}`,
+      input,
+      isConversationToolName(tool) ? conversationTools[tool].kind === "write" : isWrite(tool),
+    );
 }
 
 /** The current Context's tools, for whatever is shown inside it. */

@@ -276,6 +276,7 @@ export function ConversationAndSearch(props: {
   const clearing = marksSentOnLeaving<string>({
     sends: (marked) =>
       [...marked].map((upTo) => () => callTool("clear_conversation", { up_to: upTo })),
+    named: (marked) => (marked.size === 0 ? null : "the Conversation to clear"),
     unsent: { nothing: "Praxis could not be reached: the Conversation was not cleared." },
     onProblem: (message) => props.onProblem(message),
   });

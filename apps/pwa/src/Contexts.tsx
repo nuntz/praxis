@@ -90,6 +90,12 @@ export function Contexts(props: {
         if (retired.ok) props.onChanged(retired.value.record);
         return retired;
       }),
+    named: (marked) =>
+      marked.size === 0
+        ? null
+        : marked.size === 1
+          ? "a Context to retire"
+          : `${marked.size} Contexts to retire`,
     unsent: {
       nothing: "Praxis could not be reached: nothing was retired.",
       notAll: "Praxis could not be reached: some of what you marked was not retired.",

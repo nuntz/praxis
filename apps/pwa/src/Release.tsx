@@ -9,12 +9,14 @@ import {
   Show,
 } from "solid-js";
 import { placeMenu } from "./design/Menu.tsx";
+import { sendMarksBeforeReload } from "./leaving.tsx";
 import { offlineCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { watchRelease } from "./release-watch.ts";
 import { type Loss, whatReloadLoses } from "./reload-loses.ts";
 import { keepPlace } from "./reload-place.ts";
+import { writesOnTheirWay } from "./tools.ts";
 
 /** What the button and the status say of a Release ready (section 8.11). */
 export const RELEASE_READY = "A new Release of Praxis is ready";
@@ -49,16 +51,20 @@ export function followRelease(): () => void {
 
 /**
  * Reload into the Release ready: the one way the screen reloads itself, and only at the person's
- * tap, never on its own (section 8.8). Unsent writes are not waited for: they are stored, and the
- * new screen sends them. A Run going on carries on, and shows once the new screen reads the
- * Conversation. With no network the service worker of the new Release opens the screen it kept.
+ * tap, never on its own (section 8.8). It leaves the screen as closing a section of Settings does:
+ * the section's marks are sent first, and the writes already on their way are let finish. What
+ * could not be sent is said, and the screen stays to say it: whether it reloads. Unsent writes are
+ * not waited for: they are stored, and the new screen sends them. A Run going on carries on, and
+ * shows once the new screen reads the Conversation. With no network the service worker of the new
+ * Release opens the screen it kept.
  */
-export async function reloadIntoRelease(): Promise<void> {
-  // #360 sends Settings' marks and the Trash's removals here, as leaving their section does, and
-  // lets the writes already on their way finish.
+export async function reloadIntoRelease(): Promise<boolean> {
+  const [sent] = await Promise.all([sendMarksBeforeReload(), writesOnTheirWay()]);
+  if (!sent) return false;
   // The place, for this tab's next load alone: the tab, the pages open, the scroll, the search.
   keepPlace();
   location.reload();
+  return true;
 }
 
 /**
@@ -126,7 +132,11 @@ export function ReleaseButton() {
     setReloading(true);
     waited = setTimeout(() => setWaiting(true), WAITING_AFTER);
     await Promise.allSettled(ending.map((loss) => loss.ends?.end()));
-    void reloadIntoRelease();
+    if (await reloadIntoRelease()) return;
+    // Stayed, to say what could not be sent: the button is as it was, for another tap.
+    clearTimeout(waited);
+    setWaiting(false);
+    setReloading(false);
   }
 
   return (

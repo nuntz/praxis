@@ -96,17 +96,35 @@ export function Trash(props: {
    * The items marked to be removed for good on leaving, by their record's id: leaving the Trash
    * sends them, and the emptying, but for those the emptying removes.
    */
+  const markedOneByOne = (marked: ReadonlySet<string>) => {
+    const upTo = emptyingUpTo();
+    return (items() ?? [])
+      .filter((item) => marked.has(item.record.id) && (upTo === null || item.deleted_at > upTo))
+      .map((item) => item.record.id);
+  };
   const marks = marksSentOnLeaving<string>({
     sends: (marked) => {
       const upTo = emptyingUpTo();
-      const markedOneByOne = (items() ?? [])
-        .filter((item) => marked.has(item.record.id) && (upTo === null || item.deleted_at > upTo))
-        .map((item) => item.record.id);
       return [
         ...(upTo === null ? [] : [() => callTool("empty_trash", { up_to: upTo })]),
-        ...markedOneByOne.map((id) => () => callTool("remove_for_good", { id })),
+        ...markedOneByOne(marked).map((id) => () => callTool("remove_for_good", { id })),
       ];
     },
+    named: (marked) => {
+      const oneByOne = markedOneByOne(marked).length;
+      const named = [
+        ...(emptyingUpTo() === null ? [] : ["the Trash to empty"]),
+        ...(oneByOne === 0
+          ? []
+          : [
+              oneByOne === 1
+                ? "an item to remove for good"
+                : `${oneByOne} items to remove for good`,
+            ]),
+      ];
+      return named.length === 0 ? null : named.join(" and ");
+    },
+    onClear: () => setEmptyingUpTo(null),
     unsent: { nothing: NOTHING_REMOVED, notAll: NOT_ALL_REMOVED },
     onProblem: (message) => props.onProblem(message),
   });
@@ -248,7 +266,6 @@ export function Trash(props: {
                 keepRef={keepThemRef}
                 onKeep={() => {
                   setSaid(null);
-                  setEmptyingUpTo(null);
                   marks.clear();
                   emptyButton?.focus();
                 }}

@@ -2,12 +2,16 @@ import type { Page } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
+  callDeploymentTool,
+  contextWith,
   enterSearch,
   entryAction,
   expect,
+  holdCall,
   onPhone,
   openJournal,
   openSettings,
+  opensPage,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -402,4 +406,143 @@ test("a field in Settings typed into and not saved is named; typed back as it wa
   await button.click();
   await reloaded(page);
   await expect(lossBox(page)).toHaveCount(0);
+});
+
+/** A Connection of its own in this Context, made as the setup wizard would, and its row. */
+async function connectionIn(page: Page, contextId: string) {
+  const name = `Agent ${crypto.randomUUID().slice(0, 8)}`;
+  const { record } = await callDeploymentTool(page, "create_connection", {
+    name,
+    context_id: contextId,
+    reading_only: false,
+  });
+  return { id: record.id as string, name };
+}
+
+/** Mark a Connection to end, from behind its row's More in Connections, as the person does. */
+async function markToEnd(page: Page, name: string) {
+  const connections = await openSettings(page, "Connections");
+  const row = connections.getByTestId("connection-row").filter({
+    has: page.getByText(name, { exact: true }),
+  });
+  await row.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+  await page
+    .getByRole("menu", { name: `More for ${name}`, exact: true })
+    .getByRole("menuitem", { name: "End", exact: true })
+    .click();
+  await expect(
+    row.getByText("Ends when you leave Connections. Its address stops working.", { exact: true }),
+  ).toBeVisible();
+  return row;
+}
+
+/** Whether a Connection, by its id, is still listed: one ended is not. */
+async function listed(page: Page, id: string): Promise<boolean> {
+  const { items } = await callDeploymentTool(page, "list_connections", {});
+  return items.some((connection: { id: string }) => connection.id === id);
+}
+
+test("a Connection marked to end in Settings: the tap sends it, as leaving Connections does, and after the reload it is ended", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const connection = await connectionIn(page, id);
+  await markToEnd(page, connection.name);
+  await stageRelease(page, "marks");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+
+  await markBeforeReload(page);
+  // Marked to end is nothing a reload loses: the tap reloads at once, once the mark is sent.
+  const ending = page.waitForResponse(/\/end_connection$/);
+  await button.click();
+  // Its answer came before the reload, whose new page has no body of it left to read.
+  expect((await ending).ok()).toBe(true);
+  await reloaded(page);
+  expect(await listed(page, connection.id)).toBe(false);
+  await expect(
+    page.getByRole("region", { name: "Connections", exact: true }).getByText(connection.name),
+  ).toHaveCount(0);
+});
+
+test("a mark the tap could not send is said as leaving says it, and the screen stays", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const connection = await connectionIn(page, id);
+  await markToEnd(page, connection.name);
+  await stageRelease(page, "unreached");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+
+  // The network fails the send, though the Device says it has one.
+  await page.route(/\/end_connection$/, (route) => route.abort("internetdisconnected"), {
+    times: 1,
+  });
+  await markBeforeReload(page);
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Praxis could not be reached: nothing was ended.",
+  );
+  await expect(button).toHaveText("New Release · Reload");
+  expect(await page.evaluate(() => (window as { beforeReload?: boolean }).beforeReload)).toBe(true);
+  expect(await listed(page, connection.id)).toBe(true);
+
+  // Sent once, the mark is spent, as leaving spends it: the next tap reloads.
+  await button.click();
+  await reloaded(page);
+  expect(await listed(page, connection.id)).toBe(true);
+});
+
+test("with no network, marks in Settings are named in the box, one line; Lose them and reload sends nothing", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const connection = await connectionIn(page, id);
+  await markToEnd(page, connection.name);
+  await stageRelease(page, "marks-offline");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+  await expect.poll(() => keptScreens(page)).toEqual([expect.stringMatching(/-marks-offline$/)]);
+
+  await page.context().setOffline(true);
+  await button.click();
+  const box = lossBox(page);
+  await expect(box.getByRole("listitem")).toHaveText([
+    "What you marked in Settings, not sent with no network: a Connection to end",
+  ]);
+  await markBeforeReload(page);
+  await box.getByRole("button", { name: "Lose them and reload", exact: true }).click();
+  await reloaded(page);
+  await page.context().setOffline(false);
+  expect(await listed(page, connection.id)).toBe(true);
+});
+
+test("a Task's title, saved as its field loses the focus to the button, is let finish before the reload", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks } = await contextWith(page, testInfo, ["Water the fern"]);
+  const [fern] = tasks;
+  await page.goto("/");
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage("Water the fern") }).click();
+  const opened = attention.getByRole("dialog", { name: "Water the fern" });
+  await opened.getByRole("textbox", { name: "Title" }).fill("Water the ferns");
+  await stageRelease(page, "on-its-way");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+
+  // The title is sent as the tap takes the focus, and held on its way.
+  const renaming = await holdCall(page, /\/tools\/rename_task$/);
+  await markBeforeReload(page);
+  await button.click();
+  await renaming.asked();
+  // The button says it reloads, and the screen waits for the title's answer.
+  await expect(page.getByRole("banner").getByRole("button", { name: /^Reloading/ })).toBeVisible();
+  expect(await page.evaluate(() => (window as { beforeReload?: boolean }).beforeReload)).toBe(true);
+  renaming.send();
+  await reloaded(page);
+  const { title } = await callContextTool(page, id, "get_task", { id: fern?.id });
+  expect(title).toBe("Water the ferns");
 });

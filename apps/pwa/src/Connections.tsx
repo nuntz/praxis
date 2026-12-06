@@ -61,6 +61,12 @@ export function Connections(props: {
   const changes = sectionChanges();
   const ending = marksSentOnLeaving<string>({
     sends: (marked) => [...marked].map((id) => () => callDeploymentTool("end_connection", { id })),
+    named: (marked) =>
+      marked.size === 0
+        ? null
+        : marked.size === 1
+          ? "a Connection to end"
+          : `${marked.size} Connections to end`,
     unsent: {
       nothing: "Praxis could not be reached: nothing was ended.",
       notAll: "Praxis could not be reached: some of what you marked was not ended.",

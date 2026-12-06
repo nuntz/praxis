@@ -1,5 +1,7 @@
 import type { ToolResult } from "@praxis/domain";
 import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import { online } from "./online.ts";
+import { reloadLoses } from "./reload-loses.ts";
 import { SignInLapsed, Unreachable } from "./tools.ts";
 
 /** What the screen says when what was marked could not be sent as its section was left. */
@@ -14,15 +16,40 @@ export type Unsent = {
 export type MarkedSend = () => Promise<ToolResult<unknown>>;
 
 /**
+ * The marks of each section shown now, as the Release button's reload sends them: each sends what
+ * it holds as its section's closing would, takes its marks off, and says whether the screen said
+ * anything of it.
+ */
+const shownMarks = new Set<() => Promise<boolean>>();
+
+/**
+ * Send the marks of the section shown, as leaving it would, before the Release button's reload, a
+ * way of leaving it (ADR 0027, ADR 0028): whether the reload may go on, as it may unless the
+ * screen said what could not be sent, which the reload would take away. With no network nothing
+ * is sent: the marks are lines of what a reload would lose, and the person chose to lose them.
+ */
+export async function sendMarksBeforeReload(): Promise<boolean> {
+  if (!online()) return true;
+  const said = await Promise.all([...shownMarks].map((send) => send()));
+  return !said.includes(true);
+}
+
+/**
  * The marks of a section of Settings whose acts cannot be put back (ADR 0027, ADR 0028): a tap
  * marks what it would do and sends nothing, and what is marked is sent as the section closes, by
  * another section opened, the phone's list of sections opened, Settings closed or the Context
  * switched, since each of these takes the section off the screen. The app hidden or killed sends
- * nothing. Each mark is the person's to take off meanwhile. `sends` says what to send of what is
- * marked as it closes, which may hold more than the marks, as emptying the Trash does.
+ * nothing. The Release button's reload sends them too, as it leaves the screen, and with no
+ * network, which cannot send them, names them among what a reload would lose. Each mark is the
+ * person's to take off meanwhile. `sends` says what to send of what is marked as it closes, which
+ * may hold more than the marks, as emptying the Trash does, and `named` names it all.
  */
 export function marksSentOnLeaving<K>(options: {
   sends: (marked: ReadonlySet<K>) => MarkedSend[];
+  /** What is marked, in words, as "a Connection to end", or null while nothing is. */
+  named: (marked: ReadonlySet<K>) => string | null;
+  /** Takes off what is marked beside the marks, as emptying the Trash, as the marks are. */
+  onClear?: () => void;
   unsent: Unsent;
   /** Says what the screen must say once the section is no longer shown to say it. */
   onProblem: (message: string) => void;
@@ -31,6 +58,25 @@ export function marksSentOnLeaving<K>(options: {
   onCleanup(() => {
     const sends = options.sends(marked());
     if (sends.length > 0) void sendMarked(sends, options.unsent, options.onProblem);
+  });
+  const clear = () => {
+    setMarked(new Set<K>());
+    options.onClear?.();
+  };
+  // Sent by the reload, the marks are spent, as leaving spends them.
+  const sendNow = async () => {
+    const sends = options.sends(marked());
+    clear();
+    return sends.length > 0 && sendMarked(sends, options.unsent, options.onProblem);
+  };
+  shownMarks.add(sendNow);
+  onCleanup(() => shownMarks.delete(sendNow));
+  reloadLoses(() => {
+    if (online()) return null;
+    const named = options.named(marked());
+    return named === null
+      ? null
+      : `What you marked in Settings, not sent with no network: ${named}`;
   });
   return {
     /** Whether `key` is marked. */
@@ -47,37 +93,45 @@ export function marksSentOnLeaving<K>(options: {
       });
     },
     /** Take every mark off. */
-    clear: () => setMarked(new Set<K>()),
+    clear,
   };
 }
 
 /**
  * Send what was marked, as its section is left. A mark that cannot be sent does nothing, and the
  * screen says so; one whose record has gone meanwhile is not found and says nothing, since what
- * is so already holds. Any other refusal is said as the tool words it.
+ * is so already holds. Any other refusal is said as the tool words it. Whether the screen said
+ * anything, a lapsed sign-in included.
  */
 async function sendMarked(
   sends: MarkedSend[],
   unsent: Unsent,
   onProblem: (message: string) => void,
-) {
+): Promise<boolean> {
   const sent = await Promise.allSettled(sends.map((send) => send()));
+  let said = false;
+  const say = (message: string) => {
+    said = true;
+    onProblem(message);
+  };
   const unreached = sent.filter(
     (each) => each.status === "rejected" && each.reason instanceof Unreachable,
   ).length;
   if (unreached > 0) {
-    onProblem(unreached === sent.length ? unsent.nothing : (unsent.notAll ?? unsent.nothing));
+    say(unreached === sent.length ? unsent.nothing : (unsent.notAll ?? unsent.nothing));
   }
   for (const each of sent) {
     if (each.status === "fulfilled") {
-      if (!each.value.ok && each.value.error.code !== "not_found") {
-        onProblem(each.value.error.message);
-      }
-    } else if (!(each.reason instanceof Unreachable || each.reason instanceof SignInLapsed)) {
-      // A lapsed sign-in says so on the screen already; anything else is a fault.
+      if (!each.value.ok && each.value.error.code !== "not_found") say(each.value.error.message);
+    } else if (each.reason instanceof SignInLapsed) {
+      // A lapsed sign-in says so on the screen already.
+      said = true;
+    } else if (!(each.reason instanceof Unreachable)) {
+      // Anything else is a fault.
       throw each.reason;
     }
   }
+  return said;
 }
 
 /**
