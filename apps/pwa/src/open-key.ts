@@ -6,6 +6,9 @@
  * days, has where it is listed before it: "due-project-<id>", "ahead-due_date-task-<id>".
  */
 
+/** A row as it is found: by its key, and by its record's own key (`data-record`). */
+export type KeyedRow = { key: string; record: string };
+
 /** A Task or a Project, as a row shows it or a page is of it. */
 export type Opened = { kind: "task" | "project"; id: string };
 
@@ -24,4 +27,23 @@ export function rowOf(within: ParentNode, key: string, record?: string): HTMLEle
     within.querySelector<HTMLElement>(`[data-open-key="${key}"]`) ??
     (record === undefined ? null : within.querySelector<HTMLElement>(`[data-record="${record}"]`))
   );
+}
+
+/** Every row drawn within `within` that has a key, in the order drawn. */
+export function rowsIn(within: ParentNode): KeyedRow[] {
+  return [...within.querySelectorAll<HTMLElement>(".attention-row [data-open-key]")].flatMap(
+    (part) => {
+      const { openKey: key, record } = part.dataset;
+      return key === undefined || record === undefined ? [] : [{ key, record }];
+    },
+  );
+}
+
+/**
+ * The part a row is found by, of the row `element` is in within `within`: the element itself, or
+ * the part that opens its page where `element` is another control of it, as its round control.
+ */
+export function keyedPartOf(within: Element, element: Element): HTMLElement | null {
+  if (!within.contains(element)) return null;
+  return element.closest(".attention-row")?.querySelector<HTMLElement>("[data-open-key]") ?? null;
 }

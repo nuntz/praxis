@@ -116,6 +116,14 @@ const fixtures: Record<string, string> = {
     "  list?.focus({ preventScroll: false });",
     "}",
   ].join("\n"),
+  // As does each its focus keeper moves.
+  "apps/pwa/src/focus-keeper.ts": [
+    "declare const to: HTMLElement | null;",
+    "export function carryOut() {",
+    "  to?.focus();",
+    "  to?.focus({ preventScroll: true });",
+    "}",
+  ].join("\n"),
   // Elsewhere a focus may leave it to the browser.
   "apps/pwa/src/Elsewhere.tsx": ["declare const row: HTMLElement;", "row.focus();"].join("\n"),
   // The Worker makes or names an object only in routing.ts, in the Deployment's jurisdiction.
@@ -389,8 +397,9 @@ describe("the lint guards", () => {
     expect(rulesAt("apps/pwa/src/bound.tsx")).toEqual(Array(3).fill(boundField));
   });
 
-  test("a focus Attention hands on cannot leave its scroll unstated, though one elsewhere can", () => {
+  test("a focus Attention or its focus keeper hands on cannot leave its scroll unstated, though one elsewhere can", () => {
     expect(rulesAt("apps/pwa/src/Attention.tsx")).toEqual(Array(3).fill(unstatedScroll));
+    expect(rulesAt("apps/pwa/src/focus-keeper.ts")).toEqual([unstatedScroll]);
     expect(rulesAt("apps/pwa/src/Elsewhere.tsx")).toEqual([]);
   });
 

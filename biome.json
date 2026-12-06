@@ -51,7 +51,7 @@
       "plugins": ["./lint/named-zone.grit"]
     },
     {
-      "includes": ["apps/pwa/src/Attention.tsx"],
+      "includes": ["apps/pwa/src/Attention.tsx", "apps/pwa/src/focus-keeper.ts"],
       "plugins": ["./lint/focus-scroll-stated.grit"]
     },
     {
