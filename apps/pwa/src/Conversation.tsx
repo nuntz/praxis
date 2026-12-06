@@ -44,6 +44,7 @@ import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
+import { holdPlace, takeLanded } from "./reload-place.ts";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
@@ -678,10 +679,22 @@ export function Conversation(props: {
   });
 
   // Read once the live channel is open, so a Message added meanwhile is either read or brought.
+  // Opened by a reload into a Release, the column is scrolled where it was (section 8.8), earlier
+  // pages read until its Message is shown, but never more Messages than were shown then.
   onMount(async () => {
+    const landed = takeLanded("conversation", props.contextId);
     await live.ready;
     await newest.read();
+    if (landed === null) return;
+    const shown = () => messages.some((message) => message.id === landed.item);
+    while (!shown() && messages.length < landed.shown && earlierCursor() !== null) {
+      const from = earlierCursor();
+      await earlier.read();
+      if (earlierCursor() === from) break;
+    }
+    requestAnimationFrame(() => column.toAnchor(landed));
   });
+  onCleanup(holdPlace(() => ({ conversation: column.anchor() })));
   onCleanup(
     live.listen({
       answer: setWriting,
@@ -1180,7 +1193,7 @@ function PersonMessageItem(props: {
 }) {
   const [retrying, setRetrying] = createSignal(false);
   return (
-    <li class="message from-person" data-testid="message">
+    <li class="message from-person" data-item={props.message.id} data-testid="message">
       <div class="message-bubble">
         <span class="message-from">
           You
@@ -1343,6 +1356,7 @@ function AgentMessageItem(props: {
       ref={item}
       class="message from-agent"
       classList={{ unread: props.message.clock?.read === false }}
+      data-item={props.message.id}
       data-testid="message"
     >
       <span class="message-from">Agent</span>

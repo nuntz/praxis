@@ -33,6 +33,7 @@ import { useLive } from "./live-context.ts";
 import { MoveRecord } from "./Move.tsx";
 import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
+import { holdPlace, takeLanded } from "./reload-place.ts";
 import { createSearch } from "./Search.tsx";
 import type { UnsentEntry } from "./stored.ts";
 import { TaskItem } from "./TaskItem.tsx";
@@ -239,6 +240,26 @@ export function Journal(props: {
     await pages.read();
     firstReadDone();
   });
+
+  // The Entry's page open as the screen reloaded into a Release is open again (section 8.8), its
+  // Entry read first, so one gone meanwhile is skipped and says nothing. With no network, it opens
+  // on the Entry as the Journal shows it from the Offline Copy, if it does.
+  const pageBack = latestRead(async (current, id: string) => {
+    if (firstRead) await firstRead;
+    try {
+      const read = await callTool("get_entry", { id });
+      // Opened meanwhile by the person, the page they opened stays.
+      if (!current() || !read.ok || entryPage()) return;
+      setPageEntryCopy(read.value);
+    } catch {
+      if (!current() || entryPage() || !entries.some((shown) => shown.id === id)) return;
+    }
+    setEntryPage({ id, start: "words", opener: null, gone: null });
+  });
+  onMount(() => {
+    const landed = takeLanded("entry", contextId);
+    if (landed !== null) void pageBack.read(landed);
+  });
   onCleanup(
     live.listen({
       // Awaited, as the channel holds what comes after a change until the Journal shows it.
@@ -405,7 +426,7 @@ export function Journal(props: {
     const at = pageEntry()?.at;
     setEntryPage(null);
     queueMicrotask(() => {
-      if (page.opener.isConnected) return page.opener.focus();
+      if (page.opener?.isConnected) return page.opener.focus();
       const item = document.getElementById(recordAnchor("entry", page.id));
       if (item) return item.focus();
       const after = at === undefined ? -1 : entries.findIndex((shown) => shown.at > at);
@@ -665,6 +686,34 @@ export function Journal(props: {
   const byDay = createMemo(() =>
     Map.groupBy(withUnsent(), (item) => dayIn(new Date(madeAt(item)).getTime(), props.timeZone)),
   );
+
+  // What the Journal holds of the place, as the screen reloads into a Release (section 8.8): the
+  // Entry's page open, where the Entries are scrolled, and the search asked, which that reload
+  // asks again.
+  onCleanup(
+    holdPlace(() => ({
+      entry: entryPage()?.id ?? null,
+      journal: column.anchor(),
+      search: search.asked(),
+    })),
+  );
+  const searchLanded = takeLanded("search", contextId);
+  if (searchLanded) search.askAgainAfterReload(searchLanded);
+  // Opened by that reload, the Entries are scrolled where they were, earlier pages read until the
+  // Entry at the top is shown, but never more Entries than were shown then.
+  onMount(async () => {
+    const landed = takeLanded("journal", contextId);
+    if (landed === null) return;
+    if (firstRead) await firstRead;
+    const shown = () => withUnsent().some((item) => item.id === landed.item);
+    while (!shown() && withUnsent().length < landed.shown) {
+      const cursor = earlierCursor();
+      if (cursor === null) break;
+      await pages.read(cursor);
+      if (earlierCursor() === cursor) break;
+    }
+    requestAnimationFrame(() => column.toAnchor(landed));
+  });
   const days = createMemo(() => [...byDay().keys()]);
 
   return (
@@ -853,12 +902,13 @@ export function Journal(props: {
 
 /**
  * The Entry's page shown: its Entry, whether it opened on the words or on adding a Task, the button
- * it was opened from, and where the Entry went if it is gone from the Context meanwhile.
+ * it was opened from, none where a reload opened it again, and where the Entry went if it is gone
+ * from the Context meanwhile.
  */
 type EntryPageShown = {
   id: string;
   start: PageStart;
-  opener: HTMLButtonElement;
+  opener: HTMLButtonElement | null;
   gone: Gone | null;
 };
 
@@ -993,6 +1043,7 @@ function EntryItem(props: {
       ref={row}
       class="entry"
       id={recordAnchor("entry", props.entry.id)}
+      data-item={props.entry.id}
       data-testid="entry"
       tabIndex={-1}
       // Named by its time and its day, so a screen reader given the focus here, as Restore and a

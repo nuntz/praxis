@@ -70,9 +70,11 @@ function depth(): number {
 /**
  * Follow the address: read it now and as the browser's back and forward move it. Settings opened
  * at its own address, by a link or a reload, has the main screen put behind it, so Back from it
- * reaches the main screen. Returns a way to stop following.
+ * reaches the main screen. `pagesLanded`, the reload from the Release button opens pages again
+ * over Attention (section 8.8), whose entries the browser has kept: they stay, until the screen
+ * says the pages are back (`settleHistory`). Returns a way to stop following.
  */
-export function followAddress(): () => void {
+export function followAddress(pagesLanded = false): () => void {
   const opened = placeAt(location.pathname);
   if (opened.settings && depth() === 0) {
     const address = location.pathname;
@@ -81,7 +83,7 @@ export function followAddress(): () => void {
   }
   // Opened again on a page's entry or a suspended search's, as by a reload, the screen shows no page
   // and no search: the entry is the main screen's once more.
-  if (!opened.settings && aheadOfScreen()) {
+  if (!opened.settings && aheadOfScreen() && !pagesLanded) {
     history.replaceState(null, "", location.pathname);
   }
   setPlace(opened);
@@ -182,6 +184,15 @@ export function suspendSearch(back: () => void): () => void {
     searchBack = null;
     keepInStep();
   };
+}
+
+/**
+ * The pages a reload landed on are back over Attention, or those that could not come back are
+ * skipped: the browser is taken back over the entries of pages no longer open, and of a search no
+ * longer suspended, so Back never steps through them.
+ */
+export function settleHistory() {
+  keepInStep();
 }
 
 /**

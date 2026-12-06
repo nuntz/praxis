@@ -17,10 +17,13 @@ import { SectionTitle } from "./design/SectionTitle.tsx";
 import { createFocusKeeper } from "./focus-keeper.ts";
 import { HeldChangeItem, heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { Inspector, type Page, refusal, type Said } from "./Inspector.tsx";
+import { type Current, latestRead } from "./latest-read.ts";
 import { StandingNotices } from "./Notices.tsx";
 import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
+import { settleHistory } from "./place.ts";
+import { holdPlace, takeLanded } from "./reload-place.ts";
 import { shortDay } from "./short-day.ts";
 import { type Finish, finishedSaid, madeNextOccurrence, reopenedSaid } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -177,6 +180,53 @@ export function Attention(props: {
   }
   // Opened from a Run's fold or the Journal, a page is opened as from its row, wherever that row is.
   props.giveToPage((record) => open(record, openKey(record)));
+
+  // The pages open as the screen reloaded into a Release are open again (section 8.8), each read
+  // first, so one whose record is gone meanwhile is skipped and says nothing. A Task's or a
+  // Project's page is kept; a choice made from one, as of a Recurrence, is not.
+  onCleanup(
+    holdPlace(() => ({
+      pages: pages().flatMap((page) =>
+        page.kind === "task" || page.kind === "project" ? [{ kind: page.kind, id: page.id }] : [],
+      ),
+    })),
+  );
+  const pagesBack = latestRead(async (current, landed: Opened[]) => {
+    const read = await Promise.all(landed.map((page) => readBack(current, page)));
+    const back = read.filter((page) => page !== null);
+    const [first] = back;
+    // Opened meanwhile by the person, the pages they opened stay.
+    if (!current() || !first || pages().length > 0) return settleHistory();
+    focusKeeper.opened(openKey(first), openKey(first));
+    setPages(back);
+  });
+  onMount(() => {
+    const landed = takeLanded("pages", contextId);
+    if (landed !== null) void pagesBack.read(landed);
+  });
+
+  /**
+   * A page as it opens again, its record read, or as the Offline Copy holds it; null if gone, or
+   * once the read is overtaken.
+   */
+  async function readBack(current: Current, page: Opened): Promise<(Page & Opened) | null> {
+    try {
+      if (page.kind === "task") {
+        const read = await callTool("get_task", { id: page.id });
+        return read.ok && current() ? { ...page, kind: "task", held: read.value } : null;
+      }
+      const read = await callTool("get_project", { id: page.id });
+      return read.ok && current() ? { ...page, kind: "project", held: read.value } : null;
+    } catch {
+      const copy = contextCopy(contextId);
+      if (page.kind === "task") {
+        const held = copy?.tasks.find((task) => task.id === page.id);
+        return held ? { ...page, kind: "task", held } : null;
+      }
+      const held = copy?.projects.find((project) => project.id === page.id);
+      return held ? { ...page, kind: "project", held } : null;
+    }
+  }
 
   /**
    * The page shut: the focus goes back to the row it was opened from, or to what the status line

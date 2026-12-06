@@ -1,8 +1,7 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
-  contextOfOwn,
   enterSearch,
   entryAction,
   expect,
@@ -13,33 +12,28 @@ import {
   test,
 } from "./fixtures.ts";
 import { holdTheCall } from "./one-call.ts";
+import {
+  markBeforeReload,
+  openControlled,
+  releaseButton,
+  reloaded,
+  stageRelease,
+  switcher,
+} from "./release-staging.ts";
 import { fakeVoice } from "./voice-fake.ts";
 
 // A newer Release of the screen is noticed by the screen open, and one tap reloads into it
-// (section 8.8). The journey Worker serves a service worker of another Release to a browser
-// carrying its cookie (apps/worker/test/journey-worker.ts), so each journey stages a Release for
-// its own browser alone, for real: the browser installs it, and it claims the screen open. When the
-// screen asks for one, on opening, in view and every 15 minutes, is the PWA's own test's
-// (apps/pwa/test/release-watch.test.ts): here the journey asks, as the browser does on its own.
+// (section 8.8). Each journey stages a Release for its own browser alone, for real
+// (release-staging.ts). When the screen asks for one, on opening, in view and every 15 minutes, is
+// the PWA's own test's (apps/pwa/test/release-watch.test.ts): here the journey asks, as the browser
+// does on its own.
 
-/** The cookie the journey Worker stages a newer Release by, its value naming the Release. */
-const STAGED_RELEASE = "praxis-journey-release";
 /** The cookie the journey Worker answers the screen slowly by, its value the wait in ms. */
 const SLOW_SCREEN = "praxis-journey-slow-screen";
-
-/** The button, named by its visible words. */
-function releaseButton(page: Page) {
-  return page.getByRole("banner").getByRole("button", { name: "New Release Reload", exact: true });
-}
 
 /** The gear that opens Settings, in the main screen's top bar. */
 function gear(page: Page) {
   return page.getByRole("banner").getByRole("button", { name: "Settings", exact: true });
-}
-
-/** The Context switcher, in the top bar. */
-function switcher(page: Page) {
-  return page.getByRole("banner").getByRole("button", { name: /^Context: / });
 }
 
 /** The status the top bar says a Release is ready by, there from the start. */
@@ -47,51 +41,11 @@ function releaseStatus(page: Page) {
   return page.getByRole("banner").getByRole("status");
 }
 
-/**
- * Open the screen on a Context of this journey's own, and wait until a service worker controls
- * it: the first install's claim, which is never a Release. The Context made.
- */
-async function openControlled(page: Page, testInfo: TestInfo) {
-  const made = await contextOfOwn(page, testInfo, "Release");
-  await page.goto("/");
-  await expect(switcher(page)).toBeVisible();
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  return made;
-}
-
-/**
- * Stage a newer Release, named `release`, and have the browser look for it, as it does on its own
- * and the screen asks it to; it is ready once its service worker has kept its screen and claimed
- * this one.
- */
-async function stageRelease(page: Page, release: string) {
-  await page
-    .context()
-    .addCookies([{ name: STAGED_RELEASE, value: release, url: new URL("/", page.url()).href }]);
-  await page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.getRegistration();
-    if (!registration) throw new Error("No service worker is registered");
-    await registration.update();
-  });
-}
-
 /** The names of what the service worker keeps of a Release's screen. */
 function keptScreens(page: Page): Promise<string[]> {
   return page.evaluate(async () =>
     (await caches.keys()).filter((name) => name.startsWith("praxis-screen-")),
   );
-}
-
-/** Mark the page as it is, so a journey knows once it has been reloaded. */
-async function markBeforeReload(page: Page) {
-  await page.evaluate(() => {
-    (window as { beforeReload?: boolean }).beforeReload = true;
-  });
-}
-
-async function reloaded(page: Page) {
-  await page.waitForFunction(() => !(window as { beforeReload?: boolean }).beforeReload);
-  await expect(switcher(page)).toBeVisible();
 }
 
 test("a Release arrives: the button shows in the top bar, before Settings, or on a line of its own on a phone, and its status says so once", async ({

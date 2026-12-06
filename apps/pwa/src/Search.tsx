@@ -882,6 +882,17 @@ export function createSearch(props: {
       narrow({ ...NOT_NARROWED, person });
       field?.focus();
     },
+    /**
+     * What is asked, its words and its chips, a suspended search's too, for a reload into a Release
+     * to keep (section 8.8); null while nothing is.
+     */
+    asked: (): Query | null => (asking() ? query() : null),
+    /** Ask again what a reload into a Release kept: the search entered, with its words and chips. */
+    askAgainAfterReload(asked: Query) {
+      setEntered(true);
+      setWords(asked.words);
+      narrow(asked.narrowing);
+    },
     Field,
     Found,
   };

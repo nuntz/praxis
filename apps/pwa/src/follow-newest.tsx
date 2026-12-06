@@ -2,6 +2,7 @@ import ArrowDownIcon from "lucide-solid/icons/arrow-down";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import { Said } from "./design/Said.tsx";
 import { handFocus } from "./hand-focus.ts";
+import type { ScrollAnchor } from "./stored.ts";
 
 /** Within this many pixels of its end, a column is at its newest. */
 const NEAR_THE_END = 40;
@@ -74,6 +75,53 @@ export function followNewest(options: {
   let reading: { element: HTMLElement; id: string | null } | null = null;
   // A fold opened or closed by the person: until the frame after, the column stays where it is.
   let holdStill = false;
+  // Where the column was scrolled away to, by the item at its top, as last seen while it was shown:
+  // a column hidden, as a phone's tab is, has no item at its top to read.
+  let lastAnchor: ScrollAnchor | null = null;
+  // Where the column is to be scrolled to once it is shown, as a reload into a Release left it.
+  let pending: ScrollAnchor | null = null;
+
+  /** Each item drawn, in order, as it marks itself with its id (`data-item`). */
+  function itemElements(): HTMLElement[] {
+    return content ? [...content.querySelectorAll<HTMLElement>("[data-item]")] : [];
+  }
+
+  /** The item at the column's top, and how far below it its top is, while the column is shown. */
+  function measure(): ScrollAnchor | null {
+    if (!scroller || scroller.clientHeight === 0 || !anchored()) return null;
+    const top = scroller.getBoundingClientRect().top;
+    const items = itemElements();
+    // The first item not wholly above the column's top: the items are in order, top to bottom.
+    let low = 0;
+    let high = items.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const item = items[middle];
+      if (item && item.getBoundingClientRect().bottom <= top) low = middle + 1;
+      else high = middle;
+    }
+    const first = items[low];
+    const item = first?.dataset.item;
+    if (!first || item === undefined) return null;
+    const offset = Math.round(first.getBoundingClientRect().top - top);
+    return { item, offset, shown: options.items().length };
+  }
+
+  /** Scroll to the anchor pending, once the column is shown: whether it was placed. */
+  function placePending(): boolean {
+    const anchor = pending;
+    if (!anchor || !scroller || scroller.clientHeight === 0) return false;
+    pending = null;
+    const item = itemElements().find((element) => element.dataset.item === anchor.item);
+    if (!item) return false;
+    reading = null;
+    setAtNewest(false);
+    const top = scroller.getBoundingClientRect().top;
+    scroller.scrollTop += item.getBoundingClientRect().top - top - anchor.offset;
+    left = scroller.scrollTop;
+    lastAnchor = anchor;
+    return true;
+  }
 
   /**
    * At the newest the column follows its end, but not past the top of what arrived to be read from
@@ -130,6 +178,7 @@ export function followNewest(options: {
       setAtNewest(true);
       setArrived(new Set<string>());
     } else if (up) setAtNewest(false);
+    if (!atNewest()) lastAnchor = measure() ?? lastAnchor;
   }
 
   /** The column or what it holds changed size: at its newest it stays there. */
@@ -138,6 +187,7 @@ export function followNewest(options: {
     const wasHidden = shownHeight === 0;
     shownHeight = scroller.clientHeight;
     if (shownHeight === 0 || !anchored()) return;
+    if (placePending()) return;
     if (holdStill) {
       // Nothing moves for a fold, and the column is at its newest only while its end is in view.
       left = scroller.scrollTop;
@@ -182,7 +232,7 @@ export function followNewest(options: {
   // The search gone, the column is back where it was.
   createEffect(
     on(anchored, (now) => {
-      if (!now || !scroller) return;
+      if (!now || !scroller || placePending()) return;
       if (atNewest()) toEnd();
       else scroller.scrollTop = left;
     }),
@@ -265,6 +315,23 @@ export function followNewest(options: {
       reading = null;
       setAtNewest(false);
       if (scroller) left = scroller.scrollTop;
+    },
+    /**
+     * Where the column is scrolled, for a reload into a Release to land there (section 8.8): the
+     * item at its top, or null at its newest. Hidden, as a phone's tab is, it is where it was last
+     * seen.
+     */
+    anchor(): ScrollAnchor | null {
+      return atNewest() ? null : (measure() ?? lastAnchor);
+    },
+    /**
+     * Scroll to where the column was as the screen reloaded, its item drawn: now, or once the
+     * column is shown, the search gone too. An item no longer drawn leaves the column where it is.
+     */
+    toAnchor(anchor: ScrollAnchor) {
+      if (!itemElements().some((element) => element.dataset.item === anchor.item)) return;
+      pending = anchor;
+      if (anchored()) placePending();
     },
     /**
      * Add older items above, keeping what is in view where it was: the distance to the end stays

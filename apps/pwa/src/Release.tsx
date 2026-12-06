@@ -14,6 +14,7 @@ import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { watchRelease } from "./release-watch.ts";
 import { type Loss, whatReloadLoses } from "./reload-loses.ts";
+import { keepPlace } from "./reload-place.ts";
 
 /** What the button and the status say of a Release ready (section 8.11). */
 export const RELEASE_READY = "A new Release of Praxis is ready";
@@ -55,8 +56,8 @@ export function followRelease(): () => void {
 export async function reloadIntoRelease(): Promise<void> {
   // #360 sends Settings' marks and the Trash's removals here, as leaving their section does, and
   // lets the writes already on their way finish.
-  // #359 stores the place here (the tab, the pages open, the scroll, the search), for this tab's
-  // next load alone.
+  // The place, for this tab's next load alone: the tab, the pages open, the scroll, the search.
+  keepPlace();
   location.reload();
 }
 

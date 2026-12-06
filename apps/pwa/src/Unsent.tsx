@@ -147,7 +147,7 @@ export function UnsentEntryItem(props: { write: UnsentEntry; formatTime: (at: st
   // Out to the server, it is no longer the person's to change: the answer is to what was sent.
   const out = () => beingSent() === props.write.id;
   return (
-    <li class="entry unsent" data-testid="unsent-entry">
+    <li class="entry unsent" data-item={props.write.id} data-testid="unsent-entry">
       <div class="entry-head">
         <time class="entry-time" datetime={props.write.made_at}>
           {props.formatTime(props.write.made_at)}

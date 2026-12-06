@@ -60,6 +60,7 @@ import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
 import { followRelease, ReleaseButton } from "./Release.tsx";
 import type { RecordShown } from "./RunFold.tsx";
+import { contextLanded, holdPlace, pagesLanded, takeLanded } from "./reload-place.ts";
 import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { readStored, store } from "./stored.ts";
@@ -118,10 +119,14 @@ export function App() {
     openComposer(openedOnComposer);
     history.replaceState(null, "", "/");
   }
+  // A reload from the Release button lands where the person was (section 8.8): on the Context it
+  // showed, and the pages open over Attention, whose entries the browser kept, open again there.
   // Read only now, once both are put back to `/`: Settings, or one of its sections, has an address
   // of its own, which the browser's back and forward move between (section 8.6).
-  onCleanup(followAddress());
-  const [chosen, setChosen] = createSignal<string | null>(opened ?? readStored(LAST_SHOWN));
+  onCleanup(followAddress(pagesLanded()));
+  const [chosen, setChosen] = createSignal<string | null>(
+    opened ?? contextLanded() ?? readStored(LAST_SHOWN),
+  );
   const current = createMemo(() => {
     const shown = (contexts() ?? []).filter((context) => !context.retired);
     return shown.find((context) => context.id === chosen()) ?? shown[0] ?? null;
@@ -131,9 +136,19 @@ export function App() {
   const [settings, setSettings] = createSignal<Settings | null>(null);
   const [problem, setProblem] = createSignal<string | null>(null);
   const [tab, setTab] = createSignal<PeerId>(
-    opened !== null ? "conversation" : openedOnComposer ? "journal" : "attention",
+    opened !== null
+      ? "conversation"
+      : openedOnComposer
+        ? "journal"
+        : (takeLanded("tab") ?? "attention"),
   );
-  const [attentionOpen, setAttentionOpen] = createSignal(false);
+  const [attentionOpen, setAttentionOpen] = createSignal(takeLanded("attention") ?? false);
+  onCleanup(
+    holdPlace(() => {
+      const context = currentId();
+      return context === null ? {} : { context, tab: tab(), attention: attentionOpen() };
+    }),
+  );
   // Without the settings the Journal is still shown, its times in the Context's zone as the
   // Offline Copy holds it, or with no copy in the Device's zone.
   const [unread, setUnread] = createSignal(false);
