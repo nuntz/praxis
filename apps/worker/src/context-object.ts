@@ -1109,7 +1109,9 @@ export function contextObject(
             finished = true;
             break;
           }
-          const removed = batch.filter((item) => item.what === "remove");
+          const removed = batch
+            .filter((item) => item.what === "remove")
+            .slice(0, index.removalBatch);
           if (removed.length > 0) {
             await index.remove(
               context,

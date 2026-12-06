@@ -14,6 +14,7 @@ import {
   meanAlike,
   setMeaningFailing,
   setMeaningPresent,
+  setRemovalBatch,
 } from "./meaning-fake.ts";
 import { calling, type Script, scriptModel } from "./model-fake.ts";
 import {
@@ -193,6 +194,32 @@ describe("search by meaning", () => {
     atOnce(await context.call(hand, "delete_entry", { id: entry.id }));
     atOnce(await context.call(hand, "remove_for_good", { id: entry.id }));
     await context.meaningSettled();
+    expect([...heldEmbeddings(id).keys()]).toEqual([]);
+  });
+
+  test("takes Entries removed for good out of the index no more at once than it takes", async () => {
+    const deployment = newDeployment();
+    const { id, context } = await contextIn(deployment, "Personal");
+    const entries = [
+      await anEntry(context, marked("The molar aches")),
+      await anEntry(context, marked("The gate sticks")),
+    ];
+    await context.meaningSettled();
+    setRemovalBatch(1);
+    // Both wait to be taken out together.
+    setMeaningFailing(true);
+    for (const entry of entries) {
+      atOnce(await context.call(hand, "delete_entry", { id: entry.id }));
+      atOnce(await context.call(hand, "remove_for_good", { id: entry.id }));
+    }
+    await context.meaningSettled();
+    expect(heldEmbeddings(id).size).toBe(2);
+
+    setMeaningFailing(false);
+    // A search takes up the queue the failure left, as a write or the alarm does.
+    value(await context.call(hand, "search", { words: "anything" }));
+    await context.meaningSettled();
+
     expect([...heldEmbeddings(id).keys()]).toEqual([]);
   });
 

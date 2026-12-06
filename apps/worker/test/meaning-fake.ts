@@ -149,8 +149,8 @@ export function setMeaningFailing(to: boolean): void {
 }
 
 /** Take this many Entries out in one call, as an index with a smaller limit than Vectorize's would. */
-export function setRemovalBatch(entries: number): void {
-  removalBatch = entries;
+export function setRemovalBatch(count: number): void {
+  removalBatch = count;
 }
 
 /** Answer this many more calls, then fail every one, as an outage begun part-way would. */

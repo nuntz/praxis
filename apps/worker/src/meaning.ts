@@ -52,8 +52,9 @@ export const LIKE_ENOUGH = 0.5;
 export const NEAREST = 50;
 
 /**
- * How many Entries are taken out of the meaning index in one call when the Context is deleted, some
- * of them never put in. The contract suite run by hand checks Vectorize takes that many at once.
+ * How many Entries Vectorize is asked to take out in one call, some of them never put in: the
+ * Workers AI index's `removalBatch`. The contract suite run by hand checks Vectorize takes that many
+ * at once.
  */
 export const MEANING_REMOVAL_BATCH = 100;
 
