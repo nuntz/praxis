@@ -13,7 +13,9 @@ import {
   openJournal,
   openSettings,
   opensPage,
+  settled,
   showTab,
+  slowAnimations,
   test,
 } from "./fixtures.ts";
 import { holdTheCall } from "./one-call.ts";
@@ -419,8 +421,13 @@ test("a Task typed on an Entry's page and not added is named; added, the tap rel
   expect((await (await added).json()).ok).toBe(true);
   await expect(field).toHaveValue("");
   await markBeforeReload(page);
+  await slowAnimations(page);
   await button.click();
   await reloaded(page);
+  // The new screen opens the Entry's page again once its read is in, so the journey ends on it,
+  // faded in: half drawn, its words fail the accessibility check, as they did on CI's runner.
+  await expect(opened).toBeVisible();
+  await settled(opened);
 });
 
 test("a field in Settings typed into and not saved is named; typed back as it was, the tap reloads at once", async ({
@@ -657,6 +664,7 @@ test("a Task's title, saved as its field loses the focus to the button, is let f
   // The title is sent as the tap takes the focus, and held on its way.
   const renaming = await holdCall(page, /\/tools\/rename_task$/);
   await markBeforeReload(page);
+  await slowAnimations(page);
   await button.click();
   await renaming.asked();
   // The button says it reloads, and the screen waits for the title's answer.
@@ -666,6 +674,11 @@ test("a Task's title, saved as its field loses the focus to the button, is let f
   await reloaded(page);
   const { title } = await callContextTool(page, id, "get_task", { id: fern?.id });
   expect(title).toBe("Water the ferns");
+  // The new screen opens the Task's page again once its read is in, so the journey ends on it,
+  // faded in: half drawn, its words fail the accessibility check, as an Entry's page's did.
+  const reopened = attention.getByRole("dialog", { name: "Water the ferns", exact: true });
+  await expect(reopened).toBeVisible();
+  await settled(reopened);
 });
 
 /** A Task's page open with its title typed and not yet sent, and a Release staged: its button. */

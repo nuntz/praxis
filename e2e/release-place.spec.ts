@@ -11,7 +11,9 @@ import {
   openJournal,
   opensPage,
   pickTime,
+  settled,
   showTab,
+  slowAnimations,
   test,
 } from "./fixtures.ts";
 import {
@@ -105,6 +107,7 @@ test("a reload that finds the sign-in lapsed returns to the place kept once sign
 
   // Access sends the reload to its login page, which sends the browser back once signed in.
   await page.context().addCookies([{ name: LAPSED, value: "yes", url: page.url() }]);
+  await slowAnimations(page);
   await releaseButton(page).click();
   await page.getByRole("link", { name: "Sign in as the person" }).click();
   await expect(journal).toBeVisible();
@@ -112,7 +115,10 @@ test("a reload that finds the sign-in lapsed returns to the place kept once sign
     await expect(tabOf(page, "Journal")).toHaveAttribute("aria-current", "true");
     await showTab(page, testInfo, "Attention");
   }
+  // The journey ends on the page come back, faded in: half drawn, its words fail the accessibility
+  // check, as they did on CI's runner for an Entry's page.
   await expect(taskPage).toBeVisible();
+  await settled(taskPage);
 });
 
 test("the Context shown retired meanwhile: the screen opens on another as Praxis always does, and no page's entry is left in the browser's history", async ({
@@ -188,9 +194,12 @@ test("in between, Attention open with a Project's page comes back open", async (
   const projectPage = attention.getByRole("dialog", { name: "Kitchen" });
   await expect(projectPage).toBeVisible();
 
+  await slowAnimations(page);
   await reloadIntoRelease(page, "in-between");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // Ended on faded in, as the journey ended on a Task's page come back is.
   await expect(projectPage).toBeVisible();
+  await settled(projectPage);
 });
 
 /** Words that take several lines, so a column of a few overflows at desktop and phone width. */

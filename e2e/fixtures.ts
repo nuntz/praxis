@@ -517,6 +517,31 @@ export async function screenKept(page: Page) {
 }
 
 /**
+ * Once what is shown has slid or faded in, so what is measured or checked is how it stays: its own
+ * animations and those inside it, as a Task's page comes in by the page within its dialog. One
+ * cancelled meanwhile, as a button's transition is when it is disabled, has settled too.
+ */
+export async function settled(shown: Locator) {
+  await shown.evaluate((element) =>
+    Promise.allSettled(
+      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
+    ),
+  );
+}
+
+/**
+ * Run the page's animations ten times slower from now on, across its reloads, so a journey that
+ * ends while one is still running loses nearly every run, as it does on CI's slower runner: a page
+ * fading in is read by the accessibility check with its words half drawn. Chromium's alone, by
+ * its devtools protocol, as every project is.
+ */
+export async function slowAnimations(page: Page) {
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Animation.enable");
+  await devtools.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+}
+
+/**
  * Hold every answer the screen gets from a tool, so a journey can act while its read is still out,
  * as load makes it: a step that races the answer then loses on every run (docs/flaky-journeys.md).
  * Each held call is asked of the real server at once, and only its answer is held: fetched one
