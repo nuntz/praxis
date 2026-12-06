@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
@@ -8,6 +8,7 @@ import {
   entryAction,
   expect,
   holdCall,
+  holdNext,
   onPhone,
   openJournal,
   openSettings,
@@ -665,4 +666,100 @@ test("a Task's title, saved as its field loses the focus to the button, is let f
   await reloaded(page);
   const { title } = await callContextTool(page, id, "get_task", { id: fern?.id });
   expect(title).toBe("Water the ferns");
+});
+
+/** A Task's page open with its title typed and not yet sent, and a Release staged: its button. */
+async function titleTypedWithRelease(page: Page, testInfo: TestInfo, release: string) {
+  await contextWith(page, testInfo, ["Water the fern"]);
+  await page.goto("/");
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage("Water the fern") }).click();
+  const opened = attention.getByRole("dialog", { name: "Water the fern" });
+  await opened.getByRole("textbox", { name: "Title" }).fill("Water the ferns");
+  await stageRelease(page, release);
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+  return { opened, button };
+}
+
+test("a write on its way that fails keeps the screen to say so, the button there for another tap", async ({
+  page,
+}, testInfo) => {
+  const { opened, button } = await titleTypedWithRelease(page, testInfo, "write-fails");
+  // The title is sent as the tap takes the focus, held, then never reaches Praxis.
+  let fail!: () => void;
+  const failing = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  let asked!: () => void;
+  const wasAsked = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  await page.route(
+    /\/tools\/rename_task$/,
+    async (route) => {
+      asked();
+      await failing;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await markBeforeReload(page);
+  await button.click();
+  await wasAsked;
+  fail();
+
+  await expect(button).toBeVisible();
+  await expect(button).not.toHaveAttribute("aria-busy", "true");
+  await expect(opened).toBeVisible();
+  expect(await page.evaluate(() => (window as { beforeReload?: boolean }).beforeReload)).toBe(true);
+});
+
+test("words typed while the reload waits on a write are asked about before it goes", async ({
+  page,
+}, testInfo) => {
+  const { button } = await titleTypedWithRelease(page, testInfo, "typed-meanwhile");
+  const renaming = await holdCall(page, /\/tools\/rename_task$/);
+  await markBeforeReload(page);
+  await button.click();
+  await renaming.asked();
+
+  const { composer } = await openJournal(page, testInfo);
+  await composer.fill("A thought meanwhile");
+  renaming.send();
+
+  await expect(lossBox(page).getByRole("listitem")).toHaveText([
+    "Your words in the Journal's composer",
+  ]);
+  await expect(composer).toHaveValue("A thought meanwhile");
+  expect(await page.evaluate(() => (window as { beforeReload?: boolean }).beforeReload)).toBe(true);
+});
+
+test("a change in Settings queued behind one on its way lands before the reload", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const settings = await openSettings(page, "Brief and Review");
+  const review = settings.getByRole("group", { name: "Review, each week", exact: true });
+  const time = review.getByLabel("Time", { exact: true });
+  const day = review.getByRole("combobox", { name: "Day", exact: true });
+  await stageRelease(page, "queued");
+  await expect(releaseButton(page)).toBeVisible();
+
+  // The time is sent as its field is left for the Day and held; the Day waits behind it, unsent.
+  const answer = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/set_review_time$`));
+  await time.fill("18:30");
+  await time.press("Shift+Tab");
+  await answer.asked();
+  await day.selectOption("friday");
+  await markBeforeReload(page);
+  await releaseButton(page).click();
+  await answer.release();
+
+  await reloaded(page);
+  expect(await callContextTool(page, id, "get_settings", {})).toMatchObject({
+    review_day: "friday",
+    review_time: "18:30",
+  });
 });

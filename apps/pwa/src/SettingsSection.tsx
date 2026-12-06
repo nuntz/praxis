@@ -1,7 +1,7 @@
 import type { ToolResult } from "@praxis/domain";
 import { createContext, createSignal, type JSX, Show, useContext } from "solid-js";
 import type { Section } from "./place.ts";
-import { unreachableMessage } from "./tools.ts";
+import { followWrite, SignInLapsed, unreachableMessage } from "./tools.ts";
 
 /** The section Settings shows, as its shell is given it: its address, its name, its heading. */
 export const ShownSection = createContext<{
@@ -60,8 +60,16 @@ export function sectionChanges() {
     { holds = true } = {},
   ): Promise<T | null> {
     if (holds) setHolding((count) => count + 1);
+    // Followed among the writes on their way from now, queued or not, so a reload from the
+    // Release button waits for it to land (section 8.8).
+    let landed!: (did: boolean) => void;
+    followWrite(
+      new Promise<boolean>((resolve) => {
+        landed = resolve;
+      }),
+    );
     const sent = queued
-      .then(() => sendNow(at, send))
+      .then(() => sendNow(at, send, landed))
       .finally(() => {
         if (holds) setHolding((count) => count - 1);
       });
@@ -70,9 +78,14 @@ export function sectionChanges() {
     return sent;
   }
 
-  async function sendNow<T>(at: string, send: () => Promise<ToolResult<T>>): Promise<T | null> {
+  async function sendNow<T>(
+    at: string,
+    send: () => Promise<ToolResult<T>>,
+    landed: (did: boolean) => void,
+  ): Promise<T | null> {
     try {
       const result = await send();
+      landed(result.ok);
       if (!result.ok) {
         setProblem({ at, message: result.error.message });
         return null;
@@ -80,6 +93,8 @@ export function sectionChanges() {
       setProblem(null);
       return result.value;
     } catch (error) {
+      // A lapsed sign-in lets a reload go on, to Access's login page and back.
+      landed(error instanceof SignInLapsed);
       setProblem({ at, message: unreachableMessage(error) });
       return null;
     }

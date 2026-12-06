@@ -54,15 +54,17 @@ export function followRelease(): () => void {
  * Reload into the Release ready: the one way the screen reloads itself, and only at the person's
  * tap, never on its own (section 8.8). It leaves the screen as closing a section of Settings does:
  * the section's marks are sent first, and the writes already on their way are let finish. What
- * could not be sent is said, and the screen stays to say it: whether it reloads. A lapsed sign-in
- * lets it go on, to Access's login page and back. Unsent writes are not waited for, nor their
- * sends on their way: they are stored, and the new screen sends them. A Run going on carries on,
- * and shows once the new screen reads the Conversation. With no network the service worker of the
- * new Release opens the screen it kept.
+ * could not be sent, or a write that did not land, is said, and the screen stays to say it:
+ * whether it reloads. So it does too unless `goOn` still holds once all is sent, as it does not
+ * when something a reload would lose came to be held meanwhile. A lapsed sign-in lets it go on,
+ * to Access's login page and back. Unsent writes are not waited for, nor their sends on their way:
+ * they are stored, and the new screen sends them. A Run going on carries on, and shows once the
+ * new screen reads the Conversation. With no network the service worker of the new Release opens
+ * the screen it kept.
  */
-export async function reloadIntoRelease(): Promise<boolean> {
-  const [sent] = await Promise.all([sendMarksBeforeReload(), writesOnTheirWay()]);
-  if (!sent) return false;
+export async function reloadIntoRelease(goOn: () => boolean = () => true): Promise<boolean> {
+  const [sent, landed] = await Promise.all([sendMarksBeforeReload(), writesOnTheirWay()]);
+  if (!sent || !landed || !goOn()) return false;
   // The place, for this tab's next load alone: the tab, the pages open, the scroll, the search.
   keepPlace();
   location.reload();
@@ -131,12 +133,17 @@ export function ReleaseButton(props: { onProblem: (message: string) => void }) {
    * before the screen goes, rather than left to end as the page is left.
    */
   async function reload(ending: Loss[]) {
+    // What the person chose to lose, with the box's lines as the tap found them: what comes to be
+    // held while the reload waits on the network is asked about before it goes.
+    const chosen = new Set(whatReloadLoses().map((loss) => loss.says));
+    const unasked = () => whatReloadLoses().filter((loss) => !chosen.has(loss.says));
     if (asking()) shut();
     setReloading(true);
     waited = setTimeout(() => setWaiting(true), WAITING_AFTER);
     try {
       await Promise.allSettled(ending.map((loss) => loss.ends?.end()));
-      if (await reloadIntoRelease()) return;
+      if (await reloadIntoRelease(() => unasked().length === 0)) return;
+      if (unasked().length > 0) setAsking(true);
     } catch {
       // A fault, as an answer no tool gave to a mark sent: said, as the screen says what failed.
       props.onProblem(RELOAD_FAULT);

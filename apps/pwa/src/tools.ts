@@ -35,17 +35,32 @@ const [signInLapsed, setSignInLapsed] = createSignal(false);
 export { signInLapsed };
 
 /**
- * The writes on their way: each from its call until it has its answer or fails. An Unsent write's
- * send is none: it is kept apart from the screen, and a new screen sends it (section 8.8).
+ * The writes on their way: each from its call, or from its place in a queue, until it has its
+ * answer or fails, settling to whether it landed. An Unsent write's send is none: it is kept apart
+ * from the screen, and a new screen sends it (section 8.8).
  */
-const writing = new Set<Promise<unknown>>();
+const writing = new Set<Promise<boolean>>();
+
+/**
+ * Follow a write among those on their way until `landed` settles: true once it is answered, false
+ * once it is refused or fails, which the part that made it says. A change waiting in a queue is
+ * followed from the moment it is made, before its call.
+ */
+export function followWrite(landed: Promise<boolean>): void {
+  const settled = landed.catch(() => false);
+  writing.add(settled);
+  settled.then(() => writing.delete(settled));
+}
 
 /**
  * Settles once every write on its way now has its answer or has failed, as the Release button's
- * reload waits for (section 8.8). A write called after is not waited for.
+ * reload waits for (section 8.8): to whether each landed, so a write that did not keeps the screen
+ * to say so. A lapsed sign-in lets the reload go on, to Access's login page. A write called after
+ * is not waited for.
  */
-export async function writesOnTheirWay(): Promise<void> {
-  await Promise.allSettled([...writing]);
+export async function writesOnTheirWay(): Promise<boolean> {
+  const landed = await Promise.all([...writing]);
+  return landed.every(Boolean);
 }
 
 /** Call a tool at its address, `followed` among the writes on their way until it is answered. */
@@ -56,10 +71,14 @@ function call<T>(
   headers: Record<string, string> = {},
 ): Promise<ToolResult<T>> {
   const called = post<T>(path, input, headers);
-  if (!followed) return called;
-  writing.add(called);
-  const done = () => writing.delete(called);
-  called.then(done, done);
+  if (followed) {
+    followWrite(
+      called.then(
+        (result) => result.ok,
+        (error) => error instanceof SignInLapsed,
+      ),
+    );
+  }
   return called;
 }
 
