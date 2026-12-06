@@ -29,9 +29,59 @@ import { testVoice } from "./voice-fake.ts";
 // "Briefed", where it raises something, for a journey to see it unread. Anything else it only answers. Its meaning index is the
 // fake, which takes a molar and a dentist to mean alike. Its voice provider is the fake's end at the
 // object, which sets up every Call it is asked for; the Device's end is faked in the browser
-// (e2e/voice-fake.ts), with scripted text and no sound. Never deployed.
+// (e2e/voice-fake.ts), with scripted text and no sound. A browser carrying the
+// STAGED_RELEASE cookie is served a service worker of another Release, named by the cookie's
+// value, so a journey stages a newer Release for its own browser alone (e2e/release.spec.ts). One
+// carrying SLOW_SCREEN waits that many milliseconds for the screen at "/", as a slow network would,
+// so a journey sees what a reload says while it waits. Never deployed.
 
-export { DeploymentObject, default } from "../src/index.ts";
+import praxis from "../src/index.ts";
+
+export { DeploymentObject } from "../src/index.ts";
+
+/** The cookie that stages a newer Release: its value names it, beside the built one's name. */
+const STAGED_RELEASE = "praxis-journey-release";
+
+/** The built service worker's Release, as the build fills it in (apps/pwa/vite.config.ts). */
+const BUILT_RELEASE = /"release":"([0-9a-f]+)"/;
+
+/** The cookie that slows the screen's answer: its value is how long, in milliseconds. */
+const SLOW_SCREEN = "praxis-journey-slow-screen";
+
+/** The value of a request's cookie of that name, if any: letters, digits and dashes alone. */
+function cookieIn(request: Request, name: string): string | null {
+  const cookies = request.headers.get("cookie") ?? "";
+  const found = new RegExp(`(?:^|;\\s*)${name}=([0-9A-Za-z-]+)`).exec(cookies);
+  return found?.[1] ?? null;
+}
+
+export default {
+  ...praxis,
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    const slow = cookieIn(request, SLOW_SCREEN);
+    if (slow !== null && path === "/") {
+      await new Promise((resolve) => setTimeout(resolve, Number(slow)));
+    }
+    const staged = cookieIn(request, STAGED_RELEASE);
+    if (staged === null || path !== "/sw.js") return praxis.fetch(request, env);
+    // Asked whole, so an answer of "not modified" never stands in for the staged one.
+    const whole = new Request(request);
+    whole.headers.delete("if-none-match");
+    whole.headers.delete("if-modified-since");
+    const answer = await praxis.fetch(whole, env);
+    if (!answer.ok) return answer;
+    const source = await answer.text();
+    if (!BUILT_RELEASE.test(source)) throw new Error("The built service worker names no Release");
+    const headers = new Headers(answer.headers);
+    headers.delete("content-length");
+    headers.delete("etag");
+    return new Response(source.replace(BUILT_RELEASE, `"release":"$1-${staged}"`), {
+      status: answer.status,
+      headers,
+    });
+  },
+} satisfies ExportedHandler<Env>;
 
 const RECORD = /^Record: ([\s\S]+)$/;
 const SAY = /^Say: ([\s\S]+)$/;

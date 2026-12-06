@@ -18,7 +18,7 @@ import {
   type UnsentFields,
   type UnsentFinish,
 } from "./stored.ts";
-import { contextTools, SignInLapsed, signInLapsed, Unreachable } from "./tools.ts";
+import { contextTools, SignInLapsed, signInLapsed, Unreachable, unsentTools } from "./tools.ts";
 
 // The two writes the Device takes with no network (section 8.8, ADR 0020): recording an Entry and
 // finishing a Task. Each stays Unsent on this Device, in its storage, until Praxis receives it.
@@ -329,9 +329,12 @@ export async function sendUnsent(): Promise<void> {
   }
 }
 
-/** One Unsent write, sent as it was made, with its key and its time. */
+/**
+ * One Unsent write, sent as it was made, with its key and its time: no write on its way for a
+ * reload to wait on, as the new screen sends it again if its answer is lost (section 8.8).
+ */
 function sendOne(write: Unsent): Promise<ToolResult<{ record: Entry | Task }>> {
-  const tools = contextTools(write.context);
+  const tools = unsentTools(write.context);
   const { key, made_at } = write;
   if (write.kind === "finish") return tools("finish_task", { id: write.task.id, key, made_at });
   const links = write.links.map(({ to, anchor }) => ({

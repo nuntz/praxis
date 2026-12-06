@@ -11,6 +11,7 @@ import PhoneIcon from "lucide-solid/icons/phone";
 import SettingsIcon from "lucide-solid/icons/settings";
 import X from "lucide-solid/icons/x";
 import {
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -53,12 +54,21 @@ import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-contex
 import { CurrentMoveTargets } from "./Move.tsx";
 import { inBetween } from "./media.ts";
 import { followNotices } from "./Notices.tsx";
-import { contextCopy, copyFetchedAt, fetchIfMissing, keepCopyFresh } from "./offline-copy.ts";
+import {
+  contextCopy,
+  copyFetchedAt,
+  fetchIfMissing,
+  keepCopyFresh,
+  offlineCopy,
+} from "./offline-copy.ts";
 import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
-import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
+import { followAddress, keepInStep, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
+import { followRelease, ReleaseButton } from "./Release.tsx";
 import type { RecordShown } from "./RunFold.tsx";
+import { reloadLoses } from "./reload-loses.ts";
+import { contextLanded, forgetLanded, holdPlace, pagesLanded, takeLanded } from "./reload-place.ts";
 import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { readStored, store } from "./stored.ts";
@@ -117,10 +127,14 @@ export function App() {
     openComposer(openedOnComposer);
     history.replaceState(null, "", "/");
   }
+  // A reload from the Release button lands where the person was (section 8.8): on the Context it
+  // showed, and the pages open over Attention, whose entries the browser kept, open again there.
   // Read only now, once both are put back to `/`: Settings, or one of its sections, has an address
   // of its own, which the browser's back and forward move between (section 8.6).
-  onCleanup(followAddress());
-  const [chosen, setChosen] = createSignal<string | null>(opened ?? readStored(LAST_SHOWN));
+  onCleanup(followAddress(pagesLanded()));
+  const [chosen, setChosen] = createSignal<string | null>(
+    opened ?? contextLanded() ?? readStored(LAST_SHOWN),
+  );
   const current = createMemo(() => {
     const shown = (contexts() ?? []).filter((context) => !context.retired);
     return shown.find((context) => context.id === chosen()) ?? shown[0] ?? null;
@@ -133,6 +147,27 @@ export function App() {
     opened !== null ? "conversation" : openedOnComposer ? "journal" : "attention",
   );
   const [attentionOpen, setAttentionOpen] = createSignal(false);
+  holdPlace(() => {
+    const context = currentId();
+    return context === null ? {} : { context, tab: tab(), attention: attentionOpen() };
+  });
+  // The tab and Attention's layer as that reload left them, once the Context shown is known, and
+  // only for the one it showed: on another, as when that one was retired meanwhile, the screen
+  // opens as Praxis always does, the place forgotten, and the entries the pages had in the
+  // browser's history are gone back over.
+  let landing = contextLanded() !== null;
+  createComputed(() => {
+    const id = currentId();
+    if (!landing || id === null) return;
+    landing = false;
+    if (id !== contextLanded()) {
+      forgetLanded();
+      return keepInStep();
+    }
+    const tabLanded = takeLanded("tab", id);
+    if (tabLanded !== null && opened === null && !openedOnComposer) setTab(tabLanded);
+    setAttentionOpen(takeLanded("attention", id) ?? false);
+  });
   // Without the settings the Journal is still shown, its times in the Context's zone as the
   // Offline Copy holds it, or with no copy in the Device's zone.
   const [unread, setUnread] = createSignal(false);
@@ -406,6 +441,18 @@ export function App() {
     const listed = contexts();
     if (listed) knowShownContexts(listed.filter((each) => !each.retired).map((each) => each.id));
   });
+  // One release watch for the whole screen, while it is open (section 8.8).
+  onMount(() => onCleanup(followRelease()));
+  // With no network and no Offline Copy, a reload opens a screen with neither the Journal nor
+  // Attention until the network is back: the Release button asks first (section 8.8).
+  reloadLoses(() =>
+    !online() && offlineCopy() === null
+      ? {
+          says: "With no network and no Offline Copy, the Journal and Attention go until the network is back.",
+          forAWhile: true,
+        }
+      : null,
+  );
   // Unsent writes are sent while Praxis is open, whichever Context is shown (section 8.8).
   onMount(() => onCleanup(keepSending()));
   // The Offline Copy, where it is switched on, is fetched again while Praxis is open, and holds
@@ -619,6 +666,8 @@ export function App() {
             On a Call
           </button>
         </Show>
+        {/* Before Settings, and in Settings' own bar too; on its own line on a phone (section 8.6). */}
+        <ReleaseButton onProblem={setProblem} />
         <Show when={inSettings()}>
           <span class="settings-hint">Esc closes</span>
         </Show>

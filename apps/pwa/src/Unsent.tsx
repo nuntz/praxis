@@ -6,6 +6,7 @@ import { deviceTimeZone } from "./device.ts";
 import { EntryActions } from "./EntryActions.tsx";
 import { clearCopy, clearing, copyFetchedAt } from "./offline-copy.ts";
 import { online } from "./online.ts";
+import { reloadLoses } from "./reload-loses.ts";
 import type { Unsent, UnsentEntry } from "./stored.ts";
 import {
   beingSent,
@@ -146,7 +147,7 @@ export function UnsentEntryItem(props: { write: UnsentEntry; formatTime: (at: st
   // Out to the server, it is no longer the person's to change: the answer is to what was sent.
   const out = () => beingSent() === props.write.id;
   return (
-    <li class="entry unsent" data-testid="unsent-entry">
+    <li class="entry unsent" data-item={props.write.id} data-testid="unsent-entry">
       <div class="entry-head">
         <time class="entry-time" datetime={props.write.made_at}>
           {props.formatTime(props.write.made_at)}
@@ -221,6 +222,9 @@ function UnsentEditor(props: {
 }) {
   const [words, setWords] = createSignal(props.words);
   const canDo = () => !props.busy && words().trim() !== "";
+  reloadLoses(() =>
+    words() !== props.words ? "Your changes to an Unsent Entry, not saved" : null,
+  );
   return (
     <form
       class="entry-editor"

@@ -16,6 +16,7 @@ import {
   Show,
 } from "solid-js";
 import { Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
+import { typedNewName } from "./follow-record.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { RecordRow } from "./RecordRow.tsx";
@@ -59,6 +60,12 @@ export function Connections(props: {
   const changes = sectionChanges();
   const ending = marksSentOnLeaving<string>({
     sends: (marked) => [...marked].map((id) => () => callDeploymentTool("end_connection", { id })),
+    inWords: (marked) =>
+      marked.size === 0
+        ? null
+        : marked.size === 1
+          ? "a Connection to end"
+          : `${marked.size} Connections to end`,
     unsent: {
       nothing: "Praxis could not be reached: nothing was ended.",
       notAll: "Praxis could not be reached: some of what you marked was not ended.",
@@ -271,6 +278,7 @@ function NewConnection(props: {
 }) {
   const { change, sending, problemAt } = props.changes;
   const readingOnly = createUniqueId();
+  const name = typedNewName();
   let nameField!: HTMLInputElement;
   onMount(() => nameField.focus());
 
@@ -288,6 +296,7 @@ function NewConnection(props: {
     );
     if (made === null) return;
     form.reset();
+    name.made();
     props.onMade(made.record);
   }
 
@@ -301,7 +310,7 @@ function NewConnection(props: {
       <div class="new-record-fields">
         <label>
           Name
-          <input ref={nameField} name="name" type="text" required />
+          <input ref={nameField} name="name" type="text" required onInput={name.input} />
         </label>
         <label>
           Context

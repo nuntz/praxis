@@ -31,9 +31,10 @@ type Side = "under" | "over";
  * under its button, at its right edge, or over it where it does not fit under it and there is more
  * room over it. Where it fits on neither side, it takes the room it has and scrolls. Placed again
  * as its button moves, it keeps the side it was on (`kept`) while it fits there whole, so what is
- * under the finger is not swapped for what was on the other side.
+ * under the finger is not swapped for what was on the other side. The Release button's box is
+ * placed so too, drawn as a menu is.
  */
-function placeMenu(
+export function placeMenu(
   button: { top: number; bottom: number; right: number },
   menu: { width: number; height: number },
   view: { width: number; height: number },

@@ -70,9 +70,11 @@ function depth(): number {
 /**
  * Follow the address: read it now and as the browser's back and forward move it. Settings opened
  * at its own address, by a link or a reload, has the main screen put behind it, so Back from it
- * reaches the main screen. Returns a way to stop following.
+ * reaches the main screen. `pagesLanded`, the reload from the Release button opens pages again
+ * over Attention (section 8.8), whose entries the browser has kept: they stay, until the screen
+ * says the pages are back, or cannot come back (`keepInStep`). Returns a way to stop following.
  */
-export function followAddress(): () => void {
+export function followAddress(pagesLanded = false): () => void {
   const opened = placeAt(location.pathname);
   if (opened.settings && depth() === 0) {
     const address = location.pathname;
@@ -81,7 +83,7 @@ export function followAddress(): () => void {
   }
   // Opened again on a page's entry or a suspended search's, as by a reload, the screen shows no page
   // and no search: the entry is the main screen's once more.
-  if (!opened.settings && aheadOfScreen()) {
+  if (!opened.settings && aheadOfScreen() && !pagesLanded) {
     history.replaceState(null, "", location.pathname);
   }
   setPlace(opened);
@@ -188,9 +190,11 @@ export function suspendSearch(back: () => void): () => void {
  * Give the browser as many entries as the screen shows: one pushed for each page opened over
  * Attention and for a search suspended, and the browser taken back over those of the pages closed
  * and of a search back or ended, one entry at a time, as one may lie under another. Not while
- * Settings is shown, which going back would leave: leaving it goes back over them.
+ * Settings is shown, which going back would leave: leaving it goes back over them. The screen
+ * calls it once the pages a reload landed on are back, or could not come back (section 8.8), so
+ * Back never steps through an entry of a page not open.
  */
-function keepInStep() {
+export function keepInStep() {
   if (traversing || place().settings) return;
   if (aheadOfScreen()) return traverse(-1);
   const pages = counted("pages");

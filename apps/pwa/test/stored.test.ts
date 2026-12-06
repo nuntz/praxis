@@ -65,6 +65,27 @@ const READS_AS: Record<string, unknown> = {
   "praxis.context-0001.txt": "ctx-home",
   "praxis.device-0001.txt": "4a9e2c7b-3d1f-4b85-a6e0-9f2c8d5b7e13",
   "praxis.offline-0001.txt": offline0001,
+  "praxis.place-0001.txt": {
+    context: "ctx-home",
+    tab: "journal",
+    attention: true,
+    pages: [
+      { kind: "project", id: "project-move" },
+      { kind: "task", id: "task-renew" },
+    ],
+    entry: "entry-passport",
+    journal: { item: "entry-old", offset: -24, shown: 62 },
+    conversation: null,
+    search: {
+      words: "passport",
+      narrowing: {
+        time: { kind: "range", from: "2026-11-01", to: "2026-11-20" },
+        project: { id: "project-move", name: "Move house" },
+        person: null,
+        author: { kind: "connection", name: "Claude" },
+      },
+    },
+  },
 };
 
 /** Each fixture, by name, with its key and the text stored. */
@@ -77,16 +98,31 @@ function fixtureFiles(): { name: string; key: string; number: number; text: stri
   });
 }
 
-/** This browser's storage, as the test's own map. */
+/** This browser's storage, and this tab's own, as the test's own maps. */
 const kept = new Map<string, string>();
+const keptForTab = new Map<string, string>();
+
+/** The keys kept for this tab alone, in its `sessionStorage`: the place a reload keeps. */
+const FOR_THE_TAB: readonly string[] = ["praxis.place"];
+
+/** The storage a key is kept in. */
+function storageOf(key: string): Map<string, string> {
+  return FOR_THE_TAB.includes(key) ? keptForTab : kept;
+}
+
+function storageOver(map: Map<string, string>): Storage {
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => void map.set(key, value),
+    removeItem: (key: string) => void map.delete(key),
+  } as Storage;
+}
 
 beforeEach(() => {
   kept.clear();
-  globalThis.localStorage = {
-    getItem: (key: string) => kept.get(key) ?? null,
-    setItem: (key: string, value: string) => void kept.set(key, value),
-    removeItem: (key: string) => void kept.delete(key),
-  } as Storage;
+  keptForTab.clear();
+  globalThis.localStorage = storageOver(kept);
+  globalThis.sessionStorage = storageOver(keptForTab);
 });
 
 describe("what the screen stores for a later load", () => {
@@ -110,7 +146,7 @@ describe("what the screen stores for a later load", () => {
     const files = fixtureFiles();
     expect(files.map((file) => file.name).toSorted()).toEqual(Object.keys(READS_AS).toSorted());
     for (const file of files) {
-      kept.set(file.key, file.text);
+      storageOf(file.key).set(file.key, file.text);
       expect({ [file.name]: readStored(file.key as StoredKey) as unknown }).toEqual({
         [file.name]: READS_AS[file.name],
       });
@@ -124,10 +160,10 @@ describe("what the screen stores for a later load", () => {
         .filter((file) => file.key === key)
         .toSorted((a, b) => b.number - a.number)[0];
       if (!last) throw new Error(`${key} has no fixture`);
-      kept.set(key, last.text);
+      storageOf(key).set(key, last.text);
       expect(store(key, readStored(key) as never)).toBe(true);
       // A release that stores another shape adds a fixture of it.
-      expect({ [key]: kept.get(key) }).toEqual({ [key]: last.text });
+      expect({ [key]: storageOf(key).get(key) }).toEqual({ [key]: last.text });
     }
   });
 
@@ -191,6 +227,32 @@ describe("the Offline Copy as stored", () => {
     kept.set("praxis.offline", JSON.stringify(stored));
 
     expect(readStored("praxis.offline")).toEqual(offline0001 as never);
+  });
+});
+
+describe("the place kept as the screen reloads", () => {
+  const place = READS_AS["praxis.place-0001.txt"] as Record<string, unknown>;
+
+  test("is kept for this tab alone: another tab, or a later fresh open, finds none", () => {
+    expect(store("praxis.place", place as never)).toBe(true);
+    expect([...kept.keys()]).toEqual([]);
+    expect(readStored("praxis.place")).toEqual(place as never);
+
+    keptForTab.clear();
+    expect(readStored("praxis.place")).toBeNull();
+  });
+
+  test("one the screen cannot read is read as none, and the screen opens as it always does", () => {
+    for (const stored of [
+      { ...place, tab: "settings" },
+      { ...place, pages: [{ kind: "entry", id: "entry-passport" }] },
+      { ...place, journal: { item: "entry-old" } },
+      { ...place, search: { words: "passport", narrowing: { time: { kind: "last", days: 3 } } } },
+      "not a place",
+    ]) {
+      keptForTab.set("praxis.place", JSON.stringify(stored));
+      expect({ stored, read: readStored("praxis.place") }).toEqual({ stored, read: null });
+    }
   });
 });
 

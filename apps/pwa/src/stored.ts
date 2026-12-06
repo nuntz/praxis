@@ -5,6 +5,8 @@ import {
   type LinkTarget,
   type NewTask,
 } from "@praxis/domain";
+import { z } from "zod";
+import type { Opened } from "./open-key.ts";
 import { type OfflineCopy, readOfflineCopy } from "./stored-records.ts";
 
 export type { ContextCopy, OfflineCopy } from "./stored-records.ts";
@@ -67,6 +69,32 @@ export type UnsentFinish = UnsentFields & {
 
 export type Unsent = UnsentEntry | UnsentFinish;
 
+/**
+ * Where a column was scrolled: the item at its top, by its id, how far that item's top was below
+ * the column's (above it, less than none), and how many items the column showed, so no more are
+ * read to find it. Null where the column was at its newest.
+ */
+export type ScrollAnchor = { item: string; offset: number; shown: number };
+
+/**
+ * Where the person was as the screen reloaded into a Release (section 8.8): the Context shown, the
+ * tab, whether Attention was open in between, the pages open over Attention, the Entry whose page
+ * was open over the Journal, where the Journal and the Conversation were scrolled, and the search
+ * asked, its words and its chips. Settings' section is in the address already.
+ */
+export type ReloadPlace = {
+  context: string;
+  /** The tab shown on a phone, a `PeerId`. */
+  tab: "attention" | "journal" | "conversation";
+  attention: boolean;
+  pages: Opened[];
+  entry: string | null;
+  journal: ScrollAnchor | null;
+  conversation: ScrollAnchor | null;
+  /** The search asked: its words, and what its chips narrow it to, as narrowing.ts has it. */
+  search: { words: string; narrowing: z.infer<typeof narrowingRead> } | null;
+};
+
 /** What is stored under each key, as the current screen reads it. */
 type Stored = {
   /** The Unsent writes, in the order made. They need no record (section 8.8). */
@@ -86,17 +114,66 @@ type Stored = {
    * it is fetched again on the next contact.
    */
   "praxis.offline": OfflineCopy | null;
+  /**
+   * Where the person was as the screen reloaded into a Release, for this tab alone, read once by
+   * the next load and forgotten (section 8.8). One the screen cannot read is read as none, and
+   * the screen opens as it always does.
+   */
+  "praxis.place": ReloadPlace | null;
 };
 
 export type StoredKey = keyof Stored;
 
-/** How a key's text is read, checked, and written. */
+/** How a key's text is read, checked, and written, and whether it is kept for this tab alone. */
 type Shape<T> = {
   /** What the text stored reads as, or what nothing stored does. It never throws. */
   read(text: string | null): T;
   /** The text to store for a value, given what is stored now. */
   write(value: NonNullable<T>, before: string | null): string;
+  /**
+   * Kept for this tab alone, in its `sessionStorage`, which a reload keeps and another tab, or a
+   * later fresh open, does not have; else in the browser's, for every tab.
+   */
+  forTab?: true;
 };
+
+const opened = z.object({ kind: z.enum(["task", "project"]), id: z.string() });
+const scrollAnchor = z
+  .object({ item: z.string(), offset: z.number(), shown: z.number() })
+  .nullable();
+const idAndName = z.object({ id: z.string(), name: z.string() });
+const narrowingRead = z.object({
+  time: z
+    .discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("last"),
+        days: z.union([z.literal(1), z.literal(7), z.literal(30)]),
+      }),
+      z.object({ kind: z.literal("range"), from: z.string(), to: z.string() }),
+    ])
+    .nullable(),
+  project: idAndName.nullable(),
+  person: idAndName.nullable(),
+  author: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("person") }),
+      z.object({ kind: z.literal("agent") }),
+      z.object({ kind: z.literal("connection"), name: z.string().optional() }),
+    ])
+    .nullable(),
+});
+
+/** The place as stored, every field built in the order written, and nothing else kept. */
+const placeRead = z.object({
+  context: z.string(),
+  tab: z.enum(["attention", "journal", "conversation"]),
+  attention: z.boolean(),
+  pages: z.array(opened),
+  entry: z.string().nullable(),
+  journal: scrollAnchor,
+  conversation: scrollAnchor,
+  search: z.object({ words: z.string(), narrowing: narrowingRead }).nullable(),
+}) satisfies z.ZodType<ReloadPlace>;
 
 /** A key that holds one string as it is, such as an id. */
 const TEXT: Shape<string | null> = { read: (text) => text || null, write: (text) => text };
@@ -134,7 +211,17 @@ const SHAPES: { [K in StoredKey]: Shape<Stored[K]> } = {
     read: (text) => readOfflineCopy(parsed(text)),
     write: (copy) => JSON.stringify(copy),
   },
+  "praxis.place": {
+    read: (text) => placeRead.safeParse(parsed(text)).data ?? null,
+    write: (place) => JSON.stringify(placeRead.parse(place)),
+    forTab: true,
+  },
 };
+
+/** The storage a key is kept in, which may throw where the browser gives none. */
+function storageOf(key: StoredKey): Storage {
+  return SHAPES[key].forTab ? sessionStorage : localStorage;
+}
 
 /** Every key the screen stores under. */
 export const STORED_KEYS = Object.keys(SHAPES) as StoredKey[];
@@ -147,7 +234,7 @@ export function readStored<K extends StoredKey>(key: K): Stored[K] {
 /** Store a value under a key, saying whether the browser kept it. */
 export function store<K extends StoredKey>(key: K, value: NonNullable<Stored[K]>): boolean {
   try {
-    localStorage.setItem(key, SHAPES[key].write(value, storedText(key)));
+    storageOf(key).setItem(key, SHAPES[key].write(value, storedText(key)));
     return true;
   } catch {
     return false;
@@ -157,7 +244,7 @@ export function store<K extends StoredKey>(key: K, value: NonNullable<Stored[K]>
 /** Clear what is stored under a key, as the Offline Copy is once switched off (section 8.8). */
 export function forget(key: StoredKey): void {
   try {
-    localStorage.removeItem(key);
+    storageOf(key).removeItem(key);
   } catch {
     // No storage: nothing is stored.
   }
@@ -165,7 +252,7 @@ export function forget(key: StoredKey): void {
 
 function storedText(key: StoredKey): string | null {
   try {
-    return localStorage.getItem(key);
+    return storageOf(key).getItem(key);
   } catch {
     // No storage: nothing is stored.
     return null;

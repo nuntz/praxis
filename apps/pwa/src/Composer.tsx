@@ -31,6 +31,7 @@ import {
   referencesOffered,
 } from "./Pickers.tsx";
 import { afterPress } from "./press.ts";
+import { reloadLoses } from "./reload-loses.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { recordEntry } from "./unsent.ts";
 
@@ -116,6 +117,7 @@ export function Composer(props: {
   onCleanup(() => {
     keepDraft({ context: contextId, ...written(), leftOff, aim: aim() });
   });
+  reloadLoses(() => (canRecord() ? "Your words in the Journal's composer" : null));
   // Aimed from a Project's page, at once, even while an Entry is on its way: it is for the next.
   createEffect(() => {
     const asked = takeAim(contextId);

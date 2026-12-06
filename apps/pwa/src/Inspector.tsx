@@ -137,13 +137,13 @@ export function Inspector(props: {
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
-  // The record the first page was opened with, as its row held it, until it is read afresh.
-  const opening = props.pages[0];
+  // The records the pages were opened with, as their rows held them, until read afresh: the first
+  // page's, or each page's, as a reload into a Release opens them again (section 8.8).
   const [task, setTask] = createSignal<Task | null>(
-    opening?.kind === "task" ? (opening.held ?? null) : null,
+    props.pages.findLast((page) => page.kind === "task")?.held ?? null,
   );
   const [project, setProject] = createSignal<Project | null>(
-    opening?.kind === "project" ? (opening.held ?? null) : null,
+    props.pages.findLast((page) => page.kind === "project")?.held ?? null,
   );
   const [problem, setProblem] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
