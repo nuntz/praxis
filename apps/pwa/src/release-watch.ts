@@ -5,12 +5,17 @@ export const ASK_EVERY = 15 * 60_000;
 /** The least time between two asks, however often the screen comes into view. */
 export const ASK_AT_MOST_EVERY = 60_000;
 
-/** The browser's service workers for this screen: the one controlling it, and each claim of it. */
+/**
+ * The browser's service workers for this screen: the one controlling it, each claim of it, and
+ * the registration, with the one active.
+ */
 export type ReleaseWorker = {
   readonly controller: object | null;
   addEventListener(type: "controllerchange", listener: () => void): void;
   removeEventListener(type: "controllerchange", listener: () => void): void;
-  getRegistration(): Promise<{ update(): Promise<unknown> } | undefined>;
+  getRegistration(): Promise<
+    { readonly active: object | null; update(): Promise<unknown> } | undefined
+  >;
 };
 
 /** The document, which is in view or hidden. */
@@ -25,13 +30,15 @@ export type ReleaseClock = Timers & { now: () => number };
 
 /**
  * The release watch (section 8.8): one for the whole screen. A Release is ready when the screen,
- * already controlled by a service worker, is claimed again, as the service worker of a new
- * Release claims it once it has kept the whole of that Release's screen; the first claim of a
- * screen no service worker controlled is the first install, never a Release. A Worker-only deploy
- * makes no new service worker, so it is never one either. It asks the browser for a newer service
- * worker on opening, on coming into view and every 15 minutes in view, at most once a minute and
- * never while hidden, and once a Release is ready asks no more. `onReady` is called once. The
- * watch stops when the function it gives back is called.
+ * opened under a service worker, is claimed by another, as the service worker of a new Release
+ * claims it once it has kept the whole of that Release's screen. The screen opened under the one
+ * controlling it, or, opened by a hard reload past it, under the one already active; the first
+ * service worker's claim of a screen none was active for is never a Release, and nor is the claim
+ * of the one active as it opened. A Worker-only deploy makes no new service worker, so it is
+ * never one either. It asks the browser for a newer service worker on opening, on coming into
+ * view and every 15 minutes in view, at most once a minute and never while hidden, and once a
+ * Release is ready asks no more. `onReady` is called once. The watch stops when the function it
+ * gives back is called.
  */
 export function watchRelease(options: {
   worker: ReleaseWorker;
@@ -40,7 +47,16 @@ export function watchRelease(options: {
   onReady: () => void;
 }): () => void {
   const { worker, page, clock, onReady } = options;
-  let controlled = worker.controller !== null;
+  // The service worker the screen opened under, as far as is known yet.
+  let openedUnder = worker.controller;
+  if (openedUnder === null) {
+    void worker
+      .getRegistration()
+      .then((registration) => {
+        openedUnder ??= registration?.active ?? null;
+      })
+      .catch(() => {});
+  }
   let ready = false;
   let lastAsked: number | null = null;
   let next: unknown;
@@ -66,7 +82,7 @@ export function watchRelease(options: {
       return;
     }
     lastAsked = now;
-    // A browser that cannot look, as with no network, is asked again at the next turn.
+    // A browser that cannot look, as with no network, is asked again at the next ask.
     void worker
       .getRegistration()
       .then((registration) => registration?.update())
@@ -75,8 +91,9 @@ export function watchRelease(options: {
   }
 
   function claimed() {
-    if (!controlled) {
-      controlled = true;
+    const now = worker.controller;
+    if (openedUnder === null || now === openedUnder) {
+      openedUnder = now;
       return;
     }
     if (ready) return;

@@ -18,7 +18,7 @@ export function switcher(page: Page) {
   return page.getByRole("banner").getByRole("button", { name: /^Context: / });
 }
 
-/** Wait until a service worker controls the screen: the first install's claim, never a Release. */
+/** Wait until a service worker controls the screen: its first claim, never a Release. */
 export async function controlled(page: Page) {
   await expect(switcher(page)).toBeVisible();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);

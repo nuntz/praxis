@@ -110,7 +110,7 @@ export function Trash(props: {
         ...markedOneByOne(marked).map((id) => () => callTool("remove_for_good", { id })),
       ];
     },
-    named: (marked) => {
+    inWords: (marked) => {
       const oneByOne = markedOneByOne(marked).length;
       const named = [
         ...(emptyingUpTo() === null ? [] : ["the Trash to empty"]),

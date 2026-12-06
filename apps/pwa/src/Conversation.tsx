@@ -694,7 +694,7 @@ export function Conversation(props: {
     }
     requestAnimationFrame(() => column.toAnchor(landed));
   });
-  onCleanup(holdPlace(() => ({ conversation: column.anchor() })));
+  holdPlace(() => ({ conversation: column.anchor() }));
   onCleanup(
     live.listen({
       answer: setWriting,

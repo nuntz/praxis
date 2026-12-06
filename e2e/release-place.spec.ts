@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   callContextTool,
+  callDeploymentTool,
   contextOfOwn,
   contextWith,
   enterSearch,
@@ -13,7 +14,15 @@ import {
   showTab,
   test,
 } from "./fixtures.ts";
-import { controlled, releaseButton, reloadIntoRelease, stageRelease } from "./release-staging.ts";
+import {
+  controlled,
+  markBeforeReload,
+  releaseButton,
+  reloaded,
+  reloadIntoRelease,
+  stageRelease,
+  switcher,
+} from "./release-staging.ts";
 
 // A reload from the Release button lands the person where they were (section 8.8): the tab, the
 // pages open over Attention and the Journal, where each column was scrolled, the search, and
@@ -104,6 +113,61 @@ test("a reload that finds the sign-in lapsed returns to the place kept once sign
     await showTab(page, testInfo, "Attention");
   }
   await expect(taskPage).toBeVisible();
+});
+
+test("the Context shown retired meanwhile: the screen opens on another as Praxis always does, and no page's entry is left in the browser's history", async ({
+  page,
+}, testInfo) => {
+  const { id, attention, row, taskPage } = await taskToOpen(page, testInfo);
+  await row.click();
+  await expect(taskPage).toBeVisible();
+  await openJournal(page, testInfo);
+  const retired = await switcher(page).textContent();
+  if (retired === null) throw new Error("The switcher names no Context");
+  await stageRelease(page, "retired");
+  await expect(releaseButton(page)).toBeVisible();
+
+  // Retired elsewhere as the new screen opens, before it reads the Contexts.
+  await page.route(
+    /\/tools\/list_contexts$/,
+    async (route) => {
+      await callDeploymentTool(page, "retire_context", { id });
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await markBeforeReload(page);
+  await releaseButton(page).click();
+  await reloaded(page);
+  await expect(switcher(page)).not.toHaveText(retired);
+  // On the tab Praxis opens on, not the one the retired Context was shown at.
+  if (onPhone(testInfo))
+    await expect(tabOf(page, "Attention")).toHaveAttribute("aria-current", "true");
+  await expect(attention.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => history.state?.pages ?? 0)).toBe(0);
+  await backLeavesPraxis(page);
+});
+
+test("an Entry's page whose read fails for anything but the network is skipped", async ({
+  page,
+}, testInfo) => {
+  await taskToOpen(page, testInfo);
+  const { journal } = await openJournal(page, testInfo);
+  await (
+    await entryAction(journal.getByTestId("entry").filter({ hasText: "Errands" }), "Edit", testInfo)
+  ).click();
+  const entryPage = page.getByRole("dialog", { name: /^The Entry of / });
+  await expect(entryPage).toBeVisible();
+
+  // Something on the way answers the new screen's read of the Entry in a tool's place.
+  await page.route(
+    /\/tools\/get_entry$/,
+    (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>Not Praxis</p>" }),
+    { times: 1 },
+  );
+  await reloadIntoRelease(page, "entry-fault");
+  await expect(journal.getByTestId("entry").filter({ hasText: "Errands" })).toBeVisible();
+  await expect(entryPage).toHaveCount(0);
 });
 
 test("in between, Attention open with a Project's page comes back open", async ({

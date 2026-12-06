@@ -1,3 +1,4 @@
+import { onCleanup } from "solid-js";
 import { forget, type ReloadPlace, readStored, store } from "./stored.ts";
 
 // Where the person was as the screen reloads into a Release, kept for this tab alone and read
@@ -24,10 +25,13 @@ type Part = () => Partial<ReloadPlace>;
 
 const parts = new Set<Part>();
 
-/** Say a part of the place as the screen reloads, while the part is drawn. Returns how to stop. */
-export function holdPlace(part: Part): () => void {
+/**
+ * Say a part of the place as the screen reloads, for as long as the caller's owner lives, as a
+ * component does while it is drawn, as `reloadLoses` joins its register.
+ */
+export function holdPlace(part: Part): void {
   parts.add(part);
-  return () => parts.delete(part);
+  onCleanup(() => parts.delete(part));
 }
 
 /** Keep the place, as the screen is about to reload; with no Context shown, there is none. */
@@ -45,6 +49,15 @@ function placeLanded(): Partial<ReloadPlace> | null {
     forget(KEPT);
   }
   return landed;
+}
+
+/**
+ * Forget the place this load landed on, every part of it: the screen opened on another Context
+ * than it kept, as when that one was retired meanwhile, and opens as Praxis always does.
+ */
+export function forgetLanded(): void {
+  placeLanded();
+  landed = null;
 }
 
 /** The Context the screen was showing as it reloaded, which it opens on again. */

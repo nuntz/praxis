@@ -10,8 +10,6 @@ import {
 } from "solid-js";
 import { placeMenu } from "./design/Menu.tsx";
 import { sendMarksBeforeReload } from "./leaving.tsx";
-import { offlineCopy } from "./offline-copy.ts";
-import { online } from "./online.ts";
 import { afterPress } from "./press.ts";
 import { watchRelease } from "./release-watch.ts";
 import { type Loss, whatReloadLoses } from "./reload-loses.ts";
@@ -20,6 +18,9 @@ import { writesOnTheirWay } from "./tools.ts";
 
 /** What the button and the status say of a Release ready (section 8.11). */
 export const RELEASE_READY = "A new Release of Praxis is ready";
+
+/** What the screen says of a fault on the way to the reload, as it stays. */
+const RELOAD_FAULT = "Something went wrong on the way to the reload, so the screen stayed.";
 
 /** How long a reload may take before the button says it is waiting on the network. */
 const WAITING_AFTER = 4000;
@@ -53,10 +54,11 @@ export function followRelease(): () => void {
  * Reload into the Release ready: the one way the screen reloads itself, and only at the person's
  * tap, never on its own (section 8.8). It leaves the screen as closing a section of Settings does:
  * the section's marks are sent first, and the writes already on their way are let finish. What
- * could not be sent is said, and the screen stays to say it: whether it reloads. Unsent writes are
- * not waited for: they are stored, and the new screen sends them. A Run going on carries on, and
- * shows once the new screen reads the Conversation. With no network the service worker of the new
- * Release opens the screen it kept.
+ * could not be sent is said, and the screen stays to say it: whether it reloads. A lapsed sign-in
+ * lets it go on, to Access's login page and back. Unsent writes are not waited for, nor their
+ * sends on their way: they are stored, and the new screen sends them. A Run going on carries on,
+ * and shows once the new screen reads the Conversation. With no network the service worker of the
+ * new Release opens the screen it kept.
  */
 export async function reloadIntoRelease(): Promise<boolean> {
   const [sent] = await Promise.all([sendMarksBeforeReload(), writesOnTheirWay()]);
@@ -77,12 +79,13 @@ export async function reloadIntoRelease(): Promise<boolean> {
  * politely, and only while the top bar is shown: a phone's search hides the bar, and the button in
  * it, so it is said once the search is left. With something only this screen holds, which a reload
  * would lose or end, the tap asks first instead, in a box under it (`LossBox`), and the button says
- * with `aria-expanded` whether its box is open.
+ * with `aria-expanded` whether its box is open. A fault on the way to the reload is said, with
+ * `onProblem`, and the button is as it was, for another tap.
  */
-export function ReleaseButton() {
+export function ReleaseButton(props: { onProblem: (message: string) => void }) {
   const [reloading, setReloading] = createSignal(false);
   const [waiting, setWaiting] = createSignal(false);
-  const [said, setSaid] = createSignal(false);
+  const [announced, setAnnounced] = createSignal(false);
   const [asking, setAsking] = createSignal(false);
   let status: HTMLParagraphElement | undefined;
   let button!: HTMLButtonElement;
@@ -91,7 +94,7 @@ export function ReleaseButton() {
 
   // The status is there all along, and filled once both a Release is ready and the bar is shown.
   function sayIfShown() {
-    if (status && releaseReady() && status.getClientRects().length > 0) setSaid(true);
+    if (status && releaseReady() && status.getClientRects().length > 0) setAnnounced(true);
   }
   createEffect(sayIfShown);
   onMount(() => {
@@ -131,9 +134,14 @@ export function ReleaseButton() {
     if (asking()) shut();
     setReloading(true);
     waited = setTimeout(() => setWaiting(true), WAITING_AFTER);
-    await Promise.allSettled(ending.map((loss) => loss.ends?.end()));
-    if (await reloadIntoRelease()) return;
-    // Stayed, to say what could not be sent: the button is as it was, for another tap.
+    try {
+      await Promise.allSettled(ending.map((loss) => loss.ends?.end()));
+      if (await reloadIntoRelease()) return;
+    } catch {
+      // A fault, as an answer no tool gave to a mark sent: said, as the screen says what failed.
+      props.onProblem(RELOAD_FAULT);
+    }
+    // Stayed, to say what went wrong: the button is as it was, for another tap.
     clearTimeout(waited);
     setWaiting(false);
     setReloading(false);
@@ -142,7 +150,7 @@ export function ReleaseButton() {
   return (
     <>
       <p ref={status} class="visually-hidden" role="status">
-        {said() ? RELEASE_READY : ""}
+        {announced() ? RELEASE_READY : ""}
       </p>
       <Show when={releaseReady()}>
         <span id={RELEASE_WHY} hidden>
@@ -174,7 +182,7 @@ export function ReleaseButton() {
           aria-controls={asking() ? RELEASE_BOX : undefined}
           onClick={tap}
         >
-          <RefreshCw size={16} aria-hidden="true" />
+          <RefreshCw size={18} aria-hidden="true" />
           <Show
             when={reloading()}
             fallback={
@@ -199,8 +207,9 @@ export function ReleaseButton() {
  * The box the Release button asks in (section 8.8): an alert dialog under the button, drawn as a
  * menu is, named by its first line, each thing a reload would lose on a line of its own as its
  * holder words it, read live from the register: a line goes as its thing is saved, sent or ended,
- * and the box closes once nothing is left at stake. With no network and no Offline Copy, it adds
- * that the Journal and Attention go until the network is back. The focus starts on "Not yet";
+ * and the box closes once nothing is left at stake. What a reload takes away only for a while, as
+ * the Journal and Attention with no network and no Offline Copy, it says after the rest, apart,
+ * and asks with that alone when nothing else is at stake. The focus starts on "Not yet";
  * Escape, a press outside or the focus leaving it close it, the focus back on the button.
  */
 function LossBox(props: {
@@ -214,8 +223,11 @@ function LossBox(props: {
   /** Reload, ending first what a reload ends, as a Call. */
   onReload: (ending: Loss[]) => void;
 }) {
-  const said = createUniqueId();
+  const firstLine = createUniqueId();
   const listed = createUniqueId();
+  const apart = createUniqueId();
+  const lost = () => whatReloadLoses().filter((loss) => !loss.forAWhile);
+  const forAWhile = () => whatReloadLoses().filter((loss) => loss.forAWhile);
   const ending = () => whatReloadLoses().filter((loss) => loss.ends);
   let box!: HTMLDivElement;
   let notYet!: HTMLButtonElement;
@@ -269,8 +281,8 @@ function LossBox(props: {
       class="release-box"
       popover="manual"
       role="alertdialog"
-      aria-labelledby={said}
-      aria-describedby={listed}
+      aria-labelledby={firstLine}
+      aria-describedby={`${listed} ${apart}`}
       on:keydown={(event: KeyboardEvent) => {
         if (event.key !== "Escape") return;
         // Spent here, so Settings or a search around the bar does not take it too.
@@ -283,24 +295,25 @@ function LossBox(props: {
         if (to && !box.contains(to)) props.onClose(true);
       }}
     >
-      <p id={said} class="release-box-said">
+      <p id={firstLine} class="release-box-said">
         A reload would lose what only this screen holds:
       </p>
-      <ul id={listed} class="release-box-lines">
-        <Index each={whatReloadLoses()}>
-          {(loss) => (
-            <li>
-              {loss().says}
-              <Show when={loss().ends}>{(ends) => ` ${ends().offer}`}</Show>
-            </li>
-          )}
-        </Index>
-      </ul>
-      <Show when={!online() && offlineCopy() === null}>
-        <p class="release-box-offline">
-          With no network and no Offline Copy, the Journal and Attention go until the network is
-          back.
-        </p>
+      <Show when={lost().length > 0}>
+        <ul id={listed} class="release-box-lines">
+          <Index each={lost()}>
+            {(loss) => (
+              <li>
+                {loss().says}
+                <Show when={loss().ends}>{(ends) => ` ${ends().offer}`}</Show>
+              </li>
+            )}
+          </Index>
+        </ul>
+      </Show>
+      <Show when={forAWhile().length > 0}>
+        <div id={apart} class="release-box-for-a-while">
+          <Index each={forAWhile()}>{(loss) => <p>{loss().says}</p>}</Index>
+        </div>
       </Show>
       <div class="release-box-acts">
         <button ref={notYet} type="button" class="quiet" onClick={() => props.onClose(true)}>

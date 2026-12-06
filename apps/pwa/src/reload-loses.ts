@@ -3,11 +3,18 @@ import { createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 // What a reload would lose (section 8.8): one register of the screen, which every holder of work
 // only this screen holds, unsaved and unsendable, joins with one call, `reloadLoses`, and the
 // Release button's box reads live. The box never names a holder itself: each gives its own line.
+// The screen with no network and no Offline Copy is one too, since the new screen opens with
+// neither the Journal nor Attention until the network is back.
 
 /** One thing only this screen holds, as its line in the box says it. */
 export type Loss = {
   /** Its line's words. */
   says: string;
+  /**
+   * A thing a reload takes away only for a while, as the Journal with no network and no Offline
+   * Copy: the box says it after the rest, apart.
+   */
+  forAWhile?: true;
   /**
    * What ends it, for a thing a reload ends rather than loses, as a Call: the box offers to end it
    * and reload, and its line goes on with `offer`.

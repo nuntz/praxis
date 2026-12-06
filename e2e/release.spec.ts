@@ -35,6 +35,13 @@ import { fakeVoice } from "./voice-fake.ts";
 /** The cookie the journey Worker answers the screen slowly by, its value the wait in ms. */
 const SLOW_SCREEN = "praxis-journey-slow-screen";
 
+/** The stand-in for Access's cookie of a lapsed sign-in (e2e/sign-in.spec.ts). */
+const LAPSED = "praxis-stand-in-signed-out";
+
+/** What the box says with no network and no Offline Copy. */
+const NO_NETWORK_NO_COPY =
+  "With no network and no Offline Copy, the Journal and Attention go until the network is back.";
+
 /** The gear that opens Settings, in the main screen's top bar. */
 function gear(page: Page) {
   return page.getByRole("banner").getByRole("button", { name: "Settings", exact: true });
@@ -56,7 +63,7 @@ test("a Release arrives: the button shows in the top bar, before Settings, or on
   page,
 }, testInfo) => {
   await openControlled(page, testInfo);
-  // The first install's claim showed nothing, and the status is there, empty, from the start.
+  // The first claim showed nothing, and the status is there, empty, from the start.
   await expect(releaseButton(page)).toHaveCount(0);
   await expect(releaseStatus(page)).toHaveText("");
   const before = await boxOf(switcher(page));
@@ -177,14 +184,23 @@ test("a tap reloads into the new Release at once, saying so while it waits on th
   await expect(page.getByRole("banner").getByRole("button", { name: /^Reloading/ })).toHaveCount(0);
 });
 
-test("with no network a tap opens the new Release's kept screen", async ({ page }, testInfo) => {
+test("with no network and no Offline Copy, and nothing else at stake, the tap asks, saying the Journal and Attention go until the network is back; Lose them and reload opens the new Release's kept screen", async ({
+  page,
+}, testInfo) => {
   await openControlled(page, testInfo);
   await stageRelease(page, "offline");
   await expect(releaseButton(page)).toBeVisible();
+  await expect.poll(() => keptScreens(page)).toEqual([expect.stringMatching(/-offline$/)]);
 
   await page.context().setOffline(true);
-  await markBeforeReload(page);
   await releaseButton(page).click();
+  const box = lossBox(page);
+  await expect(box).toBeVisible();
+  await expect(box.getByRole("listitem")).toHaveCount(0);
+  await expect(box.getByText(NO_NETWORK_NO_COPY, { exact: true })).toBeVisible();
+  await expect(box.getByRole("button", { name: "Not yet", exact: true })).toBeFocused();
+  await markBeforeReload(page);
+  await box.getByRole("button", { name: "Lose them and reload", exact: true }).click();
   await reloaded(page);
   await expect(
     page.getByText(/^No network: recording an Entry and finishing a Task/),
@@ -375,13 +391,35 @@ test("unsaved words on an Entry's page, with no network and no Offline Copy: the
   await expect(box.getByRole("listitem")).toHaveText([
     "Your changes to an Entry's words, not saved",
   ]);
-  await expect(
-    box.getByText(
-      "With no network and no Offline Copy, the Journal and Attention go until the network is back.",
-      { exact: true },
-    ),
-  ).toBeVisible();
+  await expect(box.getByText(NO_NETWORK_NO_COPY, { exact: true })).toBeVisible();
   // Left open, so the journey's accessibility check reads the box, in light and in dark.
+});
+
+test("a Task typed on an Entry's page and not added is named; added, the tap reloads at once", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Sort the shed" });
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  await (await entryAction(entry, "Add a Task", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  const field = opened.getByRole("textbox", { name: "New Task for this Entry", exact: true });
+  await field.fill("Oil the hinges");
+  await stageRelease(page, "entry-task");
+  const button = releaseButton(page);
+  await button.click();
+  const box = lossBox(page);
+  await expect(box.getByRole("listitem")).toHaveText(["Your new Task for an Entry, not added"]);
+  await box.getByRole("button", { name: "Not yet", exact: true }).click();
+
+  const added = page.waitForResponse(/\/tools\/add_task$/);
+  await opened.getByRole("button", { name: "Add", exact: true }).click();
+  expect((await (await added).json()).ok).toBe(true);
+  await expect(field).toHaveValue("");
+  await markBeforeReload(page);
+  await button.click();
+  await reloaded(page);
 });
 
 test("a field in Settings typed into and not saved is named; typed back as it was, the tap reloads at once", async ({
@@ -492,6 +530,88 @@ test("a mark the tap could not send is said as leaving says it, and the screen s
   await button.click();
   await reloaded(page);
   expect(await listed(page, connection.id)).toBe(true);
+});
+
+test("a fault on the way, as an answer no tool gave, is said, and the button is as it was for another tap", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const connection = await connectionIn(page, id);
+  await markToEnd(page, connection.name);
+  await stageRelease(page, "fault");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+
+  // Something on the way answers in a tool's place, as a page of its own.
+  await page.route(
+    /\/end_connection$/,
+    (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>Not Praxis</p>" }),
+    { times: 1 },
+  );
+  await markBeforeReload(page);
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Something went wrong on the way to the reload, so the screen stayed.",
+  );
+  await expect(button).toHaveText("New Release · Reload");
+  await expect(button).not.toHaveAttribute("aria-busy", "true");
+  expect(await page.evaluate(() => (window as { beforeReload?: boolean }).beforeReload)).toBe(true);
+
+  await button.click();
+  await reloaded(page);
+});
+
+test("a mark sent as the sign-in has lapsed: the reload goes on to Access's login page, and back once signed in", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const connection = await connectionIn(page, id);
+  await markToEnd(page, connection.name);
+  await stageRelease(page, "marks-lapsed");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+
+  // For the whole Deployment, its tools too, not only the section's address.
+  await page
+    .context()
+    .addCookies([{ name: LAPSED, value: "yes", url: new URL("/", page.url()).href }]);
+  await button.click();
+  await page.getByRole("link", { name: "Sign in as the person" }).click();
+  await expect(switcher(page)).toBeVisible();
+  await expect(releaseButton(page)).toHaveCount(0);
+  // The mark never reached Praxis, and is spent, as leaving spends it.
+  expect(await listed(page, connection.id)).toBe(true);
+});
+
+test("an Unsent write on its way is not waited for: the tap reloads, and the new screen sends it", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const { journal, composer } = await openJournal(page, testInfo);
+  await expect(composer).toHaveAccessibleName(/^Record an Entry in Release /);
+  await stageRelease(page, "unsent");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+
+  await page.context().setOffline(true);
+  await composer.fill("Noted on the train");
+  await journal.getByRole("button", { name: "Record" }).click();
+  await expect(journal.getByTestId("unsent-entry")).toHaveCount(1);
+  // Back online, its send is held on its way, never answered.
+  let asked!: () => void;
+  const sending = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  await page.route(/\/tools\/record_entry$/, () => asked(), { times: 1 });
+  await page.context().setOffline(false);
+  await sending;
+
+  await markBeforeReload(page);
+  await button.click();
+  await reloaded(page);
+  await expect
+    .poll(async () => (await callContextTool(page, id, "list_entries", {})).items.length)
+    .toBe(1);
 });
 
 test("with no network, marks in Settings are named in the box, one line; Lose them and reload sends nothing", async ({

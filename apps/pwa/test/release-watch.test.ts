@@ -47,28 +47,42 @@ function testClock() {
   return { clock, advance };
 }
 
-/** The browser's service workers for this screen: whether one controls it, and each claim. */
-function testWorker(controlled: boolean) {
-  let controller: object | null = controlled ? {} : null;
+/**
+ * The browser's service workers for this screen: the one active, whether it controls the screen,
+ * as it does unless a hard reload opened the screen past it, and each claim.
+ */
+function testWorker(controlled: boolean, active = controlled) {
+  let activeNow: object | null = active ? {} : null;
+  let controller: object | null = controlled ? activeNow : null;
   const listeners = new Set<() => void>();
   let asked = 0;
+  const registration = {
+    get active() {
+      return activeNow;
+    },
+    update: async () => {
+      asked += 1;
+    },
+  };
   const worker: ReleaseWorker = {
     get controller() {
       return controller;
     },
     addEventListener: (_type, listener) => listeners.add(listener),
     removeEventListener: (_type, listener) => listeners.delete(listener),
-    getRegistration: async () => ({
-      update: async () => {
-        asked += 1;
-      },
-    }),
+    getRegistration: async () => registration,
   };
   return {
     worker,
-    /** A service worker that kept the whole of its Release's screen claims this one. */
-    claim() {
-      controller = {};
+    /** A service worker goes active, its Release's screen kept whole, and claims nothing yet. */
+    activate(): object {
+      activeNow = {};
+      return activeNow;
+    },
+    /** A service worker claims this screen: a new one, unless given. */
+    claim(by: object = {}) {
+      activeNow = by;
+      controller = by;
       for (const listener of listeners) listener();
     },
     /** How often the browser was asked to look for a newer service worker. */
@@ -97,9 +111,9 @@ function testPage(shown = true) {
 /** Let the asks begun settle, as each goes through the registration's promise. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function watching(options: { controlled?: boolean; shown?: boolean } = {}) {
+function watching(options: { controlled?: boolean; active?: boolean; shown?: boolean } = {}) {
   const time = testClock();
-  const browser = testWorker(options.controlled ?? true);
+  const browser = testWorker(options.controlled ?? true, options.active);
   const document = testPage(options.shown ?? true);
   let ready = 0;
   const stop = watchRelease({
@@ -119,11 +133,29 @@ describe("watchRelease", () => {
     expect(ASK_AT_MOST_EVERY).toBe(MINUTE);
   });
 
-  test("the first claim of a screen no service worker controlled is the first install, never a Release", () => {
+  test("the first service worker's claim of a screen none was active for is never a Release", async () => {
     const watch = watching({ controlled: false });
+    await settled();
     watch.claim();
     expect(watch.ready()).toBe(0);
     // Once controlled, the next claim is a Release kept whole.
+    watch.claim();
+    expect(watch.ready()).toBe(1);
+  });
+
+  test("the first service worker, gone active before it claims the screen, claiming it is no Release either", async () => {
+    const watch = watching({ controlled: false });
+    const first = watch.activate();
+    await settled();
+    watch.claim(first);
+    expect(watch.ready()).toBe(0);
+    watch.claim();
+    expect(watch.ready()).toBe(1);
+  });
+
+  test("a screen a hard reload opened past the service worker active, claimed by a new one, has a Release ready", async () => {
+    const watch = watching({ controlled: false, active: true });
+    await settled();
     watch.claim();
     expect(watch.ready()).toBe(1);
   });
@@ -232,6 +264,7 @@ describe("watchRelease", () => {
       ...browser.worker,
       controller: {},
       getRegistration: async () => ({
+        active: {},
         update: () => {
           asked += 1;
           return Promise.reject(new TypeError("Failed to update a ServiceWorker"));

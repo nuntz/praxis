@@ -243,7 +243,8 @@ export function Journal(props: {
 
   // The Entry's page open as the screen reloaded into a Release is open again (section 8.8), its
   // Entry read first, so one gone meanwhile is skipped and says nothing. With no network, it opens
-  // on the Entry as the Journal shows it from the Offline Copy, if it does.
+  // on the Entry as the Journal shows it from the Offline Copy, if it does; a read that fails any
+  // other way, as with an answer no tool gave, skips it too.
   const pageBack = latestRead(async (current, id: string) => {
     if (firstRead) await firstRead;
     try {
@@ -251,7 +252,8 @@ export function Journal(props: {
       // Opened meanwhile by the person, the page they opened stays.
       if (!current() || !read.ok || entryPage()) return;
       setPageEntryCopy(read.value);
-    } catch {
+    } catch (error) {
+      if (!(error instanceof Unreachable)) return;
       if (!current() || entryPage() || !entries.some((shown) => shown.id === id)) return;
     }
     setEntryPage({ id, start: "words", opener: null, gone: null });
@@ -690,13 +692,11 @@ export function Journal(props: {
   // What the Journal holds of the place, as the screen reloads into a Release (section 8.8): the
   // Entry's page open, where the Entries are scrolled, and the search asked, which that reload
   // asks again.
-  onCleanup(
-    holdPlace(() => ({
-      entry: entryPage()?.id ?? null,
-      journal: column.anchor(),
-      search: search.asked(),
-    })),
-  );
+  holdPlace(() => ({
+    entry: entryPage()?.id ?? null,
+    journal: column.anchor(),
+    search: search.asked(),
+  }));
   const searchLanded = takeLanded("search", contextId);
   if (searchLanded) search.askAgainAfterReload(searchLanded);
   // Opened by that reload, the Entries are scrolled where they were, earlier pages read until the

@@ -141,7 +141,7 @@ const opened = z.object({ kind: z.enum(["task", "project"]), id: z.string() });
 const scrollAnchor = z
   .object({ item: z.string(), offset: z.number(), shown: z.number() })
   .nullable();
-const named = z.object({ id: z.string(), name: z.string() });
+const idAndName = z.object({ id: z.string(), name: z.string() });
 const narrowingRead = z.object({
   time: z
     .discriminatedUnion("kind", [
@@ -152,8 +152,8 @@ const narrowingRead = z.object({
       z.object({ kind: z.literal("range"), from: z.string(), to: z.string() }),
     ])
     .nullable(),
-  project: named.nullable(),
-  person: named.nullable(),
+  project: idAndName.nullable(),
+  person: idAndName.nullable(),
   author: z
     .discriminatedUnion("kind", [
       z.object({ kind: z.literal("person") }),

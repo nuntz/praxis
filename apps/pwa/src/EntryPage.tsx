@@ -69,6 +69,7 @@ export function EntryPage(props: {
   const [stale, setStale] = createSignal(false);
   const changed = () => words() !== opened().words;
   reloadLoses(() => (changed() ? "Your changes to an Entry's words, not saved" : null));
+  reloadLoses(() => (title().trim() !== "" ? "Your new Task for an Entry, not added" : null));
   const canSave = () =>
     !saving() && !stale() && props.gone === null && changed() && words().trim() !== "";
   let field!: HTMLTextAreaElement;

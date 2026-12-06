@@ -488,9 +488,16 @@ button.release-button {
   list-style: none;
 }
 
-.release-box-offline {
-  margin: 0;
+/* What a reload takes away only for a while, after the rest and apart from them. */
+.release-box-for-a-while {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   color: var(--muted);
+}
+
+.release-box-for-a-while p {
+  margin: 0;
 }
 
 .release-box-acts {

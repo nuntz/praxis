@@ -11,12 +11,10 @@ import type {
   ToolResult,
 } from "@praxis/domain";
 import {
-  conversationTools,
   DEVICE_HEADER,
-  isConversationToolName,
   isDeploymentWrite,
-  isWrite,
   SIGN_IN_HEADER,
+  toolKind,
   UPGRADE_HEADER,
 } from "@praxis/domain";
 import { createContext, createSignal, useContext } from "solid-js";
@@ -36,7 +34,10 @@ const [signInLapsed, setSignInLapsed] = createSignal(false);
 /** Whether a call has found the person's Access sign-in lapsed since the screen was loaded. */
 export { signInLapsed };
 
-/** The writes on their way: each from its call until it has its answer or fails. */
+/**
+ * The writes on their way: each from its call until it has its answer or fails. An Unsent write's
+ * send is none: it is kept apart from the screen, and a new screen sends it (section 8.8).
+ */
 const writing = new Set<Promise<unknown>>();
 
 /**
@@ -47,23 +48,23 @@ export async function writesOnTheirWay(): Promise<void> {
   await Promise.allSettled([...writing]);
 }
 
-/** Call a tool at its address, as the person's hand, a write followed until it is answered. */
-function post<T>(
+/** Call a tool at its address, `followed` among the writes on their way until it is answered. */
+function call<T>(
   path: string,
   input: unknown,
-  write: boolean,
+  followed: boolean,
   headers: Record<string, string> = {},
 ): Promise<ToolResult<T>> {
-  const called = reach<T>(path, input, headers);
-  if (!write) return called;
+  const called = post<T>(path, input, headers);
+  if (!followed) return called;
   writing.add(called);
   const done = () => writing.delete(called);
   called.then(done, done);
   return called;
 }
 
-/** Reach a tool at its address, for its result. */
-async function reach<T>(
+/** Post to a tool at its address, for its result. */
+async function post<T>(
   path: string,
   input: unknown,
   headers: Record<string, string>,
@@ -112,7 +113,7 @@ export function callDeploymentTool<N extends DeploymentToolName>(
   input: DeploymentToolInput<N>,
 ): Promise<ToolResult<DeploymentToolOutput[N]>> {
   const device = thisDevice();
-  return post(
+  return call(
     `/api/deployment/tools/${tool}`,
     input,
     isDeploymentWrite(tool),
@@ -171,14 +172,23 @@ export type CallTool = <N extends InContext>(
   input: InputOf<N>,
 ) => Promise<ToolResult<OutputOf<N>>>;
 
+/** The caller of one Context's tools: `followed` says which calls are writes on their way. */
+function toolsOf(contextId: string, followed: (tool: InContext) => boolean): CallTool {
+  return (tool, input) =>
+    call(`/api/contexts/${encodeURIComponent(contextId)}/tools/${tool}`, input, followed(tool));
+}
+
 /** The caller of one Context's tools. */
 export function contextTools(contextId: string): CallTool {
-  return (tool, input) =>
-    post(
-      `/api/contexts/${encodeURIComponent(contextId)}/tools/${tool}`,
-      input,
-      isConversationToolName(tool) ? conversationTools[tool].kind === "write" : isWrite(tool),
-    );
+  return toolsOf(contextId, (tool) => toolKind(tool) === "write");
+}
+
+/**
+ * The caller an Unsent write is sent with, in its Context: a send of it is no write on its way
+ * for a reload to wait on, since the new screen sends what is left (section 8.8).
+ */
+export function unsentTools(contextId: string): CallTool {
+  return toolsOf(contextId, () => false);
 }
 
 /** The current Context's tools, for whatever is shown inside it. */

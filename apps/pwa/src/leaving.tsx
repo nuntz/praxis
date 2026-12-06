@@ -42,12 +42,12 @@ export async function sendMarksBeforeReload(): Promise<boolean> {
  * nothing. The Release button's reload sends them too, as it leaves the screen, and with no
  * network, which cannot send them, names them among what a reload would lose. Each mark is the
  * person's to take off meanwhile. `sends` says what to send of what is marked as it closes, which
- * may hold more than the marks, as emptying the Trash does, and `named` names it all.
+ * may hold more than the marks, as emptying the Trash does, and `inWords` says it all.
  */
 export function marksSentOnLeaving<K>(options: {
   sends: (marked: ReadonlySet<K>) => MarkedSend[];
   /** What is marked, in words, as "a Connection to end", or null while nothing is. */
-  named: (marked: ReadonlySet<K>) => string | null;
+  inWords: (marked: ReadonlySet<K>) => string | null;
   /** Takes off what is marked beside the marks, as emptying the Trash, as the marks are. */
   onClear?: () => void;
   unsent: Unsent;
@@ -73,10 +73,10 @@ export function marksSentOnLeaving<K>(options: {
   onCleanup(() => shownMarks.delete(sendNow));
   reloadLoses(() => {
     if (online()) return null;
-    const named = options.named(marked());
-    return named === null
+    const words = options.inWords(marked());
+    return words === null
       ? null
-      : `What you marked in Settings, not sent with no network: ${named}`;
+      : `What you marked in Settings, not sent with no network: ${words}`;
   });
   return {
     /** Whether `key` is marked. */
@@ -101,7 +101,8 @@ export function marksSentOnLeaving<K>(options: {
  * Send what was marked, as its section is left. A mark that cannot be sent does nothing, and the
  * screen says so; one whose record has gone meanwhile is not found and says nothing, since what
  * is so already holds. Any other refusal is said as the tool words it. Whether the screen said
- * anything, a lapsed sign-in included.
+ * anything, which a reload would take away. A lapsed sign-in is not: the screen says it already,
+ * and a reload goes to Access's login page, and back to the place once signed in (section 8.8).
  */
 async function sendMarked(
   sends: MarkedSend[],
@@ -123,10 +124,7 @@ async function sendMarked(
   for (const each of sent) {
     if (each.status === "fulfilled") {
       if (!each.value.ok && each.value.error.code !== "not_found") say(each.value.error.message);
-    } else if (each.reason instanceof SignInLapsed) {
-      // A lapsed sign-in says so on the screen already.
-      said = true;
-    } else if (!(each.reason instanceof Unreachable)) {
+    } else if (!(each.reason instanceof Unreachable || each.reason instanceof SignInLapsed)) {
       // Anything else is a fault.
       throw each.reason;
     }

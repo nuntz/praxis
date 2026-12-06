@@ -1,4 +1,10 @@
-import { type Attention as AttentionView, type CameUp, dayIn, type Task } from "@praxis/domain";
+import {
+  type Attention as AttentionView,
+  type CameUp,
+  dayIn,
+  type Task,
+  type ToolResult,
+} from "@praxis/domain";
 import type { LucideIcon } from "lucide-solid";
 import Calendar from "lucide-solid/icons/calendar";
 import Clock from "lucide-solid/icons/clock";
@@ -22,11 +28,11 @@ import { StandingNotices } from "./Notices.tsx";
 import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
-import { settleHistory } from "./place.ts";
+import { keepInStep } from "./place.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { shortDay } from "./short-day.ts";
 import { type Finish, finishedSaid, madeNextOccurrence, reopenedSaid } from "./TaskItem.tsx";
-import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
+import { Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { RefusedWrites, refusedIn } from "./Unsent.tsx";
 import { beingSent, discardUnsent, onSent, unsentFinishOf } from "./unsent.ts";
 
@@ -184,19 +190,17 @@ export function Attention(props: {
   // The pages open as the screen reloaded into a Release are open again (section 8.8), each read
   // first, so one whose record is gone meanwhile is skipped and says nothing. A Task's or a
   // Project's page is kept; a choice made from one, as of a Recurrence, is not.
-  onCleanup(
-    holdPlace(() => ({
-      pages: pages().flatMap((page) =>
-        page.kind === "task" || page.kind === "project" ? [{ kind: page.kind, id: page.id }] : [],
-      ),
-    })),
-  );
+  holdPlace(() => ({
+    pages: pages().flatMap((page) =>
+      page.kind === "task" || page.kind === "project" ? [{ kind: page.kind, id: page.id }] : [],
+    ),
+  }));
   const pagesBack = latestRead(async (current, landed: Opened[]) => {
     const read = await Promise.all(landed.map((page) => readBack(current, page)));
     const back = read.filter((page) => page !== null);
     const [first] = back;
     // Opened meanwhile by the person, the pages they opened stay.
-    if (!current() || !first || pages().length > 0) return settleHistory();
+    if (!current() || !first || pages().length > 0) return keepInStep();
     focusKeeper.opened(openKey(first), openKey(first));
     setPages(back);
   });
@@ -206,26 +210,25 @@ export function Attention(props: {
   });
 
   /**
-   * A page as it opens again, its record read, or as the Offline Copy holds it; null if gone, or
-   * once the read is overtaken.
+   * A page as it opens again, its record read, or with no network as the Offline Copy holds it;
+   * null if gone, once the read is overtaken, or where the read failed any other way.
    */
   async function readBack(current: Current, page: Opened): Promise<(Page & Opened) | null> {
-    try {
-      if (page.kind === "task") {
-        const read = await callTool("get_task", { id: page.id });
-        return read.ok && current() ? { ...page, kind: "task", held: read.value } : null;
-      }
-      const read = await callTool("get_project", { id: page.id });
-      return read.ok && current() ? { ...page, kind: "project", held: read.value } : null;
-    } catch {
-      const copy = contextCopy(contextId);
-      if (page.kind === "task") {
-        const held = copy?.tasks.find((task) => task.id === page.id);
-        return held ? { ...page, kind: "task", held } : null;
-      }
-      const held = copy?.projects.find((project) => project.id === page.id);
-      return held ? { ...page, kind: "project", held } : null;
+    const copy = () => contextCopy(contextId);
+    if (page.kind === "task") {
+      const held = await readOrCopied(
+        current,
+        () => callTool("get_task", { id: page.id }),
+        () => copy()?.tasks.find((task) => task.id === page.id),
+      );
+      return held ? { ...page, kind: "task", held } : null;
     }
+    const held = await readOrCopied(
+      current,
+      () => callTool("get_project", { id: page.id }),
+      () => copy()?.projects.find((project) => project.id === page.id),
+    );
+    return held ? { ...page, kind: "project", held } : null;
   }
 
   /**
@@ -629,4 +632,21 @@ function Section<T>(props: {
       </section>
     </Show>
   );
+}
+
+/**
+ * A record read, or with no network as the Offline Copy holds it: none where it is gone, once the
+ * read is overtaken, or where the read failed any other way, as an answer no tool gave.
+ */
+async function readOrCopied<T>(
+  current: Current,
+  read: () => Promise<ToolResult<T>>,
+  copied: () => T | undefined,
+): Promise<T | undefined> {
+  try {
+    const result = await read();
+    return result.ok && current() ? result.value : undefined;
+  } catch (error) {
+    return error instanceof Unreachable ? copied() : undefined;
+  }
 }
