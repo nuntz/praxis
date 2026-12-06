@@ -3,6 +3,8 @@ dist
 .wrangler
 test-results
 playwright-report
+# The Worker suite's last run, as Vitest's JSON reporter keeps it.
+.vitest
 worker-configuration.d.ts
 # The Worker's configuration as a deploy writes it (scripts/deploy-config.ts): never committed.
 wrangler.deploy.json

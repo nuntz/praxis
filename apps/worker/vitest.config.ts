@@ -37,6 +37,10 @@ export default defineConfig({
   test: {
     setupFiles: ["./test/setup.ts"],
     silent: "passed-only",
+    // Each test's outcome and time, kept from the last run, so which timed out under load, and
+    // how near the others came, is read afterwards rather than run again for.
+    reporters: ["default", "json"],
+    outputFile: { json: ".vitest/last-run.json" },
     // A real Access application, given by hand, to run the key set's contract against as well as
     // the fake (test/access.test.ts). CI gives none.
     provide: {
