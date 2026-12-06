@@ -200,6 +200,10 @@ _Avoid_: Snapshot, copy
 One browser's installation of Praxis. Praxis keeps track of a Device only while the person has Notifications or an Offline Copy switched on there, and removing it switches both off. Removing it does not sign it out.
 _Avoid_: Client, session, install
 
+**Release**:
+One deploy of Praxis's code to a Deployment. A Device shows the screen of the Release it last loaded until it is loaded again.
+_Avoid_: Version (an Entry's), build, update
+
 **Unsent**:
 The state of an Entry recorded or a Task finished on a Device that Praxis has not yet received. It is on that Device only, and until it is sent it is the person's to change or discard. Nothing else can be made Unsent: every other change needs the network.
 _Avoid_: Pending, queued, draft, outbox
