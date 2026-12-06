@@ -6,6 +6,17 @@
  * days, has where it is listed before it: "due-project-<id>", "ahead-due_date-task-<id>".
  */
 
+/**
+ * Where the weeks ahead list a row: a Project's key starts with it, and a Task's with it and the
+ * date it is listed on, "ahead-due_date-task-<id>".
+ */
+export const AHEAD = "ahead";
+
+/** The row with this key is one the weeks ahead list, drawn by their read and not Attention's. */
+export function listedAhead(key: string): boolean {
+  return key.startsWith(`${AHEAD}-`);
+}
+
 /** A row as it is found: by its key, and by its record's own key (`data-record`). */
 export type KeyedRow = { key: string; record: string };
 

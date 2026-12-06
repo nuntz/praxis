@@ -3,7 +3,7 @@ import { type Accessor, For, Show } from "solid-js";
 import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
-import { openKey } from "./open-key.ts";
+import { AHEAD, openKey } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
 import { dueMark, type OnFinished } from "./TaskItem.tsx";
 
@@ -127,7 +127,7 @@ function AheadEntry(props: {
       <TaskRow
         task={item.task}
         timeZone={props.timeZone}
-        openKey={openKey({ kind: "task", id: item.task.id }, `ahead-${item.which}`)}
+        openKey={openKey({ kind: "task", id: item.task.id }, `${AHEAD}-${item.which}`)}
         onTask={props.onTask}
         onFinished={props.onFinished}
         onProblem={props.onProblem}
@@ -135,7 +135,7 @@ function AheadEntry(props: {
     );
   }
   if (item.kind === "project") {
-    const key = openKey({ kind: "project", id: item.project.id }, "ahead");
+    const key = openKey({ kind: "project", id: item.project.id }, AHEAD);
     return (
       <ProjectRow
         project={item.project}

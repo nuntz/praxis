@@ -1,5 +1,5 @@
-import { type Accessor, createComputed, createEffect, on } from "solid-js";
-import { type KeyedRow, keyedPart, keyedPartOf, rowOf, rowsIn } from "./open-key.ts";
+import { type Accessor, createComputed, createEffect, on, onCleanup } from "solid-js";
+import { type KeyedRow, keyedPart, keyedPartOf, listedAhead, rowOf, rowsIn } from "./open-key.ts";
 
 /**
  * Attention's focus keeper: every focus move the Attention column makes in its list and its said
@@ -27,7 +27,8 @@ export type FocusKeeper = {
   replaceLine: (replace: () => void) => void;
   /**
    * The weeks ahead's read, the signal set once each of their reads is drawn, given as they open
-   * and followed while they are: a row it takes away hands the focus on as Attention's rows do.
+   * and followed while they are: a row it takes away hands the focus on as Attention's rows do,
+   * and a wait on a row they list, or may, is settled by it.
    */
   followAhead: (read: Accessor<unknown>) => void;
 };
@@ -47,6 +48,8 @@ export function createFocusKeeper(options: {
   // Where the keeper put the focus itself, until it leaves: a change the person makes meanwhile
   // takes it from there as from a focus lost.
   let put: Element | null = null;
+  // The weeks ahead open, their read followed: one to wait for.
+  let aheadOpen = false;
 
   /** The line's way back, where it offers one. */
   const wayBack = () => options.line()?.querySelector<HTMLElement>("button") ?? null;
@@ -75,6 +78,7 @@ export function createFocusKeeper(options: {
       rows: rows(),
       focus: focus(),
       wayBack: wayBack() !== null,
+      aheadOpen,
     });
     awaiting = decided.awaiting;
     return decided.move;
@@ -157,7 +161,14 @@ export function createFocusKeeper(options: {
       replace();
       later(happen({ kind: "replaced", lineHadFocus }));
     },
-    followAhead: (read) => follow(read, "weeks ahead"),
+    followAhead: (read) => {
+      aheadOpen = true;
+      // Called in the weeks ahead's setup, so this runs as they shut.
+      onCleanup(() => {
+        aheadOpen = false;
+      });
+      follow(read, "weeks ahead");
+    },
   };
 
   /** Carried out once the line said meanwhile is drawn. */
@@ -192,10 +203,17 @@ export type Awaiting =
   | { kind: "nothing" }
   /** A page over the list, and the row it was opened from, which the focus goes back to. */
   | { kind: "page"; from: KeyedRow }
-  /** A page shut, from its row where it was opened from one: Attention's first read since. */
+  /**
+   * A page shut, from its row where it was opened from one: the first read since by the view that
+   * lists that row.
+   */
   | { kind: "shut"; from: KeyedRow | null }
-  /** The row an undo brought back that its own read did not draw, by its key. */
-  | { kind: "coming back"; key: string };
+  /**
+   * The row an undo brought back that its own read did not draw, by its key, and the views whose
+   * read is still owed: either view's may draw it, so the wait ends once each view open has read
+   * without drawing it.
+   */
+  | { kind: "coming back"; key: string; owed: Reader[] };
 
 export const AWAITING_NOTHING: Awaiting = { kind: "nothing" };
 
@@ -241,8 +259,11 @@ export type Happened =
 /** A read drawn. */
 type Read = Extract<Happened, { kind: "read" }>;
 
-/** What is shown now: the rows in order, where the focus is, and whether the line has a way back. */
-export type Now = { rows: KeyedRow[]; focus: Focus; wayBack: boolean };
+/**
+ * What is shown now: the rows in order, where the focus is, whether the line has a way back, and
+ * whether the weeks ahead are open, so that their read is one to wait for.
+ */
+export type Now = { rows: KeyedRow[]; focus: Focus; wayBack: boolean; aheadOpen: boolean };
 
 /** Where the focus goes: a row by its key, the said line, the list or the column's heading. */
 export type Target = { row: string } | "line" | "list" | "heading";
@@ -265,16 +286,11 @@ export function whereFocusGoes(
   happened: Happened,
   now: Now,
 ): { move: Move | null; awaiting: Awaiting } {
-  // What a page over the list awaits is kept until it shuts.
-  const untilShut = awaiting.kind === "page" ? awaiting : AWAITING_NOTHING;
   // A page shut awaits its read no more; the row an undo brought back is still awaited.
   const shutLetGo = awaiting.kind === "shut" ? AWAITING_NOTHING : awaiting;
   switch (happened.kind) {
     case "read":
-      // The weeks ahead's read hands the focus on, and settles nothing awaited: drawn before
-      // Attention's, it would find Attention's rows as they stood before the change.
-      if (happened.by === "weeks ahead") return { move: handedOn(happened, now), awaiting };
-      return { move: afterRead(awaiting, happened, now), awaiting: untilShut };
+      return afterRead(awaiting, happened, now);
     case "opened":
       // Opened from a Run's fold or the Journal over a page already open, the focus still goes
       // back to the row the first was opened from.
@@ -325,18 +341,54 @@ function inPlace(now: Now): Move {
 }
 
 /**
- * Attention's read drawn: first what the keeper awaited, then the hand-over from a row the read
- * took away, which finds the focus where the first left it.
+ * A read drawn: first what the keeper awaited, where this read settles it, then the hand-over from
+ * a row the read took away, which finds the focus where the first left it.
  */
-function afterRead(awaiting: Awaiting, read: Read, now: Now): Move | null {
-  const waited =
-    awaiting.kind === "shut"
-      ? afterShut(awaiting.from, read, now)
-      : awaiting.kind === "coming back"
-        ? comingBack(awaiting.key, read.was, now)
-        : null;
-  const focus = waited === null ? now.focus : focusOn(waited.to);
-  return handedOn(read, { ...now, focus }) ?? waited;
+function afterRead(
+  awaiting: Awaiting,
+  read: Read,
+  now: Now,
+): { move: Move | null; awaiting: Awaiting } {
+  const settled = settle(awaiting, read, now);
+  const focus = settled.move === null ? now.focus : focusOn(settled.move.to);
+  return { move: handedOn(read, { ...now, focus }) ?? settled.move, awaiting: settled.awaiting };
+}
+
+/**
+ * What a read does to what the keeper awaits. A page shut awaits the read of the view that lists
+ * its row, while that view is open: the other's, drawn first, would find the row as it stood before
+ * the change. The row an undo brought back is taken from whichever read draws it.
+ */
+function settle(
+  awaiting: Awaiting,
+  read: Read,
+  now: Now,
+): { move: Move | null; awaiting: Awaiting } {
+  switch (awaiting.kind) {
+    case "nothing":
+    case "page":
+      return { move: null, awaiting };
+    case "shut":
+      if (read.by !== listedBy(awaiting.from, now)) return { move: null, awaiting };
+      return { move: afterShut(awaiting.from, read, now), awaiting: AWAITING_NOTHING };
+    case "coming back": {
+      if (rowOf(now.rows, awaiting.key, awaiting.key)) {
+        return { move: comingBack(awaiting.key, read.was, now), awaiting: AWAITING_NOTHING };
+      }
+      const owed = awaiting.owed.filter((by) => by !== read.by && opened(now).includes(by));
+      return { move: null, awaiting: owed.length > 0 ? { ...awaiting, owed } : AWAITING_NOTHING };
+    }
+  }
+}
+
+/** The view whose read draws this row: the weeks ahead's if they list it and are open. */
+function listedBy(row: KeyedRow | null, now: Now): Reader {
+  return row && listedAhead(row.key) && now.aheadOpen ? "weeks ahead" : "attention";
+}
+
+/** The views open now, whose reads draw the list: Attention's always, the weeks ahead's if open. */
+function opened(now: Now): Reader[] {
+  return now.aheadOpen ? ["attention", "weeks ahead"] : ["attention"];
 }
 
 /**
@@ -384,7 +436,10 @@ function undone(
   if (row) return { move: { to: { row: row.key }, scroll: "to it" }, awaiting: AWAITING_NOTHING };
   return {
     move: toList,
-    awaiting: returnsTo === null ? AWAITING_NOTHING : { kind: "coming back", key: returnsTo },
+    awaiting:
+      returnsTo === null
+        ? AWAITING_NOTHING
+        : { kind: "coming back", key: returnsTo, owed: opened(now) },
   };
 }
 

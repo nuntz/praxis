@@ -35,8 +35,15 @@ const lost: Focus = { on: "nothing" };
 /** What the person meets as one thing after another happens: each move, or null for none. */
 function attention() {
   let awaiting = AWAITING_NOTHING;
-  return (happened: Happened, now: { rows: KeyedRow[]; focus: Focus; wayBack?: boolean }) => {
-    const decided = whereFocusGoes(awaiting, happened, { wayBack: false, ...now });
+  return (
+    happened: Happened,
+    now: { rows: KeyedRow[]; focus: Focus; wayBack?: boolean; aheadOpen?: boolean },
+  ) => {
+    const decided = whereFocusGoes(awaiting, happened, {
+      wayBack: false,
+      aheadOpen: false,
+      ...now,
+    });
     awaiting = decided.awaiting;
     return decided.move;
   };
@@ -319,6 +326,54 @@ describe("a page shut, its row gone", () => {
   });
 });
 
+describe("a page shut from a row of the weeks ahead, whose change takes that row away", () => {
+  const garden = project("garden", "ahead");
+  const shed = project("shed", "ahead");
+  const before = [first, garden, shed];
+  const after = [first, shed];
+  const open = { aheadOpen: true, wayBack: true };
+
+  test("gives the focus to the line's way back in one move, their read drawn first", () => {
+    const happen = attention();
+    happen(opened(garden), { rows: before, focus: onRow(garden), ...open });
+    expect(happen(shut, { rows: before, focus: onPage, ...open })).toEqual(kept(garden, false));
+    expect(happen(aheadRead(before, onRow(garden)), { rows: after, focus: lost, ...open })).toEqual(
+      toLine,
+    );
+    const onLine: Focus = { on: "line" };
+    expect(happen(read(after, onLine), { rows: after, focus: onLine, ...open })).toBe(null);
+  });
+
+  test("gives the focus to the line's way back in one move, Attention's read drawn first", () => {
+    const happen = attention();
+    happen(opened(garden), { rows: before, focus: onRow(garden), ...open });
+    expect(happen(shut, { rows: before, focus: onPage, ...open })).toEqual(kept(garden, false));
+    expect(
+      happen(read(before, onRow(garden), true), { rows: before, focus: onRow(garden), ...open }),
+    ).toBe(null);
+    expect(happen(aheadRead(before, onRow(garden)), { rows: after, focus: lost, ...open })).toEqual(
+      toLine,
+    );
+  });
+
+  test("the line offering nothing, hands it on in one move, as from a row of Attention's", () => {
+    const happen = attention();
+    const nothingBack = { ...open, wayBack: false };
+    happen(opened(garden), { rows: before, focus: onRow(garden), ...nothingBack });
+    happen(shut, { rows: before, focus: onPage, ...nothingBack });
+    expect(
+      happen(read(before, onRow(garden), true), {
+        rows: before,
+        focus: onRow(garden),
+        ...nothingBack,
+      }),
+    ).toBe(null);
+    expect(
+      happen(aheadRead(before, onRow(garden)), { rows: after, focus: lost, ...nothingBack }),
+    ).toEqual(kept(shed));
+  });
+});
+
 describe("a page shut stops waiting for its read", () => {
   test("once the read failed: a later one, minutes on, scrolls nothing", () => {
     const happen = attention();
@@ -439,6 +494,52 @@ describe("an undo", () => {
       to: { row: later.key },
       scroll: "to it",
     });
+  });
+
+  test("of a Task finished in the weeks ahead waits for their read too, Attention's drawn first", () => {
+    const later = task("errand-4", "ahead-defer_date");
+    const onList: Focus = { on: "list" };
+    const open = { aheadOpen: true };
+    const happen = attention();
+    expect(happen(undone(task("errand-4")), { rows: [first], focus: lost, ...open })).toEqual(
+      toList,
+    );
+    expect(happen(read([first], onList), { rows: [first], focus: onList, ...open })).toBe(null);
+    expect(
+      happen(aheadRead([first], onList), { rows: [first, later], focus: onList, ...open }),
+    ).toEqual({ to: { row: later.key }, scroll: "to it" });
+  });
+
+  test("of a Task finished in the weeks ahead takes their read drawn first, Attention's then moving nothing", () => {
+    const later = task("errand-4", "ahead-defer_date");
+    const onList: Focus = { on: "list" };
+    const open = { aheadOpen: true };
+    const happen = attention();
+    expect(happen(undone(task("errand-4")), { rows: [first], focus: lost, ...open })).toEqual(
+      toList,
+    );
+    expect(
+      happen(aheadRead([first], onList), { rows: [first, later], focus: onList, ...open }),
+    ).toEqual({ to: { row: later.key }, scroll: "to it" });
+    expect(
+      happen(read([first, later], onRow(later)), {
+        rows: [first, later],
+        focus: onRow(later),
+        ...open,
+      }),
+    ).toBe(null);
+  });
+
+  test("stops waiting once each view open has read without drawing its row", () => {
+    const onList: Focus = { on: "list" };
+    const open = { aheadOpen: true };
+    const happen = attention();
+    expect(happen(undone(second), { rows: [first, third], focus: lost, ...open })).toEqual(toList);
+    happen(aheadRead([first, third], onList), { rows: [first, third], focus: onList, ...open });
+    happen(read([first, third], onList), { rows: [first, third], focus: onList, ...open });
+    expect(happen(read([first, third], onList), { rows: errands, focus: onList, ...open })).toBe(
+      null,
+    );
   });
 
   test("returning to no row gives the list the focus, kept still", () => {
