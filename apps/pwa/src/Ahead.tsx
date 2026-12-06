@@ -3,7 +3,7 @@ import { type Accessor, For, Show } from "solid-js";
 import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
-import { openKey } from "./open-key.ts";
+import { AHEAD, openKey } from "./open-key.ts";
 import { shortDay } from "./short-day.ts";
 import { dueMark, type OnFinished } from "./TaskItem.tsx";
 
@@ -29,10 +29,11 @@ export function WeeksAhead(props: {
   timeZone: string;
   onFinished: OnFinished;
   /**
-   * Given, as they open, the signal set once each of their reads is drawn, followed while they are
-   * open, so a row a read takes away hands the focus on as Attention's rows do.
+   * Given, as they are shown, the signal set once each of their reads is drawn and the signal of
+   * one that failed, followed while they are shown, so a row a read takes away hands the focus on
+   * as Attention's rows do, and a wait on their read is settled by it.
    */
-  followRead: (answered: Accessor<unknown>) => void;
+  followRead: (answered: Accessor<unknown>, failed: Accessor<unknown>) => void;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
   onOpenProject: (project: Project, key: string) => void;
 }) {
@@ -60,7 +61,7 @@ export function WeeksAhead(props: {
     }),
   });
 
-  props.followRead(answered);
+  props.followRead(answered, problem);
 
   // The days by themselves, so a day's heading, and its list, stays as its items change.
   const items = () => view()?.items ?? [];
@@ -127,7 +128,7 @@ function AheadEntry(props: {
       <TaskRow
         task={item.task}
         timeZone={props.timeZone}
-        openKey={openKey({ kind: "task", id: item.task.id }, `ahead-${item.which}`)}
+        openKey={openKey({ kind: "task", id: item.task.id }, `${AHEAD}-${item.which}`)}
         onTask={props.onTask}
         onFinished={props.onFinished}
         onProblem={props.onProblem}
@@ -135,7 +136,7 @@ function AheadEntry(props: {
     );
   }
   if (item.kind === "project") {
-    const key = openKey({ kind: "project", id: item.project.id }, "ahead");
+    const key = openKey({ kind: "project", id: item.project.id }, AHEAD);
     return (
       <ProjectRow
         project={item.project}
