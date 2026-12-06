@@ -7,7 +7,8 @@
  * request CI gives its number as `PULL_REQUEST`, and the tickets it closes count closed already:
  * a comment naming one fails the pull request, rather than reopening the ticket once it merges. A
  * pull request whose title ends in a ticket, as "(#N)", fails too unless it closes that ticket or
- * has a body line starting "Part of #N".
+ * has a body line starting "Part of #N". Before that pull request exists, the commit-msg hook runs
+ * it with `--message <file>`, counting the ticket a commit's subject ends in as closing.
  */
 
 /** A ticket named in a comment, where. */
@@ -48,33 +49,64 @@ export function pullRequestFrom(view: string): PullRequest {
 }
 
 /**
- * The ticket a pull request's title ends in, as "(#N)", when the pull request leaves it open: it
- * neither closes it nor has a body line starting "Part of #N", as a follow-up to a ticket that
- * stays open does. A title naming several tickets is not read.
+ * The ticket a title ends in, as "(#N)", unless a body line starts "Part of #N", as a follow-up to
+ * a ticket that stays open does. A title naming several tickets is not read.
  */
-export function titleTicketLeftOpen({ title, body, closes }: PullRequest): number | null {
+function titleTicket(title: string, body: string): number | null {
   const named = /\(#(\d+)\)$/.exec(title.trim());
   if (!named) return null;
   const ticket = Number(named[1]);
-  if (closes.includes(ticket)) return null;
   if (new RegExp(`^Part of #${ticket}\\b`, "m").test(body)) return null;
   return ticket;
 }
 
-/** The tickets given as about to be closed, each after `--closing`, which count as closed. */
-export function ticketsClosing(args: string[]): number[] {
-  const tickets: number[] = [];
+/** The ticket a pull request's title ends in, when the pull request does not close it. */
+export function titleTicketLeftOpen({ title, body, closes }: PullRequest): number | null {
+  const ticket = titleTicket(title, body);
+  return ticket !== null && !closes.includes(ticket) ? ticket : null;
+}
+
+/**
+ * The ticket a commit closes: the one its subject ends in, read as a pull request's title is, so
+ * a commit made before its pull request exists counts that ticket closed already. The message is
+ * read as git's cleanup leaves it: each line's end trimmed, the comment lines starting "#" left
+ * out, and the subject the first line not blank.
+ */
+export function commitCloses(message: string): number | null {
+  const lines = message
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => !line.startsWith("#"));
+  const subject = lines.findIndex((line) => line !== "");
+  if (subject === -1) return null;
+  return titleTicket(lines[subject] ?? "", lines.slice(subject + 1).join("\n"));
+}
+
+/**
+ * What the check is given: the tickets about to be closed, each after `--closing`, and, after
+ * `--message`, the file of a commit's message, as the commit-msg hook gives it.
+ */
+export type Options = { closing: number[]; message: string | null };
+
+/** The check's options, refused when one is not known or lacks its value. */
+export function optionsOf(args: string[]): Options {
+  const options: Options = { closing: [], message: null };
   for (let at = 0; at < args.length; at += 2) {
-    if (args[at] !== "--closing") {
-      throw new Error(`${args[at]} is not an option: use --closing <n>`);
+    const value = args[at + 1];
+    if (args[at] === "--closing") {
+      if (value === undefined || !/^\d+$/.test(value)) {
+        throw new Error("--closing takes a ticket's number, such as --closing 52");
+      }
+      options.closing.push(Number(value));
+    } else if (args[at] === "--message") {
+      if (value === undefined) throw new Error("--message takes the commit message's file");
+      if (options.message !== null) throw new Error("one --message at a time");
+      options.message = value;
+    } else {
+      throw new Error(`${args[at]} is not an option: use --closing <n> or --message <file>`);
     }
-    const ticket = args[at + 1];
-    if (ticket === undefined || !/^\d+$/.test(ticket)) {
-      throw new Error("--closing takes a ticket's number, such as --closing 52");
-    }
-    tickets.push(Number(ticket));
   }
-  return tickets;
+  return options;
 }
 
 /**
@@ -87,6 +119,15 @@ export function waitsOn(state: string): boolean {
 }
 
 async function main(): Promise<void> {
+  const options = optionsOf(Bun.argv.slice(2));
+  const closed = new Set(options.closing);
+  if (options.message !== null) {
+    const ticket = commitCloses(await Bun.file(options.message).text());
+    // A commit closing no ticket has nothing for the pre-commit run to have missed.
+    if (ticket === null && closed.size === 0) return;
+    if (ticket !== null) closed.add(ticket);
+  }
+
   const files = Bun.spawnSync(["git", "ls-files", "*.ts", "*.tsx"]).stdout.toString().split("\n");
   const found: Placeholder[] = [];
   // The tests of this check name tickets as samples, not as placeholders.
@@ -96,7 +137,6 @@ async function main(): Promise<void> {
     if (await text.exists()) found.push(...placeholdersIn(file, await text.text()));
   }
 
-  const closed = new Set(ticketsClosing(Bun.argv.slice(2)));
   const pullRequest = process.env.PULL_REQUEST;
   let leftOpen: number | null = null;
   if (pullRequest) {
