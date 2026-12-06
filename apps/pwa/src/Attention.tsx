@@ -7,7 +7,18 @@ import Hand from "lucide-solid/icons/hand";
 import List from "lucide-solid/icons/list";
 import Sparkles from "lucide-solid/icons/sparkles";
 import UserRound from "lucide-solid/icons/user-round";
-import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
 import { type CameUpSaid, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
@@ -79,6 +90,10 @@ export function Attention(props: {
   });
   // The weeks ahead, opened from the Due section and shown under it (section 8.3).
   const [aheadOpen, setAheadOpen] = createSignal(false);
+  // The weeks ahead's reads, handed up each time they open. Set by each read they draw, and by
+  // nothing else: opened afresh, they have read nothing yet, and shut, they read nothing more.
+  const [aheadReads, setAheadReads] = createSignal<Accessor<unknown>>(() => null);
+  const aheadRead = createMemo<unknown>((last) => aheadReads()() ?? last, null);
   // What the last change made from a page said, once what it changed has left Attention, and how
   // to undo it where it can be: a Project moved (section 3.9), a Task or Project at an end or in
   // the Trash, a Task left waiting.
@@ -88,12 +103,13 @@ export function Attention(props: {
   let list: HTMLDivElement | undefined;
   // The line that says what a change did, over the list.
   let line: HTMLParagraphElement | undefined;
-  // Every focus move in the list and the line is the keeper's: the column says what happened.
-  // #351 gives it the weeks ahead's reads beside Attention's own.
+  // Every focus move in the list and the line is the keeper's: the column says what happened. The
+  // weeks ahead are drawn in the list and read on their own, after Attention for one change, so
+  // their reads are given to it beside Attention's.
   const focusKeeper = createFocusKeeper({
     list: () => list,
     line: () => line,
-    reads: [answered],
+    reads: [answered, aheadRead],
     failed: problem,
   });
   createEffect(() => {
@@ -424,6 +440,7 @@ export function Attention(props: {
                           id="weeks-ahead"
                           timeZone={props.timeZone}
                           onFinished={finishedFromRow}
+                          onReads={(reads) => setAheadReads(() => reads)}
                           onOpenProject={(project, key) =>
                             open({ kind: "project", id: project.id, held: project }, key)
                           }

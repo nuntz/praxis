@@ -1283,6 +1283,97 @@ test("a change made elsewhere that takes away the focused row puts the focus on 
   await expect(said).toHaveCount(0);
 });
 
+/**
+ * A Context of the journey's own whose Tasks with these titles are each Deferred to a day of its
+ * own, so only the weeks ahead list them, a day apart, and the weeks ahead open on them.
+ */
+async function weeksAheadWith(page: Page, testInfo: TestInfo, titles: string[]) {
+  const { id, tasks } = await contextWith(page, testInfo, titles);
+  const today = await todayOf(page, id);
+  for (const [at, task] of tasks.entries()) {
+    await callContextTool(page, id, "set_task_dates", {
+      id: task.id,
+      defer_date: dayAfter(today, at + 1),
+    });
+  }
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: "The weeks ahead" }).click();
+  const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
+  await expect(ahead.getByRole("listitem")).toHaveCount(titles.length);
+  const control = (title: string) => ahead.getByRole("checkbox", { name: title, exact: true });
+
+  /**
+   * A change made elsewhere to the Task titled `title`, read by Attention first and the weeks
+   * ahead second, as one change has them read: the weeks ahead's answer is held until Attention's
+   * is drawn, the row still there, so on every run it is the weeks ahead's read that takes it away.
+   */
+  async function elsewhere(tool: string, title: string) {
+    const task = tasks.find((each) => each.title === title);
+    const reads = await holdAnswers(page, "view_ahead");
+    const attentionRead = page.waitForResponse(/\/tools\/view_attention$/);
+    await callContextTool(page, id, tool, { id: task?.id });
+    await attentionRead;
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await reads.sent({});
+    await expect(control(title)).toHaveCount(1);
+    await reads.stop();
+    await expect(control(title)).toHaveCount(0);
+  }
+
+  return { attention, ahead, control, elsewhere };
+}
+
+test("a change made elsewhere that takes away the focused row in the weeks ahead puts the focus on the next row, else the one before, else Attention's heading, and says nothing", async ({
+  page,
+}, testInfo) => {
+  const { attention, ahead, control, elsewhere } = await weeksAheadWith(page, testInfo, [
+    "Wash the car",
+    "Fix the gate",
+    "Mow the lawn",
+  ]);
+  // Nothing is said for it, since the change was not the person's.
+  const said = attention.getByRole("status").filter({ hasText: /\S/ });
+
+  await control("Fix the gate").focus();
+  await elsewhere("finish_task", "Fix the gate");
+  await expect(control("Mow the lawn")).toBeFocused();
+  await expect(said).toHaveCount(0);
+
+  // The last row has no next one: the one before it takes the focus.
+  await elsewhere("drop_task", "Mow the lawn");
+  await expect(control("Wash the car")).toBeFocused();
+  await expect(said).toHaveCount(0);
+
+  // With no row left, Attention's heading has it.
+  await elsewhere("finish_task", "Wash the car");
+  await expect(ahead.getByText(/^Nothing is due or Deferred until/)).toBeVisible();
+  await expect(attention.getByRole("heading", { name: "Attention", level: 2 })).toBeFocused();
+  await expect(said).toHaveCount(0);
+});
+
+test("a change made elsewhere that takes away the focused row in the weeks ahead with Attention scrolled leaves the list where it was", async ({
+  page,
+}, testInfo) => {
+  const titles = Array.from({ length: 24 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  const { attention, control, elsewhere } = await weeksAheadWith(page, testInfo, titles);
+  const scroller = attention.locator(".attention-body");
+
+  // Scrolled down to an errand, the one above it is where the eye is.
+  await control("Errand 16").scrollIntoViewIfNeeded();
+  const scrolled = await scroller.evaluate((element) => element.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  const above = control("Errand 15");
+  const aboveAt = (await boxOf(above)).y;
+  await control("Errand 16").focus();
+
+  await elsewhere("finish_task", "Errand 16");
+  await expect(control("Errand 17")).toBeFocused();
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBe(scrolled);
+  expect((await boxOf(above)).y).toBe(aboveAt);
+});
+
 test("a change made elsewhere that moves the focused row to another section leaves the focus on it", async ({
   page,
 }, testInfo) => {
