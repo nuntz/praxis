@@ -9,8 +9,10 @@ export interface MeaningIndex {
   embed(texts: string[]): Promise<number[][]>;
   /** Put each Entry's embedding in the Context's part of the index, in place of any it had. */
   put(context: string, embeddings: { entry: string; embedding: number[] }[]): Promise<void>;
-  /** Take these Entries out of the Context's part of the index. */
+  /** Take these Entries out of the Context's part of the index, at most `removalBatch` at once. */
   remove(context: string, entries: string[]): Promise<void>;
+  /** The most Entries one `remove` takes. */
+  readonly removalBatch: number;
   /**
    * The Entries nearest an embedding in the Context's part of the index, nearest first, at most
    * `count`, each with how alike they are: 1 the same, 0 nothing in common.
@@ -95,6 +97,7 @@ export function workersAiMeaning(env: MeaningBindings): MeaningIndex | null {
   const { AI: ai, MEANING: vectors } = env;
   if (!ai || !vectors) return null;
   return {
+    removalBatch: MEANING_REMOVAL_BATCH,
     async embed(texts) {
       const answer = await ai.run(MEANING_MODEL, { text: texts, truncate_inputs: true });
       const data = "data" in answer ? answer.data : undefined;

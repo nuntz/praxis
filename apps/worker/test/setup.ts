@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, expect } from "vitest";
+import { MEANING_REMOVAL_BATCH } from "../src/meaning.ts";
 import { clearAnswerFaults } from "./answer-faults.ts";
 import { setBucketRefusing } from "./bucket.ts";
 import { takeHarnessFaults } from "./harness-faults.ts";
@@ -8,6 +9,7 @@ import {
   holdEmbedding,
   setMeaningFailing,
   setMeaningPresent,
+  setRemovalBatch,
 } from "./meaning-fake.ts";
 import {
   answering,
@@ -32,6 +34,7 @@ beforeEach(() => {
   setBucketRefusing(false);
   setMeaningPresent(true);
   setMeaningFailing(false);
+  setRemovalBatch(MEANING_REMOVAL_BATCH);
   forgetMeanings();
   holdEmbedding()();
   clearUpgradeFaults();
