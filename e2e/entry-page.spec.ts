@@ -8,6 +8,7 @@ import {
   markDay,
   onPhone,
   openJournal,
+  settled,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -56,13 +57,6 @@ async function pageOpened(page: Page, testInfo: TestInfo, named: string, words?:
   await expect(field).toBeFocused();
   await settled(opened);
   return { id, journal, entry, opened, field };
-}
-
-/** Once the page has slid in, so what is measured is where it stays. */
-async function settled(opened: Locator) {
-  await opened.evaluate((shown) =>
-    Promise.all(shown.getAnimations().map((animation) => animation.finished)),
-  );
 }
 
 /** A shown thing's colour, by the property that draws it. */
