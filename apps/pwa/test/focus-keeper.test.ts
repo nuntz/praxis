@@ -394,9 +394,33 @@ describe("a page shut stops waiting for its read", () => {
     const happen = attention();
     happen(opened(second), { rows: errands, focus: onRow(second) });
     expect(happen(shut, { rows: errands, focus: onPage })).toEqual(kept(second, false));
-    happen({ kind: "failed" }, { rows: errands, focus: onRow(second) });
+    happen({ kind: "failed", by: "attention" }, { rows: errands, focus: onRow(second) });
     const moved = [first, third, second];
     expect(happen(read(errands, onRow(second)), { rows: moved, focus: onRow(second) })).toBe(null);
+  });
+
+  test("once the read of the view listing its row failed, the weeks ahead's", () => {
+    const garden = project("garden", "ahead");
+    const happen = attention(AHEAD_SHOWN);
+    happen(opened(garden), { rows: [first, garden], focus: onRow(garden) });
+    happen(shut, { rows: [first, garden], focus: onPage });
+    happen({ kind: "failed", by: "weeks ahead" }, { rows: [first, garden], focus: onRow(garden) });
+    const moved = [garden, first];
+    expect(
+      happen(aheadRead([first, garden], onRow(garden)), { rows: moved, focus: onRow(garden) }),
+    ).toBe(null);
+  });
+
+  test("not once the other view's read failed: the weeks ahead's leaves a wait on Attention's", () => {
+    const happen = attention(AHEAD_SHOWN);
+    happen(opened(second), { rows: errands, focus: onRow(second) });
+    happen(shut, { rows: errands, focus: onPage });
+    happen({ kind: "failed", by: "weeks ahead" }, { rows: errands, focus: onRow(second) });
+    const moved = [first, third, second];
+    expect(happen(read(errands, onRow(second)), { rows: moved, focus: onRow(second) })).toEqual({
+      to: { row: second.key },
+      scroll: "nearest",
+    });
   });
 
   test("as one an undo was pressed after, which gives the focus where its own read says", () => {
@@ -476,7 +500,9 @@ describe("an undo", () => {
     const happen = attention();
     const onList: Focus = { on: "list" };
     expect(happen(undone(second), { rows: [first, third], focus: lost })).toEqual(toList);
-    expect(happen({ kind: "failed" }, { rows: [first, third], focus: onList })).toBe(null);
+    expect(
+      happen({ kind: "failed", by: "attention" }, { rows: [first, third], focus: onList }),
+    ).toBe(null);
     expect(happen(read([first, third], onList), { rows: errands, focus: onList })).toEqual({
       to: { row: second.key },
       scroll: "to it",

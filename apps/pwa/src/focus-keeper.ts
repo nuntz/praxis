@@ -137,12 +137,12 @@ export function createFocusKeeper(options: {
   }
 
   /** A read that failed, of either view, made in the setup of what reads as `follow` is. */
-  function followFailed(failed: Accessor<unknown>) {
+  function followFailed(failed: Accessor<unknown>, by: Reader) {
     createEffect(
       on(
         failed,
         (problem) => {
-          if (problem !== null) happen({ kind: "failed" });
+          if (problem !== null) happen({ kind: "failed", by });
         },
         { defer: true },
       ),
@@ -150,7 +150,7 @@ export function createFocusKeeper(options: {
   }
 
   follow(options.read, "attention");
-  followFailed(options.failed);
+  followFailed(options.failed, "attention");
 
   return {
     opened: (key, record) => void happen({ kind: "opened", from: { key, record } }),
@@ -174,7 +174,7 @@ export function createFocusKeeper(options: {
         aheadShown = false;
       });
       follow(read, "weeks ahead");
-      followFailed(failed);
+      followFailed(failed, "weeks ahead");
     },
   };
 
@@ -260,8 +260,11 @@ export type Happened =
   | { kind: "finished"; onControl: boolean }
   /** The said line replaced, as the line had the focus or not. */
   | { kind: "replaced"; lineHadFocus: boolean }
-  /** A read failed, or an undo was refused: what it showed draws nothing to wait for. */
-  | { kind: "failed" };
+  /**
+   * A read of this view failed, or a change from it was refused: what it showed draws nothing to
+   * wait for.
+   */
+  | { kind: "failed"; by: Reader };
 
 /** A read drawn. */
 type Read = Extract<Happened, { kind: "read" }>;
@@ -331,7 +334,11 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
     case "replaced":
       return { move: happened.lineHadFocus ? toLine : null, awaiting };
     case "failed":
-      // A later read, minutes on, would scroll a list the person has moved in.
+      // A later read, minutes on, would scroll a list the person has moved in. A page shut waits
+      // on the read of the view that lists its row, and the other view's failing ends nothing.
+      if (awaiting.kind === "shut" && happened.by !== listedBy(awaiting.from, now)) {
+        return { move: null, awaiting };
+      }
       return { move: null, awaiting: shutLetGo };
   }
 }
