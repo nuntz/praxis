@@ -439,6 +439,44 @@ button.on-a-call {
   gap: var(--space-2);
 }
 
+/* A newer Release ready: before Settings, its words on one line, their dot in muted. */
+button.release-button {
+  white-space: nowrap;
+}
+
+.release-dot {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/*
+ * In Settings below about 900px its bar has no room for the Release button beside the switcher, so
+ * it takes a line of its own under the bar, at its own width, as on a phone (below). The fill holds
+ * the first line at the bar's own height, so nothing on it moves as the line appears.
+ */
+@media (720px <= width < 900px) {
+  .top-bar:has(> .settings-back):has(> .release-button) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: var(--space-2);
+  }
+
+  .top-bar:has(> .settings-back):has(> .release-button) > .top-bar-fill {
+    min-height: 52px;
+  }
+
+  /* The break before the line, so the button keeps its own width on it. */
+  .top-bar:has(> .settings-back):has(> .release-button)::after {
+    content: "";
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .top-bar:has(> .settings-back) > button.release-button {
+    order: 2;
+  }
+}
+
 /* In the switcher's list while a Call goes on: not a choice, but what each choice does. */
 .switch-ends-call {
   padding: var(--space-1) var(--space-2);
@@ -2551,9 +2589,11 @@ button.send-button {
 /*
  * A Call starts from a neutral pill at the end of the Conversation's header: its rarest act, so it
  * never takes the accent from the Conversation's one primary, its Send. Its rule gives it an edge
- * on the panel's surface, where tone alone is not enough.
+ * on the panel's surface, where tone alone is not enough. The Release button in the top bar is
+ * drawn from it, calm and never mistaken for a primary act.
  */
-button.call-button {
+button.call-button,
+button.release-button {
   flex-shrink: 0;
   padding: 0 18px 0 14px;
   border: 1px solid var(--rule);
@@ -2567,8 +2607,12 @@ button.call-button[aria-disabled="true"] {
   cursor: default;
 }
 
-/* Starting a Call it is busy, not unavailable: at full strength, as a Call that can start is. */
-button.call-button[aria-busy="true"] {
+/*
+ * Starting a Call it is busy, not unavailable: at full strength, as a Call that can start is. So is
+ * the Release button reloading.
+ */
+button.call-button[aria-busy="true"],
+button.release-button[aria-busy="true"] {
   cursor: progress;
 }
 
@@ -4966,6 +5010,31 @@ a.entry-mark.held-mark {
     order: 1;
     flex-basis: 100%;
     justify-content: flex-start;
+  }
+
+  /*
+   * Nor for the Release button: it takes a line of its own under the bar, with its full words, so
+   * the switcher keeps its name at 320px. The fill holds the first line at the bar's 60px, so the
+   * switcher stays under a finger aimed at it as the line appears.
+   */
+  .top-bar:has(> .release-button) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: var(--space-2);
+  }
+
+  .top-bar:has(> .release-button) > .top-bar-fill {
+    min-height: 60px;
+  }
+
+  .top-bar:has(> .release-button)::after {
+    content: "";
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .top-bar > button.release-button {
+    order: 2;
   }
 
   .settings-back {

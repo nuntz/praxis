@@ -152,6 +152,13 @@ components:
     rounded: "{rounded.radius-pill}"
     padding: "0 18px 0 14px"
     height: "40px"
+  button-release:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    typography: "{typography.button}"
+    rounded: "{rounded.radius-pill}"
+    padding: "0 18px 0 14px"
+    height: "40px"
   button-icon:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.muted}"
@@ -412,6 +419,7 @@ A menu is one list, a `surface` box with `radius-md` and a `rule` border, its it
 
 ### Navigation
 - **Top bar:** on `ground`, 52px high (60px on a phone): the mark and wordmark, then the Context switcher, then (between 720px and 1199px) the Attention button with its count, and Settings as an icon button at the far end. On a phone it shows the mark alone, still named "Praxis", and the switcher takes the width, its name cut with an ellipsis; Settings never shrinks from its 44px circle. Search belongs to the Journal: a field in its header, or a button on a phone.
+- **Release button:** drawn from the Call button's own style, never redrawn: a `surface` pill with a `rule` edge, the Lucide `refresh-cw` icon and "New Release · Reload" in `ink` at 700, its dot in `muted` at 400, never the accent, since it is no primary act; 40px with a mouse, 44px on a touch screen. From 720px up it sits in the top bar just before Settings. On a phone, and in Settings below about 900px, it takes a line of its own under the top bar, at its own width and with its full words, as "On a Call" does, so the switcher keeps its name: the bar's first line keeps its height, so nothing on it moves as the line appears. Reloading, it reads "Reloading…" at full strength and busy, as Call's "Starting…" does, never washed out. It has no dismiss.
 - **Attention button:** a `surface` pill in `muted` at 600, as a resting phone tab is. While Attention is open it sits on `inset` in `ink` at 700, as the current phone tab does, and says so with `aria-expanded` too.
 - **Context switcher:** a pill of the current Context's solid accent with its name at 600. It opens a `surface` list where each Context is its swatch beside its name, and the current one sits on `inset` at 600.
 - **Phone tabs:** a `surface` pill below the content, 16px in from each side, holding Attention (inbox), the Journal (book-open) and the Agent (message-circle). Each tab is 56px high with its icon over its `caption` name, and its count or unread dot at the icon's shoulder; a count too wide for the rest of its tab, as 1,000 is at 320px, moves back over the icon and stays inside the tab. The current tab sits on `inset` in `ink` at 700. The others are `muted`.

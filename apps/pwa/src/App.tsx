@@ -58,6 +58,7 @@ import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
 import { followAddress, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
+import { followRelease, ReleaseButton } from "./Release.tsx";
 import type { RecordShown } from "./RunFold.tsx";
 import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
@@ -406,6 +407,8 @@ export function App() {
     const listed = contexts();
     if (listed) knowShownContexts(listed.filter((each) => !each.retired).map((each) => each.id));
   });
+  // One release watch for the whole screen, while it is open (section 8.8).
+  onMount(() => onCleanup(followRelease()));
   // Unsent writes are sent while Praxis is open, whichever Context is shown (section 8.8).
   onMount(() => onCleanup(keepSending()));
   // The Offline Copy, where it is switched on, is fetched again while Praxis is open, and holds
@@ -619,6 +622,8 @@ export function App() {
             On a Call
           </button>
         </Show>
+        {/* Before Settings, and in Settings' own bar too; on its own line on a phone (section 8.6). */}
+        <ReleaseButton />
         <Show when={inSettings()}>
           <span class="settings-hint">Esc closes</span>
         </Show>
