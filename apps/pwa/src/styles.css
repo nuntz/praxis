@@ -3727,6 +3727,22 @@ button.chip.set .chip-end {
   font-weight: 400;
 }
 
+/*
+ * Each part of the line is one phrase, its time, a state, a count, a Due Date or Attention's flag,
+ * so it moves to the next line whole, as the Journal's marks do, rather than leave "20 Dec" or
+ * "finishing" alone there. The dot before it still breaks, so the line wraps after a dot. What
+ * names someone or something, a Waiting or Delegated mark or the Author after the time, may be
+ * longer than a line, and wraps.
+ */
+.search-hit-meta > :not(.holds-name, .search-made),
+.search-made > time {
+  white-space: nowrap;
+}
+
+.search-hit-meta > *::before {
+  white-space: normal;
+}
+
 /* Between a Task's marks the dot is drawn and not heard, since the comma after each is heard. */
 .search-hit-meta > .task-mark.told + .task-mark::before {
   content: " · " / "";
@@ -5273,11 +5289,17 @@ a.entry-mark.held-mark {
     color: var(--ink);
   }
 
+  /*
+   * Its sideways scroll clips it above and below too, so the row is 4px taller on each side than
+   * its chips, and as much closer to what is around it, and a chip's focus outline, 2px drawn 2px
+   * off, is whole.
+   */
   .search-chips {
     --fade-start: 0px;
     --fade-end: 0px;
     flex-wrap: nowrap;
-    padding: 0 var(--space-4);
+    margin-block: calc(10px - var(--space-1)) calc(-1 * var(--space-1));
+    padding: var(--space-1) var(--space-4);
     overflow-x: auto;
   }
 

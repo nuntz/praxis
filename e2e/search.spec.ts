@@ -314,6 +314,13 @@ test("what a search finds is grouped by kind in a fixed order, what matched is m
       `^Project, Garden ${tag} Everything in it · Today · ${TIME} · Open · Needs a next Task or finishing$`,
     ),
   );
+  // Attention's flag is one phrase, so it moves to the next line whole, its words never parted.
+  const flagLines = await project.locator(".task-mark.flag").evaluate((flag) => {
+    const words = document.createRange();
+    words.selectNodeContents(flag);
+    return new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size;
+  });
+  expect(flagLines).toBe(1);
   await expect(project.getByText("Everything in it", { exact: true })).toBeVisible();
   await expect(project.locator("time")).toBeVisible();
   await expect(project.locator("time")).toHaveText(new RegExp(`^Today · ${TIME}$`));

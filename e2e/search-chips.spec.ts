@@ -431,4 +431,13 @@ test("on a phone, the chip row fades at each edge a chip lies past, and is back 
   await page.setViewportSize({ width: 412, height: 800 });
   await expect(chips).not.toHaveAttribute("data-cut");
   await expect(chips).toHaveCSS("mask-image", "none");
+
+  // The row its scroll clips keeps room above and below a chip for its focus outline, 2px drawn
+  // 2px off, so the outline is whole.
+  const author = chips.getByRole("button", { name: "Author", exact: true });
+  const row = await chips.boundingBox();
+  const chip = await author.boundingBox();
+  if (!row || !chip) throw new Error("The chip row or its Author chip is not drawn.");
+  expect(chip.y - row.y).toBeGreaterThanOrEqual(4);
+  expect(row.y + row.height - (chip.y + chip.height)).toBeGreaterThanOrEqual(4);
 });
