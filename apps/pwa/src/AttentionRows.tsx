@@ -296,13 +296,14 @@ export function ProjectRow(props: {
     if (props.dueListed) return { parts: ["Project"], says: "project" };
     return { parts: [`${props.actionable ?? 0} actionable`], says: "count" };
   };
-  // Every mark but the one its name says, apart: "Project, Due 3 Dec".
+  // Every mark but the one its name says, apart: "Project, Due 3 Dec". While it is flagged for
+  // having no open Task its count is left out, since the flag says none is actionable.
   const described = (): Mark[] => {
     const says = lead().says;
     const due = props.project.due_date;
     return [
       ...(says === "project" ? [] : [{ words: "Project" }]),
-      ...(props.actionable !== undefined && says !== "count"
+      ...(props.actionable !== undefined && says !== "count" && !props.noOpenTask
         ? [{ words: `${props.actionable} actionable` }]
         : []),
       ...(due !== null && says !== "due" ? [dueMark(due, overdue(), props.timeZone)] : []),
