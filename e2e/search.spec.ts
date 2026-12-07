@@ -311,9 +311,16 @@ test("what a search finds is grouped by kind in a fixed order, what matched is m
   const project = found.getByRole("region", { name: /^Projects / }).getByRole("button");
   await expect(project).toHaveAccessibleName(
     new RegExp(
-      `^Project, Garden ${tag} Everything in it · Today · ${TIME} · Open · 0 actionable · Needs a next Task or finishing$`,
+      `^Project, Garden ${tag} Everything in it · Today · ${TIME} · Open · Needs a next Task or finishing$`,
     ),
   );
+  // Attention's flag is one phrase, so it moves to the next line whole, its words never parted.
+  const flagLines = await project.locator(".task-mark.flag").evaluate((flag) => {
+    const words = document.createRange();
+    words.selectNodeContents(flag);
+    return new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size;
+  });
+  expect(flagLines).toBe(1);
   await expect(project.getByText("Everything in it", { exact: true })).toBeVisible();
   await expect(project.locator("time")).toBeVisible();
   await expect(project.locator("time")).toHaveText(new RegExp(`^Today · ${TIME}$`));
@@ -546,8 +553,9 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await expect(link(titles.waiting)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.waiting} ${made}$`),
   );
-  await expect(kitchenHit).toContainText("0 actionable");
+  // With no open Task, Attention's flag shows and the count is left out.
   await expect(kitchenHit).toContainText("Needs a next Task or finishing");
+  await expect(kitchenHit).not.toContainText("actionable");
   // Attention shows the released Task as newly actionable.
   await showTab(page, testInfo, "Attention");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
@@ -571,6 +579,88 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await link(titles.open).click();
   await expect(journal.getByRole("checkbox", { name: titles.open, exact: true })).not.toBeChecked();
   expect((await call("get_task", { id: open })).state.is).toBe("open");
+});
+
+test("at 320px a hit's line stays inside its card, a mark longer than a line wrapping within itself, at a large text size too", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "320px is a phone's width.");
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Long names");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  // A Project with no open Task, whose line ends on Attention's flag.
+  await call("create_project", { name: `Garden ${tag}` });
+  const titles = {
+    delegated: `Mow the lawn ${tag}`,
+    waiting: `Waiting for the quote ${tag}`,
+    // A name with no space in it, as a pasted address is.
+    waitedOn: `quotes.example.com/${tag}/${tag}`,
+  };
+  const { record: entry } = await call("record_entry", {
+    words: "Errands",
+    tasks: Object.values(titles).map((title) => ({ title })),
+  });
+  const [delegated, waiting, waitedOn] = (entry.tasks as { id: string }[]).map(({ id }) => id);
+  const person = (
+    await call("create_person", {
+      name: `Maximiliane Alexandra von Hohenzollern-Sigmaringen ${tag}`,
+    })
+  ).record;
+  await call("delegate_task", { id: delegated, person_id: person.id });
+  await call("wait_on", { id: waiting, on: { kind: "task", id: waitedOn } });
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const search = await enterSearch(page);
+  await search.fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const tasks = found.getByRole("region", { name: /^Tasks / });
+  await expect(found.getByRole("region", { name: /^Projects / })).toContainText(
+    "Needs a next Task or finishing",
+  );
+  // How far the furthest of the line's parts reaches past its card, or past the screen should a
+  // part too wide widen its card, in px: none does at most 0.
+  const pastCards = () =>
+    found.getByRole("listitem").evaluateAll((cards) =>
+      Math.max(
+        ...cards.map((card) => {
+          const end = Math.min(card.getBoundingClientRect().right, window.innerWidth);
+          const parts = [...card.querySelectorAll(".search-hit-meta *, .search-made *")];
+          return Math.max(...parts.map((part) => part.getBoundingClientRect().right - end));
+        }),
+      ),
+    );
+
+  // A mark naming someone or something longer than a line takes more than one, within its card.
+  for (const [title, mark] of [
+    [titles.delegated, "Delegated to Maximiliane"],
+    [titles.waiting, "Waiting on quotes.example.com"],
+  ] as const) {
+    const named = tasks
+      .getByRole("listitem")
+      .filter({ hasText: title })
+      .locator(".search-hit-meta > .task-mark")
+      .filter({ hasText: mark });
+    const lines = await named.evaluate((part) => {
+      const words = document.createRange();
+      words.selectNodeContents(part);
+      return new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size;
+    });
+    expect(lines).toBeGreaterThan(1);
+  }
+  expect(await pastCards()).toBeLessThanOrEqual(0);
+
+  // At twice the text size, as a phone at its largest text setting draws it, a part that no longer
+  // fits a line, Attention's flag too, wraps within itself rather than run past the card.
+  // Set on each line and each of its parts, which a mark's own font would keep from the line's, and
+  // by script, since the screen's CSP refuses a style sheet added to the page.
+  await found
+    .locator(".search-hit-meta, .search-hit-meta *, .search-made, .search-made *")
+    .evaluateAll((parts) => {
+      for (const part of parts) (part as HTMLElement).style.fontSize = "26px";
+    });
+  expect(await pastCards()).toBeLessThanOrEqual(0);
 });
 
 test("at 720px a placeholder too long for the field ends in an ellipsis rather than being cut mid-word", async ({

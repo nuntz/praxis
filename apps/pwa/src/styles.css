@@ -3721,15 +3721,36 @@ button.chip.set .chip-end {
   font: var(--type-meta);
 }
 
-.search-hit-meta > * + *::before {
-  content: " · ";
+/*
+ * Each part of the line, its time, its Author, a state, a count, a Due Date, Attention's flag or a
+ * mark naming someone, is a box of its own no wider than the card, so it moves to the next line
+ * whole, as the Journal's marks do, rather than leave "20 Dec" or "finishing" alone there; only a
+ * part longer than a line wraps, within itself, a name with no space in it too, so nothing runs past
+ * the card. The dot that parts it from the next ends it, held by a no-break space, so the line
+ * breaks after a dot and never before one. (`:is()` keeps Biome from ranking it with other spans.)
+ */
+.search-hit-meta > :is(span),
+.search-made > :is(time, span) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Drawn with a space's width after it, Figtree's 0.25em, since a space would be dropped at the box's
+ * end; heard with plain spaces.
+ */
+.search-hit-meta > :not(:last-child)::after,
+.search-made > :not(:last-child)::after {
+  content: "\00a0·" / " · ";
+  margin-inline-end: 0.25em;
   color: var(--muted);
   font-weight: 400;
 }
 
-/* Between a Task's marks the dot is drawn and not heard, since the comma after each is heard. */
-.search-hit-meta > .task-mark.told + .task-mark::before {
-  content: " · " / "";
+/* Between a Task's marks the dot is drawn and the comma heard, as the Task row says them. */
+.search-hit-meta > .task-mark.told:not(:last-child)::after {
+  content: "\00a0·" / ", ";
 }
 
 /* A Task found: its round control, then the link to it in the Journal, which never finishes it. */
@@ -3853,6 +3874,7 @@ button.quiet.search-fold {
   text-decoration: line-through;
 }
 
+/* An Entry found's time and Author, drawn apart as a hit's line is (`.search-hit-meta`). */
 .search-made {
   color: var(--muted);
   font: var(--type-meta);
@@ -5273,11 +5295,17 @@ a.entry-mark.held-mark {
     color: var(--ink);
   }
 
+  /*
+   * Its sideways scroll clips it above and below too, so the row is 4px taller on each side than
+   * its chips, and as much closer to what is around it, and a chip's focus outline, 2px drawn 2px
+   * off, is whole.
+   */
   .search-chips {
     --fade-start: 0px;
     --fade-end: 0px;
     flex-wrap: nowrap;
-    padding: 0 var(--space-4);
+    margin-block: calc(10px - var(--space-1)) calc(-1 * var(--space-1));
+    padding: var(--space-1) var(--space-4);
     overflow-x: auto;
   }
 

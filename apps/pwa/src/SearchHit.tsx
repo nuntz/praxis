@@ -97,12 +97,15 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
   );
 }
 
-/** When a record found was made, and by whom when that is not the person. */
+/**
+ * When a record found was made, and by whom when that is not the person: the time and the Author
+ * each a part of their own, drawn apart by a dot as a hit's line is (`.search-made` in styles.css).
+ */
 function Made(props: { hit: SearchHit; actions: HitActions }) {
   return (
     <span class="search-made">
       <time datetime={props.hit.at}>{props.actions.formatTime(props.hit.at)}</time>
-      <Show when={authorShown(props.hit)}>{(author) => ` · ${author()}`}</Show>
+      <Show when={authorShown(props.hit)}>{(author) => <span>{author()}</span>}</Show>
     </span>
   );
 }
@@ -212,7 +215,8 @@ function Narrowing(props: { hit: NarrowsTo; actions: HitActions; children?: JSX.
 /**
  * A Project found: under its name, that a tap leads to everything in it, when it was made, as every
  * hit's time reads, then whether it is open or at an end, and while open, its count of actionable
- * Tasks, its Due Date and Attention's flag when it has no open Task.
+ * Tasks, its Due Date and Attention's flag when it has no open Task. The flag says none is
+ * actionable, so while it shows the count is left out, and the line says it once.
  */
 function ProjectFound(props: {
   hit: Extract<SearchHit, { kind: "project" }>;
@@ -229,7 +233,9 @@ function ProjectFound(props: {
       <Show when={open()}>
         {(state) => (
           <>
-            <span class="task-mark">{hit.actionable_tasks} actionable</span>
+            <Show when={!hit.no_open_task}>
+              <span class="task-mark">{hit.actionable_tasks} actionable</span>
+            </Show>
             <Show when={hit.due_date}>
               {(due) => (
                 <DueMark
