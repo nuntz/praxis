@@ -4,12 +4,14 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { outputFolder } from "../e2e/output-folder";
 import { failuresIn, grouped } from "./journey-failures";
 
@@ -70,9 +72,13 @@ export interface Signals {
   off(signal: StopSignal, listener: () => void): unknown;
 }
 
-/** One named file: its path, whether the tree holds it now, and its bytes at the rev, if any. */
+/**
+ * One named file: its name as given, its path from the repo's top (which names its copy aside),
+ * its path on disk, whether the tree holds it now, and its bytes at the rev, if any.
+ */
 interface Swapped {
   file: string;
+  fromTop: string;
   path: string;
   there: boolean;
   before: Buffer | null;
@@ -86,30 +92,62 @@ function git(cwd: string, ...args: string[]): Buffer {
   return out.stdout;
 }
 
-/** A file's bytes as it stands at `rev`, or null where it did not exist. */
-function atRev(cwd: string, rev: string, file: string): Buffer | null {
-  const there = spawnSync("git", ["cat-file", "-e", `${rev}:./${file}`], { cwd });
-  return there.status === 0 ? git(cwd, "show", `${rev}:./${file}`) : null;
+/** A file's bytes as it stands at `rev`, or null where it did not exist; a folder is refused. */
+function atRev(top: string, rev: string, named: { file: string; fromTop: string }) {
+  const kind = spawnSync("git", ["cat-file", "-t", `${rev}:${named.fromTop}`], { cwd: top });
+  if (kind.status !== 0) return null;
+  if (kind.stdout.toString().trim() !== "blob") {
+    throw new Error(`${named.file} is a folder at ${rev}; name each file in it`);
+  }
+  return git(top, "show", `${rev}:${named.fromTop}`);
 }
 
 /**
  * Each file as asked, refused while it has staged changes, since only the working tree is put
- * back and a staged change would no longer match what ran, or while it is neither at the rev nor
- * in the tree, as a misspelt name would be. Nothing is touched yet.
+ * back and a staged change would no longer match what ran; while it is neither at the rev nor in
+ * the tree, as a misspelt name would be; or while it is a folder or outside the repo. A rev git
+ * does not know is refused first, as every file would otherwise read as new since it. Nothing is
+ * touched yet.
  */
 function swapsOf({ rev, files, cwd }: Asked): Swapped[] {
+  const top = git(cwd, "rev-parse", "--show-toplevel").toString().trim();
+  const known = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd });
+  if (known.status !== 0) throw new Error(`${rev} is no commit git knows; fetch it or mend it`);
+  const here = realpathSync(cwd);
   return files.map((file) => {
-    const staged = spawnSync("git", ["diff", "--cached", "--quiet", "--", file], { cwd });
+    const path = resolve(here, file);
+    const fromTop = relative(top, path);
+    if (fromTop === "" || fromTop.startsWith("..") || isAbsolute(fromTop)) {
+      throw new Error(`${file} is outside the repo`);
+    }
+    // Literal, so a name with a glob's marks in it, as `[id].ts`, matches itself alone.
+    const literal = `:(literal)${fromTop}`;
+    const staged = spawnSync("git", ["diff", "--cached", "--quiet", "--", literal], { cwd: top });
     if (staged.status === 1) throw new Error(`${file} has staged changes; commit or unstage them`);
-    if (staged.status !== 0)
+    if (staged.status !== 0) {
       throw new Error(`git diff --cached: ${staged.stderr.toString().trim()}`);
-    const path = join(cwd, file);
-    const swapped = { file, path, there: existsSync(path), before: atRev(cwd, rev, file) };
-    if (!swapped.there && swapped.before === null) {
+    }
+    const there = existsSync(path);
+    if (there && statSync(path).isDirectory()) {
+      throw new Error(`${file} is a folder; name each file in it`);
+    }
+    const before = atRev(top, rev, { file, fromTop });
+    if (!there && before === null) {
       throw new Error(`${file} is neither at ${rev} nor in the working tree`);
     }
-    return swapped;
+    return { file, fromTop, path, there, before };
   });
+}
+
+/**
+ * The run's args with no retries: a journey that failed and then passed on its retry, as CI's
+ * config allows, would otherwise read as red.
+ */
+function journeyArgs(args: string[]): string[] {
+  if (args.some((arg) => arg.startsWith("--retries"))) {
+    throw new Error("--retries is not asked for here: each journey runs once, so a failure is red");
+  }
+  return [...args, "--retries=0"];
 }
 
 /** Writes the file as it stood at the rev, or takes it away where it did not exist then. */
@@ -130,7 +168,7 @@ function putBack(swaps: Swapped[], aside: string) {
   const unput: string[] = [];
   for (const swapped of swaps) {
     try {
-      if (swapped.there) copyFileSync(join(aside, swapped.file), swapped.path);
+      if (swapped.there) copyFileSync(join(aside, swapped.fromTop), swapped.path);
       else rmSync(swapped.made ?? swapped.path, { recursive: true, force: true });
     } catch (error) {
       unput.push(`${swapped.file}: ${(error as Error).message}`);
@@ -147,18 +185,22 @@ export async function redBefore(
   start: (args: string[]) => JourneysRunning,
   signals: Signals = process,
 ): Promise<Outcome> {
-  const { args, aside } = asked;
+  const { aside } = asked;
+  const args = journeyArgs(asked.args);
   const swaps = swapsOf(asked);
   // Copied with its mode, as a script's is, by copyFileSync.
-  for (const { file, path, there } of swaps) {
+  for (const { fromTop, path, there } of swaps) {
     if (!there) continue;
-    mkdirSync(dirname(join(aside, file)), { recursive: true });
-    copyFileSync(path, join(aside, file));
+    mkdirSync(dirname(join(aside, fromTop)), { recursive: true });
+    copyFileSync(path, join(aside, fromTop));
   }
-  // A stop asked for while the run is out is passed to it, and the files are put back once it ends.
+  // A stop asked for while the run is out is passed to it, and the files are put back once it
+  // ends. One asked for after, as a second Ctrl+C while they are put back, is let go by.
   let interrupted = false;
+  let over = false;
   let running: JourneysRunning | undefined;
   const stop = () => {
+    if (over) return;
     interrupted = true;
     running?.interrupt();
   };
@@ -173,13 +215,15 @@ export async function redBefore(
   } catch (thrown) {
     ending = { thrown };
   }
-  for (const signal of stopSignals) signals.off(signal, stop);
+  over = true;
   try {
     putBack(swaps, aside);
   } catch (error) {
     if ("outcome" in ending) throw error;
     // It carries why the run failed too, which it would otherwise hide.
     throw new Error(`${(error as Error).message}\nThe run had failed: ${String(ending.thrown)}`);
+  } finally {
+    for (const signal of stopSignals) signals.off(signal, stop);
   }
   if ("thrown" in ending) throw ending.thrown;
   return ending.outcome;

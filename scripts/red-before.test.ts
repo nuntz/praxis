@@ -147,9 +147,75 @@ test("it refuses to start while a named file has staged changes, and touches not
   expect(git("diff", "--cached", "--name-only")).toBe("a.ts");
 });
 
-test("a file git cannot read is refused with git's own reason, not as staged", async () => {
+test("a rev git does not know is refused before any file is touched, never read as files new since it", async () => {
+  const { start } = ending({ code: 1, failed: ["e2e/a.spec.ts:3:1"] });
+  await expect(redBefore({ ...asked("a.ts"), rev: "mastr" }, start)).rejects.toThrow(
+    "mastr is no commit git knows",
+  );
+  expect(read("a.ts")).toBe("new a\n");
+});
+
+test("a file outside the repo is refused", async () => {
   const { start } = ending({ code: 0 });
-  await expect(redBefore(asked("../elsewhere.ts"), start)).rejects.toThrow("outside repository");
+  await expect(redBefore(asked("../elsewhere.ts"), start)).rejects.toThrow(
+    "../elsewhere.ts is outside the repo",
+  );
+});
+
+test("a file named from a folder of the repo is copied aside by its path from the top", async () => {
+  mkdirSync(join(repo, "sub"));
+  let copied = "";
+  const { start, during } = ending({ code: 0 }, () => {
+    copied = readFileSync(join(aside(), "a.ts"), "utf8");
+  });
+  const outcome = await redBefore({ ...asked("../a.ts"), cwd: join(repo, "sub") }, start);
+  expect(outcome).toEqual({ kind: "green" });
+  expect(during.a).toBe("old a\n");
+  expect(copied).toBe("new a\n");
+  expect(read("a.ts")).toBe("new a\n");
+});
+
+test("a folder named as a file is refused, whether at the rev or in the tree", async () => {
+  mkdirSync(join(repo, "kept"));
+  writeFileSync(join(repo, "kept", "k.ts"), "k\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "kept");
+  const { start } = ending({ code: 0 });
+  await expect(redBefore(asked("kept"), start)).rejects.toThrow("kept is a folder");
+  rmSync(join(repo, "kept"), { recursive: true });
+  await expect(redBefore(asked("kept"), start)).rejects.toThrow("kept is a folder at HEAD");
+  expect(existsSync(join(repo, "kept"))).toBe(false);
+});
+
+test("a name with a glob's marks in it is checked for staged changes as itself", async () => {
+  writeFileSync(join(repo, "[id].ts"), "old id\n");
+  writeFileSync(join(repo, "i.ts"), "old i\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "id");
+  writeFileSync(join(repo, "[id].ts"), "new id\n");
+  writeFileSync(join(repo, "i.ts"), "new i\n");
+  git("add", "i.ts");
+  let during = "";
+  const { start } = ending({ code: 0 }, () => {
+    during = read("[id].ts");
+  });
+  expect(await redBefore(asked("[id].ts"), start)).toEqual({ kind: "green" });
+  expect(during).toBe("old id\n");
+  expect(read("[id].ts")).toBe("new id\n");
+});
+
+test("the journeys are run with no retries, and asking for some is refused", async () => {
+  let given: string[] = [];
+  const outcome = await redBefore({ ...asked("a.ts"), args: ["e2e/a.spec.ts"] }, (args) => {
+    given = args;
+    return { ended: Promise.resolve({ code: 0, failed: [] }), interrupt() {} };
+  });
+  expect(outcome).toEqual({ kind: "green" });
+  expect(given).toEqual(["e2e/a.spec.ts", "--retries=0"]);
+  const { start } = ending({ code: 0 });
+  await expect(redBefore({ ...asked("a.ts"), args: ["--retries=2"] }, start)).rejects.toThrow(
+    "--retries",
+  );
 });
 
 test("it refuses a file that is neither at the rev nor in the tree, as a misspelt name would be", async () => {
