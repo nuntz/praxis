@@ -553,7 +553,7 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await expect(link(titles.waiting)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.waiting} ${made}$`),
   );
-  // With no open Task, Attention's flag takes the count's place, as on Attention's row.
+  // With no open Task, Attention's flag shows and the count is left out.
   await expect(kitchenHit).toContainText("Needs a next Task or finishing");
   await expect(kitchenHit).not.toContainText("actionable");
   // Attention shows the released Task as newly actionable.
@@ -579,6 +579,68 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await link(titles.open).click();
   await expect(journal.getByRole("checkbox", { name: titles.open, exact: true })).not.toBeChecked();
   expect((await call("get_task", { id: open })).state.is).toBe("open");
+});
+
+test("at 320px a Task found's mark naming someone or something wraps within its card, however long the name", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "320px is a phone's width.");
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Long names");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  const titles = {
+    delegated: `Mow the lawn ${tag}`,
+    waiting: `Waiting for the quote ${tag}`,
+    // A name with no space in it, as a pasted address is.
+    waitedOn: `quotes.example.com/${tag}/${tag}`,
+  };
+  const { record: entry } = await call("record_entry", {
+    words: "Errands",
+    tasks: Object.values(titles).map((title) => ({ title })),
+  });
+  const [delegated, waiting, waitedOn] = (entry.tasks as { id: string }[]).map(({ id }) => id);
+  const person = (
+    await call("create_person", {
+      name: `Maximiliane Alexandra von Hohenzollern-Sigmaringen ${tag}`,
+    })
+  ).record;
+  await call("delegate_task", { id: delegated, person_id: person.id });
+  await call("wait_on", { id: waiting, on: { kind: "task", id: waitedOn } });
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const search = await enterSearch(page);
+  await search.fill(tag);
+  const tasks = journal.getByRole("region", { name: "Found" }).getByRole("region", {
+    name: /^Tasks /,
+  });
+  for (const [title, mark] of [
+    [titles.delegated, "Delegated to Maximiliane"],
+    [titles.waiting, "Waiting on quotes.example.com"],
+  ] as const) {
+    const hit = tasks.getByRole("listitem").filter({ hasText: title });
+    await expect(hit.locator(".search-hit-meta")).toContainText(mark);
+    // The mark takes more than one line, and the line stays inside the card: nothing runs past it.
+    const { lines, past } = await hit.evaluate((card) => {
+      const named = card.querySelector(".search-hit-meta .holds-name");
+      if (!named) throw new Error("The hit draws no mark that names someone or something.");
+      const words = document.createRange();
+      words.selectNodeContents(named);
+      const tops = new Set([...words.getClientRects()].map((line) => Math.round(line.top)));
+      const meta = card.querySelector(".search-hit-meta")?.getBoundingClientRect();
+      if (!meta) throw new Error("The hit draws no line under its title.");
+      return {
+        lines: tops.size,
+        past: Math.max(
+          meta.right - card.getBoundingClientRect().right,
+          card.scrollWidth - card.clientWidth,
+        ),
+      };
+    });
+    expect(lines).toBeGreaterThan(1);
+    expect(past).toBeLessThanOrEqual(0);
+  }
 });
 
 test("at 720px a placeholder too long for the field ends in an ellipsis rather than being cut mid-word", async ({

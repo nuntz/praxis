@@ -3715,16 +3715,24 @@ button.chip.set .chip-end {
  * A Task's and a Project's line: when it was made, then each mark of where it stands, a Project's
  * after what a tap on it does; a Person's says only what a tap does.
  */
+/* A name with no space in it, a Connection's or a Task's waited on, still breaks inside the card. */
 .search-hit-meta {
   display: block;
   color: var(--muted);
   font: var(--type-meta);
+  overflow-wrap: anywhere;
 }
 
+/*
+ * The dot is held to what it follows by a no-break space, and the line breaks after it alone, so no
+ * line begins with a dot. It breaks there even after a part kept whole. A screen reader is given it
+ * with a plain space, so the hit's name reads as it is drawn.
+ */
 .search-hit-meta > * + *::before {
-  content: " · ";
+  content: "\00a0· " / " · ";
   color: var(--muted);
   font-weight: 400;
+  white-space: normal;
 }
 
 /*
@@ -3739,13 +3747,9 @@ button.chip.set .chip-end {
   white-space: nowrap;
 }
 
-.search-hit-meta > *::before {
-  white-space: normal;
-}
-
 /* Between a Task's marks the dot is drawn and not heard, since the comma after each is heard. */
 .search-hit-meta > .task-mark.told + .task-mark::before {
-  content: " · " / "";
+  content: "\00a0· " / "";
 }
 
 /* A Task found: its round control, then the link to it in the Journal, which never finishes it. */
