@@ -311,7 +311,7 @@ test("what a search finds is grouped by kind in a fixed order, what matched is m
   const project = found.getByRole("region", { name: /^Projects / }).getByRole("button");
   await expect(project).toHaveAccessibleName(
     new RegExp(
-      `^Project, Garden ${tag} Everything in it · Today · ${TIME} · Open · 0 actionable · Needs a next Task or finishing$`,
+      `^Project, Garden ${tag} Everything in it · Today · ${TIME} · Open · Needs a next Task or finishing$`,
     ),
   );
   await expect(project.getByText("Everything in it", { exact: true })).toBeVisible();
@@ -546,8 +546,9 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await expect(link(titles.waiting)).toHaveAccessibleName(
     new RegExp(`^Task, ${titles.waiting} ${made}$`),
   );
-  await expect(kitchenHit).toContainText("0 actionable");
+  // With no open Task, Attention's flag takes the count's place, as on Attention's row.
   await expect(kitchenHit).toContainText("Needs a next Task or finishing");
+  await expect(kitchenHit).not.toContainText("actionable");
   // Attention shows the released Task as newly actionable.
   await showTab(page, testInfo, "Attention");
   const attention = page.getByRole("region", { name: "Attention", exact: true });

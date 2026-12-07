@@ -212,7 +212,8 @@ function Narrowing(props: { hit: NarrowsTo; actions: HitActions; children?: JSX.
 /**
  * A Project found: under its name, that a tap leads to everything in it, when it was made, as every
  * hit's time reads, then whether it is open or at an end, and while open, its count of actionable
- * Tasks, its Due Date and Attention's flag when it has no open Task.
+ * Tasks, its Due Date and Attention's flag when it has no open Task. The flag says none is
+ * actionable, so it takes the count's place, as on Attention's row, and the line says it once.
  */
 function ProjectFound(props: {
   hit: Extract<SearchHit, { kind: "project" }>;
@@ -229,7 +230,9 @@ function ProjectFound(props: {
       <Show when={open()}>
         {(state) => (
           <>
-            <span class="task-mark">{hit.actionable_tasks} actionable</span>
+            <Show when={!hit.no_open_task}>
+              <span class="task-mark">{hit.actionable_tasks} actionable</span>
+            </Show>
             <Show when={hit.due_date}>
               {(due) => (
                 <DueMark
