@@ -581,13 +581,15 @@ test("a Task found says where it stands as Attention does, is finished and reope
   expect((await call("get_task", { id: open })).state.is).toBe("open");
 });
 
-test("at 320px a Task found's mark naming someone or something wraps within its card, however long the name", async ({
+test("at 320px a hit's line stays inside its card, a mark longer than a line wrapping within itself, at a large text size too", async ({
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "320px is a phone's width.");
   const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
   const context = await contextOfOwn(page, testInfo, "Long names");
   const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  // A Project with no open Task, whose line ends on Attention's flag.
+  await call("create_project", { name: `Garden ${tag}` });
   const titles = {
     delegated: `Mow the lawn ${tag}`,
     waiting: `Waiting for the quote ${tag}`,
@@ -612,35 +614,53 @@ test("at 320px a Task found's mark naming someone or something wraps within its 
   const { journal } = await openJournal(page, testInfo);
   const search = await enterSearch(page);
   await search.fill(tag);
-  const tasks = journal.getByRole("region", { name: "Found" }).getByRole("region", {
-    name: /^Tasks /,
-  });
+  const found = journal.getByRole("region", { name: "Found" });
+  const tasks = found.getByRole("region", { name: /^Tasks / });
+  await expect(found.getByRole("region", { name: /^Projects / })).toContainText(
+    "Needs a next Task or finishing",
+  );
+  // How far the furthest of the line's parts reaches past its card, or past the screen should a
+  // part too wide widen its card, in px: none does at most 0.
+  const pastCards = () =>
+    found.getByRole("listitem").evaluateAll((cards) =>
+      Math.max(
+        ...cards.map((card) => {
+          const end = Math.min(card.getBoundingClientRect().right, window.innerWidth);
+          const parts = [...card.querySelectorAll(".search-hit-meta *, .search-made *")];
+          return Math.max(...parts.map((part) => part.getBoundingClientRect().right - end));
+        }),
+      ),
+    );
+
+  // A mark naming someone or something longer than a line takes more than one, within its card.
   for (const [title, mark] of [
     [titles.delegated, "Delegated to Maximiliane"],
     [titles.waiting, "Waiting on quotes.example.com"],
   ] as const) {
-    const hit = tasks.getByRole("listitem").filter({ hasText: title });
-    await expect(hit.locator(".search-hit-meta")).toContainText(mark);
-    // The mark takes more than one line, and the line stays inside the card: nothing runs past it.
-    const { lines, past } = await hit.evaluate((card) => {
-      const named = card.querySelector(".search-hit-meta .holds-name");
-      if (!named) throw new Error("The hit draws no mark that names someone or something.");
+    const named = tasks
+      .getByRole("listitem")
+      .filter({ hasText: title })
+      .locator(".search-hit-meta > .task-mark")
+      .filter({ hasText: mark });
+    const lines = await named.evaluate((part) => {
       const words = document.createRange();
-      words.selectNodeContents(named);
-      const tops = new Set([...words.getClientRects()].map((line) => Math.round(line.top)));
-      const meta = card.querySelector(".search-hit-meta")?.getBoundingClientRect();
-      if (!meta) throw new Error("The hit draws no line under its title.");
-      return {
-        lines: tops.size,
-        past: Math.max(
-          meta.right - card.getBoundingClientRect().right,
-          card.scrollWidth - card.clientWidth,
-        ),
-      };
+      words.selectNodeContents(part);
+      return new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size;
     });
     expect(lines).toBeGreaterThan(1);
-    expect(past).toBeLessThanOrEqual(0);
   }
+  expect(await pastCards()).toBeLessThanOrEqual(0);
+
+  // At twice the text size, as a phone at its largest text setting draws it, a part that no longer
+  // fits a line, Attention's flag too, wraps within itself rather than run past the card.
+  // Set on each line and each of its parts, which a mark's own font would keep from the line's, and
+  // by script, since the screen's CSP refuses a style sheet added to the page.
+  await found
+    .locator(".search-hit-meta, .search-hit-meta *, .search-made, .search-made *")
+    .evaluateAll((parts) => {
+      for (const part of parts) (part as HTMLElement).style.fontSize = "26px";
+    });
+  expect(await pastCards()).toBeLessThanOrEqual(0);
 });
 
 test("at 720px a placeholder too long for the field ends in an ellipsis rather than being cut mid-word", async ({

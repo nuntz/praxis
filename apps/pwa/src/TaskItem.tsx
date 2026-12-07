@@ -243,12 +243,8 @@ export function createFinishing(props: {
  */
 export type MarkTone = "overdue" | "today" | "flag" | "unsent";
 
-/**
- * A mark in words, and the tone it is drawn in. `holdsName` marks one that names a record, Waiting
- * on it or Delegated to them, so a name of any length can take it past a line: a line that runs
- * its marks together, as search's does, keeps every other mark whole and lets this one wrap.
- */
-export type Mark = { words: string; tone?: MarkTone; holdsName?: boolean };
+/** A mark in words, and the tone it is drawn in. */
+export type Mark = { words: string; tone?: MarkTone };
 
 /**
  * Which of a Task's marks a row's open button says in its name, so its description leaves it out
@@ -303,11 +299,10 @@ export function TaskMarks(props: {
       shown.push(dueMark(task.due_date, open?.overdue != null, props.timeZone));
     }
     if (task.recurrence) shown.push({ words: "Recurring" });
-    if (open?.waiting) shown.push({ words: waitingWords(open.waiting), holdsName: true });
+    if (open?.waiting) shown.push({ words: waitingWords(open.waiting) });
     if (open?.delegated) {
       const since = day(dayIn(Date.parse(open.delegated.since), props.timeZone));
-      const words = `Delegated to ${open.delegated.to.name} since ${since}`;
-      shown.push({ words, holdsName: true });
+      shown.push({ words: `Delegated to ${open.delegated.to.name} since ${since}` });
     }
     if (open?.deferred && told("deferred")) {
       shown.push({ words: `Deferred until ${day(open.deferred.until)}` });
@@ -344,7 +339,6 @@ export function Marks(props: { marks: Mark[] }) {
             "due-today": mark().tone === "today",
             flag: mark().tone === "flag",
             "unsent-mark": mark().tone === "unsent",
-            "holds-name": !!mark().holdsName,
             told: index < props.marks.length - 1,
           }}
         >

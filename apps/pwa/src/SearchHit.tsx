@@ -98,17 +98,14 @@ export function Hit(props: { hit: SearchHit; actions: HitActions }) {
 }
 
 /**
- * When a record found was made, and by whom when that is not the person: the Author its own
- * element, its dot drawn before it as the line's others are (`.search-author` in styles.css), so
- * no line begins with it.
+ * When a record found was made, and by whom when that is not the person: the time and the Author
+ * each a part of their own, drawn apart by a dot as a hit's line is (`.search-made` in styles.css).
  */
 function Made(props: { hit: SearchHit; actions: HitActions }) {
   return (
     <span class="search-made">
       <time datetime={props.hit.at}>{props.actions.formatTime(props.hit.at)}</time>
-      <Show when={authorShown(props.hit)}>
-        {(author) => <span class="search-author">{author()}</span>}
-      </Show>
+      <Show when={authorShown(props.hit)}>{(author) => <span>{author()}</span>}</Show>
     </span>
   );
 }

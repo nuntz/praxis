@@ -3715,41 +3715,42 @@ button.chip.set .chip-end {
  * A Task's and a Project's line: when it was made, then each mark of where it stands, a Project's
  * after what a tap on it does; a Person's says only what a tap does.
  */
-/* A name with no space in it, a Connection's or a Task's waited on, still breaks inside the card. */
 .search-hit-meta {
   display: block;
   color: var(--muted);
   font: var(--type-meta);
+}
+
+/*
+ * Each part of the line, its time, its Author, a state, a count, a Due Date, Attention's flag or a
+ * mark naming someone, is a box of its own no wider than the card, so it moves to the next line
+ * whole, as the Journal's marks do, rather than leave "20 Dec" or "finishing" alone there; only a
+ * part longer than a line wraps, within itself, a name with no space in it too, so nothing runs past
+ * the card. The dot that parts it from the next ends it, held by a no-break space, so the line
+ * breaks after a dot and never before one. (`:is()` keeps Biome from ranking it with other spans.)
+ */
+.search-hit-meta > :is(span),
+.search-made > :is(time, span) {
+  display: inline-block;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
 /*
- * The dot is held to what it follows by a no-break space, and the line breaks after it alone, so no
- * line begins with a dot. It breaks there even after a part kept whole. A screen reader is given it
- * with a plain space, so the hit's name reads as it is drawn.
+ * Drawn with a space's width after it, Figtree's 0.25em, since a space would be dropped at the box's
+ * end; heard with plain spaces.
  */
-.search-hit-meta > * + *::before {
-  content: "\00a0· " / " · ";
+.search-hit-meta > :not(:last-child)::after,
+.search-made > :not(:last-child)::after {
+  content: "\00a0·" / " · ";
+  margin-inline-end: 0.25em;
   color: var(--muted);
   font-weight: 400;
-  white-space: normal;
 }
 
-/*
- * Each part of the line is one phrase, its time, a state, a count, a Due Date or Attention's flag,
- * so it moves to the next line whole, as the Journal's marks do, rather than leave "20 Dec" or
- * "finishing" alone there. The dot before it still breaks, so the line wraps after a dot. What
- * names someone or something, a Waiting or Delegated mark or the Author after the time, may be
- * longer than a line, and wraps.
- */
-.search-hit-meta > :not(.holds-name, .search-made),
-.search-made > time {
-  white-space: nowrap;
-}
-
-/* Between a Task's marks the dot is drawn and not heard, since the comma after each is heard. */
-.search-hit-meta > .task-mark.told + .task-mark::before {
-  content: "\00a0· " / "";
+/* Between a Task's marks the dot is drawn and the comma heard, as the Task row says them. */
+.search-hit-meta > .task-mark.told:not(:last-child)::after {
+  content: "\00a0·" / ", ";
 }
 
 /* A Task found: its round control, then the link to it in the Journal, which never finishes it. */
@@ -3873,16 +3874,10 @@ button.quiet.search-fold {
   text-decoration: line-through;
 }
 
-/* An Entry found's time and Author: an Author's name with no space in it breaks inside the card. */
+/* An Entry found's time and Author, drawn apart as a hit's line is (`.search-hit-meta`). */
 .search-made {
   color: var(--muted);
   font: var(--type-meta);
-  overflow-wrap: anywhere;
-}
-
-/* The Author's dot, held to the time as the line's other dots are, and heard with plain spaces. */
-.search-author::before {
-  content: "\00a0· " / " · ";
 }
 
 /*
