@@ -3873,9 +3873,16 @@ button.quiet.search-fold {
   text-decoration: line-through;
 }
 
+/* An Entry found's time and Author: an Author's name with no space in it breaks inside the card. */
 .search-made {
   color: var(--muted);
   font: var(--type-meta);
+  overflow-wrap: anywhere;
+}
+
+/* The Author's dot, held to the time as the line's other dots are, and heard with plain spaces. */
+.search-author::before {
+  content: "\00a0· " / " · ";
 }
 
 /*
