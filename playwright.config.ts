@@ -1,15 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
+import { outputFolder } from "./e2e/output-folder";
 
 // The stand-in for Access listens here and starts the Worker on the next port up, so the pair is
 // kept clear of `bun run dev`'s, 8787 and 8788, and the journeys run beside it. PRAXIS_E2E_PORT
 // moves the pair, so that runs in two worktrees of the repo stay apart.
 const port = Number(process.env.PRAXIS_E2E_PORT ?? 8790);
 
-// Playwright empties its output folder as a run starts, so a local run keeps its own, and a
-// failure's trace outlives the runs made after it to reproduce it. Set once here, the stamp
-// reaches the workers, which load this file again. In CI the workflow uploads the folder.
+// Each local run keeps its own output folder (e2e/output-folder.ts). Set once here, the stamp
+// reaches the workers, which load this file again.
 process.env.PRAXIS_E2E_RUN ??= new Date().toISOString().replace(/[:.]/g, "-");
-const outputDir = process.env.CI ? "test-results" : `test-results/${process.env.PRAXIS_E2E_RUN}`;
+const outputDir = outputFolder(process.env.PRAXIS_E2E_RUN, !!process.env.CI);
 
 // The order a date field lays out its month and day follows the system language the browser is
 // launched with, not Playwright's `locale`: `navigator.language` stays en-US in both. Each Device is

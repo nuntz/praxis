@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Ran, redBefore } from "./red-before";
+import { type JourneysEnded, redBefore } from "./red-before";
 
 let repo: string;
 
@@ -42,140 +42,164 @@ afterEach(() => {
 
 const read = (file: string) => readFileSync(join(repo, file), "utf8");
 
-/** Where the files are copied aside: a folder that does not yet exist, inside the test's. */
+/** Where the files are copied aside: a folder that does not yet exist, beside the test's repo. */
 const aside = () => join(repo, "..", `${repo.split("/").pop()}-aside`);
 
+/** These files, as they stand at the repo's first commit, with no Playwright args. */
+const asked = (...files: string[]) => ({ rev: "HEAD", files, args: [], cwd: repo, aside: aside() });
+
+/**
+ * Journeys that end at once as given, keeping what `a.ts` held while they ran in `during.a`, so a
+ * test ending on the file put back shows it was swapped first.
+ */
+function ending(ended: { code: number | null; failed?: string[] }, saw?: () => void) {
+  const during = { a: "" };
+  const start = () => {
+    during.a = read("a.ts");
+    saw?.();
+    return { ended: Promise.resolve({ failed: [], ...ended }), interrupt() {} };
+  };
+  return { start, during };
+}
+
 test("a run with a journey failed is red, run on the file at the rev, and the file is put back", async () => {
-  let seen = "";
-  const outcome = await redBefore(
-    { rev: "HEAD", files: ["a.ts"], args: [], cwd: repo, aside: aside() },
-    () => {
-      seen = read("a.ts");
-      return {
-        exited: Promise.resolve({ code: 1, failed: ["e2e/a.spec.ts:3:1"] }),
-        interrupt() {},
-      };
-    },
-  );
-  expect(seen).toBe("old a\n");
+  const { start, during } = ending({ code: 1, failed: ["e2e/a.spec.ts:3:1"] });
+  const outcome = await redBefore(asked("a.ts"), start);
+  expect(during.a).toBe("old a\n");
   expect(outcome).toEqual({ kind: "red", failed: ["e2e/a.spec.ts:3:1"] });
   expect(read("a.ts")).toBe("new a\n");
 });
 
-/** A run that ends at once as given, and records the files it saw. */
-function ending(ran: { code: number | null; failed?: string[] }, saw?: (file: string) => void) {
-  return () => {
-    saw?.(read("a.ts"));
-    return { exited: Promise.resolve({ failed: [], ...ran }), interrupt() {} };
-  };
-}
-
 test("a run that passed is green, and the file is put back", async () => {
-  const outcome = await redBefore(
-    { rev: "HEAD", files: ["a.ts"], args: [], cwd: repo, aside: aside() },
-    ending({ code: 0 }),
-  );
+  const { start, during } = ending({ code: 0 });
+  const outcome = await redBefore(asked("a.ts"), start);
+  expect(during.a).toBe("old a\n");
   expect(outcome).toEqual({ kind: "green" });
   expect(read("a.ts")).toBe("new a\n");
 });
 
 test("a run that failed with no journey failed is neither red nor green", async () => {
-  const outcome = await redBefore(
-    { rev: "HEAD", files: ["a.ts"], args: [], cwd: repo, aside: aside() },
-    ending({ code: 1 }),
-  );
+  const { start, during } = ending({ code: 1 });
+  const outcome = await redBefore(asked("a.ts"), start);
+  expect(during.a).toBe("old a\n");
   expect(outcome).toEqual({ kind: "no journey failed", code: 1 });
   expect(read("a.ts")).toBe("new a\n");
 });
 
 test("a run that throws puts the file back, and the throw goes on", async () => {
-  const asked = { rev: "HEAD", files: ["a.ts"], args: [], cwd: repo, aside: aside() };
-  const rejecting = () => ({ exited: Promise.reject(new Error("crashed")), interrupt() {} });
-  await expect(redBefore(asked, rejecting)).rejects.toThrow("crashed");
+  let during = "";
+  const rejecting = () => {
+    during = read("a.ts");
+    return { ended: Promise.reject(new Error("crashed")), interrupt() {} };
+  };
+  await expect(redBefore(asked("a.ts"), rejecting)).rejects.toThrow("crashed");
+  expect(during).toBe("old a\n");
   expect(read("a.ts")).toBe("new a\n");
+
+  during = "";
   const throwing = () => {
+    during = read("a.ts");
     throw new Error("never started");
   };
-  await expect(redBefore(asked, throwing)).rejects.toThrow("never started");
+  await expect(redBefore(asked("a.ts"), throwing)).rejects.toThrow("never started");
+  expect(during).toBe("old a\n");
   expect(read("a.ts")).toBe("new a\n");
 });
 
 test("a file new since the rev is taken away for the run and put back after", async () => {
   writeFileSync(join(repo, "b.ts"), "new b\n");
   let there = true;
-  const outcome = await redBefore(
-    { rev: "HEAD", files: ["a.ts", "b.ts"], args: [], cwd: repo, aside: aside() },
-    ending({ code: 1, failed: ["e2e/b.spec.ts:1:1"] }, () => {
-      there = existsSync(join(repo, "b.ts"));
-    }),
-  );
+  const { start } = ending({ code: 1, failed: ["e2e/b.spec.ts:1:1"] }, () => {
+    there = existsSync(join(repo, "b.ts"));
+  });
+  const outcome = await redBefore(asked("a.ts", "b.ts"), start);
   expect(there).toBe(false);
   expect(outcome.kind).toBe("red");
   expect(read("b.ts")).toBe("new b\n");
   expect(read("a.ts")).toBe("new a\n");
 });
 
+test("a file gone since the rev with its folder is written there for the run, and both go after", async () => {
+  mkdirSync(join(repo, "gone"));
+  writeFileSync(join(repo, "gone", "d.ts"), "old d\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "d");
+  rmSync(join(repo, "gone"), { recursive: true });
+  let during = "";
+  const { start } = ending({ code: 0 }, () => {
+    during = read("gone/d.ts");
+  });
+  expect(await redBefore(asked("gone/d.ts"), start)).toEqual({ kind: "green" });
+  expect(during).toBe("old d\n");
+  expect(existsSync(join(repo, "gone"))).toBe(false);
+});
+
 test("it refuses to start while a named file has staged changes, and touches nothing", async () => {
   git("add", "a.ts");
   writeFileSync(join(repo, "a.ts"), "newer a\n");
   let started = false;
-  const asked = { rev: "HEAD", files: ["a.ts"], args: [], cwd: repo, aside: aside() };
-  await expect(
-    redBefore(asked, () => {
-      started = true;
-      return ending({ code: 1 })();
-    }),
-  ).rejects.toThrow("a.ts has staged changes");
+  const { start } = ending({ code: 1 }, () => {
+    started = true;
+  });
+  await expect(redBefore(asked("a.ts"), start)).rejects.toThrow("a.ts has staged changes");
   expect(started).toBe(false);
   expect(read("a.ts")).toBe("newer a\n");
   expect(git("diff", "--cached", "--name-only")).toBe("a.ts");
 });
 
+test("a file git cannot read is refused with git's own reason, not as staged", async () => {
+  const { start } = ending({ code: 0 });
+  await expect(redBefore(asked("../elsewhere.ts"), start)).rejects.toThrow("outside repository");
+});
+
 test("it refuses a file that is neither at the rev nor in the tree, as a misspelt name would be", async () => {
-  const asked = { rev: "HEAD", files: ["a.ts", "a.tsx"], args: [], cwd: repo, aside: aside() };
-  await expect(redBefore(asked, ending({ code: 0 }))).rejects.toThrow(
+  const { start } = ending({ code: 0 });
+  await expect(redBefore(asked("a.ts", "a.tsx"), start)).rejects.toThrow(
     "a.tsx is neither at HEAD nor in the working tree",
   );
   expect(read("a.ts")).toBe("new a\n");
 });
 
-test("an interrupt is passed to the run, and once it stops the file is put back", async () => {
-  const signals = new EventEmitter();
-  let interrupted = 0;
-  let stop = (_: Ran) => {};
-  const running = redBefore(
-    { rev: "HEAD", files: ["a.ts"], args: [], cwd: repo, aside: aside() },
-    () => {
-      const exited = new Promise<Ran>((resolve) => {
-        stop = resolve;
-      });
-      return { exited, interrupt: () => interrupted++ };
-    },
-    signals,
-  );
-  await Bun.sleep(0);
-  signals.emit("SIGINT");
-  expect(interrupted).toBe(1);
-  expect(read("a.ts")).toBe("old a\n");
-  stop({ code: 130, failed: ["e2e/a.spec.ts:3:1"] });
-  expect(await running).toEqual({ kind: "interrupted" });
-  expect(read("a.ts")).toBe("new a\n");
-  expect(signals.listenerCount("SIGINT") + signals.listenerCount("SIGTERM")).toBe(0);
-});
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  test(`a ${signal} is passed to the run, and once it stops every file is put back`, async () => {
+    writeFileSync(join(repo, "b.ts"), "new b\n");
+    const signals = new EventEmitter();
+    let interrupted = 0;
+    let stop = (_: JourneysEnded) => {};
+    const running = redBefore(
+      asked("a.ts", "b.ts"),
+      () => {
+        const ended = new Promise<JourneysEnded>((resolve) => {
+          stop = resolve;
+        });
+        return { ended, interrupt: () => interrupted++ };
+      },
+      signals,
+    );
+    await Bun.sleep(0);
+    signals.emit(signal);
+    expect(interrupted).toBe(1);
+    expect(read("a.ts")).toBe("old a\n");
+    expect(existsSync(join(repo, "b.ts"))).toBe(false);
+    stop({ code: 130, failed: ["e2e/a.spec.ts:3:1"] });
+    expect(await running).toEqual({ kind: "interrupted" });
+    expect(read("a.ts")).toBe("new a\n");
+    expect(read("b.ts")).toBe("new b\n");
+    expect(signals.eventNames()).toEqual([]);
+  });
+}
 
 test("each file is copied aside while the run is out, mode and all, and the copies go once put back", async () => {
   mkdirSync(join(repo, "e2e"));
   writeFileSync(join(repo, "e2e", "c.sh"), "new c");
   chmodSync(join(repo, "e2e", "c.sh"), 0o755);
   let copied = "";
-  const outcome = await redBefore(
-    { rev: "HEAD", files: ["a.ts", "e2e/c.sh"], args: [], cwd: repo, aside: aside() },
-    ending({ code: 0 }, () => {
-      copied =
-        readFileSync(join(aside(), "a.ts"), "utf8") +
-        readFileSync(join(aside(), "e2e", "c.sh"), "utf8");
-    }),
-  );
+  const { start } = ending({ code: 0 }, () => {
+    copied =
+      readFileSync(join(aside(), "a.ts"), "utf8") +
+      readFileSync(join(aside(), "e2e", "c.sh"), "utf8");
+  });
+  const outcome = await redBefore(asked("a.ts", "e2e/c.sh"), start);
   expect(outcome).toEqual({ kind: "green" });
   expect(copied).toBe("new a\nnew c");
   expect(read("e2e/c.sh")).toBe("new c");

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { outputFolder } from "../e2e/output-folder";
 import { failuresIn, grouped } from "./journey-failures";
 
 /**
@@ -23,14 +24,14 @@ import { failuresIn, grouped } from "./journey-failures";
  */
 
 /** What a run of the journeys ended with: its exit code and the journeys that failed in it. */
-export interface Ran {
+export interface JourneysEnded {
   code: number | null;
   failed: string[];
 }
 
 /** A run of the journeys under way. */
-export interface Run {
-  exited: Promise<Ran>;
+export interface JourneysRunning {
+  ended: Promise<JourneysEnded>;
   /** Asks the run to stop, as Ctrl+C in its terminal would. */
   interrupt(): void;
 }
@@ -59,10 +60,24 @@ export type Outcome =
   | { kind: "no journey failed"; code: number | null }
   | { kind: "interrupted" };
 
+/** The signals that stop the run: Ctrl+C, a kill, and the terminal closed. */
+const stopSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+type StopSignal = (typeof stopSignals)[number];
+
 /** Where the stop signals come from: the process, or a test's emitter. */
 export interface Signals {
-  on(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
-  off(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  on(signal: StopSignal, listener: () => void): unknown;
+  off(signal: StopSignal, listener: () => void): unknown;
+}
+
+/** One named file: its path, whether the tree holds it now, and its bytes at the rev, if any. */
+interface Swapped {
+  file: string;
+  path: string;
+  there: boolean;
+  before: Buffer | null;
+  /** The first folder made to write it for the run, taken away with it after. */
+  made?: string | undefined;
 }
 
 function git(cwd: string, ...args: string[]): Buffer {
@@ -77,26 +92,50 @@ function atRev(cwd: string, rev: string, file: string): Buffer | null {
   return there.status === 0 ? git(cwd, "show", `${rev}:./${file}`) : null;
 }
 
-/** Makes a file hold these bytes, or takes it away for null. */
-function put(path: string, bytes: Buffer | null) {
-  if (bytes === null) rmSync(path, { force: true });
-  else writeFileSync(path, bytes);
+/**
+ * Each file as asked, refused while it has staged changes, since only the working tree is put
+ * back and a staged change would no longer match what ran, or while it is neither at the rev nor
+ * in the tree, as a misspelt name would be. Nothing is touched yet.
+ */
+function swapsOf({ rev, files, cwd }: Asked): Swapped[] {
+  return files.map((file) => {
+    const staged = spawnSync("git", ["diff", "--cached", "--quiet", "--", file], { cwd });
+    if (staged.status === 1) throw new Error(`${file} has staged changes; commit or unstage them`);
+    if (staged.status !== 0)
+      throw new Error(`git diff --cached: ${staged.stderr.toString().trim()}`);
+    const path = join(cwd, file);
+    const swapped = { file, path, there: existsSync(path), before: atRev(cwd, rev, file) };
+    if (!swapped.there && swapped.before === null) {
+      throw new Error(`${file} is neither at ${rev} nor in the working tree`);
+    }
+    return swapped;
+  });
+}
+
+/** Writes the file as it stood at the rev, or takes it away where it did not exist then. */
+function writeBefore(swapped: Swapped) {
+  if (swapped.before === null) {
+    rmSync(swapped.path, { force: true });
+    return;
+  }
+  swapped.made = mkdirSync(dirname(swapped.path), { recursive: true });
+  writeFileSync(swapped.path, swapped.before);
 }
 
 /**
  * Puts each file back from its copy aside, or takes it away where it was not there, then takes the
  * copies away. A file that cannot be put back leaves the copies, and says where they are.
  */
-function putBack(files: string[], there: boolean[], cwd: string, aside: string) {
+function putBack(swaps: Swapped[], aside: string) {
   const unput: string[] = [];
-  files.forEach((file, i) => {
+  for (const swapped of swaps) {
     try {
-      if (there[i]) copyFileSync(join(aside, file), join(cwd, file));
-      else rmSync(join(cwd, file), { force: true });
+      if (swapped.there) copyFileSync(join(aside, swapped.file), swapped.path);
+      else rmSync(swapped.made ?? swapped.path, { recursive: true, force: true });
     } catch (error) {
-      unput.push(`${file}: ${(error as Error).message}`);
+      unput.push(`${swapped.file}: ${(error as Error).message}`);
     }
-  });
+  }
   if (unput.length > 0) {
     throw new Error(`Not put back, copies kept in ${aside}:\n${unput.join("\n")}`);
   }
@@ -105,77 +144,77 @@ function putBack(files: string[], there: boolean[], cwd: string, aside: string) 
 
 export async function redBefore(
   asked: Asked,
-  start: (args: string[]) => Run,
+  start: (args: string[]) => JourneysRunning,
   signals: Signals = process,
 ): Promise<Outcome> {
-  const { rev, files, args, cwd, aside } = asked;
-  for (const file of files) {
-    // The index is left alone, so a staged change would stay staged under the old words.
-    const staged = spawnSync("git", ["diff", "--cached", "--quiet", "--", file], { cwd });
-    if (staged.status !== 0) throw new Error(`${file} has staged changes; commit or unstage them`);
+  const { args, aside } = asked;
+  const swaps = swapsOf(asked);
+  // Copied with its mode, as a script's is, by copyFileSync.
+  for (const { file, path, there } of swaps) {
+    if (!there) continue;
+    mkdirSync(dirname(join(aside, file)), { recursive: true });
+    copyFileSync(path, join(aside, file));
   }
-  const there = files.map((file) => existsSync(join(cwd, file)));
-  const before = files.map((file) => atRev(cwd, rev, file));
-  files.forEach((file, i) => {
-    if (!there[i] && before[i] === null) {
-      throw new Error(`${file} is neither at ${rev} nor in the working tree`);
-    }
-  });
   // A stop asked for while the run is out is passed to it, and the files are put back once it ends.
   let interrupted = false;
-  let run: Run | undefined;
+  let running: JourneysRunning | undefined;
   const stop = () => {
     interrupted = true;
-    run?.interrupt();
+    running?.interrupt();
   };
-  signals.on("SIGINT", stop);
-  signals.on("SIGTERM", stop);
-  // Copied with its mode, as a script's is, by copyFileSync.
-  files.forEach((file, i) => {
-    if (!there[i]) return;
-    mkdirSync(dirname(join(aside, file)), { recursive: true });
-    copyFileSync(join(cwd, file), join(aside, file));
-  });
+  for (const signal of stopSignals) signals.on(signal, stop);
+  // Each way out of the run is caught, so the files are put back before it goes on.
+  let ending: { outcome: Outcome } | { thrown: unknown };
   try {
-    files.forEach((file, i) => {
-      put(join(cwd, file), before[i] ?? null);
-    });
-    run = start(args);
-    const ran = await run.exited;
-    if (interrupted) return { kind: "interrupted" };
-    if (ran.code === 0) return { kind: "green" };
-    if (ran.failed.length === 0) return { kind: "no journey failed", code: ran.code };
-    return { kind: "red", failed: ran.failed };
-  } finally {
-    signals.off("SIGINT", stop);
-    signals.off("SIGTERM", stop);
-    putBack(files, there, cwd, aside);
+    for (const swapped of swaps) writeBefore(swapped);
+    running = start(args);
+    const ended = await running.ended;
+    ending = { outcome: outcomeOf(ended, interrupted) };
+  } catch (thrown) {
+    ending = { thrown };
   }
+  for (const signal of stopSignals) signals.off(signal, stop);
+  try {
+    putBack(swaps, aside);
+  } catch (error) {
+    if ("outcome" in ending) throw error;
+    // It carries why the run failed too, which it would otherwise hide.
+    throw new Error(`${(error as Error).message}\nThe run had failed: ${String(ending.thrown)}`);
+  }
+  if ("thrown" in ending) throw ending.thrown;
+  return ending.outcome;
+}
+
+function outcomeOf(ended: JourneysEnded, interrupted: boolean): Outcome {
+  if (interrupted) return { kind: "interrupted" };
+  if (ended.code === 0) return { kind: "green" };
+  if (ended.failed.length === 0) return { kind: "no journey failed", code: ended.code };
+  return { kind: "red", failed: ended.failed };
 }
 
 /**
  * `bun run test:e2e` with these args, in a process group of its own: Ctrl+C reaches this script
  * alone, which passes one SIGINT to the whole group, Playwright and its server both, and puts the
- * files back once it has stopped. Its output folder is named, so its failures are read from there.
+ * files back once it has stopped. Its run is named, so its failures are read from its folder.
  */
-function journeys(root: string, args: string[]): Run {
-  const stamp = `red-before-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+function startJourneys(root: string, args: string[]): JourneysRunning {
+  const run = `red-before-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   const child = Bun.spawn(["bun", "run", "test:e2e", ...args], {
     cwd: root,
     stdin: "ignore",
     stdout: "inherit",
     stderr: "inherit",
     detached: true,
-    env: { ...process.env, PRAXIS_E2E_RUN: stamp },
+    env: { ...process.env, PRAXIS_E2E_RUN: run },
   });
-  const output = join(root, process.env.CI ? "test-results" : `test-results/${stamp}`);
-  const exited = child.exited.then((code): Ran => {
+  const output = join(root, outputFolder(run, !!process.env.CI));
+  const ended = child.exited.then((code): JourneysEnded => {
     const failures = existsSync(output) ? failuresIn(output) : [];
     const failed = grouped(failures).map(({ key, repeats }) => `${key}  (${repeats.join(" ")})`);
     return { code, failed };
   });
   return {
-    exited,
+    ended,
     interrupt() {
       try {
         process.kill(-child.pid, "SIGINT");
@@ -200,7 +239,7 @@ if (import.meta.main) {
   console.log(`[red-before] ${files.join(", ")} as at ${rev}; copies aside in ${aside}`);
   try {
     const outcome = await redBefore({ rev, files, args, cwd: process.cwd(), aside }, (a) =>
-      journeys(root, a),
+      startJourneys(root, a),
     );
     console.log(`[red-before] ${files.length === 1 ? "the file is" : "every file is"} back`);
     if (outcome.kind === "red") {
