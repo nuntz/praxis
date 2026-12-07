@@ -141,7 +141,8 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function failuresIn(dir: string): Failure[] {
+/** The failures a run left in its output folder. */
+export function failuresIn(dir: string): Failure[] {
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "error-context.md")))
     .map((entry) =>
