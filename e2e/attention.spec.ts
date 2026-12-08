@@ -71,15 +71,28 @@ test("the person finishes a Task from Attention, and it leaves Due and the count
 test("opening a Project in Attention shows its page with its Tasks, and one with no open Task is flagged", async ({
   page,
 }, testInfo) => {
-  const { id, tasks } = await contextWith(page, testInfo, ["Buy the paint", "Sand the door"]);
+  const { id, tasks } = await contextWith(page, testInfo, [
+    "Buy the paint",
+    "Sand the door",
+    "Clear the gutters",
+  ]);
   const { record: painting } = await callContextTool(page, id, "create_project", {
     name: "Painting",
   });
   await callContextTool(page, id, "create_project", { name: "Roof" });
-  for (const task of tasks) {
-    await callContextTool(page, id, "move_task", { id: task.id, project_id: painting.id });
+  const [buying, deferred, clearing] = tasks;
+  for (const task of [buying, deferred]) {
+    await callContextTool(page, id, "move_task", { id: task?.id, project_id: painting.id });
   }
-  const [, deferred] = tasks;
+  // A Project with an open Task, due today: its row says Due today, and its description its count.
+  const { record: gutters } = await callContextTool(page, id, "create_project", {
+    name: "Gutters",
+  });
+  await callContextTool(page, id, "move_task", { id: clearing?.id, project_id: gutters.id });
+  await callContextTool(page, id, "set_project_due_date", {
+    id: gutters.id,
+    due_date: await todayOf(page, id),
+  });
   await callContextTool(page, id, "set_task_dates", {
     id: deferred?.id,
     defer_date: "2099-03-01",
@@ -92,10 +105,14 @@ test("opening a Project in Attention shows its page with its Tasks, and one with
   // Each Project's row, by name, with its count of actionable Tasks, or its flag.
   const paintingRow = projects.getByRole("button", { name: opensPage("Painting") });
   const roofRow = projects.getByRole("button", { name: opensPage("Roof") });
-  await expect(projects.getByRole("listitem")).toHaveText([/^Painting/, /^Roof/]);
+  const guttersRow = projects.getByRole("button", { name: opensPage("Gutters") });
+  await expect(projects.getByRole("listitem")).toHaveText([/^Gutters/, /^Painting/, /^Roof/]);
   await expect(paintingRow).toContainText("1 actionable");
+  await expect(guttersRow).toContainText("Due today");
+  await expect(guttersRow).toHaveAccessibleDescription("Project, 1 actionable");
   await expect(roofRow).toContainText("Needs a next Task");
-  await expect(roofRow).toHaveAccessibleDescription(/Needs a next Task or finishing/);
+  // The flag says none of its Tasks is actionable, so its count is not said beside it.
+  await expect(roofRow).toHaveAccessibleDescription("Project, Needs a next Task or finishing");
 
   // Its Tasks, the Deferred one among them, are reached by opening its page.
   await expect(projects.getByText("Sand the door")).toHaveCount(0);
