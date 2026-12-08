@@ -527,7 +527,6 @@ export function Attention(props: {
                         project={item.project}
                         timeZone={props.timeZone}
                         actionable={item.actionable_tasks}
-                        noOpenTask={item.no_open_task}
                         openKey={openKey({ kind: "project", id: item.project.id })}
                         onOpen={() =>
                           open(
