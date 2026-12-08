@@ -218,6 +218,16 @@ test("the journeys are run with no retries, and asking for some is refused", asy
   );
 });
 
+test("a journey named as a file is refused before any file is touched, since the run would show the journey before it", async () => {
+  mkdirSync(join(repo, "e2e/nested"), { recursive: true });
+  writeFileSync(join(repo, "e2e/nested/rows.spec.ts"), "new journey\n");
+  const { start } = ending({ code: 0 });
+  await expect(redBefore(asked("a.ts", "e2e/nested/rows.spec.ts"), start)).rejects.toThrow(
+    "e2e/nested/rows.spec.ts is a journey: name the files the change made, and the journey runs as it is now",
+  );
+  expect(read("a.ts")).toBe("new a\n");
+});
+
 test("it refuses a file that is neither at the rev nor in the tree, as a misspelt name would be", async () => {
   const { start } = ending({ code: 0 });
   await expect(redBefore(asked("a.ts", "a.tsx"), start)).rejects.toThrow(

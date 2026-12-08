@@ -1,0 +1,66 @@
+language js
+
+// The server is the only place a rule runs or a record's state, a flag or a view is derived
+// (ADR 0020): the screen shows what its reads give. From the domain it imports types, and at run
+// time only the names below. Most are helpers of dates, words, links and calls; a few run a rule
+// the server runs too, shared so the two cannot disagree, as nextDueDate and mendedByWaiting do.
+// A name joins the list only once review has weighed it; lint/guards.test.ts holds each to an
+// export the screen imports.
+or {
+  JsShorthandNamedImportSpecifier(local_name=$name),
+  JsNamedImportSpecifier(name=$name),
+  JsNamespaceImportSpecifier(local_name=$name),
+  JsDefaultImportSpecifier(local_name=$name)
+} as $spec where {
+  $spec <: not r"type\s[\s\S]*",
+  $spec <: within JsImport() as $import where {
+    $import <: contains `"@praxis/domain"`,
+    $import <: not r"import\s+type\s[\s\S]*"
+  },
+  $name <: not or {
+    r"ACCENTS",
+    r"addDays",
+    r"compareWords",
+    r"conversationOpened",
+    r"dayIn",
+    r"daysBetween",
+    r"DEVICE_HEADER",
+    r"DEVICE_SENDS",
+    r"exportZip",
+    r"exportZipName",
+    r"failure",
+    r"FIRST_TIMES",
+    r"foldUnchanged",
+    r"followEdit",
+    r"hasWords",
+    r"inlineTasks",
+    r"inlineTasksAdded",
+    r"isConnection",
+    r"isDeploymentWrite",
+    r"isHeld",
+    r"KEY_DAYS",
+    r"linkQueryAt",
+    r"LIVE_QUERY",
+    r"mendedByWaiting",
+    r"namedZone",
+    r"nameHolds",
+    r"narrowsSearch",
+    r"nextDueDate",
+    r"pickLink",
+    r"runTranscriptName",
+    r"SIGN_IN_HEADER",
+    r"SIGN_OF_LIFE_EVERY",
+    r"SILENCE_ENDS_CALL",
+    r"spokenParts",
+    r"STANDING_CEILING",
+    r"standingSize",
+    r"summarizeWords",
+    r"toolKind",
+    r"UPGRADE_HEADER",
+    r"utcMidnight",
+    r"waitedOnName",
+    r"weekdays",
+    r"wordsOnlySaying"
+  },
+  register_diagnostic(span=$spec, message="The server is the only place a rule runs (ADR 0020): a state, a flag or a view the screen shows comes from a read, as Due and the weeks ahead take a Project's flag from Attention's Projects. A domain helper that derives nothing joins the list in lint/server-derives.grit, and review weighs it.")
+}
