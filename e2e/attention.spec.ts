@@ -80,15 +80,15 @@ test("opening a Project in Attention shows its page with its Tasks, and one with
     name: "Painting",
   });
   await callContextTool(page, id, "create_project", { name: "Roof" });
-  const [, deferred, gutter] = tasks;
-  for (const task of [tasks[0], deferred]) {
+  const [buying, deferred, clearing] = tasks;
+  for (const task of [buying, deferred]) {
     await callContextTool(page, id, "move_task", { id: task?.id, project_id: painting.id });
   }
   // A Project with an open Task, due today: its row says Due today, and its description its count.
   const { record: gutters } = await callContextTool(page, id, "create_project", {
     name: "Gutters",
   });
-  await callContextTool(page, id, "move_task", { id: gutter?.id, project_id: gutters.id });
+  await callContextTool(page, id, "move_task", { id: clearing?.id, project_id: gutters.id });
   await callContextTool(page, id, "set_project_due_date", {
     id: gutters.id,
     due_date: await todayOf(page, id),
