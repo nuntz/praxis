@@ -90,8 +90,10 @@ export function Attention(props: {
   // every open Project is: Due and the weeks ahead list one without its flag (section 8.3).
   const flagged = (projectId: string) =>
     view()?.projects.find((item) => item.project.id === projectId)?.no_open_task ?? false;
-  // The weeks ahead, opened from the Due section and shown under it (section 8.3).
+  // The weeks ahead, opened from the Due section and shown under it (section 8.3), and how to read
+  // them again while they are.
   const [aheadOpen, setAheadOpen] = createSignal(false);
+  let readAhead: (() => Promise<void>) | null = null;
   // What the last change made from a page said, once what it changed has left Attention, and how
   // to undo it where it can be: a Project moved (section 3.9), a Task or Project at an end or in
   // the Trash, a Task left waiting.
@@ -238,11 +240,14 @@ export function Attention(props: {
   /**
    * The page shut: the focus goes back to the row it was opened from, or to what the status line
    * offers when that row has left, and again once a change made on the page is read, since the read
-   * can move the row, or take it away, with the focus on it.
+   * can move the row, or take it away, with the focus on it. Each view shown reads again, the weeks
+   * ahead too, since the wait counts their reads from here, whether or not the page changed
+   * anything.
    */
   function closed() {
     focusKeeper.shut();
     void read();
+    void readAhead?.();
   }
 
   /**
@@ -482,7 +487,14 @@ export function Attention(props: {
                           id="weeks-ahead"
                           timeZone={props.timeZone}
                           onFinished={finishedFromRow}
-                          followRead={focusKeeper.followAhead}
+                          followRead={(answered, failed, readAgain) => {
+                            focusKeeper.followAhead(answered, failed);
+                            readAhead = readAgain;
+                            // Called in their setup, so this runs as they are no longer shown.
+                            onCleanup(() => {
+                              readAhead = null;
+                            });
+                          }}
                           flagged={flagged}
                           onOpenProject={(project, key) =>
                             open({ kind: "project", id: project.id, held: project }, key)

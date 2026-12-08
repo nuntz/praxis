@@ -31,9 +31,14 @@ export function WeeksAhead(props: {
   /**
    * Given, as they are shown, the signal set once each of their reads is drawn and the signal of
    * one that failed, followed while they are shown, so a row a read takes away hands the focus on
-   * as Attention's rows do, and a wait on their read is settled by it.
+   * as Attention's rows do, and a wait on their read is settled by it; and how to read them again,
+   * as a page shut asks.
    */
-  followRead: (answered: Accessor<unknown>, failed: Accessor<unknown>) => void;
+  followRead: (
+    answered: Accessor<unknown>,
+    failed: Accessor<unknown>,
+    read: () => Promise<void>,
+  ) => void;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
   onOpenProject: (project: Project, key: string) => void;
   /** Whether an open Project has no open Task, as Attention flags it: `view_ahead` does not. */
@@ -63,7 +68,7 @@ export function WeeksAhead(props: {
     }),
   });
 
-  props.followRead(answered, problem);
+  props.followRead(answered, problem, read);
 
   // The days by themselves, so a day's heading, and its list, stays as its items change.
   const items = () => view()?.items ?? [];

@@ -211,10 +211,16 @@ export type Awaiting =
   /** A page over the list, and the row it was opened from, which the focus goes back to. */
   | { kind: "page"; from: KeyedRow }
   /**
-   * A page shut, from its row where it was opened from one: the first read since by the view that
-   * lists that row.
+   * A page shut, from its row where it was opened from one, and the views whose read since is still
+   * owed: either view's may draw its record's row, under any key, so the wait ends at the read that
+   * draws it, or once each view shown has read without.
    */
-  | { kind: "shut"; from: KeyedRow | null }
+  | { kind: "shut"; from: KeyedRow | null; owed: Reader[] }
+  /**
+   * An undo pressed, and the views that have read since: a read of its change can land before its
+   * own read is done, and counts toward the row it brings back.
+   */
+  | { kind: "undoing"; read: Reader[] }
   /**
    * The row an undo brought back that its own read did not draw, by its key, and the views whose
    * read is still owed: either view's may draw it, so the wait ends once each view shown has read
@@ -295,8 +301,6 @@ export type Decided = { move: Move | null; awaiting: Awaiting };
  * is shown and what the keeper awaits: no move, or one, and what it awaits after.
  */
 export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now): Decided {
-  // A page shut awaits its read no more; the row an undo brought back is still awaited.
-  const shutLetGo = awaiting.kind === "shut" ? AWAITING_NOTHING : awaiting;
   switch (happened.kind) {
     case "read":
       return afterRead(awaiting, happened, now);
@@ -315,18 +319,22 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
       const row = from && rowOf(now.rows, from.key, from.record);
       return {
         move: row ? { to: { row: row.key }, scroll: "keep" } : inPlace(now),
-        awaiting: { kind: "shut", from },
+        awaiting: { kind: "shut", from, owed: shownViews(now) },
       };
     }
     case "undoing":
-      // The undo gives the focus where its own read draws what it brought back.
-      return { move: null, awaiting: shutLetGo };
+      // The undo gives the focus where its own read draws what it brought back, and counts the
+      // reads from here.
+      return { move: null, awaiting: { kind: "undoing", read: [] } };
     case "undone":
       return undone(awaiting, happened.returnsTo, now);
     case "refused":
       // A try that did part of it says the rest on a new line, and the pressed button went with
-      // the old one: the new line takes the focus it had.
-      return { move: now.focus.on === "nothing" ? toLine : null, awaiting };
+      // the old one: the new line takes the focus it had. It brings nothing back to wait for.
+      return {
+        move: now.focus.on === "nothing" ? toLine : null,
+        awaiting: awaiting.kind === "undoing" ? AWAITING_NOTHING : awaiting,
+      };
     case "finished":
       // A control that left with the focus on it leaves the focus on nothing: a control gone while
       // the focus is elsewhere says nothing of whether the person moved on.
@@ -334,12 +342,9 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
     case "replaced":
       return { move: happened.lineHadFocus ? toLine : null, awaiting };
     case "failed":
-      // A later read, minutes on, would scroll a list the person has moved in. A page shut waits
-      // on the read of the view that lists its row, and the other view's failing ends nothing.
-      if (awaiting.kind === "shut" && happened.by !== listedBy(awaiting.from, now)) {
-        return { move: null, awaiting };
-      }
-      return { move: null, awaiting: shutLetGo };
+      return awaiting.kind === "shut"
+        ? shutFailed(awaiting, happened.by, now)
+        : { move: null, awaiting };
   }
 }
 
@@ -359,6 +364,9 @@ function inPlace(now: Now): Move {
  */
 function afterRead(awaiting: Awaiting, read: Read, now: Now): Decided {
   const settled = settle(awaiting, read, now);
+  // The row a page shut gave the focus, taken away while another view's read may still draw its
+  // record's row, leaves the focus to that wait: handed on now, it would move twice.
+  if (settled.awaiting.kind === "shut" && onShutRow(settled.awaiting, read)) return settled;
   const focus = settled.move === null ? now.focus : focusOn(settled.move.to);
   return { move: handedOn(read, { ...now, focus }) ?? settled.move, awaiting: settled.awaiting };
 }
@@ -373,16 +381,51 @@ function settle(awaiting: Awaiting, read: Read, now: Now): Decided {
     case "nothing":
     case "page":
       return { move: null, awaiting };
-    case "shut":
-      if (read.by !== listedBy(awaiting.from, now)) return { move: null, awaiting };
-      return { move: afterShut(awaiting.from, read, now), awaiting: AWAITING_NOTHING };
+    case "undoing":
+      if (awaiting.read.includes(read.by)) return { move: null, awaiting };
+      return { move: null, awaiting: { ...awaiting, read: [...awaiting.read, read.by] } };
+    case "shut": {
+      const owed = stillOwed(awaiting.owed, read.by, now);
+      const { from } = awaiting;
+      const row = from && rowOf(now.rows, from.key, from.record);
+      // A row drawn by a view that has not read since stands as it did before the change.
+      const waits = row ? owed.includes(listedBy(row, now)) : owed.length > 0;
+      if (waits) return { move: null, awaiting: { ...awaiting, owed } };
+      return { move: afterShut(from, read, now), awaiting: AWAITING_NOTHING };
+    }
     case "coming back": {
       const row = rowOf(now.rows, awaiting.key, awaiting.key);
       if (row) return { move: comingBack(row, read.was, now), awaiting: AWAITING_NOTHING };
-      const owed = awaiting.owed.filter((by) => by !== read.by && shownViews(now).includes(by));
+      const owed = stillOwed(awaiting.owed, read.by, now);
       return { move: null, awaiting: owed.length > 0 ? { ...awaiting, owed } : AWAITING_NOTHING };
     }
   }
+}
+
+/** Of the views whose read is owed, those still shown, `by` having read or failed. */
+function stillOwed(owed: Reader[], by: Reader, now: Now): Reader[] {
+  return owed.filter((view) => view !== by && shownViews(now).includes(view));
+}
+
+/** The read found the focus on the row the page shut gave it, or on its control. */
+function onShutRow(awaiting: Extract<Awaiting, { kind: "shut" }>, read: Read): boolean {
+  const { from } = awaiting;
+  const given = from && rowOf(read.before, from.key, from.record);
+  return (read.was.on === "row" || read.was.on === "control") && read.was.key === given?.key;
+}
+
+/**
+ * A read failed while a page shut waits: a later read, minutes on, would scroll a list the person
+ * has moved in. The failure of the view that lists its row ends the wait; the other's leaves a
+ * wait on the rest. Ended with the focus on nothing, as a read took the row away meanwhile, it goes
+ * where it goes for a row gone.
+ */
+function shutFailed(awaiting: Extract<Awaiting, { kind: "shut" }>, by: Reader, now: Now): Decided {
+  const owed = stillOwed(awaiting.owed, by, now);
+  if (by !== listedBy(awaiting.from, now) && owed.length > 0) {
+    return { move: null, awaiting: { ...awaiting, owed } };
+  }
+  return { move: now.focus.on === "nothing" ? inPlace(now) : null, awaiting: AWAITING_NOTHING };
 }
 
 /** The view whose read draws this row: the weeks ahead's if they list it and are shown. */
@@ -429,15 +472,20 @@ function comingBack(row: KeyedRow, was: Focus, now: Now): Move | null {
  * after would scroll back only as far as the row is in view, the rows lower than they were.
  */
 function undone(awaiting: Awaiting, returnsTo: string | null, now: Now): Decided {
-  if (!lost(now.focus)) return { move: null, awaiting };
+  if (!lost(now.focus)) {
+    return { move: null, awaiting: awaiting.kind === "undoing" ? AWAITING_NOTHING : awaiting };
+  }
   const row = returnsTo === null ? undefined : rowOf(now.rows, returnsTo, returnsTo);
   if (row) return { move: { to: { row: row.key }, scroll: "to it" }, awaiting: AWAITING_NOTHING };
+  // A view that has read since the undo was pressed, without drawing the row, owes nothing more.
+  const read = awaiting.kind === "undoing" ? awaiting.read : [];
+  const owed = shownViews(now).filter((by) => !read.includes(by));
   return {
     move: toList,
     awaiting:
-      returnsTo === null
+      returnsTo === null || owed.length === 0
         ? AWAITING_NOTHING
-        : { kind: "coming back", key: returnsTo, owed: shownViews(now) },
+        : { kind: "coming back", key: returnsTo, owed },
   };
 }
 
