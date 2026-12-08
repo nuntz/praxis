@@ -506,7 +506,7 @@ describe("a page shut stops waiting for its read", () => {
     });
   });
 
-  test("as one an undo was pressed after, which gives the focus where its own read says", () => {
+  test("as one an undo's change was made after, which gives the focus where its own read says", () => {
     const happen = attention();
     happen(opened(second), { rows: errands, focus: onRow(second) });
     happen(shut, { rows: errands, focus: onPage });
@@ -675,7 +675,7 @@ describe("an undo", () => {
     ["attention", "weeks ahead", "undone"],
     ["weeks ahead", "undone", "attention"],
     ["attention", "undone", "weeks ahead"],
-  ] as const)("counts the reads since it was pressed: %s, %s, %s", (...order) => {
+  ] as const)("counts the reads since its change was made: %s, %s, %s", (...order) => {
     const onList: Focus = { on: "list" };
     const notDrawn = { rows: [first, third], focus: onList };
     const happen = attention(AHEAD_SHOWN);

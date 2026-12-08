@@ -345,7 +345,6 @@ export function Attention(props: {
 
   async function undo(shown: Said) {
     if (!shown.undo) return;
-    focusKeeper.undoing();
     try {
       const refused = await shown.undo.run(callTool);
       if (refused !== null) {
@@ -353,10 +352,13 @@ export function Attention(props: {
         focusKeeper.refused();
         return;
       }
+      // Its change is in: each view shown reads it, counted from here, since a read of it can land
+      // before the undo's own, and a read sent before it, as of the change it undoes, counts not.
+      focusKeeper.undoing();
       // Only what it undid goes from the status line, said undone where it is a Reopen: a change
       // said meanwhile stays said.
       if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
-      await read();
+      await Promise.all([read(), readAhead?.()]);
       // The row it brought back takes the focus the line had, or the list until a read draws it.
       focusKeeper.undone(shown.returnsTo ?? null);
     } catch (error) {
