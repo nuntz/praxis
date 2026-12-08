@@ -282,6 +282,7 @@ export function ProjectRow(props: {
   /** Said when it is listed for its Due Date rather than among the Projects. */
   dueListed?: boolean;
   actionable?: number;
+  /** It has no open Task, as `view_attention` flags it among the Projects. */
   noOpenTask?: boolean;
   openKey: string;
   onOpen: () => void;
@@ -292,12 +293,13 @@ export function ProjectRow(props: {
     const due = props.project.due_date;
     const on = due === null ? null : dueOn(due, overdue(), props.timeZone);
     if (on?.tone !== undefined) return { ...dueLead(on), says: "due" };
-    if (props.noOpenTask) return { parts: ["Needs a", "next Task"], tone: "flag" };
     if (props.dueListed) return { parts: ["Project"], says: "project" };
+    if (props.noOpenTask) return { parts: ["Needs a", "next Task"], tone: "flag" };
     return { parts: [`${props.actionable ?? 0} actionable`], says: "count" };
   };
   // Every mark but the one its name says, apart: "Project, Due 3 Dec". While it is flagged for
-  // having no open Task its count is left out, since the flag says none is actionable.
+  // having no open Task its count is left out, since the flag says none is actionable; listed for
+  // its Due Date, where its mark is that date or "Project", the flag is said here alone.
   const described = (): Mark[] => {
     const says = lead().says;
     const due = props.project.due_date;

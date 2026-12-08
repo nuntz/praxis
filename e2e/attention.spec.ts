@@ -93,26 +93,43 @@ test("opening a Project in Attention shows its page with its Tasks, and one with
     id: gutters.id,
     due_date: await todayOf(page, id),
   });
+  // A Project with no open Task, Overdue: listed in Due too, where its row leads with its date.
+  await callContextTool(page, id, "create_project", { name: "Attic", due_date: "2020-01-06" });
   await callContextTool(page, id, "set_task_dates", {
     id: deferred?.id,
     defer_date: "2099-03-01",
   });
 
   await page.goto("/");
-  const projects = page
-    .getByRole("region", { name: "Attention", exact: true })
-    .getByRole("region", { name: "Projects", exact: true });
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const projects = attention.getByRole("region", { name: "Projects", exact: true });
   // Each Project's row, by name, with its count of actionable Tasks, or its flag.
   const paintingRow = projects.getByRole("button", { name: opensPage("Painting") });
   const roofRow = projects.getByRole("button", { name: opensPage("Roof") });
   const guttersRow = projects.getByRole("button", { name: opensPage("Gutters") });
-  await expect(projects.getByRole("listitem")).toHaveText([/^Gutters/, /^Painting/, /^Roof/]);
+  await expect(projects.getByRole("listitem")).toHaveText([
+    /^Attic/,
+    /^Gutters/,
+    /^Painting/,
+    /^Roof/,
+  ]);
   await expect(paintingRow).toContainText("1 actionable");
   await expect(guttersRow).toContainText("Due today");
   await expect(guttersRow).toHaveAccessibleDescription("Project, 1 actionable");
   await expect(roofRow).toContainText("Needs a next Task");
   // The flag says none of its Tasks is actionable, so its count is not said beside it.
   await expect(roofRow).toHaveAccessibleDescription("Project, Needs a next Task or finishing");
+
+  // In Due each leads with its Due Date, and is described as in the Projects section: the flag
+  // said, with no count beside it, and one with an open Task as a Project alone.
+  const due = attention.getByRole("region", { name: /^Due( \d+)?$/ });
+  const atticDue = due.getByRole("button", { name: opensPage("Attic") });
+  const guttersDue = due.getByRole("button", { name: opensPage("Gutters") });
+  await expect(due.getByRole("listitem")).toHaveText([/^Attic/, /^Gutters/]);
+  await expect(atticDue).toContainText(/2020, Overdue$/);
+  await expect(atticDue).toHaveAccessibleDescription("Project, Needs a next Task or finishing");
+  await expect(guttersDue).toContainText(/Due today$/);
+  await expect(guttersDue).toHaveAccessibleDescription("Project");
 
   // Its Tasks, the Deferred one among them, are reached by opening its page.
   await expect(projects.getByText("Sand the door")).toHaveCount(0);
@@ -231,13 +248,21 @@ test("a Project in the weeks ahead opens its page over Attention, as its row in 
     due_date: dayAfter(today, 3),
   });
   await callContextTool(page, id, "move_task", { id: tasks[0]?.id, project_id: hedge.id });
+  // One with no open Task: its row is drawn as any there, and its description says its flag.
+  await callContextTool(page, id, "create_project", { name: "Shed", due_date: dayAfter(today, 5) });
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await attention.getByRole("button", { name: "The weeks ahead" }).click();
   const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
   const row = ahead.getByRole("button", { name: opensPage("Hedge") });
-  await expect(row).toContainText("Project");
+  await expect(row).toContainText(/Project$/);
+  await expect(row).toHaveAccessibleDescription(`Due ${markDay(dayAfter(today, 3), today)}`);
+  const shed = ahead.getByRole("button", { name: opensPage("Shed") });
+  await expect(shed).toContainText(/Project$/);
+  await expect(shed).toHaveAccessibleDescription(
+    `Due ${markDay(dayAfter(today, 5), today)}, Needs a next Task or finishing`,
+  );
   await row.click();
 
   const opened = attention.getByRole("dialog", { name: "Hedge" });
