@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import * as domain from "@praxis/domain";
 import { conversationTools, tools } from "@praxis/domain";
 
 // The guards that hold rules of the spec are Biome config. These tests lint known-bad files laid
@@ -298,12 +297,17 @@ const fixtures: Record<string, string> = {
     "}",
   ].join("\n"),
   // The screen takes a state, a flag or a view from a read, and imports no other rule to work it
-  // out: types and the listed helpers alone, however the import is written.
+  // out: from the domain or its subpaths, types and the listed names alone, imported by name.
   "apps/pwa/src/derives.ts": [
     'import { dayIn, type Project, projectTasksCounted, attention as listed } from "@praxis/domain";',
     'import type { Task } from "@praxis/domain";',
     'import * as everything from "@praxis/domain";',
-    "export const used = [dayIn, projectTasksCounted, listed, everything] as unknown as [Project, Task];",
+    'import { renderMarkdown, parseMarkdown } from "@praxis/domain/markdown";',
+    'import { elsewhere } from "@praxis/domainish";',
+    'export { projectTasksCounted as counted } from "@praxis/domain";',
+    'export * from "@praxis/domain/markdown";',
+    'export const later = () => import("@praxis/domain");',
+    "export const used = [dayIn, projectTasksCounted, listed, everything, renderMarkdown, parseMarkdown, elsewhere] as unknown as [Project, Task];",
   ].join("\n"),
   // The recommended rules are on.
   "apps/pwa/src/recommended.ts": "export function f(a: number) {\n  debugger;\n  return a;\n}",
@@ -422,19 +426,23 @@ describe("the lint guards", () => {
   });
 
   test("the screen cannot import a rule from the domain to work out what a read gives, only types and the listed helpers", () => {
-    expect(rulesAt("apps/pwa/src/derives.ts")).toEqual(Array(3).fill(derivedOnScreen));
+    expect(rulesAt("apps/pwa/src/derives.ts")).toEqual(Array(7).fill(derivedOnScreen));
   });
 
-  test("each helper the screen may import from the domain is one the domain exports and the screen imports", () => {
+  test("the names the screen may import from the domain at run time are those it imports, so none stays listed once unused", () => {
     const listed = [
-      ...readFileSync(join(repo, "lint/server-derives.grit"), "utf8").matchAll(/^ {4}r"(\w+)"/gm),
-    ].map(([, name]) => name ?? "");
-    const screen = [...new Bun.Glob("apps/pwa/src/**/*.{ts,tsx}").scanSync(repo)]
-      .map((path) => readFileSync(join(repo, path), "utf8"))
-      .join("\n");
-    expect(listed.length).toBeGreaterThan(0);
-    expect(listed.filter((name) => !(name in domain))).toEqual([]);
-    expect(listed.filter((name) => !new RegExp(`\\b${name}\\b`).test(screen))).toEqual([]);
+      ...readFileSync(join(repo, "lint/server-derives.grit"), "utf8").matchAll(/^\s+r"(\w+)",?$/gm),
+    ].map(([, name]) => name);
+    const imported = [...new Bun.Glob("apps/pwa/src/**/*.{ts,tsx}").scanSync(repo)]
+      .flatMap((path) => [
+        ...readFileSync(join(repo, path), "utf8").matchAll(
+          /import\s*\{([^}]*)\}\s*from\s*"@praxis\/domain(?:\/[\w-]+)?"/g,
+        ),
+      ])
+      .flatMap(([, names]) => (names ?? "").split(","))
+      .map((name) => name.trim().split(/\s+as\s+/)[0] ?? "")
+      .filter((name) => name !== "" && !name.startsWith("type "));
+    expect(listed.toSorted()).toEqual([...new Set(imported)].toSorted());
   });
 
   test("the read guard names every read tool the screen can call in a Context, and no other", () => {

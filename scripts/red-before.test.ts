@@ -218,13 +218,16 @@ test("the journeys are run with no retries, and asking for some is refused", asy
   );
 });
 
-test("a journey named as a file is refused before any file is touched, since the run would show the journey before it", async () => {
+test("journey code named as a file, a journey or a helper it calls, is refused before any file is touched, since the run would show the journeys before it", async () => {
   mkdirSync(join(repo, "e2e/nested"), { recursive: true });
   writeFileSync(join(repo, "e2e/nested/rows.spec.ts"), "new journey\n");
+  writeFileSync(join(repo, "e2e/fixtures.ts"), "new helper\n");
   const { start } = ending({ code: 0 });
-  await expect(redBefore(asked("a.ts", "e2e/nested/rows.spec.ts"), start)).rejects.toThrow(
-    "e2e/nested/rows.spec.ts is a journey: name the files the change made, and the journey runs as it is now",
-  );
+  for (const journeyCode of ["e2e/nested/rows.spec.ts", "e2e/fixtures.ts"]) {
+    await expect(redBefore(asked("a.ts", journeyCode), start)).rejects.toThrow(
+      `${journeyCode} is journey code: name the files the change made, and the journeys run as they are now`,
+    );
+  }
   expect(read("a.ts")).toBe("new a\n");
 });
 
@@ -266,19 +269,19 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 }
 
 test("each file is copied aside while the run is out, mode and all, and the copies go once put back", async () => {
-  mkdirSync(join(repo, "e2e"));
-  writeFileSync(join(repo, "e2e", "c.sh"), "new c");
-  chmodSync(join(repo, "e2e", "c.sh"), 0o755);
+  mkdirSync(join(repo, "bin"));
+  writeFileSync(join(repo, "bin", "c.sh"), "new c");
+  chmodSync(join(repo, "bin", "c.sh"), 0o755);
   let copied = "";
   const { start } = ending({ code: 0 }, () => {
     copied =
       readFileSync(join(aside(), "a.ts"), "utf8") +
-      readFileSync(join(aside(), "e2e", "c.sh"), "utf8");
+      readFileSync(join(aside(), "bin", "c.sh"), "utf8");
   });
-  const outcome = await redBefore(asked("a.ts", "e2e/c.sh"), start);
+  const outcome = await redBefore(asked("a.ts", "bin/c.sh"), start);
   expect(outcome).toEqual({ kind: "green" });
   expect(copied).toBe("new a\nnew c");
-  expect(read("e2e/c.sh")).toBe("new c");
-  expect(statSync(join(repo, "e2e", "c.sh")).mode & 0o777).toBe(0o755);
+  expect(read("bin/c.sh")).toBe("new c");
+  expect(statSync(join(repo, "bin", "c.sh")).mode & 0o777).toBe(0o755);
   expect(existsSync(aside())).toBe(false);
 });
