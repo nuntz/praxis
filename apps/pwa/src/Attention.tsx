@@ -86,6 +86,10 @@ export function Attention(props: {
     const shown = view();
     if (shown) props.onDueCount(shown.due.length);
   });
+  // Whether an open Project has no open Task, as the server flags it among the Projects, where
+  // every open Project is: Due and the weeks ahead list one without its flag (section 8.3).
+  const flagged = (projectId: string) =>
+    view()?.projects.find((item) => item.project.id === projectId)?.no_open_task ?? false;
   // The weeks ahead, opened from the Due section and shown under it (section 8.3).
   const [aheadOpen, setAheadOpen] = createSignal(false);
   // What the last change made from a page said, once what it changed has left Attention, and how
@@ -479,6 +483,7 @@ export function Attention(props: {
                           timeZone={props.timeZone}
                           onFinished={finishedFromRow}
                           followRead={focusKeeper.followAhead}
+                          flagged={flagged}
                           onOpenProject={(project, key) =>
                             open({ kind: "project", id: project.id, held: project }, key)
                           }
@@ -494,6 +499,7 @@ export function Attention(props: {
                           project={item.project}
                           timeZone={props.timeZone}
                           dueListed
+                          noOpenTask={flagged(item.project.id)}
                           openKey={openKey({ kind: "project", id: item.project.id }, "due")}
                           onOpen={() =>
                             open(
@@ -527,6 +533,7 @@ export function Attention(props: {
                         project={item.project}
                         timeZone={props.timeZone}
                         actionable={item.actionable_tasks}
+                        noOpenTask={item.no_open_task}
                         openKey={openKey({ kind: "project", id: item.project.id })}
                         onOpen={() =>
                           open(

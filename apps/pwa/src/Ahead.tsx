@@ -36,6 +36,8 @@ export function WeeksAhead(props: {
   followRead: (answered: Accessor<unknown>, failed: Accessor<unknown>) => void;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
   onOpenProject: (project: Project, key: string) => void;
+  /** Whether an open Project has no open Task, as Attention flags it: `view_ahead` does not. */
+  flagged: (projectId: string) => boolean;
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so.
@@ -92,6 +94,7 @@ export function WeeksAhead(props: {
                           onTask={() => void read()}
                           onFinished={props.onFinished}
                           onOpenProject={props.onOpenProject}
+                          flagged={props.flagged}
                           onProblem={setProblem}
                         />
                       )}
@@ -119,6 +122,7 @@ function AheadEntry(props: {
   onTask: (task: Task) => void;
   onFinished: OnFinished;
   onOpenProject: (project: Project, key: string) => void;
+  flagged: (projectId: string) => boolean;
   onProblem: (message: string) => void;
 }) {
   const item = props.item;
@@ -142,6 +146,7 @@ function AheadEntry(props: {
         project={item.project}
         timeZone={props.timeZone}
         dueListed
+        noOpenTask={props.flagged(item.project.id)}
         openKey={key}
         onOpen={() => props.onOpenProject(item.project, key)}
       />

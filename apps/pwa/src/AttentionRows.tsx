@@ -1,4 +1,4 @@
-import { dayIn, type Project, projectTasksCounted, type Task } from "@praxis/domain";
+import { dayIn, type Project, type Task } from "@praxis/domain";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import Folder from "lucide-solid/icons/folder";
 import Hourglass from "lucide-solid/icons/hourglass";
@@ -282,19 +282,19 @@ export function ProjectRow(props: {
   /** Said when it is listed for its Due Date rather than among the Projects. */
   dueListed?: boolean;
   actionable?: number;
+  /** It has no open Task, as `view_attention` flags it among the Projects. */
+  noOpenTask?: boolean;
   openKey: string;
   onOpen: () => void;
 }) {
   const marks = createUniqueId();
   const overdue = () => props.project.state.is === "open" && props.project.state.overdue !== null;
-  // Worked out from its Tasks as `view_attention` flags it, since Due and the weeks ahead do not.
-  const flagged = () => projectTasksCounted(props.project).no_open_task;
   const lead = (): Lead => {
     const due = props.project.due_date;
     const on = due === null ? null : dueOn(due, overdue(), props.timeZone);
     if (on?.tone !== undefined) return { ...dueLead(on), says: "due" };
     if (props.dueListed) return { parts: ["Project"], says: "project" };
-    if (flagged()) return { parts: ["Needs a", "next Task"], tone: "flag" };
+    if (props.noOpenTask) return { parts: ["Needs a", "next Task"], tone: "flag" };
     return { parts: [`${props.actionable ?? 0} actionable`], says: "count" };
   };
   // Every mark but the one its name says, apart: "Project, Due 3 Dec". While it is flagged for
@@ -305,11 +305,11 @@ export function ProjectRow(props: {
     const due = props.project.due_date;
     return [
       ...(says === "project" ? [] : [{ words: "Project" }]),
-      ...(props.actionable !== undefined && says !== "count" && !flagged()
+      ...(props.actionable !== undefined && says !== "count" && !props.noOpenTask
         ? [{ words: `${props.actionable} actionable` }]
         : []),
       ...(due !== null && says !== "due" ? [dueMark(due, overdue(), props.timeZone)] : []),
-      ...(flagged() ? [{ words: "Needs a next Task or finishing" }] : []),
+      ...(props.noOpenTask ? [{ words: "Needs a next Task or finishing" }] : []),
     ];
   };
   let button!: HTMLButtonElement;
