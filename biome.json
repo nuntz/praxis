@@ -85,7 +85,8 @@
         "./lint/computed-on.grit",
         "./lint/use-only-reads.grit",
         "./lint/bound-field.grit",
-        "./lint/latest-read.grit"
+        "./lint/latest-read.grit",
+        "./lint/server-derives.grit"
       ]
     },
     {

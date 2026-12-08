@@ -296,6 +296,19 @@ const fixtures: Record<string, string> = {
     "  return await unrelated.other();",
     "}",
   ].join("\n"),
+  // The screen takes a state, a flag or a view from a read, and imports no other rule to work it
+  // out: from the domain or its subpaths, types and the listed names alone, imported by name.
+  "apps/pwa/src/derives.ts": [
+    'import { dayIn, type Project, projectTasksCounted, attention as listed } from "@praxis/domain";',
+    'import type { Task } from "@praxis/domain";',
+    'import * as everything from "@praxis/domain";',
+    'import { renderMarkdown, parseMarkdown } from "@praxis/domain/markdown";',
+    'import { elsewhere } from "@praxis/domainish";',
+    'export { projectTasksCounted as counted } from "@praxis/domain";',
+    'export * from "@praxis/domain/markdown";',
+    'export const later = () => import("@praxis/domain");',
+    "export const used = [dayIn, projectTasksCounted, listed, everything, renderMarkdown, parseMarkdown, elsewhere] as unknown as [Project, Task];",
+  ].join("\n"),
   // The recommended rules are on.
   "apps/pwa/src/recommended.ts": "export function f(a: number) {\n  debugger;\n  return a;\n}",
 };
@@ -342,6 +355,7 @@ const unstatedScroll = "plugin";
 const unlatestRead = "plugin";
 const numberedRead = "plugin";
 const uncaughtContextCall = "plugin";
+const derivedOnScreen = "plugin";
 
 describe("the lint guards", () => {
   test("the domain package cannot import Cloudflare or Bun", () => {
@@ -409,6 +423,26 @@ describe("the lint guards", () => {
 
   test("a read on the screen cannot be ordered by a counter of its own, as `const mine = ++count` or `count += 1; const mine = count`", () => {
     expect(rulesAt("apps/pwa/src/counted.ts")).toEqual([numberedRead, numberedRead]);
+  });
+
+  test("the screen cannot import a rule from the domain to work out what a read gives, only types and the listed helpers", () => {
+    expect(rulesAt("apps/pwa/src/derives.ts")).toEqual(Array(7).fill(derivedOnScreen));
+  });
+
+  test("the names the screen may import from the domain at run time are those it imports, so none stays listed once unused", () => {
+    const listed = [
+      ...readFileSync(join(repo, "lint/server-derives.grit"), "utf8").matchAll(/^\s+r"(\w+)",?$/gm),
+    ].map(([, name]) => name);
+    const imported = [...new Bun.Glob("apps/pwa/src/**/*.{ts,tsx}").scanSync(repo)]
+      .flatMap((path) => [
+        ...readFileSync(join(repo, path), "utf8").matchAll(
+          /import\s*\{([^}]*)\}\s*from\s*"@praxis\/domain(?:\/[\w-]+)?"/g,
+        ),
+      ])
+      .flatMap(([, names]) => (names ?? "").split(","))
+      .map((name) => name.trim().split(/\s+as\s+/)[0] ?? "")
+      .filter((name) => name !== "" && !name.startsWith("type "));
+    expect(listed.toSorted()).toEqual([...new Set(imported)].toSorted());
   });
 
   test("the read guard names every read tool the screen can call in a Context, and no other", () => {

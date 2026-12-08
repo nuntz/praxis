@@ -104,4 +104,5 @@ Read at review. The mechanical rules are checks already: Biome, the guards in `l
 ## Decisions
 
 - A change follows the ADRs in [`docs/adr/`](docs/adr/) that touch its area. Where it departs from one, the same change amends the ADR and the spec beside it, or the departure goes to the person as a question.
+- The screen shows a state, a flag or a view as a read gives it, since the server is the only place a rule runs (ADR 0020). In #382 a Project's flag was worked out on the screen from its Tasks with the domain's own function; with a finish Unsent, the Projects section flagged a Project the server did not. `lint/server-derives.grit` fails a name the screen imports from the domain at run time that is not on its list; a name added to the list is the reviewer's to weigh against ADR 0020.
 - A change that widens or narrows what a glossary term covers, such as a new kind of Effect, updates the term in [`GLOSSARY.md`](GLOSSARY.md) and the ADR stating the old scope, in the same change as `SPEC.md`.

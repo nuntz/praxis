@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { outputFolder } from "../e2e/output-folder";
 import { failuresIn, grouped } from "./journey-failures";
 
@@ -105,9 +105,11 @@ function atRev(top: string, rev: string, named: { file: string; fromTop: string 
 /**
  * Each file as asked, refused while it has staged changes, since only the working tree is put
  * back and a staged change would no longer match what ran; while it is neither at the rev nor in
- * the tree, as a misspelt name would be; or while it is a folder or outside the repo. A rev git
- * does not know is refused first, as every file would otherwise read as new since it. Nothing is
- * touched yet.
+ * the tree, as a misspelt name would be; while it is a folder or outside the repo; or while it is
+ * journey code under e2e/, a journey or a helper it calls, which runs as it is now since its
+ * assertion is what the run shows red: put back, the run would show the journey before it, green
+ * as the code before was, or failing to load. A rev git does not know is refused first, as every
+ * file would otherwise read as new since it. Nothing is touched yet.
  */
 function swapsOf({ rev, files, cwd }: Asked): Swapped[] {
   const top = git(cwd, "rev-parse", "--show-toplevel").toString().trim();
@@ -119,6 +121,11 @@ function swapsOf({ rev, files, cwd }: Asked): Swapped[] {
     const fromTop = relative(top, path);
     if (fromTop === "" || fromTop.startsWith("..") || isAbsolute(fromTop)) {
       throw new Error(`${file} is outside the repo`);
+    }
+    if (fromTop.startsWith(`e2e${sep}`)) {
+      throw new Error(
+        `${file} is journey code: name the files the change made, and the journeys run as they are now`,
+      );
     }
     // Literal, so a name with a glob's marks in it, as `[id].ts`, matches itself alone.
     const literal = `:(literal)${fromTop}`;
