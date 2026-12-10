@@ -324,6 +324,8 @@ test("each read of the weeks ahead that fails ends a page shut's wait on them, t
     await expect(row).toBeFocused();
     await failed;
     await expect(ahead.getByRole("alert")).toBeVisible();
+    // A failure with the words already shown draws nothing new to wait for: a frame after the
+    // request failed is the one sign the weeks ahead have heard it.
     await page.evaluate(() => new Promise(requestAnimationFrame));
   }
   await openAndShut();

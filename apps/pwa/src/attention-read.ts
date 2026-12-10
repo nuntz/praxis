@@ -23,7 +23,7 @@ export type FollowedView<V> = {
    * How many times a read, or a write made from the view, has said something went wrong: changed
    * by each, the same words as the last included, so each reaches what follows it.
    */
-  failed: Accessor<number>;
+  failures: Accessor<number>;
   /** Say what a write made from the view found wrong, or clear it. */
   setProblem: (message: string | null) => void;
   /** Read the view again, as after a write made from it. */
@@ -66,11 +66,11 @@ export function followAttentionView<N extends AttentionTool>(options: {
   const live = useLive();
   const [answered, setAnswered] = createSignal<V | null>(null);
   const [problem, showProblem] = createSignal<string | null>(null);
-  const [failed, setFailed] = createSignal(0);
+  const [failures, setFailures] = createSignal(0);
 
   function setProblem(message: string | null) {
     showProblem(message);
-    if (message !== null) setFailed((count) => count + 1);
+    if (message !== null) setFailures((count) => count + 1);
   }
 
   function show(view: V, offline: boolean) {
@@ -130,7 +130,7 @@ export function followAttentionView<N extends AttentionTool>(options: {
     }),
   );
 
-  return { view, answered, problem, failed, setProblem, read };
+  return { view, answered, problem, failures, setProblem, read };
 }
 
 /**
