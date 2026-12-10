@@ -67,7 +67,7 @@ export function Attention(props: {
   const callTool = useCallTool();
   const heldChanges = useHeldChanges();
   // A Task finished Unsent leaves Attention at once, before the server has heard (section 8.8).
-  const { view, answered, problem, setProblem, read } = followAttentionView({
+  const { view, answered, problem, failed, setProblem, read } = followAttentionView({
     tool: "view_attention",
     without: withoutUnsentFinishes,
     keyed: (shown) => ({
@@ -110,7 +110,7 @@ export function Attention(props: {
     list: () => list,
     line: () => line,
     read: answered,
-    failed: problem,
+    failed,
   });
   createEffect(() => {
     const covered = pages().length > 0;

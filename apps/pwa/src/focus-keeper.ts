@@ -29,24 +29,24 @@ export type FocusKeeper = {
   /** The said line replaced by `replace`, keeping the focus where the line had it. */
   replaceLine: (replace: () => void) => void;
   /**
-   * The weeks ahead's read, the signal set once each of their reads is drawn, and the signal of one
-   * that failed, given as they are shown and followed while they are: a row it takes away hands the
-   * focus on as Attention's rows do, a wait on a row they list, or may, is settled by it, and one
-   * that failed leaves nothing to wait for.
+   * The weeks ahead's read, the signal set once each of their reads is drawn, and the count of
+   * those that failed, given as they are shown and followed while they are: a row it takes away
+   * hands the focus on as Attention's rows do, a wait on a row they list, or may, is settled by it,
+   * and each that failed leaves nothing to wait for.
    */
-  followAhead: (read: Accessor<unknown>, failed: Accessor<unknown>) => void;
+  followAhead: (read: Accessor<unknown>, failed: Accessor<number>) => void;
 };
 
 /**
  * Made once in the Attention column's setup, given its list and its said line, each read late, its
- * own read (a signal set once each read is drawn), and the signal of a read that failed, which
- * leaves nothing to wait for.
+ * own read (a signal set once each read is drawn), and the count of its reads that failed, or
+ * changes from it refused, each of which leaves nothing to wait for.
  */
 export function createFocusKeeper(options: {
   list: () => HTMLElement | undefined;
   line: () => HTMLElement | undefined;
   read: Accessor<unknown>;
-  failed: Accessor<unknown>;
+  failed: Accessor<number>;
 }): FocusKeeper {
   let awaiting = AWAITING_NOTHING;
   // Where the keeper put the focus itself, until it leaves: a change the person makes meanwhile
@@ -139,15 +139,16 @@ export function createFocusKeeper(options: {
     );
   }
 
-  /** A read that failed, of either view, made in the setup of what reads as `follow` is. */
-  function followFailed(failed: Accessor<unknown>, by: Reader) {
+  /**
+   * Each read that failed, of either view, made in the setup of what reads as `follow` is: counted,
+   * not followed by its words, since one that says the same as the last is a failure of its own.
+   */
+  function followFailed(failed: Accessor<number>, by: Reader) {
     createEffect(
       on(
         failed,
-        (problem) => {
-          // A wait it ends with the focus on nothing gives the focus where a row gone does.
-          if (problem !== null) carryOut(happen({ kind: "failed", by }));
-        },
+        // A wait it ends with the focus on nothing gives the focus where a row gone does.
+        () => carryOut(happen({ kind: "failed", by })),
         { defer: true },
       ),
     );

@@ -29,14 +29,14 @@ export function WeeksAhead(props: {
   timeZone: string;
   onFinished: OnFinished;
   /**
-   * Given, as they are shown, the signal set once each of their reads is drawn and the signal of
-   * one that failed, followed while they are shown, so a row a read takes away hands the focus on
+   * Given, as they are shown, the signal set once each of their reads is drawn and the count of
+   * those that failed, followed while they are shown, so a row a read takes away hands the focus on
    * as Attention's rows do, and a wait on their read is settled by it; and how to read them again,
    * as a page shut asks.
    */
   followRead: (
     answered: Accessor<unknown>,
-    failed: Accessor<unknown>,
+    failed: Accessor<number>,
     read: () => Promise<void>,
   ) => void;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
@@ -46,7 +46,7 @@ export function WeeksAhead(props: {
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so.
-  const { view, answered, problem, setProblem, read } = followAttentionView({
+  const { view, answered, problem, failed, setProblem, read } = followAttentionView({
     tool: "view_ahead",
     without: (shown, finishedUnsent) => ({
       ...shown,
@@ -68,7 +68,7 @@ export function WeeksAhead(props: {
     }),
   });
 
-  props.followRead(answered, problem, read);
+  props.followRead(answered, failed, read);
 
   // The days by themselves, so a day's heading, and its list, stays as its items change.
   const items = () => view()?.items ?? [];

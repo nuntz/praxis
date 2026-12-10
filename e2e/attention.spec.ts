@@ -283,6 +283,74 @@ test("a Project in the weeks ahead opens its page over Attention, as its row in 
   await expect(row).toBeFocused();
 });
 
+test("each read of the weeks ahead that fails ends a page shut's wait on them, the same failure twice too, so their read once they reach Praxis again leaves the list where the person scrolled it", async ({
+  page,
+}, testInfo) => {
+  const titles = Array.from({ length: 24 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
+  const { id, tasks } = await contextWith(page, testInfo, titles);
+  const today = await todayOf(page, id);
+  for (const [at, task] of tasks.entries()) {
+    await callContextTool(page, id, "set_task_dates", {
+      id: task.id,
+      defer_date: dayAfter(today, at + 2),
+    });
+  }
+  // At the top of the weeks ahead, the errands under it.
+  await callContextTool(page, id, "create_project", {
+    name: "Hedge",
+    due_date: dayAfter(today, 1),
+  });
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const scroller = attention.locator(".attention-body");
+  await attention.getByRole("button", { name: "The weeks ahead" }).click();
+  const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
+  await expect(ahead.getByRole("listitem")).toHaveCount(titles.length + 1);
+  const row = ahead.getByRole("button", { name: opensPage("Hedge") });
+
+  // The weeks ahead are not in the Offline Copy: each of their reads fails, as with no network,
+  // with the same words.
+  await page.route(/\/tools\/view_ahead$/, (route) => route.abort("internetdisconnected"));
+  async function openAndShut() {
+    await row.click();
+    const opened = attention.getByRole("dialog", { name: "Hedge" });
+    await expect(opened).toBeVisible();
+    const failed = page.waitForEvent("requestfailed", (request) =>
+      /\/tools\/view_ahead$/.test(request.url()),
+    );
+    await opened.getByRole("button", { name: "Back to Attention" }).click();
+    await expect(opened).toHaveCount(0);
+    await expect(row).toBeFocused();
+    await failed;
+    await expect(ahead.getByRole("alert")).toBeVisible();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await openAndShut();
+  // The second fails with the words the first left shown, and ends its wait as the first did.
+  await openAndShut();
+
+  // The person scrolls the list to its end, the focus left on the row.
+  const last = ahead.getByRole("checkbox", { name: "Errand 24", exact: true });
+  await scroller.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(last).toBeInViewport();
+  await expect(row).not.toBeInViewport();
+
+  // Back in reach, a change made elsewhere has the weeks ahead read: nothing waits on it, so the
+  // list stays at its end, though their failure's words go from over it, and the row out of view.
+  await page.unroute(/\/tools\/view_ahead$/);
+  const aheadRead = page.waitForResponse(/\/tools\/view_ahead$/);
+  await callContextTool(page, id, "rename_task", { id: tasks[0]?.id, title: "Errand 01, late" });
+  await aheadRead;
+  await expect(ahead.getByRole("alert")).toHaveCount(0);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(last).toBeInViewport();
+  await expect(row).not.toBeInViewport();
+  await expect(row).toBeFocused();
+});
+
 test("on a phone the Attention tab, tapped while it is shown, closes every page over it, the focus on the row the first was opened from", async ({
   page,
 }, testInfo) => {
