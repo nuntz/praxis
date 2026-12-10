@@ -1,0 +1,7 @@
+language js
+
+// What the focus keeper decides is carried out, or dropped on purpose (CODING_STANDARDS.md, Reads
+// and changes): in #364 a failed read's move was decided and never made.
+`happen($happened);` as $dropped where {
+  register_diagnostic(span=$dropped, message="Carry out the move happen() decides (carryOut(happen(...)), or later(happen(...)) once the line is drawn), or drop it on purpose with void happen(...) where nothing it decides can move the focus.")
+}

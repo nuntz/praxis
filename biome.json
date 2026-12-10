@@ -55,6 +55,10 @@
       "plugins": ["./lint/focus-scroll-stated.grit"]
     },
     {
+      "includes": ["apps/pwa/src/focus-keeper.ts"],
+      "plugins": ["./lint/move-carried-out.grit"]
+    },
+    {
       "includes": ["apps/pwa/src/**/*.css"],
       "plugins": ["./lint/pinned.grit"]
     },
