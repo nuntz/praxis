@@ -23,21 +23,24 @@ const NEEDS_NO_BOUND: Record<string, string> = {
   ".attention-row-part":
     "a part of a row's mark, kept whole on its line: the row makes room for it, and puts the mark under its title where even its second line runs past the row (roomFor in AttentionRows.tsx, e2e/worst-case.spec.ts)",
   "button.record-button":
-    "one short word beside its icon: at twice its size at 320px it takes under half the composer's width, as checked when this guard was written",
+    "one short word beside its icon, which stays inside its composer at twice its size at 320px (e2e/worst-case.spec.ts)",
   ".entry-page-edited":
     "two short words, and the box holding them is never narrower than they are: an Entry's page puts Save on a line of its own first (e2e/worst-case.spec.ts)",
 };
 
 /** A declaration that bounds what is kept on one line: what runs past is cut, or it has a width. */
 const BOUND =
-  /(?<![\w-])(?:overflow(?:-x|-inline)?\s*:\s*(?!visible\b)[\w-]|text-overflow\s*:|max-width\s*:|max-inline-size\s*:)/;
+  /(?<![\w-])(?:overflow(?:-x|-inline)?\s*:\s*(?!visible\b)[\w-]|text-overflow\s*:|max-(?:width|inline-size)\s*:\s*(?!none\b)[\w-])/;
+
+/** A declaration that keeps text on one line: `white-space`, or the `text-wrap` it is shorthand of. */
+const ONE_LINE = /(?<![\w-])(?:white-space|text-wrap(?:-mode)?)\s*:\s*nowrap\b/;
 
 /** The selector of each rule keeping text on one line with no bound, unless it is listed. */
 function unbounded(css: string, listed: Record<string, string>): string[] {
   const uncommented = css.replace(/\/\*[\s\S]*?\*\//g, "");
   // The innermost blocks: a rule inside an at-rule is read with its own selector alone.
   return [...uncommented.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, , body]) => /(?<![\w-])white-space\s*:\s*nowrap\b/.test(body ?? ""))
+    .filter(([, , body]) => ONE_LINE.test(body ?? ""))
     .filter(([, , body]) => !BOUND.test(body ?? ""))
     .map(([, selector]) => (selector ?? "").trim().replace(/\s+/g, " "))
     .filter((selector) => !(selector in listed));
@@ -60,6 +63,7 @@ test("a bounded rule passes, an unlisted unbounded one fails, and a listed one p
     .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .narrow { max-width: 40%; white-space: nowrap; }
     .shown { overflow: visible; white-space: nowrap; }
+    .unbounded { max-width: none; text-wrap: nowrap; }
     .flag,
     .mark   > .part { white-space: nowrap; }
     .row { flex-wrap: nowrap; }
@@ -68,6 +72,10 @@ test("a bounded rule passes, an unlisted unbounded one fails, and a listed one p
       .wrapped { white-space: normal; }
     }
   `;
-  expect(unbounded(css, { ".listed": "short enough" })).toEqual([".shown", ".flag, .mark > .part"]);
-  expect(unbounded(css, {})).toEqual([".shown", ".flag, .mark > .part", ".listed"]);
+  expect(unbounded(css, { ".listed": "short enough" })).toEqual([
+    ".shown",
+    ".unbounded",
+    ".flag, .mark > .part",
+  ]);
+  expect(unbounded(css, {})).toEqual([".shown", ".unbounded", ".flag, .mark > .part", ".listed"]);
 });

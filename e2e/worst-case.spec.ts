@@ -236,7 +236,7 @@ test("the composer's Follow-up and aim are each one line, cut short with their b
   await expect(composer).toBeFocused();
 });
 
-// Text kept on one line, at twice its size on the narrowest phone (DESIGN.md, Layout): each place
+// Text kept on one line, at twice its size on the narrowest phone (DESIGN.md, the One Line Rule): each place
 // here ran past its box so before it was mended, and `lint/nowrap-bounded.test.ts` lists the rest.
 
 /** The narrowest phone a journey draws at. */
@@ -259,13 +259,22 @@ function wordsEnd(text: Locator): Promise<number> {
   });
 }
 
-/** The words of `text` drawn inside `box`, and inside the page's width, none running past. */
-async function wordsInside(page: Page, text: Locator, box: Locator, named: string) {
-  const end = await wordsEnd(text);
-  const held = await boxOf(box);
-  expect(end, `${named}, inside its box`).toBeLessThanOrEqual(held.x + held.width + 0.5);
+/** How far the words drawn in `text` run past the right of `box`: none at 0 or under. */
+async function wordsPast(text: Locator, box: Locator): Promise<number> {
+  const around = await boxOf(box);
+  return (await wordsEnd(text)) - (around.x + around.width);
+}
+
+/** Nothing on the page runs past the phone's width, which would widen the page to hold it. */
+async function asWideAsThePhone(page: Page) {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width, "the page, as wide as the phone").toBeLessThanOrEqual(NARROWEST.width);
+}
+
+/** The words of `text` drawn inside `box`, and inside the page's width, none running past. */
+async function wordsInside(text: Locator, box: Locator, named: string) {
+  expect(await wordsPast(text, box), `${named}, inside its box`).toBeLessThanOrEqual(0.5);
+  await asWideAsThePhone(text.page());
 }
 
 test("at twice its text size on the narrowest phone, a skip link's words wrap inside it", async ({
@@ -279,16 +288,16 @@ test("at twice its text size on the narrowest phone, a skip link's words wrap in
   const links = page.getByRole("navigation", { name: "Skip links", exact: true });
   await atTwiceItsSize(links, links.getByRole("link").first());
 
-  const said = [
+  const names = [
     "Skip to the Journal's composer",
     "Skip to the Conversation's composer",
     "Skip to Attention",
   ];
-  for (const name of said) {
+  for (const name of names) {
     await page.keyboard.press("Tab");
     const link = links.getByRole("link", { name, exact: true });
     await expect(link).toBeFocused();
-    await wordsInside(page, link, link, name);
+    await wordsInside(link, link, name);
   }
 });
 
@@ -305,8 +314,8 @@ test("at twice its text size on the narrowest phone, the Release button's words 
   await expect(button).toBeVisible();
   await atTwiceItsSize(page.getByRole("banner"), button);
 
-  await wordsInside(page, button, page.getByRole("banner"), "The Release button");
-  await wordsInside(page, button, button, "The Release button");
+  await wordsInside(button, page.getByRole("banner"), "The Release button");
+  await wordsInside(button, button, "The Release button");
   // Its dot ends the line "New Release" is on, never starts one.
   const lines = await button.locator(".release-dot").evaluate((dot) => {
     const before = dot.previousSibling;
@@ -346,11 +355,11 @@ test("at twice its text size on the narrowest phone, Jump to latest wraps inside
   await expect(pill).toHaveAccessibleName("12 new · Jump to latest");
   await atTwiceItsSize(pill, pill);
 
-  await wordsInside(page, pill, journal, "Jump to latest");
-  await wordsInside(page, pill, pill, "Jump to latest");
+  await wordsInside(pill, journal, "Jump to latest");
+  await wordsInside(pill, pill, "Jump to latest");
 });
 
-test("at twice its text size on the narrowest phone, an Entry's page says when and Edited inside its header, Save on a line of its own", async ({
+test("at twice its text size on the narrowest phone, Record stays in its composer, and an Entry's page says when and Edited inside its header, Save on a line of its own", async ({
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
@@ -364,6 +373,12 @@ test("at twice its text size on the narrowest phone, an Entry's page says when a
   });
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
+  // Record, one word beside its icon, needs no bound: it stays inside its composer.
+  const send = journal.getByRole("button", { name: "Record", exact: true });
+  const form = journal.getByTestId("composer");
+  await atTwiceItsSize(form, send);
+  await wordsInside(send, form, "Record");
+
   await (await entryAction(journal.locator(`#entry-${record.id}`), "Edit", testInfo)).click();
   const opened = page.getByRole("dialog", { name: /^The Entry of / });
   await settled(opened);
@@ -371,13 +386,13 @@ test("at twice its text size on the narrowest phone, an Entry's page says when a
   await atTwiceItsSize(opened, edited);
 
   const when = opened.locator(".entry-page-when");
-  await wordsInside(page, edited, when, "Edited");
-  await wordsInside(page, opened.getByRole("heading", { level: 2 }), when, "When it was made");
-  const [said, save] = [
+  await wordsInside(edited, when, "Edited");
+  await wordsInside(opened.getByRole("heading", { level: 2 }), when, "When it was made");
+  const [made, save] = [
     await boxOf(when),
     await boxOf(opened.getByRole("button", { name: "Save", exact: true })),
   ];
-  expect(save.y, "Save, under when it was made").toBeGreaterThanOrEqual(said.y + said.height);
+  expect(save.y, "Save, under when it was made").toBeGreaterThanOrEqual(made.y + made.height);
 });
 
 test("at twice its text size on the narrowest phone, a mark that is never cut goes under its title, inside its row", async ({
@@ -425,8 +440,8 @@ test("at twice its text size on the narrowest phone, a mark that is never cut go
     const lead = row.locator(".attention-row-lead");
     await expect(lead, `${named}'s mark, still shown`).toBeVisible();
     await expect
-      .poll(() => wordsEnd(lead), { message: `${named}'s mark, inside its row` })
-      .toBeLessThanOrEqual((await boxOf(row)).x + (await boxOf(row)).width + 0.5);
+      .poll(() => wordsPast(lead, row), { message: `${named}'s mark, inside its row` })
+      .toBeLessThanOrEqual(0.5);
     // The person's words still lead, on a line of their own above the mark.
     const [titled, marked] = [await boxOf(row.locator(".task-title")), await boxOf(lead)];
     expect(marked.y, `${named}'s mark, under its title`).toBeGreaterThanOrEqual(
@@ -438,6 +453,5 @@ test("at twice its text size on the narrowest phone, a mark that is never cut go
       marked.y + marked.height,
     );
   }
-  const width = await page.evaluate(() => document.documentElement.scrollWidth);
-  expect(width, "the page, as wide as the phone").toBeLessThanOrEqual(NARROWEST.width);
+  await asWideAsThePhone(page);
 });

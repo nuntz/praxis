@@ -510,9 +510,10 @@ function* roomFor(body: HTMLElement): Generator<() => void, void, void> {
   // title, a mark too wide for its line would push what ends the row to a line of its own.
   const fits = () => {
     const ends = rowEnd.getBoundingClientRect();
-    const beside =
-      lead?.hidden !== false || rowEnd === lead || ends.top < lead.getBoundingClientRect().bottom;
-    return ends.right <= end + 0.5 && beside;
+    if (ends.right > end + 0.5) return false;
+    const markShown = lead?.hidden === false;
+    const markEndsRow = rowEnd === lead;
+    return !markShown || markEndsRow || ends.top < lead.getBoundingClientRect().bottom;
   };
   const titleWhole = () => title.scrollHeight <= title.clientHeight + 1;
   const within = () => !held || held.getBoundingClientRect().width <= content * 0.4 + 0.5;
