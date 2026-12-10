@@ -145,7 +145,8 @@ export function createFocusKeeper(options: {
       on(
         failed,
         (problem) => {
-          if (problem !== null) happen({ kind: "failed", by });
+          // A wait it ends with the focus on nothing gives the focus where a row gone does.
+          if (problem !== null) carryOut(happen({ kind: "failed", by }));
         },
         { defer: true },
       ),
@@ -330,7 +331,8 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
     }
     case "undoing":
       // The undo gives the focus where its own read draws what it brought back, and counts the
-      // reads from here.
+      // reads from here. A page opened while it was out keeps the row it goes back to.
+      if (awaiting.kind === "page") return { move: null, awaiting };
       return { move: null, awaiting: { kind: "undoing", readSince: [] } };
     case "undone":
       return undone(awaiting, happened.returnsTo, now);

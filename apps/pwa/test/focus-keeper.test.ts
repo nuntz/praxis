@@ -514,6 +514,14 @@ describe("a page shut stops waiting for its read", () => {
     expect(happen(read(errands, lost), { rows: errands, focus: lost })).toBe(null);
   });
 
+  test("not a page opened while the undo was out: shut, the focus goes back to its row", () => {
+    const happen = attention();
+    happen(opened(third), { rows: errands, focus: onRow(third) });
+    happen({ kind: "undoing" }, { rows: errands, focus: onPage });
+    expect(happen(undone(second), { rows: errands, focus: onPage })).toBe(null);
+    expect(happen(shut, { rows: errands, focus: onPage })).toEqual(kept(third, false));
+  });
+
   test("as one another page was opened over meanwhile, its own row then waited for", () => {
     const happen = attention();
     happen(opened(second), { rows: errands, focus: onRow(second) });

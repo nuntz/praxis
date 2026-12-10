@@ -358,7 +358,10 @@ export function Attention(props: {
       // Only what it undid goes from the status line, said undone where it is a Reopen: a change
       // said meanwhile stays said.
       if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
-      await Promise.all([read(), readAhead?.()]);
+      // The weeks ahead's read is not waited for: the row Attention's draws takes the focus at once,
+      // and one only theirs draws takes it as their read lands.
+      void readAhead?.();
+      await read();
       // The row it brought back takes the focus the line had, or the list until a read draws it.
       focusKeeper.undone(shown.returnsTo ?? null);
     } catch (error) {
