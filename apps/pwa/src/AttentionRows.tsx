@@ -469,7 +469,9 @@ function makeRoom() {
  * title whole; where its first word is more than that, it takes what the title's 7em leaves, and
  * where not even that fits, its day stands alone with the sign for Delegated. A mark shown whole or
  * not at all is left out if its second line is not enough. Overdue, due today, a count and a
- * one-word state are never cut nor left out.
+ * one-word state are never cut nor left out: where even their second line runs past the row, as at
+ * a large text size on a narrow phone, the mark goes under the title, at the row's end, and so does
+ * a Delegated mark's day standing alone.
  *
  * Each step yields what it changes, written with every other row's (makeRoom), and looks at the
  * row as laid out after; a row with room as it is is only looked at.
@@ -486,6 +488,7 @@ function* roomFor(body: HTMLElement): Generator<() => void, void, void> {
   const keep = keepers.get(body);
 
   yield () => {
+    if (body.classList.contains("under")) body.classList.remove("under");
     if (signs) setShown(signs, true);
     if (lead) {
       setShown(lead, true);
@@ -503,8 +506,14 @@ function* roomFor(body: HTMLElement): Generator<() => void, void, void> {
   const style = getComputedStyle(body);
   const end = box.right - Number.parseFloat(style.paddingRight);
   const content = end - box.left - Number.parseFloat(style.paddingLeft);
-  // Nothing runs past the row's end: the title has its 7em and each mark its width.
-  const fits = () => rowEnd.getBoundingClientRect().right <= end + 0.5;
+  // Nothing runs past the row's end: the title has its 7em and each mark its width. Under the
+  // title, a mark too wide for its line would push what ends the row to a line of its own.
+  const fits = () => {
+    const ends = rowEnd.getBoundingClientRect();
+    const beside =
+      lead?.hidden !== false || rowEnd === lead || ends.top < lead.getBoundingClientRect().bottom;
+    return ends.right <= end + 0.5 && beside;
+  };
   const titleWhole = () => title.scrollHeight <= title.clientHeight + 1;
   const within = () => !held || held.getBoundingClientRect().width <= content * 0.4 + 0.5;
   const roomy = () => fits() && (!held || (within() && titleWhole()));
@@ -520,11 +529,30 @@ function* roomFor(body: HTMLElement): Generator<() => void, void, void> {
       yield () => keep(count);
     }
     if (!fits()) yield () => keep(0);
+    yield* underTitle(body, lead, fits);
     return;
   }
   if (roomy()) return;
   yield () => lead.classList.add("wraps");
   if (lead.dataset.gives === "whole" && !(fits() && within())) yield () => setShown(lead, false);
+  else yield* underTitle(body, lead, fits);
+}
+
+/**
+ * A mark never left out that still runs past its row goes under the title, at the row's end, on
+ * one line if that is enough, else on two.
+ */
+function* underTitle(
+  body: HTMLElement,
+  lead: HTMLElement,
+  fits: () => boolean,
+): Generator<() => void, void, void> {
+  if (fits()) return;
+  yield () => {
+    lead.classList.remove("wraps");
+    body.classList.add("under");
+  };
+  if (!fits()) yield () => lead.classList.add("wraps");
 }
 
 /** Shows a part of a row or leaves it out, written only when that changes. */

@@ -194,7 +194,8 @@ export function ReleaseButton(props: { onProblem: (message: string) => void }) {
             when={reloading()}
             fallback={
               <span>
-                New Release{" "}
+                {/* Its dot held to what it follows, so a line that wraps never begins with it. */}
+                New Release{"\u00a0"}
                 <span class="release-dot" aria-hidden="true">
                   ·
                 </span>{" "}

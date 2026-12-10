@@ -1,6 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
+  atTextSize,
   boxOf,
   callContextTool,
   callDeploymentTool,
@@ -11,10 +12,12 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  settled,
   showTab,
   test,
   todayOf,
 } from "./fixtures.ts";
+import { controlled, releaseButton, stageRelease } from "./release-staging.ts";
 
 // The Journal and its composer hold up under worst-case data (`scripts/worst-case.ts`): the values
 // here are those that showed each break, kept so it stays mended.
@@ -231,4 +234,210 @@ test("the composer's Follow-up and aim are each one line, cut short with their b
   await notFor.click();
   await expect(aimed).toHaveCount(0);
   await expect(composer).toBeFocused();
+});
+
+// Text kept on one line, at twice its size on the narrowest phone (DESIGN.md, Layout): each place
+// here ran past its box so before it was mended, and `lint/nowrap-bounded.test.ts` lists the rest.
+
+/** The narrowest phone a journey draws at. */
+const NARROWEST = { width: 320, height: 800 };
+
+/** Everything inside `scope` at twice the size `text` is drawn at. */
+async function atTwiceItsSize(scope: Locator, text: Locator) {
+  const size = await text.evaluate((shown) => Number.parseFloat(getComputedStyle(shown).fontSize));
+  await atTextSize(scope, size * 2);
+}
+
+/** Where the words drawn in an element end on the right, inside its box or past it. */
+function wordsEnd(text: Locator): Promise<number> {
+  return text.evaluate((shown) => {
+    const range = document.createRange();
+    range.selectNodeContents(shown);
+    const ends = [...range.getClientRects()].map((line) => line.right);
+    if (ends.length === 0) throw new Error("Its words are drawn");
+    return Math.max(...ends);
+  });
+}
+
+/** The words of `text` drawn inside `box`, and inside the page's width, none running past. */
+async function wordsInside(page: Page, text: Locator, box: Locator, named: string) {
+  const end = await wordsEnd(text);
+  const held = await boxOf(box);
+  expect(end, `${named}, inside its box`).toBeLessThanOrEqual(held.x + held.width + 0.5);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width, "the page, as wide as the phone").toBeLessThanOrEqual(NARROWEST.width);
+}
+
+test("at twice its text size on the narrowest phone, a skip link's words wrap inside it", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  await contextOfOwn(page, testInfo, "Worst-case skip links");
+  await page.goto("/");
+  await controlled(page);
+  const links = page.getByRole("navigation", { name: "Skip links", exact: true });
+  await atTwiceItsSize(links, links.getByRole("link").first());
+
+  const said = [
+    "Skip to the Journal's composer",
+    "Skip to the Conversation's composer",
+    "Skip to Attention",
+  ];
+  for (const name of said) {
+    await page.keyboard.press("Tab");
+    const link = links.getByRole("link", { name, exact: true });
+    await expect(link).toBeFocused();
+    await wordsInside(page, link, link, name);
+  }
+});
+
+test("at twice its text size on the narrowest phone, the Release button's words wrap inside the top bar, never before their dot", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  await contextOfOwn(page, testInfo, "Worst-case Release");
+  await page.goto("/");
+  await controlled(page);
+  await stageRelease(page, "large-text");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+  await atTwiceItsSize(page.getByRole("banner"), button);
+
+  await wordsInside(page, button, page.getByRole("banner"), "The Release button");
+  await wordsInside(page, button, button, "The Release button");
+  // Its dot ends the line "New Release" is on, never starts one.
+  const lines = await button.locator(".release-dot").evaluate((dot) => {
+    const before = dot.previousSibling;
+    if (!before) throw new Error("Its words come before its dot");
+    const range = document.createRange();
+    range.selectNodeContents(before);
+    const words = [...range.getClientRects()].at(-1);
+    if (!words) throw new Error("Its words are drawn");
+    return { words: words.top, dot: dot.getBoundingClientRect().top };
+  });
+  expect(Math.abs(lines.dot - lines.words), "the dot, on the line of New Release").toBeLessThan(2);
+});
+
+test("at twice its text size on the narrowest phone, Jump to latest wraps inside the Journal", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case pill");
+  for (let at = 1; at <= 6; at++) {
+    await callContextTool(page, id, "record_entry", {
+      words: Array.from({ length: 4 }, () => `Earlier ${at}`).join("\n\n"),
+    });
+  }
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(6);
+
+  // Scrolled up, a dozen arrive below, and the pill says so.
+  await entries.first().scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  for (let at = 1; at <= 12; at++) {
+    await callContextTool(page, id, "record_entry", { words: `Arrived ${at}` });
+  }
+  const pill = journal.getByRole("button", { name: /Jump to latest$/ });
+  await expect(pill).toHaveAccessibleName("12 new · Jump to latest");
+  await atTwiceItsSize(pill, pill);
+
+  await wordsInside(page, pill, journal, "Jump to latest");
+  await wordsInside(page, pill, pill, "Jump to latest");
+});
+
+test("at twice its text size on the narrowest phone, an Entry's page says when and Edited inside its header, Save on a line of its own", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case Entry page");
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Notes" });
+  await callContextTool(page, id, "edit_entry", {
+    id: record.id,
+    words: "Notes from the call",
+    version: record.version,
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await entryAction(journal.locator(`#entry-${record.id}`), "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await settled(opened);
+  const edited = opened.getByText("· Edited", { exact: true });
+  await atTwiceItsSize(opened, edited);
+
+  const when = opened.locator(".entry-page-when");
+  await wordsInside(page, edited, when, "Edited");
+  await wordsInside(page, opened.getByRole("heading", { level: 2 }), when, "When it was made");
+  const [said, save] = [
+    await boxOf(when),
+    await boxOf(opened.getByRole("button", { name: "Save", exact: true })),
+  ];
+  expect(save.y, "Save, under when it was made").toBeGreaterThanOrEqual(said.y + said.height);
+});
+
+test("at twice its text size on the narrowest phone, a mark that is never cut goes under its title, inside its row", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case marks large");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const today = await todayOf(page, id);
+  const titles = {
+    overdue: "Send the countersigned agreement to procurement",
+    today: "Renew",
+    delegated: "Get the signed contract back from legal",
+  };
+  const { record } = await call("record_entry", {
+    words: "Contracts",
+    tasks: Object.values(titles).map((title) => ({ title })),
+  });
+  const [overdue, dueToday, delegated] = record.tasks as { id: string }[];
+  await call("set_task_dates", { id: overdue?.id, due_date: dayAfter(today, -40) });
+  await call("set_task_dates", { id: dueToday?.id, due_date: today });
+  const { record: person } = await call("create_person", {
+    name: "Aleksandra Konstantinopoulou-Vanderberghe of Northwind Industries Holdings",
+  });
+  await call("delegate_task", { id: delegated?.id, person_id: person.id });
+  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  await call("create_project", { name: residency });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const rows = attention.locator("li.attention-row");
+  const project = rows.filter({ hasText: residency });
+  await expect(project.locator(".attention-row-lead")).toHaveText("Needs a next Task");
+
+  // The row makes room as its width changes: set large at the phone's own width, then drawn at
+  // 320px, as a phone opened with large text lays its rows out.
+  await atTwiceItsSize(attention, project.locator(".attention-row-lead"));
+  await page.setViewportSize(NARROWEST);
+  for (const [named, title] of [
+    ["Overdue", titles.overdue],
+    ["Due today", titles.today],
+    ["Delegated", titles.delegated],
+    ["Needs a next Task", residency],
+  ] as const) {
+    const row = rows.filter({ hasText: title });
+    const lead = row.locator(".attention-row-lead");
+    await expect(lead, `${named}'s mark, still shown`).toBeVisible();
+    await expect
+      .poll(() => wordsEnd(lead), { message: `${named}'s mark, inside its row` })
+      .toBeLessThanOrEqual((await boxOf(row)).x + (await boxOf(row)).width + 0.5);
+    // The person's words still lead, on a line of their own above the mark.
+    const [titled, marked] = [await boxOf(row.locator(".task-title")), await boxOf(lead)];
+    expect(marked.y, `${named}'s mark, under its title`).toBeGreaterThanOrEqual(
+      titled.y + titled.height - 1,
+    );
+    // Its chevron at the end of the mark's line, never on a line of its own.
+    const chevron = await boxOf(row.locator(".attention-row-chevron"));
+    expect(chevron.y, `${named}'s chevron, on its mark's line`).toBeLessThan(
+      marked.y + marked.height,
+    );
+  }
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width, "the page, as wide as the phone").toBeLessThanOrEqual(NARROWEST.width);
 });

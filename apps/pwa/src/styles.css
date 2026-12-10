@@ -69,7 +69,8 @@ a {
  * one is focused, then drawn over the whole bar from its left on `surface`, with the focus ring
  * everything takes (section 8.11). Over the whole of it, no control in the bar is left half under
  * the link, and each stays in reach of Tab, showing again as the link loses the focus. The bar is
- * 52px high, 60px on a phone, so the link is a touch target there.
+ * 52px high, 60px on a phone, so the link is a touch target there. Its words wrap rather than run
+ * past the bar, and at a large text size the link grows down over the screen under it.
  */
 .skip-links {
   position: absolute;
@@ -80,10 +81,11 @@ a {
 
 .skip-links a {
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
   display: flex;
   align-items: center;
-  padding: 0 var(--space-5);
+  min-height: 100%;
+  padding: var(--space-2) var(--space-5);
   border: 1px solid var(--rule);
   border-radius: var(--radius-pill);
   background: var(--surface);
@@ -91,7 +93,6 @@ a {
   font: var(--type-label);
   letter-spacing: var(--tracking-label);
   font-weight: 600;
-  white-space: nowrap;
   text-decoration: none;
   pointer-events: auto;
 }
@@ -106,6 +107,7 @@ a {
 .skip-links a:not(:focus) {
   width: 1px;
   height: 1px;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
@@ -439,11 +441,10 @@ button.on-a-call {
   gap: var(--space-2);
 }
 
-/* A newer Release ready: before Settings, its words on one line, their dot in muted. */
-button.release-button {
-  white-space: nowrap;
-}
-
+/*
+ * A newer Release ready: before Settings, its words on one line beside the switcher, their dot in
+ * muted. On a line of its own, as on a phone, they wrap after the dot rather than run past the bar.
+ */
 .release-dot {
   color: var(--muted);
   font-weight: 400;
@@ -533,6 +534,7 @@ button.release-button {
 
   .top-bar:has(> .settings-back) > button.release-button {
     order: 2;
+    max-width: 100%;
   }
 }
 
@@ -1325,19 +1327,24 @@ button.accent-swatch[aria-pressed="true"] {
   padding: var(--space-3) var(--space-5) var(--space-5);
 }
 
-/* Scrolled away from the newest, a pill above the composer takes the person back (section 8.1). */
+/*
+ * Scrolled away from the newest, a pill above the composer takes the person back (section 8.1),
+ * centred, as wide as its words up to the column's width less its margins: past that, as at a large
+ * text size, its words wrap after their dot.
+ */
 button.jump-to-latest {
   position: absolute;
   bottom: calc(100% + var(--space-2));
-  left: 50%;
+  inset-inline: 0;
   z-index: 1;
   gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-4));
   min-height: 40px;
+  margin-inline: auto;
   padding: 0 var(--space-4) 0 var(--space-3);
-  transform: translateX(-50%);
   background: var(--ink);
   color: var(--surface);
-  white-space: nowrap;
 }
 
 .tabs,
@@ -2165,6 +2172,22 @@ button.task-dates-toggle[aria-expanded="true"] {
 
 .attention-row-part {
   white-space: nowrap;
+}
+
+/*
+ * Under the title, at the row's end, where even a mark's second line would run past the row, as at
+ * a large text size on a narrow phone: a mark that is never cut nor left out (roomFor).
+ */
+.attention-row-open.under {
+  flex-wrap: wrap;
+}
+
+.attention-row .attention-row-open.under > .task-title {
+  flex-basis: 100%;
+}
+
+.attention-row-open.under > .attention-row-lead {
+  margin-inline-start: auto;
 }
 
 /* The sign for Delegated beside a Delegated mark's day, where its Person's name has no room. */
@@ -4247,8 +4270,14 @@ button.quiet.entry-mark {
   }
 }
 
+/*
+ * Back, when the Entry was made, and Save, on one line. When is never squeezed narrower than its
+ * longest word or its Edited mark: short of that, as at a large text size, Save takes a line of its
+ * own under them, at its end.
+ */
 .entry-page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: 60px;
@@ -4268,7 +4297,8 @@ button.entry-page-back {
  * time, and its Edited mark goes whole to a line of its own.
  */
 .entry-page-when {
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: min-content;
   color: var(--muted);
   font: var(--type-meta);
 }
@@ -5121,6 +5151,7 @@ a.entry-mark.held-mark {
 
   .top-bar > button.release-button {
     order: 2;
+    max-width: 100%;
   }
 
   .settings-back {
