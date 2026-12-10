@@ -117,11 +117,19 @@ const fixtures: Record<string, string> = {
     "}",
   ].join("\n"),
   // As does each its focus keeper moves.
+  // It carries out each move it decides, or drops it on purpose.
   "apps/pwa/src/focus-keeper.ts": [
     "declare const to: HTMLElement | null;",
-    "export function carryOut() {",
+    "declare function happen(happened: string): HTMLElement | null;",
+    "declare function later(move: HTMLElement | null): void;",
+    "export function carryOut(move?: HTMLElement | null) {",
     "  to?.focus();",
     "  to?.focus({ preventScroll: true });",
+    '  happen("failed");',
+    '  void happen("opened");',
+    '  carryOut(happen("shut"));',
+    '  later(happen("refused"));',
+    "  return move;",
     "}",
   ].join("\n"),
   // Elsewhere a focus may leave it to the browser.
@@ -356,6 +364,7 @@ const unlatestRead = "plugin";
 const numberedRead = "plugin";
 const uncaughtContextCall = "plugin";
 const derivedOnScreen = "plugin";
+const moveDropped = "plugin";
 
 describe("the lint guards", () => {
   test("the domain package cannot import Cloudflare or Bun", () => {
@@ -413,8 +422,17 @@ describe("the lint guards", () => {
 
   test("a focus Attention or its focus keeper hands on cannot leave its scroll unstated, though one elsewhere can", () => {
     expect(rulesAt("apps/pwa/src/Attention.tsx")).toEqual(Array(3).fill(unstatedScroll));
-    expect(rulesAt("apps/pwa/src/focus-keeper.ts")).toEqual([unstatedScroll]);
+    expect(rulesAt("apps/pwa/src/focus-keeper.ts")).toEqual([unstatedScroll, moveDropped]);
     expect(rulesAt("apps/pwa/src/Elsewhere.tsx")).toEqual([]);
+  });
+
+  test("a move the focus keeper decides cannot be dropped but on purpose", () => {
+    const dropped = diagnostics.filter(
+      (d) =>
+        d.location.path === "apps/pwa/src/focus-keeper.ts" &&
+        JSON.stringify(d).includes("Carry out the move happen() decides"),
+    );
+    expect(dropped).toHaveLength(1);
   });
 
   test("a read on the screen cannot be made outside latestRead(), nor given a stand-in current, nor one a type names", () => {
