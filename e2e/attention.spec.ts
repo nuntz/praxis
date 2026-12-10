@@ -271,8 +271,15 @@ test("a Project in the weeks ahead opens its page over Attention, as its row in 
       .getByRole("list", { name: "Tasks in Hedge" })
       .getByRole("checkbox", { name: "Trim the hedge", exact: true }),
   ).toBeVisible();
+  // Shut, the page asks the weeks ahead to read again as it asks Attention, though it changed
+  // nothing: the focus given back to their row waits on their read.
+  const aheadRead = page.waitForResponse(/\/tools\/view_ahead$/);
   await opened.getByRole("button", { name: "Back to Attention" }).click();
   await expect(opened).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await aheadRead;
+  // Their read drawn, the focus stays on the row it ends the wait on.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   await expect(row).toBeFocused();
 });
 
