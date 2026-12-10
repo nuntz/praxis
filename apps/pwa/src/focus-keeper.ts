@@ -32,7 +32,7 @@ export type FocusKeeper = {
    * The weeks ahead's read, the signal set once each of their reads is drawn, and the count of
    * their reads that failed and writes from them refused, given as they are shown and followed
    * while they are: a row it takes away hands the focus on as Attention's rows do, a wait on a row
-   * they list, or may, is settled by it, and each failure leaves nothing to wait for.
+   * they list, or may, is settled by it, and each failure ends a page shut's wait on their read.
    */
   followAhead: (read: Accessor<unknown>, failures: Accessor<number>) => void;
 };
@@ -40,7 +40,7 @@ export type FocusKeeper = {
 /**
  * Made once in the Attention column's setup, given its list and its said line, each read late, its
  * own read (a signal set once each read is drawn), and the count of its reads that failed and
- * changes from it refused, each of which leaves nothing to wait for.
+ * changes from it refused, each of which ends a page shut's wait on its read.
  */
 export function createFocusKeeper(options: {
   list: () => HTMLElement | undefined;
