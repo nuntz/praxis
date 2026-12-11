@@ -1,7 +1,16 @@
 import type { Project, Task } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { marked } from "./markers.ts";
-import { agent, connection, DAY, everyCaller, hand, newContext, value } from "./seam.ts";
+import {
+  agent,
+  connection,
+  DAY,
+  everyCaller,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  value,
+} from "./seam.ts";
 
 type Context = ReturnType<typeof newContext>;
 
@@ -638,7 +647,9 @@ describe("list_projects", () => {
     expect(await named({ named: "cafe", state: "open" })).toEqual([cafe.id]);
   });
 
-  test("pages by cursor, 50 to a page, and refuses a cursor it did not give", async () => {
+  test("pages by cursor, 50 to a page, and refuses a cursor it did not give", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const made = [];
     for (let i = 0; i < 51; i++) made.push((await aProject(context, `Project ${i}`)).id);

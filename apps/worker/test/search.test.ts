@@ -2,7 +2,17 @@ import type { SearchHit } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { marked } from "./markers.ts";
 import { setMeaningFailing } from "./meaning-fake.ts";
-import { agent, atOnce, connection, DAY, everyCaller, hand, newContext, value } from "./seam.ts";
+import {
+  agent,
+  atOnce,
+  connection,
+  DAY,
+  everyCaller,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  value,
+} from "./seam.ts";
 
 type Context = ReturnType<typeof newContext>;
 
@@ -654,7 +664,9 @@ describe("search", () => {
     expect(backwards.ok ? "" : backwards.error.message).toContain("`from` is a day on or before");
   });
 
-  test("with no words, gives 50 to a page, newest first, and a cursor to the next", async () => {
+  test("with no words, gives 50 to a page, newest first, and a cursor to the next", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     // Made from 09:00 on the 15th in UTC, so the 15th onward holds every one.
     const context = newContext("2026-11-15T09:00:00.000Z", {
       name: "Personal",
@@ -678,7 +690,9 @@ describe("search", () => {
     }
   });
 
-  test("gives 50 to a page, newest first among equal matches, and a cursor to the next", async () => {
+  test("gives 50 to a page, newest first among equal matches, and a cursor to the next", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const made: string[] = [];
     for (let receipt = 0; receipt < 53; receipt++) {

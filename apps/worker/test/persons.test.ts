@@ -1,6 +1,14 @@
 import { describe, expect, test } from "vitest";
 import { marked } from "./markers.ts";
-import { agent, connection, everyCaller, hand, newContext, value } from "./seam.ts";
+import {
+  agent,
+  connection,
+  everyCaller,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  value,
+} from "./seam.ts";
 
 type Context = ReturnType<typeof newContext>;
 
@@ -110,7 +118,9 @@ describe("get_person", () => {
 });
 
 describe("list_persons", () => {
-  test("lists the Context's Persons, newest first, 50 to a page, and a cursor reaches the rest", async () => {
+  test("lists the Context's Persons, newest first, 50 to a page, and a cursor reaches the rest", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const made: string[] = [];
     for (let n = 1; n <= 53; n++) made.push((await aPerson(context, marked(`Person ${n}`))).id);

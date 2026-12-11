@@ -33,6 +33,14 @@ export const everyCaller = [hand, agent, clock, connection, readOnlyConnection];
 
 export const DAY = 24 * 60 * 60 * 1000;
 
+/**
+ * How long a test that fills more than a page through the oracle may take: each of its many
+ * writes is judged by the oracle, whose snapshots read every table, so each costs more as the
+ * records held grow. The Standing Entries paging test took 4.1s of the default 5s beside busy
+ * loops and timed out on a CI runner. Each such test sets it (CODING_STANDARDS.md).
+ */
+export const MANY_WRITES_TIMEOUT = 30_000;
+
 /** A test's way into a Deployment object, as `newDeployment` gives it. */
 export type Deployment = ReturnType<typeof newDeployment>;
 

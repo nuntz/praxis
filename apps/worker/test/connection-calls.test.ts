@@ -1,7 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { marked, markersIn } from "./markers.ts";
 import { noModel } from "./model-fake.ts";
-import { agent, connection, DAY, hand, newContext, readOnlyConnection, value } from "./seam.ts";
+import {
+  agent,
+  connection,
+  DAY,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  readOnlyConnection,
+  value,
+} from "./seam.ts";
 
 // The record of a Connection's calls (sections 7.3 and 10.5): every call from a Connection, reads
 // included, kept 90 days, with the tool, the time, the result code and how many records came back,
@@ -140,7 +149,9 @@ describe("list_connection_calls", () => {
     expect(await context.runScheduledAlarm()).toBe(true);
   });
 
-  test("pages 50 at a time, newest first, from the cursor it gave", async () => {
+  test("pages 50 at a time, newest first, from the cursor it gave", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     for (let call = 0; call < 51; call += 1) {
       value(await context.call(connection, "get_settings", {}));

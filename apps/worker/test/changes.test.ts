@@ -1,6 +1,15 @@
 import { describe, expect, test } from "vitest";
 import { marked, marker } from "./markers.ts";
-import { agent, connection, DAY, everyCaller, hand, newContext, value } from "./seam.ts";
+import {
+  agent,
+  connection,
+  DAY,
+  everyCaller,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  value,
+} from "./seam.ts";
 
 describe("record_entry's Effects", () => {
   test("name the Entry it made, by the call, with its first line as the summary", async () => {
@@ -93,7 +102,9 @@ describe("list_changes", () => {
     expect(items.map((change) => change.effects[0]?.id)).toEqual([record.id]);
   });
 
-  test("gives 50 writes to a page, and its cursor reaches the rest", async () => {
+  test("gives 50 writes to a page, and its cursor reaches the rest", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const ids: string[] = [];
     for (let n = 1; n <= 53; n++) {
@@ -239,7 +250,9 @@ describe("list_changes narrowed by caller", () => {
 });
 
 describe("list_changes newest first", () => {
-  test("gives the newest 50 first, and its cursor the earlier ones, narrowed or not", async () => {
+  test("gives the newest 50 first, and its cursor the earlier ones, narrowed or not", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const ids: string[] = [];
     for (let n = 1; n <= 53; n++) {
