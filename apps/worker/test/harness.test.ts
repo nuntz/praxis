@@ -1,5 +1,6 @@
-import type { Change, Effect, ToolResult } from "@praxis/domain";
+import { type Change, type Effect, PAGE_SIZE, type ToolResult } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
+import { SEEDED_TIMEOUT } from "../../../packages/domain/test/seeded.ts";
 import { harnessFault, takeHarnessFaults } from "./harness-faults.ts";
 import { forget, leakedMarkers, logs, marked } from "./markers.ts";
 import {
@@ -12,7 +13,15 @@ import {
   unresolvedRequests,
 } from "./model-fake.ts";
 import { judge, judgeDeployment, type Records, type Seen, type SeenDeployment } from "./oracle.ts";
-import { agent, connection, hand, newContext, value } from "./seam.ts";
+import {
+  agent,
+  connection,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  timeoutShortOfCalls,
+  value,
+} from "./seam.ts";
 
 // The harness is what every seam test leans on, so it is tested for what it must catch.
 
@@ -487,5 +496,27 @@ describe("the scripted model", () => {
     await context.runsEnded();
 
     expect(takeHarnessFaults()).toEqual(["A script out of script"]);
+  });
+});
+
+describe("the check on a test's timeout for its calls through the oracle", () => {
+  // This test sets no timeout of its own, so its timeout is the default.
+  test("passes a page of calls on the default timeout, and fails one more, naming the count", ({
+    task,
+  }) => {
+    expect(timeoutShortOfCalls(PAGE_SIZE, task.timeout)).toBeNull();
+    expect(timeoutShortOfCalls(PAGE_SIZE + 1, task.timeout)).toContain(`${PAGE_SIZE + 1} calls`);
+  });
+
+  test("fails more than a page of calls on a timeout set but under MANY_WRITES_TIMEOUT", () => {
+    expect(timeoutShortOfCalls(PAGE_SIZE + 1, 10_000)).toContain("MANY_WRITES_TIMEOUT");
+    expect(timeoutShortOfCalls(PAGE_SIZE + 1, MANY_WRITES_TIMEOUT - 1)).toContain(
+      "MANY_WRITES_TIMEOUT",
+    );
+  });
+
+  test("passes more than a page of calls on MANY_WRITES_TIMEOUT, or on a seeded test's SEEDED_TIMEOUT", () => {
+    expect(timeoutShortOfCalls(PAGE_SIZE + 1, MANY_WRITES_TIMEOUT)).toBeNull();
+    expect(timeoutShortOfCalls(500, SEEDED_TIMEOUT)).toBeNull();
   });
 });

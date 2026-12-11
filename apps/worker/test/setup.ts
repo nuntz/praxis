@@ -19,10 +19,19 @@ import {
   supersededScripts,
   unresolvedRequests,
 } from "./model-fake.ts";
+import { forgetOracleCalls, oracleCalls } from "./oracle.ts";
 import { setPushFailing, setPushKeyed } from "./push-fake.ts";
+import { timeoutShortOfCalls } from "./seam.ts";
 import { clearSpendFaults } from "./spend-faults.ts";
 import { clearUpgradeFaults } from "./upgrade-faults.ts";
 import { resetVoice } from "./voice-fake.ts";
+
+declare module "vitest" {
+  interface TaskMeta {
+    /** The calls the test made through the oracle, kept beside its time in .vitest/last-run.json. */
+    oracleCalls?: number;
+  }
+}
 
 captureConsole();
 
@@ -48,6 +57,15 @@ beforeEach(() => {
   forgetSuperseded();
   forgetUnresolved();
   scriptModel(answering("Noted."));
+});
+
+// Each call through the oracle pays for its snapshots, so a test that makes more than a page of
+// them sets MANY_WRITES_TIMEOUT, else it passes here and times out on a CI runner under load.
+beforeEach(forgetOracleCalls);
+afterEach(({ task }) => {
+  const calls = oracleCalls();
+  task.meta.oracleCalls = calls;
+  expect(timeoutShortOfCalls(calls, task.timeout)).toBeNull();
 });
 
 afterEach(() => {

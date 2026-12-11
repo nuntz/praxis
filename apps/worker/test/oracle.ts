@@ -28,6 +28,20 @@ import { embeds, heldEmbeddings } from "./meaning-fake.ts";
 
 type Stub = ReturnType<typeof env.CONTEXT.get>;
 
+// The calls the current test has made through the oracle, each of which pays for its snapshots:
+// test/setup.ts starts it at nothing before each test and checks the test's timeout after.
+let calls = 0;
+
+/** How many calls the current test has made through the oracle. */
+export function oracleCalls(): number {
+  return calls;
+}
+
+/** Start the count of calls through the oracle afresh, for a new test. */
+export function forgetOracleCalls(): void {
+  calls = 0;
+}
+
 export type Request = {
   caller: Caller;
   tool: string;
@@ -147,6 +161,7 @@ export type Seen = {
 
 /** Call a tool through the oracle, failing the test on anything it finds. */
 export async function throughOracle(stub: Stub, request: Request): Promise<ToolResult<unknown>> {
+  calls += 1;
   const before = await snapshot(stub, request.arrivedAt);
   const firstWithKey = await rememberedResult(stub, request);
   const result = await stub.call(request);
@@ -351,6 +366,7 @@ export async function throughDeploymentOracle(
   contextOf: (id: string) => Stub,
   request: Request,
 ): Promise<ToolResult<unknown>> {
+  calls += 1;
   const listedBefore = await listedContexts(deployment);
   const before = new Map<string, { records: Records; lastChange: number }>();
   for (const id of listedBefore) before.set(id, await snapshot(contextOf(id), request.arrivedAt));
@@ -719,6 +735,7 @@ function checkForgotten(sql: SqlStorage, id: string, at: number): void {
  * has woken. What went before the alarm, such as a unit since arrived, is noted first, as at `at`.
  */
 export async function wakeThroughOracle(stub: Stub, at: number): Promise<void> {
+  calls += 1;
   const look = (woke: boolean) =>
     runInDurableObject(stub, (_, state) => {
       const sql = state.storage.sql;
