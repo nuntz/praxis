@@ -135,12 +135,15 @@ test("signing in sends the browser back only to an address of the Deployment's o
     return signedIn.headers().location;
   };
 
-  // Each of these a browser reads as another host, or names one outright.
+  // Each of these a browser reads as another host, or names one outright, or comes to a path that
+  // starts `//`, which sent on as it is a browser reads as another host.
   for (const elsewhere of [
     "/\\evil.example",
+    "\\\\evil.example",
     "/\t/evil.example",
     "//evil.example",
     "https://evil.example/",
+    "/.//evil.example",
   ])
     expect(await sentTo(elsewhere), elsewhere).toBe("/");
   expect(await sentTo()).toBe("/");
@@ -148,7 +151,7 @@ test("signing in sends the browser back only to an address of the Deployment's o
   // stand-in under another name, as the phone loop's does, stays under it.
   expect(await sentTo("/some/path?x=1#y")).toBe("/some/path?x=1#y");
 
-  // A browser that follows the issue's own address stays on the Deployment, on its screen.
+  // A browser sent back to `/\evil.example` stays on the Deployment, on its screen.
   await page.goto(signIn("/\\evil.example"));
   await expect(page).toHaveURL("/");
   await expect((await openJournal(page, testInfo)).composer).toBeVisible();
