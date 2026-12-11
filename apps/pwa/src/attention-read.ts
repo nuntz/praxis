@@ -1,5 +1,5 @@
 import type { Change, Task, ToolOutput } from "@praxis/domain";
-import { type Accessor, createComputed, createSignal, onCleanup, onMount } from "solid-js";
+import { type Accessor, createComputed, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
@@ -17,17 +17,27 @@ export type FollowedView<V> = {
   view: Accessor<V | null>;
   /** The view as each read gave it, a new value each time, before anything is taken from it. */
   answered: Accessor<V | null>;
-  /** What the last read, or a write made from the view, said went wrong. */
+  /**
+   * What went wrong, the last said of what a read found and what a write made from the view was
+   * refused. A read's is said until a read is shown. A refusal is said until the person's next
+   * change ends it (`endRefusal`): a read landing meanwhile, as a change made elsewhere brings, or
+   * failing, never takes away what the person's tap said.
+   */
   problem: Accessor<string | null>;
   /**
    * How many times a read, or a write made from the view, has said something went wrong: changed
    * by each, the same words as the last included, so each reaches what follows it.
    */
   failures: Accessor<number>;
-  /** Say what a write made from the view found wrong, or clear it. */
+  /** Say what a write made from the view was refused, or clear it. */
   setProblem: (message: string | null) => void;
-  /** Read the view again, as after a write made from it. */
+  /** Read the view again, as after a change made from it, or a page shut. */
   read: () => Promise<void>;
+  /**
+   * The person made a change, accepted or kept Unsent: what a write was refused is said no more.
+   * Nothing is read: a change in reads the view itself, and one kept Unsent leaves it by itself.
+   */
+  endRefusal: () => void;
 };
 
 /**
@@ -65,16 +75,30 @@ export function followAttentionView<N extends AttentionTool>(options: {
   const contextId = useContextId();
   const live = useLive();
   const [answered, setAnswered] = createSignal<V | null>(null);
-  const [problem, showProblem] = createSignal<string | null>(null);
+  // What the last read found wrong and what the last write was refused, each with its place among
+  // the failures, so the one said last shows, and each goes on its own.
+  type Fault = { message: string; at: number };
+  const [readFault, setReadFault] = createSignal<Fault | null>(null);
+  const [refusal, setRefusal] = createSignal<Fault | null>(null);
   const [failures, setFailures] = createSignal(0);
+  const problem = () => {
+    const [read, write] = [readFault(), refusal()];
+    const last = read && write ? (read.at > write.at ? read : write) : (read ?? write);
+    return last?.message ?? null;
+  };
 
-  function setProblem(message: string | null) {
-    showProblem(message);
-    if (message !== null) setFailures((count) => count + 1);
+  /** A failure said now, counted among the failures. */
+  function faultNow(message: string): Fault {
+    const at = untrack(failures) + 1;
+    setFailures(at);
+    return { message, at };
   }
+  const setProblem = (message: string | null) =>
+    setRefusal(message === null ? null : faultNow(message));
+  const readFailed = (message: string) => setReadFault(faultNow(message));
 
   function show(view: V, offline: boolean) {
-    setProblem(null);
+    setReadFault(null);
     options.onShown?.(offline);
     setAnswered(() => options.keyed(view));
   }
@@ -85,12 +109,12 @@ export function followAttentionView<N extends AttentionTool>(options: {
       // is its view.
       const result = await callTool<AttentionTool>(options.tool, {});
       if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
+      if (!result.ok) return readFailed(result.error.message);
       show(result.value as V, false);
     } catch (error) {
       if (!current()) return;
       const held = error instanceof Unreachable ? (options.offline?.() ?? null) : null;
-      if (held === null) return setProblem(unreachableMessage(error));
+      if (held === null) return readFailed(unreachableMessage(error));
       show(held, true);
     }
   });
@@ -130,7 +154,15 @@ export function followAttentionView<N extends AttentionTool>(options: {
     }),
   );
 
-  return { view, answered, problem, failures, setProblem, read };
+  return {
+    view,
+    answered,
+    problem,
+    failures,
+    setProblem,
+    read,
+    endRefusal: () => setRefusal(null),
+  };
 }
 
 /**
