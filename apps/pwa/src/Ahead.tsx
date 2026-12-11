@@ -32,13 +32,17 @@ export function WeeksAhead(props: {
    * Given, as they are shown, the signal set once each of their reads is drawn and the count of
    * their reads that failed and writes from them refused, followed while they are shown, so a row
    * a read takes away hands the focus on as Attention's rows do, and a wait on their read is
-   * settled by it; and how to read them again, as a page shut asks.
+   * settled by it; how to read them again, as a page shut asks; and how to end what a write from
+   * them was refused, as a change made anywhere in the column does (section 8.3).
    */
   followRead: (
     answered: Accessor<unknown>,
     failures: Accessor<number>,
     read: () => Promise<void>,
+    endRefusal: () => void,
   ) => void;
+  /** A change made from them is in: the column ends what each of its lists was refused. */
+  onChange: () => void;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
   onOpenProject: (project: Project, key: string) => void;
   /** Whether an open Project has no open Task, as Attention flags it: `view_ahead` does not. */
@@ -46,30 +50,29 @@ export function WeeksAhead(props: {
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so.
-  const { view, answered, problem, failures, setProblem, read, changeMade, changeKept } =
-    followAttentionView({
-      tool: "view_ahead",
-      without: (shown, finishedUnsent) => ({
-        ...shown,
-        items: shown.items.filter((item) => item.kind !== "task" || !finishedUnsent(item.task)),
-      }),
-      // A Task can be listed twice, on its Defer Date and on its Due Date.
-      keyed: (shown) => ({
-        ...shown,
-        items: shown.items.map((item) =>
-          keyedBy(
-            item,
-            item.kind === "task"
-              ? `${item.which}-task-${item.task.id}`
-              : item.kind === "project"
-                ? `project-${item.project.id}`
-                : `${item.which}-occurrence-${item.occurrence.follows}-${item.occurrence.due_date}`,
-          ),
+  const { view, answered, problem, failures, setProblem, read, endRefusal } = followAttentionView({
+    tool: "view_ahead",
+    without: (shown, finishedUnsent) => ({
+      ...shown,
+      items: shown.items.filter((item) => item.kind !== "task" || !finishedUnsent(item.task)),
+    }),
+    // A Task can be listed twice, on its Defer Date and on its Due Date.
+    keyed: (shown) => ({
+      ...shown,
+      items: shown.items.map((item) =>
+        keyedBy(
+          item,
+          item.kind === "task"
+            ? `${item.which}-task-${item.task.id}`
+            : item.kind === "project"
+              ? `project-${item.project.id}`
+              : `${item.which}-occurrence-${item.occurrence.follows}-${item.occurrence.due_date}`,
         ),
-      }),
-    });
+      ),
+    }),
+  });
 
-  props.followRead(answered, failures, read);
+  props.followRead(answered, failures, read, endRefusal);
 
   // The days by themselves, so a day's heading, and its list, stays as its items change.
   const items = () => view()?.items ?? [];
@@ -97,11 +100,11 @@ export function WeeksAhead(props: {
                         <AheadEntry
                           item={item}
                           timeZone={props.timeZone}
-                          onTask={() => void changeMade()}
-                          onFinished={(finish, control) => {
-                            changeKept();
-                            props.onFinished(finish, control);
+                          onTask={() => {
+                            props.onChange();
+                            void read();
                           }}
+                          onFinished={props.onFinished}
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
                           onProblem={setProblem}

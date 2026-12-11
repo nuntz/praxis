@@ -19,9 +19,9 @@ export type FollowedView<V> = {
   answered: Accessor<V | null>;
   /**
    * What went wrong, the last said of what a read found and what a write made from the view was
-   * refused. A read's is said until a read is shown. A refusal is said until the next change made
-   * from the view, accepted or kept Unsent (`changeMade`, `changeKept`): a read landing meanwhile,
-   * as a change made elsewhere brings, or failing, never takes away what the person's tap said.
+   * refused. A read's is said until a read is shown. A refusal is said until the person's next
+   * change ends it (`endRefusal`): a read landing meanwhile, as a change made elsewhere brings, or
+   * failing, never takes away what the person's tap said.
    */
   problem: Accessor<string | null>;
   /**
@@ -31,15 +31,13 @@ export type FollowedView<V> = {
   failures: Accessor<number>;
   /** Say what a write made from the view was refused, or clear it. */
   setProblem: (message: string | null) => void;
-  /** Read the view again, as a page shut asks. A change made from the view is `changeMade`. */
+  /** Read the view again, as after a change made from it, or a page shut. */
   read: () => Promise<void>;
-  /** A change made from the view is in: what a write refused before is said no more, and it reads. */
-  changeMade: () => Promise<void>;
   /**
-   * A change made from the view kept Unsent on this Device: what a write refused before is said no
-   * more. Nothing is read, since the view leaves out a finish kept Unsent by itself.
+   * The person made a change, accepted or kept Unsent: what a write was refused is said no more.
+   * Nothing is read: a change in reads the view itself, and one kept Unsent leaves it by itself.
    */
-  changeKept: () => void;
+  endRefusal: () => void;
 };
 
 /**
@@ -156,11 +154,6 @@ export function followAttentionView<N extends AttentionTool>(options: {
     }),
   );
 
-  function changeMade() {
-    setRefusal(null);
-    return read();
-  }
-
   return {
     view,
     answered,
@@ -168,8 +161,7 @@ export function followAttentionView<N extends AttentionTool>(options: {
     failures,
     setProblem,
     read,
-    changeMade,
-    changeKept: () => setRefusal(null),
+    endRefusal: () => setRefusal(null),
   };
 }
 

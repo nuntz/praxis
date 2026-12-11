@@ -67,25 +67,21 @@ export function Attention(props: {
   const callTool = useCallTool();
   const heldChanges = useHeldChanges();
   // A Task finished Unsent leaves Attention at once, before the server has heard (section 8.8).
-  const { view, answered, problem, failures, setProblem, read, changeMade, changeKept } =
-    followAttentionView({
-      tool: "view_attention",
-      without: withoutUnsentFinishes,
-      keyed: (shown) => ({
-        ...shown,
-        due: shown.due.map((item) =>
-          keyedBy(
-            item,
-            item.kind === "task" ? `task-${item.task.id}` : `project-${item.project.id}`,
-          ),
-        ),
-        newly_actionable: shown.newly_actionable.map((item) => keyedBy(item, item.task.id)),
-        projects: shown.projects.map((item) => keyedBy(item, item.project.id)),
-      }),
-      // With no network, Attention is shown as the Offline Copy last fetched it (section 8.8).
-      offline: () => contextCopy(contextId)?.attention ?? null,
-      onShown: (offline) => readingCopy(contextId, offline),
-    });
+  const { view, answered, problem, failures, setProblem, read, endRefusal } = followAttentionView({
+    tool: "view_attention",
+    without: withoutUnsentFinishes,
+    keyed: (shown) => ({
+      ...shown,
+      due: shown.due.map((item) =>
+        keyedBy(item, item.kind === "task" ? `task-${item.task.id}` : `project-${item.project.id}`),
+      ),
+      newly_actionable: shown.newly_actionable.map((item) => keyedBy(item, item.task.id)),
+      projects: shown.projects.map((item) => keyedBy(item, item.project.id)),
+    }),
+    // With no network, Attention is shown as the Offline Copy last fetched it (section 8.8).
+    offline: () => contextCopy(contextId)?.attention ?? null,
+    onShown: (offline) => readingCopy(contextId, offline),
+  });
   createEffect(() => {
     const shown = view();
     if (shown) props.onDueCount(shown.due.length);
@@ -98,6 +94,20 @@ export function Attention(props: {
   // them again while they are.
   const [aheadOpen, setAheadOpen] = createSignal(false);
   let readAhead: (() => Promise<void>) | null = null;
+  let endAheadRefusal: (() => void) | null = null;
+  /**
+   * The person made a change from the column, accepted or kept Unsent: from its line, a row of
+   * either list or a page over it. What either list was refused is said no more (section 8.3).
+   */
+  function changedHere() {
+    endRefusal();
+    endAheadRefusal?.();
+  }
+  /** A finish from a row of either list is a change made here, sent or kept Unsent. */
+  function finishedHere(finish: Finish, control: HTMLElement) {
+    changedHere();
+    finishedFromRow(finish, control);
+  }
   // What the last change made from a page said, once what it changed has left Attention, and how
   // to undo it where it can be: a Project moved (section 3.9), a Task or Project at an end or in
   // the Trash, a Task left waiting.
@@ -364,8 +374,9 @@ export function Attention(props: {
       if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
       // The weeks ahead's read is not waited for: the row Attention's draws takes the focus at once,
       // and one only theirs draws takes it as their read lands.
+      changedHere();
       void readAhead?.();
-      await changeMade();
+      await read();
       // The row it brought back takes the focus the line had, or the list until a read draws it.
       focusKeeper.undone(shown.returnsTo ?? null);
     } catch (error) {
@@ -386,11 +397,11 @@ export function Attention(props: {
           openKey({ kind: "task", id: task.id }),
         )
       }
-      onTask={() => void changeMade()}
-      onFinished={(finish, control) => {
-        changeKept();
-        finishedFromRow(finish, control);
+      onTask={() => {
+        changedHere();
+        void read();
       }}
+      onFinished={finishedHere}
       onProblem={setProblem}
     />
   );
@@ -498,13 +509,16 @@ export function Attention(props: {
                         <WeeksAhead
                           id="weeks-ahead"
                           timeZone={props.timeZone}
-                          onFinished={finishedFromRow}
-                          followRead={(answered, failures, readAgain) => {
+                          onFinished={finishedHere}
+                          onChange={changedHere}
+                          followRead={(answered, failures, readAgain, endRefusalAhead) => {
                             focusKeeper.followAhead(answered, failures);
                             readAhead = readAgain;
+                            endAheadRefusal = endRefusalAhead;
                             // Called in their setup, so this runs as they are no longer shown.
                             onCleanup(() => {
                               readAhead = null;
+                              endAheadRefusal = null;
                             });
                           }}
                           flagged={flagged}
@@ -588,7 +602,11 @@ export function Attention(props: {
               view()?.projects.find((item) => item.project.id === id)?.project.name
             }
             viewRead={answered}
-            onChanged={() => void changeMade()}
+            onChanged={() => {
+              changedHere();
+              void read();
+            }}
+            onKept={changedHere}
             onSaid={setSaid}
             onClosed={closed}
             toJournalComposer={props.toJournalComposer}

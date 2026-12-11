@@ -119,8 +119,10 @@ export function Inspector(props: {
   projectName: (id: string) => string | undefined;
   /** Attention's view as last read: the page is read again each time it is, to show the same. */
   viewRead: () => unknown;
-  /** A change was made, accepted or kept Unsent: Attention reads its view again. */
+  /** A change was made and is in: Attention reads its view again. */
   onChanged: () => void;
+  /** A finish was kept Unsent on this Device: nothing is read, as Attention leaves it out itself. */
+  onKept: () => void;
   onSaid: (said: Said) => void;
   /** The panel closed: the focus goes back to the row it was opened from. */
   onClosed: () => void;
@@ -634,7 +636,7 @@ export function Inspector(props: {
                     placeTask(changedTask);
                     props.onChanged();
                   }}
-                  onKept={props.onChanged}
+                  onKept={props.onKept}
                   onProblem={setProblem}
                 />
               )}
@@ -659,6 +661,7 @@ export function Inspector(props: {
                   onReopen={() => void reopenProject()}
                   onDelete={() => void deleteProject()}
                   onChanged={props.onChanged}
+                  onKept={props.onKept}
                   onProblem={setProblem}
                 />
               )}
@@ -1216,6 +1219,8 @@ function ProjectPage(props: {
   onReopen: () => void;
   onDelete: () => void;
   onChanged: () => void;
+  /** A finish of one of its Tasks kept Unsent on this Device. */
+  onKept: () => void;
   onProblem: (message: string) => void;
 }) {
   const overdue = () => props.project.state.is === "open" && props.project.state.overdue !== null;
@@ -1279,7 +1284,7 @@ function ProjectPage(props: {
                     onTask={() => props.onChanged()}
                     // Kept Unsent, a finish is a change made too; one sent gives `onTask`.
                     onFinished={(finish) => {
-                      if (finish.finished === null) props.onChanged();
+                      if (finish.finished === null) props.onKept();
                     }}
                     onProblem={props.onProblem}
                   />
