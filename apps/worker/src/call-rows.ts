@@ -1,6 +1,6 @@
 import type { CallEnd, CallRecord, EndHeardBy, ProviderEnd } from "@praxis/domain";
 import { instantToIso } from "@praxis/domain";
-import { logCallEnded } from "./log.ts";
+import { logCallCorrected, logCallEnded } from "./log.ts";
 import { VOICE_PRICE_PER_MINUTE } from "./voice/gpt-live-1.1.ts";
 
 /**
@@ -92,8 +92,9 @@ export function endCall(
 
 /**
  * Record a Call the object ended for want of a sign of life as the Device reports it ended, with no
- * network then, at `at`, no later than the object's own end, and count it until then. False for
- * any other Call, ended otherwise or going, and nothing changes.
+ * network then, at `at`, no later than the object's own end, count it until then, and log the
+ * difference from its earlier line. False for any other Call, ended otherwise or going, and
+ * nothing changes.
  */
 export function endCallUnheard(
   sql: SqlStorage,
@@ -103,13 +104,22 @@ export function endCallUnheard(
   const call = callById(sql, id);
   if (call?.ended !== "no_sign_of_life" || call.ended_at === null) return false;
   const at = Math.min(end.at, call.ended_at);
+  // What its line said as the object ended it (endCall).
+  const logged = callSeconds(call.at, call.ended_at);
+  const seconds = callSeconds(call.at, at);
+  const cost = callCost(seconds);
   sql.exec(
     `UPDATE calls SET ended_at = ?, ended = ?, cost = ? WHERE id = ? AND ended = 'no_sign_of_life'`,
     at,
     end.ended,
-    callCost(callSeconds(call.at, at)),
+    cost,
     id,
   );
+  logCallCorrected({
+    how: end.ended,
+    seconds: seconds - logged,
+    cost: cost - callCost(logged),
+  });
   if (end.heard !== null) {
     sql.exec(
       `UPDATE calls SET provider_reason = ?, end_heard_by = 'device' WHERE id = ?`,

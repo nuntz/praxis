@@ -48,6 +48,15 @@ export function logCallEnded(call: { how: CallEnd; seconds: number; cost: number
   console.log(JSON.stringify({ call: "ended", ...call }));
 }
 
+/**
+ * One line as a late end corrects a Call's row: how it now ended, and the difference in its
+ * seconds and cost, which a reader adds to the Call's earlier line, so the two equal its record.
+ * It holds no id, so the earlier line can't be named and replaced.
+ */
+export function logCallCorrected(call: { how: CallEnd; seconds: number; cost: number }): void {
+  console.log(JSON.stringify({ call: "corrected", ...call }));
+}
+
 /** One line as embedding is counted toward the month: how many texts, and what they cost. */
 export function logEmbedding(texts: number, cost: number): void {
   console.log(JSON.stringify({ meaning: "embedded", texts, cost }));
