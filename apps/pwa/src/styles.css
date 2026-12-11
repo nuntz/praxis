@@ -1330,7 +1330,7 @@ button.accent-swatch[aria-pressed="true"] {
 /*
  * Scrolled away from the newest, a pill above the composer takes the person back (section 8.1),
  * centred, as wide as its words up to the column's width less its margins: past that, as at a large
- * text size, its words wrap after their dot.
+ * text size, its words wrap, never before their dot.
  */
 button.jump-to-latest {
   position: absolute;
