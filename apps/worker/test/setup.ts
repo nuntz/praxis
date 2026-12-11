@@ -19,10 +19,19 @@ import {
   supersededScripts,
   unresolvedRequests,
 } from "./model-fake.ts";
+import { forgetOracleCalls, oracleCalls } from "./oracle.ts";
 import { setPushFailing, setPushKeyed } from "./push-fake.ts";
+import { timeoutShortOfCalls } from "./seam.ts";
 import { clearSpendFaults } from "./spend-faults.ts";
 import { clearUpgradeFaults } from "./upgrade-faults.ts";
 import { resetVoice } from "./voice-fake.ts";
+
+declare module "vitest" {
+  interface TaskMeta {
+    /** The calls the test made through the oracle, kept beside its time in .vitest/last-run.json. */
+    oracleCalls?: number;
+  }
+}
 
 captureConsole();
 
@@ -48,6 +57,13 @@ beforeEach(() => {
   forgetSuperseded();
   forgetUnresolved();
   scriptModel(answering("Noted."));
+});
+
+// Each call through the oracle reads the Context's tables around it, so a test that makes more
+// than a page of them sets MANY_WRITES_TIMEOUT, else it passes here and times out on a CI runner
+// under load. Registered first, so it runs last of the checks after a test (see below).
+afterEach(({ task }) => {
+  expect(timeoutShortOfCalls(oracleCalls(), task.timeout)).toBeNull();
 });
 
 afterEach(() => {
@@ -80,6 +96,14 @@ function noHarnessFault() {
   ).toEqual([]);
 }
 afterEach(noHarnessFault);
+
+// Hooks after a test run last first, one at a time, and the first to fail stops the rest: so the
+// count is kept by the last registered, which runs first and fails nothing, and is checked by the
+// first registered, above, which runs after every other check.
+beforeEach(forgetOracleCalls);
+afterEach(({ task }) => {
+  task.meta.oracleCalls = oracleCalls();
+});
 afterAll(async () => {
   await new Promise((fired) => setTimeout(fired, 100));
   noHarnessFault();

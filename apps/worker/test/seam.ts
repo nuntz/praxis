@@ -11,6 +11,7 @@ import {
   LIVE_QUERY,
   type LiveChanges,
   type LiveMessage,
+  PAGE_SIZE,
   type ToolName,
   type ToolOutput,
   type ToolResult,
@@ -38,9 +39,20 @@ export const DAY = 24 * 60 * 60 * 1000;
  * calls, a read as much as a write, is judged by the oracle, whose snapshots read every record
  * and the words index, so each costs more as the records held grow. The Standing Entries paging
  * test took 4.1s of the default 5s beside busy loops and timed out on a CI runner. Each such test
- * sets it (CODING_STANDARDS.md).
+ * sets it (CODING_STANDARDS.md), which `test/setup.ts` checks after each test.
  */
 export const MANY_WRITES_TIMEOUT = 30_000;
+
+/**
+ * What is wrong with a test's timeout for the calls it made through the oracle, or null: more
+ * than a page of them needs `MANY_WRITES_TIMEOUT` at least. The calls are counted, not guessed
+ * from the source, so a test that makes many records in few calls keeps the default.
+ */
+export function timeoutShortOfCalls(calls: number, timeout: number): string | null {
+  // A timeout of 0 is none at all, to Vitest.
+  if (calls <= PAGE_SIZE || timeout === 0 || timeout >= MANY_WRITES_TIMEOUT) return null;
+  return `This test made ${calls} calls through the oracle, more than a page of ${PAGE_SIZE}, on a timeout of ${timeout}ms: set MANY_WRITES_TIMEOUT from test/seam.ts as its own timeout (CODING_STANDARDS.md).`;
+}
 
 /** A test's way into a Deployment object, as `newDeployment` gives it. */
 export type Deployment = ReturnType<typeof newDeployment>;
