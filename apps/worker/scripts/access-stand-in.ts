@@ -104,7 +104,8 @@ function loginPage(back: string): string {
  */
 function backTo(url: URL): string {
   const back = URL.parse(url.searchParams.get("redirect_url") ?? "/", origin);
-  if (back?.origin !== origin || back.pathname.startsWith("//")) return "/";
+  // The origin as a URL gives it, which leaves out a default port such as 80.
+  if (back?.origin !== new URL(origin).origin || back.pathname.startsWith("//")) return "/";
   return back.pathname + back.search + back.hash;
 }
 
