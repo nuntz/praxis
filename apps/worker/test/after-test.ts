@@ -3,11 +3,30 @@ import { leakedMarkers } from "./markers.ts";
 import { supersededScripts, unresolvedRequests } from "./model-fake.ts";
 import { timeoutShortOfCalls } from "./seam.ts";
 
+/** What tests have set off on purpose, to clear after each before its checks: see `clearBeforeChecks`. */
+const clears: (() => void)[] = [];
+
+/**
+ * Clear what this test sets off on purpose after it, whatever its assertions find, before the
+ * harness's checks after it, so a failing assertion is the only failure it reports. Registered
+ * where the test sets it off. Vitest's `onTestFinished` runs after `afterEach`, too late for them.
+ */
+export function clearBeforeChecks(clear: () => void): void {
+  clears.push(clear);
+}
+
+/** Run the clears tests registered, once each, as the setup file does after each test. */
+export function runClears(): void {
+  for (const clear of clears.splice(0)) clear();
+}
+
 /**
  * The checks the harness makes after each Worker test (test/setup.ts), apart from the setup file,
  * which registers hooks when imported, so a harness test can run them itself. Every check runs
  * whichever fails, and each failure is given with what it found: a check added is one more entry
- * here, its state cleared in the setup file's beforeEach, and cannot keep another from running.
+ * here, and cannot keep another from running. Each starts afresh for each test: its state cleared
+ * in the setup file's beforeEach, or, for state that can arrive after a test has been checked, as a
+ * fault in an alarm fired late can, taken by the check itself, as the harness-fault check takes it.
  */
 export function failedChecks(oracleCalls: number, timeout: number): string[] {
   const failures = [
