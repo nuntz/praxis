@@ -173,7 +173,7 @@ function claimsHold(claims: Claims, application: AccessApplication, now: number)
  * that arrive while a read is under way, as a reload's do on a new isolate, read the keys too
  * rather than wait on it: a Worker request cannot count on I/O another request started, which ends
  * if that one is cancelled. Reads that overlap can end in any order, so the gate keeps the keys of
- * the read that began last.
+ * the read that began last of those that brought keys.
  */
 export class AccessGate {
   readonly #keySet: AccessKeySet;
@@ -181,7 +181,7 @@ export class AccessGate {
   readonly #signInEmail: string;
   #keys = new Map<string, CryptoKey>();
   /** When the read whose keys the gate holds began. */
-  #readAt: number | null = null;
+  #heldReadBegan: number | null = null;
   /** When the latest-begun of the reads that have ended, worked or not, began. */
   #endedReadBegan: number | null = null;
 
@@ -196,7 +196,7 @@ export class AccessGate {
     const parts = token ? tokenParts(token) : null;
     if (!parts || !claimsHold(parts.claims, this.#application, now)) return "signed_out";
 
-    const kept = this.#readAt !== null && now - this.#readAt < KEYS_KEPT_FOR;
+    const kept = this.#heldReadBegan !== null && now - this.#heldReadBegan < KEYS_KEPT_FOR;
     let key = kept ? this.#keys.get(parts.kid) : undefined;
     if (!key) {
       // Whether the token is good cannot be told until the keys are read again, which signing
@@ -221,7 +221,7 @@ export class AccessGate {
     return verified ? whose(parts.claims, this.#signInEmail) : "signed_out";
   }
 
-  /** The keys published now, held unless a read that began later has ended meanwhile. */
+  /** The keys published now, held unless a read that began later has brought its keys meanwhile. */
   async #read(now: number): Promise<Map<string, CryptoKey>> {
     const published = await this.#keySet.keys();
     const keys = new Map<string, CryptoKey>();
@@ -236,9 +236,9 @@ export class AccessGate {
         // A key that cannot be read verifies nothing; the others still do.
       }
     }
-    if (this.#readAt === null || now >= this.#readAt) {
+    if (this.#heldReadBegan === null || now >= this.#heldReadBegan) {
       this.#keys = keys;
-      this.#readAt = now;
+      this.#heldReadBegan = now;
     }
     return keys;
   }

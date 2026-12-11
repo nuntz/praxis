@@ -312,17 +312,20 @@ describe("the gate the Worker puts every request through", () => {
 
   test("a read that began earlier and ends later leaves the gate with the later read's keys and its ten seconds", async () => {
     const access = await fakeAccess(APPLICATION);
-    // Each read takes the keys published as it began, and ends when the test lets it.
+    // Each read takes the keys published as it began; the first two end when the test lets them.
+    let reads = 0;
     const ending: (() => void)[] = [];
     const held: AccessKeySet = {
       async keys() {
+        reads += 1;
         const published = await access.keySet.keys();
-        await new Promise<void>((end) => ending.push(end));
+        if (reads <= 2) await new Promise<void>((end) => ending.push(end));
         return published;
       },
     };
     const gate = new AccessGate(access.setup({ keySet: held }));
-    const early = gate.check(await access.sign(START), START);
+    const withdrawn = await access.sign(START);
+    const early = gate.check(withdrawn, START);
     await expect.poll(() => ending.length).toBe(1);
 
     await access.rotate({ withdraw: true });
@@ -335,16 +338,17 @@ describe("the gate the Worker puts every request through", () => {
     ending[0]?.();
     expect(await early).toBe("signed_in");
 
-    // The withdrawn key the earlier read brought back is not held, and the later read's ten
-    // seconds still keep a stranger's token from making it read again.
+    // The later read's keys are held, not the withdrawn one the earlier read brought back, and the
+    // later read's ten seconds still keep a stranger's token from making it read again.
     expect(await gate.check(token, START + 6_000)).toBe("signed_in");
+    expect(await gate.check(withdrawn, START + 6_000)).toBe("unavailable");
     const stranger = await signToken(await strangerKey(), {
       aud: [APPLICATION.audience],
       iss: APPLICATION.teamDomain,
       exp: START / 1000 + 600,
     });
     expect(await gate.check(stranger, START + 12_000)).toBe("unavailable");
-    expect(ending).toHaveLength(2);
+    expect(reads).toBe(2);
   });
 
   test("a gate that has never read the keys is unavailable while they cannot be reached", async () => {
