@@ -97,11 +97,7 @@ export function WeeksAhead(props: {
                           item={item}
                           timeZone={props.timeZone}
                           onTask={() => void changeMade()}
-                          // A finish kept Unsent is a change made too, though nothing is read for it.
-                          onFinished={(finish, control) => {
-                            setProblem(null);
-                            props.onFinished(finish, control);
-                          }}
+                          onFinished={props.onFinished}
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
                           onProblem={setProblem}

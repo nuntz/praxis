@@ -1,5 +1,13 @@
 import type { Change, Task, ToolOutput } from "@praxis/domain";
-import { type Accessor, createComputed, createSignal, onCleanup, onMount } from "solid-js";
+import {
+  type Accessor,
+  createComputed,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
@@ -18,9 +26,11 @@ export type FollowedView<V> = {
   /** The view as each read gave it, a new value each time, before anything is taken from it. */
   answered: Accessor<V | null>;
   /**
-   * What the last read, or a write made from the view, said went wrong. A read's is said until a
-   * read is shown; a write's refusal until the next change made from the view, so a read landing
-   * meanwhile, as a change made elsewhere brings, never takes away what the person's own tap said.
+   * What went wrong, the last said of what a read found and what a write made from the view was
+   * refused. A read's is said until a read is shown. A refusal is said until the next change made
+   * from the view, or a finish of its Context kept Unsent, sent or undone on this Device: a read
+   * landing meanwhile, as a change made elsewhere brings, or failing, never takes away what the
+   * person's own tap said.
    */
   problem: Accessor<string | null>;
   /**
@@ -28,13 +38,13 @@ export type FollowedView<V> = {
    * by each, the same words as the last included, so each reaches what follows it.
    */
   failures: Accessor<number>;
-  /** Say what a write made from the view found wrong, or clear it. */
+  /** Say what a write made from the view was refused, or clear it. */
   setProblem: (message: string | null) => void;
-  /** Read the view again, as after a write made from it. */
+  /** Read the view again, as a page shut asks. A change made from the view is `changeMade`. */
   read: () => Promise<void>;
   /**
-   * A change made from the view, accepted or kept Unsent: what a write refused before is said no
-   * more, and the view is read again.
+   * A change made from the view is in: what a write refused before is said no more, and the view
+   * is read again. A finish kept Unsent needs no call: the view hears it from this Device.
    */
   changeMade: () => Promise<void>;
 };
@@ -74,20 +84,30 @@ export function followAttentionView<N extends AttentionTool>(options: {
   const contextId = useContextId();
   const live = useLive();
   const [answered, setAnswered] = createSignal<V | null>(null);
-  // What went wrong, and whether a read or a write said it.
-  const [said, setSaid] = createSignal<{ message: string; by: "read" | "write" } | null>(null);
-  const problem = () => said()?.message ?? null;
+  // What the last read found wrong and what the last write was refused, each with its place among
+  // the failures, so the one said last shows, and each goes on its own.
+  type Fault = { message: string; at: number };
+  const [readFault, setReadFault] = createSignal<Fault | null>(null);
+  const [refusal, setRefusal] = createSignal<Fault | null>(null);
   const [failures, setFailures] = createSignal(0);
+  const problem = () => {
+    const [last] = [readFault(), refusal()]
+      .filter((fault) => fault !== null)
+      .sort((one, other) => other.at - one.at);
+    return last?.message ?? null;
+  };
 
-  function say(message: string | null, by: "read" | "write") {
-    setSaid(message === null ? null : { message, by });
-    if (message !== null) setFailures((count) => count + 1);
+  function counted(message: string): Fault {
+    const at = failures() + 1;
+    setFailures(at);
+    return { message, at };
   }
-  const setProblem = (message: string | null) => say(message, "write");
-  const readFailed = (message: string) => say(message, "read");
+  const setProblem = (message: string | null) =>
+    setRefusal(message === null ? null : counted(message));
+  const readFailed = (message: string) => setReadFault(counted(message));
 
   function show(view: V, offline: boolean) {
-    if (said()?.by === "read") setSaid(null);
+    setReadFault(null);
     options.onShown?.(offline);
     setAnswered(() => options.keyed(view));
   }
@@ -144,9 +164,19 @@ export function followAttentionView<N extends AttentionTool>(options: {
   );
 
   function changeMade() {
-    setProblem(null);
+    setRefusal(null);
     return read();
   }
+
+  // A finish of its Context kept Unsent on this Device, or one of them sent or undone, is a change
+  // the person made too, though no read of the view need follow it.
+  const finishesKept = createMemo(() =>
+    unsent()
+      .filter((write) => write.kind === "finish" && write.context === contextId && toSend(write))
+      .map((write) => write.id)
+      .join(),
+  );
+  createComputed(on(finishesKept, () => setRefusal(null), { defer: true }));
 
   return { view, answered, problem, failures, setProblem, read, changeMade };
 }

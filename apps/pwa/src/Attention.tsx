@@ -383,11 +383,7 @@ export function Attention(props: {
         )
       }
       onTask={() => void changeMade()}
-      // A finish kept Unsent is a change made too, though nothing is read for it.
-      onFinished={(finish, control) => {
-        setProblem(null);
-        finishedFromRow(finish, control);
-      }}
+      onFinished={finishedFromRow}
       onProblem={setProblem}
     />
   );
