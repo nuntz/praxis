@@ -67,21 +67,25 @@ export function Attention(props: {
   const callTool = useCallTool();
   const heldChanges = useHeldChanges();
   // A Task finished Unsent leaves Attention at once, before the server has heard (section 8.8).
-  const { view, answered, problem, failures, setProblem, read, changeMade } = followAttentionView({
-    tool: "view_attention",
-    without: withoutUnsentFinishes,
-    keyed: (shown) => ({
-      ...shown,
-      due: shown.due.map((item) =>
-        keyedBy(item, item.kind === "task" ? `task-${item.task.id}` : `project-${item.project.id}`),
-      ),
-      newly_actionable: shown.newly_actionable.map((item) => keyedBy(item, item.task.id)),
-      projects: shown.projects.map((item) => keyedBy(item, item.project.id)),
-    }),
-    // With no network, Attention is shown as the Offline Copy last fetched it (section 8.8).
-    offline: () => contextCopy(contextId)?.attention ?? null,
-    onShown: (offline) => readingCopy(contextId, offline),
-  });
+  const { view, answered, problem, failures, setProblem, read, changeMade, changeKept } =
+    followAttentionView({
+      tool: "view_attention",
+      without: withoutUnsentFinishes,
+      keyed: (shown) => ({
+        ...shown,
+        due: shown.due.map((item) =>
+          keyedBy(
+            item,
+            item.kind === "task" ? `task-${item.task.id}` : `project-${item.project.id}`,
+          ),
+        ),
+        newly_actionable: shown.newly_actionable.map((item) => keyedBy(item, item.task.id)),
+        projects: shown.projects.map((item) => keyedBy(item, item.project.id)),
+      }),
+      // With no network, Attention is shown as the Offline Copy last fetched it (section 8.8).
+      offline: () => contextCopy(contextId)?.attention ?? null,
+      onShown: (offline) => readingCopy(contextId, offline),
+    });
   createEffect(() => {
     const shown = view();
     if (shown) props.onDueCount(shown.due.length);
@@ -383,7 +387,10 @@ export function Attention(props: {
         )
       }
       onTask={() => void changeMade()}
-      onFinished={finishedFromRow}
+      onFinished={(finish, control) => {
+        changeKept();
+        finishedFromRow(finish, control);
+      }}
       onProblem={setProblem}
     />
   );

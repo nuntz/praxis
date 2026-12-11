@@ -46,27 +46,28 @@ export function WeeksAhead(props: {
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so.
-  const { view, answered, problem, failures, setProblem, read, changeMade } = followAttentionView({
-    tool: "view_ahead",
-    without: (shown, finishedUnsent) => ({
-      ...shown,
-      items: shown.items.filter((item) => item.kind !== "task" || !finishedUnsent(item.task)),
-    }),
-    // A Task can be listed twice, on its Defer Date and on its Due Date.
-    keyed: (shown) => ({
-      ...shown,
-      items: shown.items.map((item) =>
-        keyedBy(
-          item,
-          item.kind === "task"
-            ? `${item.which}-task-${item.task.id}`
-            : item.kind === "project"
-              ? `project-${item.project.id}`
-              : `${item.which}-occurrence-${item.occurrence.follows}-${item.occurrence.due_date}`,
+  const { view, answered, problem, failures, setProblem, read, changeMade, changeKept } =
+    followAttentionView({
+      tool: "view_ahead",
+      without: (shown, finishedUnsent) => ({
+        ...shown,
+        items: shown.items.filter((item) => item.kind !== "task" || !finishedUnsent(item.task)),
+      }),
+      // A Task can be listed twice, on its Defer Date and on its Due Date.
+      keyed: (shown) => ({
+        ...shown,
+        items: shown.items.map((item) =>
+          keyedBy(
+            item,
+            item.kind === "task"
+              ? `${item.which}-task-${item.task.id}`
+              : item.kind === "project"
+                ? `project-${item.project.id}`
+                : `${item.which}-occurrence-${item.occurrence.follows}-${item.occurrence.due_date}`,
+          ),
         ),
-      ),
-    }),
-  });
+      }),
+    });
 
   props.followRead(answered, failures, read);
 
@@ -97,7 +98,10 @@ export function WeeksAhead(props: {
                           item={item}
                           timeZone={props.timeZone}
                           onTask={() => void changeMade()}
-                          onFinished={props.onFinished}
+                          onFinished={(finish, control) => {
+                            changeKept();
+                            props.onFinished(finish, control);
+                          }}
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
                           onProblem={setProblem}
