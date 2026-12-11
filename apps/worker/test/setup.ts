@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import { MEANING_REMOVAL_BATCH } from "../src/meaning.ts";
-import { failedChecks, harnessFaultFailure } from "./after-test.ts";
+import { failedChecks, harnessFaultFailure, runRegisteredClears } from "./after-test.ts";
 import { clearAnswerFaults } from "./answer-faults.ts";
 import { setBucketRefusing } from "./bucket.ts";
 import { captureConsole, forget } from "./markers.ts";
@@ -54,8 +54,10 @@ beforeEach(() => {
 beforeEach(forgetOracleCalls);
 
 // The count is kept before the checks, so a test they fail keeps it too, in .vitest/last-run.json.
+// What a test set off on purpose is cleared before them, whatever its assertions found.
 afterEach(({ task }) => {
   task.meta.oracleCalls = oracleCalls();
+  runRegisteredClears();
   expect(failedChecks(oracleCalls(), task.timeout), "Checks after the test failed").toEqual([]);
 });
 

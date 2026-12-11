@@ -1,7 +1,7 @@
 import { type Change, type Effect, PAGE_SIZE, type ToolResult } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { SEEDED_TIMEOUT } from "../../../packages/domain/test/seeded.ts";
-import { failedChecks } from "./after-test.ts";
+import { clearBeforeChecks, failedChecks, runRegisteredClears } from "./after-test.ts";
 import { harnessFault, takeHarnessFaults } from "./harness-faults.ts";
 import { forget, leakedMarkers, logs, marked } from "./markers.ts";
 import {
@@ -225,9 +225,9 @@ describe("the marker check", () => {
   test("finds a marker in anything logged", () => {
     const words = marked("Called Ali about the lease");
     console.warn("Something went wrong with", { words });
+    clearBeforeChecks(forget);
 
     expect(leakedMarkers()).toHaveLength(1);
-    forget();
   });
 
   test("hears what a Context object logs", async () => {
@@ -438,6 +438,7 @@ describe("the scripted model", () => {
     if (!found) throw new Error("The scripted model is not there");
     const tool = { name: "record_entry", description: "Record.", parameters: { type: "object" } };
 
+    clearBeforeChecks(forgetUnresolved);
     const answer = await model.models.completeSimple(found, {
       messages: [
         { role: "system", content: "Be terse.", toolsAdded: [tool], timestamp: 0 },
@@ -452,8 +453,6 @@ describe("the scripted model", () => {
       errorMessage: expect.stringContaining("tool_reference_unresolved"),
     });
     expect(unresolvedRequests()).toEqual([["edit_entry"]]);
-    // Seen, so the harness's own check after this test passes.
-    forgetUnresolved();
   });
 
   test("is held to the script a Context was first asked with: a script given after that is seen asked out of turn", async () => {
@@ -463,12 +462,11 @@ describe("the scripted model", () => {
     await context.runsEnded();
     scriptModel(answering("Never heard."));
 
+    clearBeforeChecks(forgetSuperseded);
     await context.callAny(hand, "send_message", { words: "Again" });
     await context.runsEnded();
 
     expect(supersededScripts()).toEqual(["Again"]);
-    // Seen, so the harness's own check after this test passes.
-    forgetSuperseded();
   });
 
   test("keeps a script that throws as the harness's fault, not the model's failure", async () => {
@@ -556,24 +554,33 @@ describe("the check on a test's timeout for its calls through the oracle", () =>
 describe("the checks after a test", () => {
   test("report every check a test fails, not only the first", () => {
     console.warn(marked("Logged by mistake"));
+    clearBeforeChecks(forget);
 
     expect(failedChecks(PAGE_SIZE + 1, DEFAULT_TIMEOUT)).toEqual([
       expect.stringContaining("A marker seeded in words appeared"),
       expect.stringContaining(`${PAGE_SIZE + 1} calls`),
     ]);
-    // Seen, so the harness's own checks after this test pass.
-    forget();
   });
 
   test("report a harness fault against the test that kept it, whatever else it fails, leaving none for the next", () => {
     console.warn(marked("Logged by mistake"));
     harnessFault("A fake asked out of turn");
+    clearBeforeChecks(forget);
 
     expect(failedChecks(0, DEFAULT_TIMEOUT)).toEqual([
       expect.stringContaining("A marker seeded in words appeared"),
       expect.stringContaining("A fake asked out of turn"),
     ]);
     expect(failedChecks(0, DEFAULT_TIMEOUT)).toEqual([expect.stringContaining("A marker seeded")]);
-    forget();
+  });
+
+  test("clear what a test set off once, leaving none to clear a later test's", () => {
+    let cleared = 0;
+    clearBeforeChecks(() => cleared++);
+
+    runRegisteredClears();
+    runRegisteredClears();
+
+    expect(cleared).toBe(1);
   });
 });
