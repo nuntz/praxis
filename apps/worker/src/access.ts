@@ -100,7 +100,11 @@ function whose(claims: Claims, signInEmail: string): SignedIn | NotThePersons {
   return "oauth" in claims ? "signed_in_through_oauth" : "signed_in";
 }
 
-/** The shortest time between two reads of the keys, so a stranger's tokens cannot make it fetch on every request. */
+/**
+ * How long after a read that has ended, counted from when it began, the keys are not read again,
+ * so tokens naming a key Access does not publish cannot make the gate fetch on every request.
+ * Requests that arrive while a read is under way each read too (AccessGate).
+ */
 const REREAD_AFTER = 10_000;
 
 /** How long keys once read are trusted, so a key Access has withdrawn stops working. */
@@ -182,6 +186,12 @@ export class AccessGate {
   #keys = new Map<string, CryptoKey>();
   /** When the read whose keys the gate holds began. */
   #heldReadBegan: number | null = null;
+  /**
+   * How many reads have begun, and which of them brought the keys the gate holds: reads are put
+   * in order by this count, since requests of one burst can arrive at the same time.
+   */
+  #readsBegun = 0;
+  #heldRead = 0;
   /** When the latest-begun of the reads that have ended, worked or not, began. */
   #endedReadBegan: number | null = null;
 
@@ -221,8 +231,13 @@ export class AccessGate {
     return verified ? whose(parts.claims, this.#signInEmail) : "signed_out";
   }
 
-  /** The keys published now, held unless a read that began later has brought its keys meanwhile. */
+  /**
+   * The keys published now, held unless a read that began later has brought its keys meanwhile;
+   * then that read's keys, which know better what Access has withdrawn.
+   */
   async #read(now: number): Promise<Map<string, CryptoKey>> {
+    this.#readsBegun += 1;
+    const read = this.#readsBegun;
     const published = await this.#keySet.keys();
     const keys = new Map<string, CryptoKey>();
     for (const { kid, kty, n, e } of published) {
@@ -236,10 +251,11 @@ export class AccessGate {
         // A key that cannot be read verifies nothing; the others still do.
       }
     }
-    if (this.#heldReadBegan === null || now >= this.#heldReadBegan) {
+    if (read > this.#heldRead) {
       this.#keys = keys;
+      this.#heldRead = read;
       this.#heldReadBegan = now;
     }
-    return keys;
+    return this.#keys;
   }
 }
