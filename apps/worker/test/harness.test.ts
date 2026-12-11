@@ -509,10 +509,10 @@ describe("the scripted model", () => {
   });
 });
 
-describe("the check on a test's timeout for its calls through the oracle", () => {
-  // Vitest's default, written out, so a run given a longer timeout still checks it.
-  const DEFAULT_TIMEOUT = 5_000;
+// Vitest's default, written out, so a run given a longer timeout still checks it.
+const DEFAULT_TIMEOUT = 5_000;
 
+describe("the check on a test's timeout for its calls through the oracle", () => {
   test("passes a page of calls on the default timeout, and fails one more, naming the count", () => {
     expect(timeoutShortOfCalls(PAGE_SIZE, DEFAULT_TIMEOUT)).toBeNull();
     expect(timeoutShortOfCalls(PAGE_SIZE + 1, DEFAULT_TIMEOUT)).toContain(`${PAGE_SIZE + 1} calls`);
@@ -557,7 +557,7 @@ describe("the checks after a test", () => {
   test("report every check a test fails, not only the first", () => {
     console.warn(marked("Logged by mistake"));
 
-    expect(failedChecks(PAGE_SIZE + 1, 5_000)).toEqual([
+    expect(failedChecks(PAGE_SIZE + 1, DEFAULT_TIMEOUT)).toEqual([
       expect.stringContaining("A marker seeded in words appeared"),
       expect.stringContaining(`${PAGE_SIZE + 1} calls`),
     ]);
@@ -569,11 +569,11 @@ describe("the checks after a test", () => {
     console.warn(marked("Logged by mistake"));
     harnessFault("A fake asked out of turn");
 
-    expect(failedChecks(0, 5_000)).toEqual([
+    expect(failedChecks(0, DEFAULT_TIMEOUT)).toEqual([
       expect.stringContaining("A marker seeded in words appeared"),
       expect.stringContaining("A fake asked out of turn"),
     ]);
-    expect(failedChecks(0, 5_000)).toEqual([expect.stringContaining("A marker seeded")]);
+    expect(failedChecks(0, DEFAULT_TIMEOUT)).toEqual([expect.stringContaining("A marker seeded")]);
     forget();
   });
 });

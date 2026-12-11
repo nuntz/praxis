@@ -7,43 +7,40 @@ import { timeoutShortOfCalls } from "./seam.ts";
  * The checks the harness makes after each Worker test (test/setup.ts), apart from the setup file,
  * which registers hooks when imported, so a harness test can run them itself. Every check runs
  * whichever fails, and each failure is given with what it found: a check added is one more entry
- * here, and cannot keep another from running.
+ * here, its state cleared in the setup file's beforeEach, and cannot keep another from running.
  */
 export function failedChecks(oracleCalls: number, timeout: number): string[] {
   const failures = [
-    found(
+    failure(
       leakedMarkers(),
       "A marker seeded in words appeared in something logged or in a Notification",
     ),
-    found(
+    failure(
       supersededScripts(),
       "A Context asked a script this test had replaced: a Context keeps the model it was first asked with, so script once and switch inside the script, as heldAnswer() does",
     ),
-    found(
+    failure(
       unresolvedRequests(),
       "The model was asked to remove or add again a tool it was not offered, which the provider refuses (tool_reference_unresolved): a request filtered to fewer tools filters toolsRemoved as it does toolsAdded",
     ),
-    harnessFaultFound(),
-    // Each call through the oracle reads the Context's tables around it, so a test that makes more
-    // than a page of them sets MANY_WRITES_TIMEOUT, else it passes here and times out on a CI
-    // runner under load.
+    harnessFaultFailure(),
     timeoutShortOfCalls(oracleCalls, timeout),
   ];
-  return failures.filter((failure) => failure !== null);
+  return failures.filter((found) => found !== null);
 }
 
 /**
- * The faults of a fake or a guard kept since this was last asked, which it then forgets. A fault
- * thrown off a test's path is only logged, so the harness looks for one after each test, and once
- * a file's last is done, after the alarms then due have fired, as they do at once.
+ * The failure for the faults of fakes or guards kept since this was last asked, null if none,
+ * which it then forgets: a fault thrown off a test's path is only logged, so it is looked for here.
  */
-export function harnessFaultFound(): string | null {
-  return found(
+export function harnessFaultFailure(): string | null {
+  return failure(
     takeHarnessFaults(),
     "The harness found a fault of a fake or one of its guards, thrown where no test awaited it",
   );
 }
 
-function found(wrong: readonly unknown[], means: string): string | null {
-  return wrong.length === 0 ? null : `${means}: ${JSON.stringify(wrong)}`;
+/** A check's failure, with what it found, or null if it found nothing. */
+function failure(findings: readonly unknown[], message: string): string | null {
+  return findings.length === 0 ? null : `${message}: ${JSON.stringify(findings)}`;
 }

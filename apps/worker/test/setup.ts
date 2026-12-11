@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect } from "vitest";
 import { MEANING_REMOVAL_BATCH } from "../src/meaning.ts";
-import { failedChecks, harnessFaultFound } from "./after-test.ts";
+import { failedChecks, harnessFaultFailure } from "./after-test.ts";
 import { clearAnswerFaults } from "./answer-faults.ts";
 import { setBucketRefusing } from "./bucket.ts";
 import { captureConsole, forget } from "./markers.ts";
@@ -59,7 +59,8 @@ afterEach(({ task }) => {
   expect(failedChecks(oracleCalls(), task.timeout), "Checks after the test failed").toEqual([]);
 });
 
+// And once a file's last test is done, after the alarms then due have fired, as they do at once.
 afterAll(async () => {
   await new Promise((fired) => setTimeout(fired, 100));
-  expect(harnessFaultFound()).toBeNull();
+  expect(harnessFaultFailure()).toBeNull();
 });
