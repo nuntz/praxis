@@ -100,7 +100,11 @@ function whose(claims: Claims, signInEmail: string): SignedIn | NotThePersons {
   return "oauth" in claims ? "signed_in_through_oauth" : "signed_in";
 }
 
-/** The shortest time between two reads of the keys, so a stranger's tokens cannot make it fetch on every request. */
+/**
+ * How long after a read that has ended, counted from when it began, the keys are not read again,
+ * so tokens naming a key Access does not publish cannot make the gate fetch on every request.
+ * Requests that arrive while a read is under way each read too (AccessGate).
+ */
 const REREAD_AFTER = 10_000;
 
 /** How long keys once read are trusted, so a key Access has withdrawn stops working. */
@@ -168,16 +172,28 @@ function claimsHold(claims: Claims, application: AccessApplication, now: number)
 /**
  * The check every request passes before anything else: that Access signed its token, and that the
  * token carries the person's address. It reads the keys and trusts them for an hour, reading them
- * again sooner when a token names a key it does not hold, as after Access rotates its keys, but
- * never twice in ten seconds, whether the read worked or not.
+ * again sooner when a token names a key it does not hold, as after Access rotates its keys, but,
+ * once a read has ended, worked or not, not again within ten seconds of when it began. Requests
+ * that arrive while a read is under way, as a reload's do on a new isolate, read the keys too
+ * rather than wait on it: a Worker request cannot count on I/O another request started, which ends
+ * if that one is cancelled. Reads that overlap can end in any order, so the gate keeps the keys of
+ * the read that began last of those that brought keys.
  */
 export class AccessGate {
   readonly #keySet: AccessKeySet;
   readonly #application: AccessApplication;
   readonly #signInEmail: string;
   #keys = new Map<string, CryptoKey>();
-  #readAt: number | null = null;
-  #triedAt: number | null = null;
+  /** When the read whose keys the gate holds began. */
+  #heldReadBegan: number | null = null;
+  /**
+   * How many reads have begun, and which of them brought the keys the gate holds: reads are put
+   * in order by this count, since requests of one burst can arrive at the same time.
+   */
+  #readsBegun = 0;
+  #heldRead = 0;
+  /** When the latest-begun of the reads that have ended, worked or not, began. */
+  #endedReadBegan: number | null = null;
 
   constructor({ keySet, application, signInEmail }: Access) {
     this.#keySet = keySet;
@@ -190,20 +206,24 @@ export class AccessGate {
     const parts = token ? tokenParts(token) : null;
     if (!parts || !claimsHold(parts.claims, this.#application, now)) return "signed_out";
 
-    const kept = this.#readAt !== null && now - this.#readAt < KEYS_KEPT_FOR;
+    const kept = this.#heldReadBegan !== null && now - this.#heldReadBegan < KEYS_KEPT_FOR;
     let key = kept ? this.#keys.get(parts.kid) : undefined;
     if (!key) {
       // Whether the token is good cannot be told until the keys are read again, which signing
       // in again would not hasten.
-      if (this.#triedAt !== null && now - this.#triedAt < REREAD_AFTER) return "unavailable";
-      this.#triedAt = now;
+      const ended = this.#endedReadBegan;
+      if (ended !== null && now - ended < REREAD_AFTER) return "unavailable";
+      let read: Map<string, CryptoKey>;
       try {
-        await this.#read(now);
+        read = await this.#read(now);
       } catch (error) {
         if (error instanceof KeySetUnreachable) return "unavailable";
         throw error;
+      } finally {
+        // Another read may have ended meanwhile, having begun later.
+        this.#endedReadBegan = Math.max(this.#endedReadBegan ?? now, now);
       }
-      key = this.#keys.get(parts.kid);
+      key = read.get(parts.kid);
       if (!key) return "signed_out";
     }
 
@@ -211,7 +231,13 @@ export class AccessGate {
     return verified ? whose(parts.claims, this.#signInEmail) : "signed_out";
   }
 
-  async #read(now: number) {
+  /**
+   * The keys published now, held unless a read that began later has brought its keys meanwhile;
+   * then that read's keys, which know better what Access has withdrawn.
+   */
+  async #read(now: number): Promise<Map<string, CryptoKey>> {
+    this.#readsBegun += 1;
+    const read = this.#readsBegun;
     const published = await this.#keySet.keys();
     const keys = new Map<string, CryptoKey>();
     for (const { kid, kty, n, e } of published) {
@@ -225,7 +251,11 @@ export class AccessGate {
         // A key that cannot be read verifies nothing; the others still do.
       }
     }
-    this.#keys = keys;
-    this.#readAt = now;
+    if (read > this.#heldRead) {
+      this.#keys = keys;
+      this.#heldRead = read;
+      this.#heldReadBegan = now;
+    }
+    return this.#keys;
   }
 }
