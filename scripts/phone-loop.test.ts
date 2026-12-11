@@ -191,6 +191,15 @@ test("the bundle served is read from the built page, named as a load names its o
       '<head><script type="module" crossorigin src="/assets/index-BR-QiK_k.js"></script><link rel="modulepreload" href="/assets/vendor-x.js"></head>',
     ),
   ).toBe("index-BR-QiK_k.js");
+  // The stylesheet the build links shares the bundle's prefix, and is no bundle, before it or not.
+  expect(
+    servedBundle(
+      '<head><link rel="stylesheet" crossorigin href="/assets/index-DBbtVzRb.css"><script type="module" crossorigin src="/assets/index-BR-QiK_k.js"></script></head>',
+    ),
+  ).toBe("index-BR-QiK_k.js");
+  expect(
+    servedBundle('<head><link rel="stylesheet" href="/assets/index-DBbtVzRb.css"></head>'),
+  ).toBeNull();
   expect(servedBundle("<head></head>")).toBeNull();
 });
 
