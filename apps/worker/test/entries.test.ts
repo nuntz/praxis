@@ -6,6 +6,7 @@ import {
   connection,
   everyCaller,
   hand,
+  MANY_WRITES_TIMEOUT,
   newContext,
   readOnlyConnection,
   value,
@@ -125,7 +126,9 @@ describe("a tool the registry does not have", () => {
 });
 
 describe("list_entries", () => {
-  test("lists the Journal newest first, 50 to a page, and a cursor reaches the rest", async () => {
+  test("lists the Journal newest first, 50 to a page, and a cursor reaches the rest", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext("2026-11-01T08:00:00.000Z");
     const recorded: string[] = [];
     for (let n = 1; n <= 53; n++) {

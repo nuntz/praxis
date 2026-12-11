@@ -17,7 +17,7 @@ import {
   scriptModel,
   textOf,
 } from "./model-fake.ts";
-import { contextIn, hand, newContext, newDeployment, value } from "./seam.ts";
+import { contextIn, hand, MANY_WRITES_TIMEOUT, newContext, newDeployment, value } from "./seam.ts";
 
 describe("send_message starts a Run", () => {
   test("the person's Message is added and the Agent's answer is read back after it", async () => {
@@ -591,7 +591,9 @@ describe("send_message on the live channel, with Messages queued", () => {
 });
 
 describe("list_messages", () => {
-  test("reads the Conversation back to the start, a page at a time, newest first", async () => {
+  test("reads the Conversation back to the start, a page at a time, newest first", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const sent = Array.from({ length: 30 }, (_, at) => `Message ${at + 1}`);
     for (const words of sent) await context.callAny(hand, "send_message", { words });

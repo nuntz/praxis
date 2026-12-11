@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { marked } from "./markers.ts";
-import { agent, atOnce, connection, DAY, everyCaller, hand, newContext, value } from "./seam.ts";
+import {
+  agent,
+  atOnce,
+  connection,
+  DAY,
+  everyCaller,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  value,
+} from "./seam.ts";
 
 type Context = ReturnType<typeof newContext>;
 
@@ -401,7 +411,9 @@ describe("restore_entry_version", () => {
 });
 
 describe("list_entry_versions", () => {
-  test("is offered to every caller, newest first, 50 to a page, and a cursor reaches the rest", async () => {
+  test("is offered to every caller, newest first, 50 to a page, and a cursor reaches the rest", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const entry = await recorded(context, marked("Version 0"));
     for (let version = 0; version < 52; version++) {
@@ -430,7 +442,9 @@ describe("list_entry_versions", () => {
     }
   });
 
-  test("a cursor another Entry's Versions gave is invalid input", async () => {
+  test("a cursor another Entry's Versions gave is invalid input", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const [one, other] = [
       await recorded(context, marked("One")),

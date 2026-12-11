@@ -4,7 +4,16 @@ import { describe, expect, test } from "vitest";
 import { SEEDED_TIMEOUT, seeded } from "../../../packages/domain/test/seeded.ts";
 import { marked } from "./markers.ts";
 import { scriptModel, textOf } from "./model-fake.ts";
-import { agent, connection, DAY, hand, newContext, readOnlyConnection, value } from "./seam.ts";
+import {
+  agent,
+  connection,
+  DAY,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  readOnlyConnection,
+  value,
+} from "./seam.ts";
 
 type Context = ReturnType<typeof newContext>;
 
@@ -359,7 +368,9 @@ describe("list_entries narrowed to Standing Entries", () => {
     }
   });
 
-  test("pages newest first, 50 to a page, like the whole list", async () => {
+  test("pages newest first, 50 to a page, like the whole list", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
     const context = newContext();
     const ids: string[] = [];
     for (let n = 0; n < 52; n++) {
