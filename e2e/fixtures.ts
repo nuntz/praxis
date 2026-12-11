@@ -100,6 +100,32 @@ export async function typeOf(text: Locator) {
 }
 
 /**
+ * Everything inside `scope`, itself included, drawn at a text size of `px`, as a person who sets
+ * large text reads it, each line grown with its text. It is set on each element by script, for two
+ * reasons: the screen's Content Security Policy refuses a style sheet added by `page.addStyleTag`,
+ * and a part with a `font` of its own, as a Task's mark has, ignores a size set only on its line.
+ * What the screen draws inside `scope` afterwards keeps its own size.
+ */
+export async function atTextSize(scope: Locator, px: number) {
+  await scope.evaluate((root, size) => {
+    const elements = [root, ...root.querySelectorAll<HTMLElement | SVGElement>("*")];
+    // Each read before any is set, since a size set on one changes what its children inherit.
+    const drawn = elements.map((element) => {
+      const style = getComputedStyle(element);
+      return { element, size: Number.parseFloat(style.fontSize), line: style.lineHeight };
+    });
+    for (const { element, size: was, line } of drawn) {
+      element.style.setProperty("font-size", `${size}px`, "important");
+      if (line.endsWith("px") && was > 0) {
+        const grown = (Number.parseFloat(line) * size) / was;
+        // Not `important`, which an accessibility check reads as spacing a person cannot change.
+        element.style.setProperty("line-height", `${grown}px`);
+      }
+    }
+  }, px);
+}
+
+/**
  * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
  * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
  * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's

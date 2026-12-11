@@ -255,7 +255,8 @@ export function followNewest(options: {
             }
           >
             <ArrowDownIcon size={16} aria-hidden="true" />
-            {countFormat.format(arrived().size)} new · Jump to latest
+            {/* Its dot held to what it follows, so a line that wraps never begins with it. */}
+            {countFormat.format(arrived().size)} new{"\u00a0"}· Jump to latest
           </button>
         </Show>
         {/* What is said follows the pill's count, of arrivals still there. */}
