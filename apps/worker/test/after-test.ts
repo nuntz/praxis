@@ -4,7 +4,7 @@ import { supersededScripts, unresolvedRequests } from "./model-fake.ts";
 import { timeoutShortOfCalls } from "./seam.ts";
 
 /** What tests have set off on purpose, to clear after each before its checks: see `clearBeforeChecks`. */
-const pendingClears: (() => void)[] = [];
+const registeredClears: (() => void)[] = [];
 
 /**
  * Clear what this test sets off on purpose after it, whatever its assertions find, before the
@@ -12,15 +12,15 @@ const pendingClears: (() => void)[] = [];
  * where the test sets it off. Vitest's `onTestFinished` runs after `afterEach`, too late for them.
  */
 export function clearBeforeChecks(clear: () => void): void {
-  pendingClears.push(clear);
+  registeredClears.push(clear);
 }
 
 /**
  * Run the clears tests registered, once each, as the setup file does after each test: one kept
  * for a later test would clear what that test set off by mistake, and its checks would pass.
  */
-export function runPendingClears(): void {
-  for (const clear of pendingClears.splice(0)) clear();
+export function runRegisteredClears(): void {
+  for (const clear of registeredClears.splice(0)) clear();
 }
 
 /**
