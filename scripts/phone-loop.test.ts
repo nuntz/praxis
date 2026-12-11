@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   type Beat,
+  checkedOut,
   commitIn,
   FROZEN_AFTER_MS,
   HEARTBEAT,
@@ -13,6 +16,7 @@ import {
   replayed,
   seed,
   seedCalls,
+  servedBundle,
   toldFromPage,
   withHeartbeat,
 } from "./phone-loop";
@@ -28,6 +32,56 @@ test("a --commit is named in the checkout the loop is run from, so HEAD is the c
   expect(() => commitIn("no-such-commit", repo)).toThrow("no-such-commit");
   // A rev that starts with a dash names no commit, and is refused by its name.
   expect(() => commitIn("--all", repo)).toThrow("--all");
+});
+
+test("a patch that adds a file applies on one commit, then on the next, and the ignored files stay", () => {
+  const at = mkdtempSync(join(tmpdir(), "phone-loop-checkout-"));
+  try {
+    const git = (...args: string[]) => {
+      const done = spawnSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args],
+        { cwd: at, encoding: "utf8" },
+      );
+      if (done.status !== 0) throw new Error(done.stderr);
+      return done.stdout.trim();
+    };
+    git("init", "--quiet");
+    writeFileSync(join(at, ".gitignore"), "node_modules\n");
+    writeFileSync(join(at, "screen.ts"), "first\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "first");
+    const first = git("rev-parse", "HEAD");
+    writeFileSync(join(at, "screen.ts"), "second\n");
+    git("commit", "--quiet", "-am", "second");
+    const second = git("rev-parse", "HEAD");
+    mkdirSync(join(at, "node_modules"));
+    writeFileSync(join(at, "node_modules/installed.js"), "kept\n");
+    const patch = join(at, "..", `${at.split("/").pop()}.patch`);
+    writeFileSync(
+      patch,
+      [
+        "diff --git a/probe.ts b/probe.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/probe.ts",
+        "@@ -0,0 +1 @@",
+        "+probe",
+        "",
+      ].join("\n"),
+    );
+    try {
+      checkedOut(at, first, patch);
+      checkedOut(at, second, patch);
+    } finally {
+      rmSync(patch);
+    }
+    expect(readFileSync(join(at, "screen.ts"), "utf8")).toBe("second\n");
+    expect(readFileSync(join(at, "probe.ts"), "utf8")).toBe("probe\n");
+    expect(existsSync(join(at, "node_modules/installed.js"))).toBe(true);
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
 });
 
 test("the heartbeat is added to the page's head, and runs before the screen's own script", () => {
@@ -111,6 +165,33 @@ test("a load that drew its rows and goes on beating is told once, and never froz
   ]);
   expect(pulse.heard(beat({ beat: 2, ms: 500, rows: 23 }), 500)).toEqual([]);
   expect(pulse.verdicts(500 + FROZEN_AFTER_MS - 1)).toEqual([]);
+});
+
+test("a load of another bundle than the one served is told as an older build, to be reloaded, on each of its lines", () => {
+  const pulse = new Pulse(false, "index-new.js");
+  expect(pulse.heard(beat({ build: "index-new.js" }), 0)).toEqual([
+    "load l1 index-new.js beat 0 at 0ms: started, 0 counted",
+  ]);
+  // A tab reopened, or a page the service worker kept, runs the last build against this one's Worker.
+  expect(pulse.heard(beat({ load: "l2", build: "index-old.js" }), 0)).toEqual([
+    "load l2 index-old.js (older build) beat 0 at 0ms: started, 0 counted; not the build served, index-new.js: reload the page",
+  ]);
+  expect(
+    pulse.heard(beat({ load: "l2", build: "index-old.js", beat: 1, ms: 250, rows: 3 }), 250),
+  ).toEqual(["load l2 index-old.js (older build) beat 1 at 250ms: 3 counted"]);
+  expect(pulse.verdicts(250 + FROZEN_AFTER_MS)).toEqual([
+    "load l1 index-new.js FROZEN, or closed unsaid: silent after beat 0 at 0ms, 0 counted",
+    "load l2 index-old.js (older build) FROZEN, or closed unsaid: silent after beat 1 at 250ms, 3 counted",
+  ]);
+});
+
+test("the bundle served is read from the built page, named as a load names its own", () => {
+  expect(
+    servedBundle(
+      '<head><script type="module" crossorigin src="/assets/index-BR-QiK_k.js"></script><link rel="modulepreload" href="/assets/vendor-x.js"></head>',
+    ),
+  ).toBe("index-BR-QiK_k.js");
+  expect(servedBundle("<head></head>")).toBeNull();
 });
 
 test("a load's first beat says the browser it runs in, from which a run's record takes the iOS version", () => {

@@ -115,6 +115,14 @@ export function heartbeatScript(counted: string, watched: string | null = null):
 `;
 }
 
+/**
+ * The screen's bundle in a built page, named as the heartbeat names a load's: the file name of its
+ * `/assets/index-` script. Null for a page with none.
+ */
+export function servedBundle(html: string): string | null {
+  return html.match(/src="[^"]*\/assets\/(index-[^"/]*)"/)?.[1] ?? null;
+}
+
 /** The page with the heartbeat added, run before the screen's own script. */
 export function withHeartbeat(html: string): string {
   if (!html.includes("</head>")) return html;
@@ -233,8 +241,15 @@ export class Pulse {
     { last: Beat; heardAt: number; told: boolean; placedTold: string; baseline: Told | null }
   >();
 
-  /** Whether the loop watches an element by `--watch`, so a beat with none says it was not found. */
-  constructor(private readonly watching = false) {}
+  /**
+   * Whether the loop watches an element by `--watch`, so a beat with none says it was not found,
+   * and the bundle the loop serves, so a load of any other is told as an older build: a tab
+   * reopened, or a page the service worker kept, runs the last build against this one's Worker.
+   */
+  constructor(
+    private readonly watching = false,
+    private readonly served: string | null = null,
+  ) {}
 
   /** The lines a beat heard at `now` tells. */
   heard(beat: Beat, now: number): string[] {
@@ -244,7 +259,7 @@ export class Pulse {
       ? this.toldSince(known, beat, told)
       : {
           lines: [
-            `${this.at(beat)}: started, ${beat.rows} counted${beat.agent ? `, in ${beat.agent}` : ""}`,
+            `${this.at(beat)}: started, ${beat.rows} counted${beat.agent ? `, in ${beat.agent}` : ""}${this.older(beat.build) ? `; not the build served, ${this.served}: reload the page` : ""}`,
           ],
           baseline: null,
         };
@@ -259,7 +274,17 @@ export class Pulse {
   }
 
   private at(beat: Beat) {
-    return `load ${beat.load} ${beat.build} beat ${beat.beat} at ${beat.ms}ms`;
+    return `${this.named(beat.load, beat.build)} beat ${beat.beat} at ${beat.ms}ms`;
+  }
+
+  /** A load and its bundle, marked on each of its lines when it is not the one served. */
+  private named(load: string, build: string) {
+    return `load ${load} ${build}${this.older(build) ? " (older build)" : ""}`;
+  }
+
+  /** Whether a load's bundle is not the one served. A bundle not named tells nothing. */
+  private older(build: string) {
+    return this.served !== null && Boolean(build) && build !== this.served;
   }
 
   /**
@@ -318,7 +343,7 @@ export class Pulse {
       if (heard.told || last.state !== "shown" || now - heard.heardAt < FROZEN_AFTER_MS) continue;
       heard.told = true;
       due.push(
-        `load ${load} ${last.build} FROZEN, or closed unsaid: silent after beat ${last.beat} at ${last.ms}ms, ${last.rows} counted`,
+        `${this.named(load, last.build)} FROZEN, or closed unsaid: silent after beat ${last.beat} at ${last.ms}ms, ${last.rows} counted`,
       );
     }
     return due;
@@ -378,12 +403,21 @@ function checkoutFor(options: Options): string {
   if (existsSync(at) && !existsSync(join(at, ".git"))) rmSync(at, { recursive: true, force: true });
   run("git", ["worktree", "prune"], repo);
   if (!existsSync(at)) run("git", ["worktree", "add", "--detach", at, options.commit], repo);
-  // What an earlier run patched is put back first, so each build is its commit and its patch only.
-  run("git", ["reset", "--quiet", "--hard"], at);
-  run("git", ["checkout", "--quiet", "--detach", options.commit], at);
-  if (options.patch) run("git", ["apply", resolve(options.patch)], at);
+  checkedOut(at, options.commit, options.patch);
   run("bun", ["install"], at);
   return at;
+}
+
+/** The loop's own worktree at `at` checked out at `commit`, with `patch` applied if given. */
+export function checkedOut(at: string, commit: string, patch: string | null) {
+  // What an earlier run patched is put back first, so each build is its commit and its patch only:
+  // its changes to tracked files, and the files it added too, which no reset or checkout takes
+  // away and the next apply would refuse to add again. Ignored files, the install and the build,
+  // stay.
+  run("git", ["reset", "--quiet", "--hard"], at);
+  run("git", ["clean", "--quiet", "--force", "-d"], at);
+  run("git", ["checkout", "--quiet", "--detach", commit], at);
+  if (patch) run("git", ["apply", resolve(patch)], at);
 }
 
 /** Wait until something answers at `url`, as a Worker just started does once it is up. */
@@ -523,9 +557,9 @@ const BunWebSocket = WebSocket as unknown as new (
 ) => WebSocket;
 
 /** The proxy the phone reaches: replays, the heartbeat, and the rest passed to the stand-in. */
-function serveProxy(options: Options) {
+function serveProxy(options: Options, served: string | null) {
   const upstreamHost = `localhost:${options.workerPort}`;
-  const pulse = new Pulse(options.watched !== null);
+  const pulse = new Pulse(options.watched !== null, served);
   const tell = (lines: string[]) => {
     for (const line of lines) console.log(`[phone] ${line}`);
   };
@@ -719,10 +753,13 @@ if (import.meta.main) {
     }
     console.log(`[phone] seeded ${calls.length} calls from ${file}`);
   }
-  serveProxy(options);
+  const served = servedBundle(readFileSync(join(checkout, "apps/pwa/dist/index.html"), "utf8"));
+  serveProxy(options, served);
   const built = spawnSync("git", ["log", "--oneline", "-1"], { cwd: checkout }).stdout.toString();
   const what = options.commit ? built.trim() : `the checkout as it is, on ${built.trim()}`;
-  console.log(`[phone] serving ${what}${options.patch ? ", patched" : ""}`);
+  console.log(
+    `[phone] serving ${what}${options.patch ? ", patched" : ""}, bundle ${served ?? "not found"}`,
+  );
   console.log(
     `[phone] on 127.0.0.1:${options.port}, replaying ${[...options.replays.keys()].join(", ") || "nothing"}; counting ${options.counted}`,
   );
