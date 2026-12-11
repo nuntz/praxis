@@ -122,6 +122,41 @@ test("a sign-in that lapsed on a Settings address, and is made again, lands on t
   await expect(page.getByRole("region", { name: "Spend", exact: true })).toBeVisible();
 });
 
+test("signing in sends the browser back only to an address of the Deployment's own", async ({
+  page,
+}, testInfo) => {
+  /** The sign-in, asked to send the browser back to `back`. */
+  const signIn = (back?: string) =>
+    `/cdn-cgi/access/sign-in${back === undefined ? "" : `?redirect_url=${encodeURIComponent(back)}`}`;
+  /** Where the sign-in sends the browser once signed in, asked to go back to `back`. */
+  const sentTo = async (back?: string) => {
+    const signedIn = await page.request.get(signIn(back), { maxRedirects: 0 });
+    expect(signedIn.status()).toBe(302);
+    return signedIn.headers().location;
+  };
+
+  // Each of these a browser reads as another host, or names one outright, or comes to a path
+  // starting `//` that, sent on as it is, a browser reads as another host.
+  for (const elsewhere of [
+    "/\\evil.example",
+    "\\\\evil.example",
+    "/\t/evil.example",
+    "//evil.example",
+    "https://evil.example/",
+    "/.//evil.example",
+  ])
+    expect(await sentTo(elsewhere), elsewhere).toBe("/");
+  expect(await sentTo()).toBe("/");
+  // An address of the Deployment's own is kept as it was, relative, so a browser that reached the
+  // stand-in under another name, as the phone loop's does, stays under it.
+  expect(await sentTo("/some/path?x=1#y")).toBe("/some/path?x=1#y");
+
+  // A browser sent back to `/\evil.example` stays on the Deployment, on its screen.
+  await page.goto(signIn("/\\evil.example"));
+  await expect(page).toHaveURL("/");
+  await expect((await openJournal(page, testInfo)).composer).toBeVisible();
+});
+
 test("signed in to Access with another Google address, the screen gives way to a page saying whose Praxis it is", async ({
   page,
 }, testInfo) => {

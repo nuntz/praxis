@@ -95,10 +95,18 @@ function loginPage(back: string): string {
 <p><a href="${signIn}">Sign in as the person</a></p></main></html>`;
 }
 
-/** The address to go back to once signed in: one of the Deployment's own, or its first. */
+/**
+ * The address to go back to once signed in: one of the Deployment's own, or its first. It is read
+ * as a browser reads it, so `/\host` or a tab within `//` is another host, as it would be there,
+ * and kept relative, so a browser that reached the stand-in under another name, as the phone
+ * loop's does over the tailnet, goes back under that name. A path that comes to start `//`, as
+ * `/.//host` does, would be read as another host once sent on, so it is the first address too.
+ */
 function backTo(url: URL): string {
-  const back = url.searchParams.get("redirect_url") ?? "/";
-  return back.startsWith("/") && !back.startsWith("//") ? back : "/";
+  const back = URL.parse(url.searchParams.get("redirect_url") ?? "/", origin);
+  // The origin as a URL gives it, which leaves out a default port such as 80.
+  if (back?.origin !== new URL(origin).origin || back.pathname.startsWith("//")) return "/";
+  return back.pathname + back.search + back.hash;
 }
 
 /**
