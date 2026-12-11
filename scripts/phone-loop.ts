@@ -403,13 +403,13 @@ function checkoutFor(options: Options): string {
   if (existsSync(at) && !existsSync(join(at, ".git"))) rmSync(at, { recursive: true, force: true });
   run("git", ["worktree", "prune"], repo);
   if (!existsSync(at)) run("git", ["worktree", "add", "--detach", at, options.commit], repo);
-  checkedOut(at, options.commit, options.patch);
+  checkOut(at, options.commit, options.patch);
   run("bun", ["install"], at);
   return at;
 }
 
-/** The loop's own worktree at `at` checked out at `commit`, with `patch` applied if given. */
-export function checkedOut(at: string, commit: string, patch: string | null) {
+/** Check out the loop's own worktree at `at` at `commit`, with `patch` applied if given. */
+export function checkOut(at: string, commit: string, patch: string | null) {
   // What an earlier run patched is put back first, so each build is its commit and its patch only:
   // its changes to tracked files, and the files it added too, which no reset or checkout takes
   // away and the next apply would refuse to add again. Ignored files, the install and the build,
@@ -557,7 +557,7 @@ const BunWebSocket = WebSocket as unknown as new (
 ) => WebSocket;
 
 /** The proxy the phone reaches: replays, the heartbeat, and the rest passed to the stand-in. */
-function serveProxy(options: Options, served: string | null) {
+function serveProxy(options: Options, served: string) {
   const upstreamHost = `localhost:${options.workerPort}`;
   const pulse = new Pulse(options.watched !== null, served);
   const tell = (lines: string[]) => {
@@ -718,6 +718,10 @@ if (import.meta.main) {
   const options = optionsFrom(process.argv.slice(2));
   const checkout = checkoutFor(options);
   run("bun", ["run", "build"], join(checkout, "apps/pwa"));
+  // A build whose page names no bundle is a failure, never a build no load can be older than.
+  const page = join(checkout, "apps/pwa/dist/index.html");
+  const served = servedBundle(readFileSync(page, "utf8"));
+  if (served === null) throw new Error(`${page} names no /assets/index- script to serve`);
   mkdirSync(options.store, { recursive: true });
   const worker: ChildProcess = spawn(
     "bun",
@@ -753,13 +757,10 @@ if (import.meta.main) {
     }
     console.log(`[phone] seeded ${calls.length} calls from ${file}`);
   }
-  const served = servedBundle(readFileSync(join(checkout, "apps/pwa/dist/index.html"), "utf8"));
   serveProxy(options, served);
   const built = spawnSync("git", ["log", "--oneline", "-1"], { cwd: checkout }).stdout.toString();
   const what = options.commit ? built.trim() : `the checkout as it is, on ${built.trim()}`;
-  console.log(
-    `[phone] serving ${what}${options.patch ? ", patched" : ""}, bundle ${served ?? "not found"}`,
-  );
+  console.log(`[phone] serving ${what}${options.patch ? ", patched" : ""}, bundle ${served}`);
   console.log(
     `[phone] on 127.0.0.1:${options.port}, replaying ${[...options.replays.keys()].join(", ") || "nothing"}; counting ${options.counted}`,
   );

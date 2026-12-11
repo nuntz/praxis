@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   type Beat,
-  checkedOut,
+  checkOut,
   commitIn,
   FROZEN_AFTER_MS,
   HEARTBEAT,
@@ -57,7 +57,7 @@ test("a patch that adds a file applies on one commit, then on the next, and the 
     const second = git("rev-parse", "HEAD");
     mkdirSync(join(at, "node_modules"));
     writeFileSync(join(at, "node_modules/installed.js"), "kept\n");
-    const patch = join(at, "..", `${at.split("/").pop()}.patch`);
+    const patch = join(at, "..", `${basename(at)}.patch`);
     writeFileSync(
       patch,
       [
@@ -71,8 +71,8 @@ test("a patch that adds a file applies on one commit, then on the next, and the 
       ].join("\n"),
     );
     try {
-      checkedOut(at, first, patch);
-      checkedOut(at, second, patch);
+      checkOut(at, first, patch);
+      checkOut(at, second, patch);
     } finally {
       rmSync(patch);
     }
