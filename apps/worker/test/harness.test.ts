@@ -509,12 +509,12 @@ describe("the scripted model", () => {
 });
 
 describe("the check on a test's timeout for its calls through the oracle", () => {
-  // This test sets no timeout of its own, so its timeout is the default.
-  test("passes a page of calls on the default timeout, and fails one more, naming the count", ({
-    task,
-  }) => {
-    expect(timeoutShortOfCalls(PAGE_SIZE, task.timeout)).toBeNull();
-    expect(timeoutShortOfCalls(PAGE_SIZE + 1, task.timeout)).toContain(`${PAGE_SIZE + 1} calls`);
+  // Vitest's default, written out, so a run given a longer timeout still checks it.
+  const DEFAULT_TIMEOUT = 5_000;
+
+  test("passes a page of calls on the default timeout, and fails one more, naming the count", () => {
+    expect(timeoutShortOfCalls(PAGE_SIZE, DEFAULT_TIMEOUT)).toBeNull();
+    expect(timeoutShortOfCalls(PAGE_SIZE + 1, DEFAULT_TIMEOUT)).toContain(`${PAGE_SIZE + 1} calls`);
   });
 
   test("fails more than a page of calls on a timeout set but under MANY_WRITES_TIMEOUT", () => {
