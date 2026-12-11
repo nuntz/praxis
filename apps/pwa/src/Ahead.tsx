@@ -46,7 +46,7 @@ export function WeeksAhead(props: {
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so.
-  const { view, answered, problem, failures, setProblem, read } = followAttentionView({
+  const { view, answered, problem, failures, setProblem, read, changeMade } = followAttentionView({
     tool: "view_ahead",
     without: (shown, finishedUnsent) => ({
       ...shown,
@@ -96,8 +96,12 @@ export function WeeksAhead(props: {
                         <AheadEntry
                           item={item}
                           timeZone={props.timeZone}
-                          onTask={() => void read()}
-                          onFinished={props.onFinished}
+                          onTask={() => void changeMade()}
+                          // A finish kept Unsent is a change made too, though nothing is read for it.
+                          onFinished={(finish, control) => {
+                            setProblem(null);
+                            props.onFinished(finish, control);
+                          }}
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
                           onProblem={setProblem}

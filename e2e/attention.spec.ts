@@ -1624,6 +1624,17 @@ test("a recurring Task's finish coming in leaves the line to a change said since
   await expect(attention.getByRole("alert")).toHaveText(
     "Its finish is on its way to Praxis: Reopen it once it is in.",
   );
+  // A change made elsewhere meanwhile is read, and leaves what Reopen said.
+  const { loose } = await callContextTool(page, id, "view_attention", {});
+  const nextWatering = loose.find((task: { title: string }) => task.title === plants);
+  await callContextTool(page, id, "rename_task", {
+    id: nextWatering?.id,
+    title: "Water the ferns",
+  });
+  await expect(attention.getByRole("button", { name: opensPage("Water the ferns") })).toBeVisible();
+  await expect(attention.getByRole("alert")).toHaveText(
+    "Its finish is on its way to Praxis: Reopen it once it is in.",
+  );
   await posted.release();
   expect((await callContextTool(page, id, "get_task", { id: posting?.id })).state.is).toBe(
     "finished",

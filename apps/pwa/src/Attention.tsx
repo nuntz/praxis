@@ -67,7 +67,7 @@ export function Attention(props: {
   const callTool = useCallTool();
   const heldChanges = useHeldChanges();
   // A Task finished Unsent leaves Attention at once, before the server has heard (section 8.8).
-  const { view, answered, problem, failures, setProblem, read } = followAttentionView({
+  const { view, answered, problem, failures, setProblem, read, changeMade } = followAttentionView({
     tool: "view_attention",
     without: withoutUnsentFinishes,
     keyed: (shown) => ({
@@ -361,7 +361,7 @@ export function Attention(props: {
       // The weeks ahead's read is not waited for: the row Attention's draws takes the focus at once,
       // and one only theirs draws takes it as their read lands.
       void readAhead?.();
-      await read();
+      await changeMade();
       // The row it brought back takes the focus the line had, or the list until a read draws it.
       focusKeeper.undone(shown.returnsTo ?? null);
     } catch (error) {
@@ -382,8 +382,12 @@ export function Attention(props: {
           openKey({ kind: "task", id: task.id }),
         )
       }
-      onTask={() => void read()}
-      onFinished={finishedFromRow}
+      onTask={() => void changeMade()}
+      // A finish kept Unsent is a change made too, though nothing is read for it.
+      onFinished={(finish, control) => {
+        setProblem(null);
+        finishedFromRow(finish, control);
+      }}
       onProblem={setProblem}
     />
   );
@@ -581,7 +585,7 @@ export function Attention(props: {
               view()?.projects.find((item) => item.project.id === id)?.project.name
             }
             viewRead={answered}
-            onChanged={() => void read()}
+            onChanged={() => void changeMade()}
             onSaid={setSaid}
             onClosed={closed}
             toJournalComposer={props.toJournalComposer}

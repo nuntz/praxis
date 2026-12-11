@@ -17,7 +17,11 @@ export type FollowedView<V> = {
   view: Accessor<V | null>;
   /** The view as each read gave it, a new value each time, before anything is taken from it. */
   answered: Accessor<V | null>;
-  /** What the last read, or a write made from the view, said went wrong. */
+  /**
+   * What the last read, or a write made from the view, said went wrong. A read's is said until a
+   * read is shown; a write's refusal until the next change made from the view, so a read landing
+   * meanwhile, as a change made elsewhere brings, never takes away what the person's own tap said.
+   */
   problem: Accessor<string | null>;
   /**
    * How many times a read, or a write made from the view, has said something went wrong: changed
@@ -28,6 +32,11 @@ export type FollowedView<V> = {
   setProblem: (message: string | null) => void;
   /** Read the view again, as after a write made from it. */
   read: () => Promise<void>;
+  /**
+   * A change made from the view, accepted or kept Unsent: what a write refused before is said no
+   * more, and the view is read again.
+   */
+  changeMade: () => Promise<void>;
 };
 
 /**
@@ -65,16 +74,20 @@ export function followAttentionView<N extends AttentionTool>(options: {
   const contextId = useContextId();
   const live = useLive();
   const [answered, setAnswered] = createSignal<V | null>(null);
-  const [problem, showProblem] = createSignal<string | null>(null);
+  // What went wrong, and whether a read or a write said it.
+  const [said, setSaid] = createSignal<{ message: string; by: "read" | "write" } | null>(null);
+  const problem = () => said()?.message ?? null;
   const [failures, setFailures] = createSignal(0);
 
-  function setProblem(message: string | null) {
-    showProblem(message);
+  function say(message: string | null, by: "read" | "write") {
+    setSaid(message === null ? null : { message, by });
     if (message !== null) setFailures((count) => count + 1);
   }
+  const setProblem = (message: string | null) => say(message, "write");
+  const readFailed = (message: string) => say(message, "read");
 
   function show(view: V, offline: boolean) {
-    setProblem(null);
+    if (said()?.by === "read") setSaid(null);
     options.onShown?.(offline);
     setAnswered(() => options.keyed(view));
   }
@@ -85,12 +98,12 @@ export function followAttentionView<N extends AttentionTool>(options: {
       // is its view.
       const result = await callTool<AttentionTool>(options.tool, {});
       if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
+      if (!result.ok) return readFailed(result.error.message);
       show(result.value as V, false);
     } catch (error) {
       if (!current()) return;
       const held = error instanceof Unreachable ? (options.offline?.() ?? null) : null;
-      if (held === null) return setProblem(unreachableMessage(error));
+      if (held === null) return readFailed(unreachableMessage(error));
       show(held, true);
     }
   });
@@ -130,7 +143,12 @@ export function followAttentionView<N extends AttentionTool>(options: {
     }),
   );
 
-  return { view, answered, problem, failures, setProblem, read };
+  function changeMade() {
+    setProblem(null);
+    return read();
+  }
+
+  return { view, answered, problem, failures, setProblem, read, changeMade };
 }
 
 /**
