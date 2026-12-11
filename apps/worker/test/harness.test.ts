@@ -1,6 +1,7 @@
 import { type Change, type Effect, PAGE_SIZE, type ToolResult } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { SEEDED_TIMEOUT } from "../../../packages/domain/test/seeded.ts";
+import { failedChecks } from "./after-test.ts";
 import { harnessFault, takeHarnessFaults } from "./harness-faults.ts";
 import { forget, leakedMarkers, logs, marked } from "./markers.ts";
 import {
@@ -549,5 +550,30 @@ describe("the check on a test's timeout for its calls through the oracle", () =>
 
   test("starts each test's count at nothing, whatever the test before made", () => {
     expect(oracleCalls()).toBe(0);
+  });
+});
+
+describe("the checks after a test", () => {
+  test("report every check a test fails, not only the first", () => {
+    console.warn(marked("Logged by mistake"));
+
+    expect(failedChecks(PAGE_SIZE + 1, 5_000)).toEqual([
+      expect.stringContaining("A marker seeded in words appeared"),
+      expect.stringContaining(`${PAGE_SIZE + 1} calls`),
+    ]);
+    // Seen, so the harness's own checks after this test pass.
+    forget();
+  });
+
+  test("report a harness fault against the test that kept it, whatever else it fails, leaving none for the next", () => {
+    console.warn(marked("Logged by mistake"));
+    harnessFault("A fake asked out of turn");
+
+    expect(failedChecks(0, 5_000)).toEqual([
+      expect.stringContaining("A marker seeded in words appeared"),
+      expect.stringContaining("A fake asked out of turn"),
+    ]);
+    expect(failedChecks(0, 5_000)).toEqual([expect.stringContaining("A marker seeded")]);
+    forget();
   });
 });
