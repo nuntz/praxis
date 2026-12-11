@@ -212,7 +212,7 @@ describe("the gate the Worker puts every request through", () => {
     expect(await gate.check(signed, START + 10_000)).toBe("signed_in");
   });
 
-  test("tokens naming keys the gate does not hold make it read the keys at most once in ten seconds, reachable or not", async () => {
+  test("tokens naming keys the gate does not hold, one after another, make it read the keys at most once in ten seconds, reachable or not", async () => {
     const access = await fakeAccess(APPLICATION);
     let reads = 0;
     const counted = {
@@ -290,9 +290,7 @@ describe("the gate the Worker puts every request through", () => {
     const token = await access.sign(START);
 
     // A reload opens the screen with several requests at once, before a new isolate has read the keys.
-    const checks = await Promise.all(
-      Array.from({ length: 2 }, (_, i) => gate.check(token, START + i)),
-    );
+    const checks = await Promise.all([gate.check(token, START), gate.check(token, START + 1)]);
 
     expect(checks).toEqual(["signed_in", "signed_in"]);
   });
@@ -304,11 +302,49 @@ describe("the gate the Worker puts every request through", () => {
     expect(await gate.check(token, START)).toBe("signed_in");
 
     const hourLater = START + 60 * 60_000;
-    const checks = await Promise.all(
-      Array.from({ length: 2 }, (_, i) => gate.check(token, hourLater + i)),
-    );
+    const checks = await Promise.all([
+      gate.check(token, hourLater),
+      gate.check(token, hourLater + 1),
+    ]);
 
     expect(checks).toEqual(["signed_in", "signed_in"]);
+  });
+
+  test("a read that began earlier and ends later leaves the gate with the later read's keys and its ten seconds", async () => {
+    const access = await fakeAccess(APPLICATION);
+    // Each read takes the keys published as it began, and ends when the test lets it.
+    const ending: (() => void)[] = [];
+    const held: AccessKeySet = {
+      async keys() {
+        const published = await access.keySet.keys();
+        await new Promise<void>((end) => ending.push(end));
+        return published;
+      },
+    };
+    const gate = new AccessGate(access.setup({ keySet: held }));
+    const early = gate.check(await access.sign(START), START);
+    await expect.poll(() => ending.length).toBe(1);
+
+    await access.rotate({ withdraw: true });
+    const token = await access.sign(START);
+    const later = gate.check(token, START + 5_000);
+    await expect.poll(() => ending.length).toBe(2);
+
+    ending[1]?.();
+    expect(await later).toBe("signed_in");
+    ending[0]?.();
+    expect(await early).toBe("signed_in");
+
+    // The withdrawn key the earlier read brought back is not held, and the later read's ten
+    // seconds still keep a stranger's token from making it read again.
+    expect(await gate.check(token, START + 6_000)).toBe("signed_in");
+    const stranger = await signToken(await strangerKey(), {
+      aud: [APPLICATION.audience],
+      iss: APPLICATION.teamDomain,
+      exp: START / 1000 + 600,
+    });
+    expect(await gate.check(stranger, START + 12_000)).toBe("unavailable");
+    expect(ending).toHaveLength(2);
   });
 
   test("a gate that has never read the keys is unavailable while they cannot be reached", async () => {

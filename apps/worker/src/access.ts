@@ -168,19 +168,22 @@ function claimsHold(claims: Claims, application: AccessApplication, now: number)
 /**
  * The check every request passes before anything else: that Access signed its token, and that the
  * token carries the person's address. It reads the keys and trusts them for an hour, reading them
- * again sooner when a token names a key it does not hold, as after Access rotates its keys, but
- * never within ten seconds of a read that ended, whether it worked or not. Requests that arrive
- * while a read is under way, as a reload's do on a new isolate, read the keys too rather than wait
- * on it: a Worker request cannot count on I/O another request started, which ends if that one is
- * cancelled.
+ * again sooner when a token names a key it does not hold, as after Access rotates its keys, but,
+ * once a read has ended, worked or not, not again within ten seconds of when it began. Requests
+ * that arrive while a read is under way, as a reload's do on a new isolate, read the keys too
+ * rather than wait on it: a Worker request cannot count on I/O another request started, which ends
+ * if that one is cancelled. Reads that overlap can end in any order, so the gate keeps the keys of
+ * the read that began last.
  */
 export class AccessGate {
   readonly #keySet: AccessKeySet;
   readonly #application: AccessApplication;
   readonly #signInEmail: string;
   #keys = new Map<string, CryptoKey>();
+  /** When the read whose keys the gate holds began. */
   #readAt: number | null = null;
-  #triedAt: number | null = null;
+  /** When the latest-begun of the reads that have ended, worked or not, began. */
+  #endedReadBegan: number | null = null;
 
   constructor({ keySet, application, signInEmail }: Access) {
     this.#keySet = keySet;
@@ -198,16 +201,19 @@ export class AccessGate {
     if (!key) {
       // Whether the token is good cannot be told until the keys are read again, which signing
       // in again would not hasten.
-      if (this.#triedAt !== null && now - this.#triedAt < REREAD_AFTER) return "unavailable";
+      const ended = this.#endedReadBegan;
+      if (ended !== null && now - ended < REREAD_AFTER) return "unavailable";
+      let read: Map<string, CryptoKey>;
       try {
-        await this.#read(now);
+        read = await this.#read(now);
       } catch (error) {
         if (error instanceof KeySetUnreachable) return "unavailable";
         throw error;
       } finally {
-        this.#triedAt = now;
+        // Another read may have ended meanwhile, having begun later.
+        this.#endedReadBegan = Math.max(this.#endedReadBegan ?? now, now);
       }
-      key = this.#keys.get(parts.kid);
+      key = read.get(parts.kid);
       if (!key) return "signed_out";
     }
 
@@ -215,7 +221,8 @@ export class AccessGate {
     return verified ? whose(parts.claims, this.#signInEmail) : "signed_out";
   }
 
-  async #read(now: number) {
+  /** The keys published now, held unless a read that began later has ended meanwhile. */
+  async #read(now: number): Promise<Map<string, CryptoKey>> {
     const published = await this.#keySet.keys();
     const keys = new Map<string, CryptoKey>();
     for (const { kid, kty, n, e } of published) {
@@ -229,7 +236,10 @@ export class AccessGate {
         // A key that cannot be read verifies nothing; the others still do.
       }
     }
-    this.#keys = keys;
-    this.#readAt = now;
+    if (this.#readAt === null || now >= this.#readAt) {
+      this.#keys = keys;
+      this.#readAt = now;
+    }
+    return keys;
   }
 }
