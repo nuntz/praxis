@@ -59,15 +59,6 @@ beforeEach(() => {
   scriptModel(answering("Noted."));
 });
 
-// Each call through the oracle pays for its snapshots, so a test that makes more than a page of
-// them sets MANY_WRITES_TIMEOUT, else it passes here and times out on a CI runner under load.
-beforeEach(forgetOracleCalls);
-afterEach(({ task }) => {
-  const calls = oracleCalls();
-  task.meta.oracleCalls = calls;
-  expect(timeoutShortOfCalls(calls, task.timeout)).toBeNull();
-});
-
 afterEach(() => {
   expect(
     leakedMarkers(),
@@ -98,6 +89,17 @@ function noHarnessFault() {
   ).toEqual([]);
 }
 afterEach(noHarnessFault);
+
+// Each call through the oracle reads the Context's tables around it, so a test that makes more
+// than a page of them sets MANY_WRITES_TIMEOUT, else it passes here and times out on a CI runner
+// under load. Registered last, as hooks after a test run last first: a test another check fails
+// still has its count kept.
+beforeEach(forgetOracleCalls);
+afterEach(({ task }) => {
+  const calls = oracleCalls();
+  task.meta.oracleCalls = calls;
+  expect(timeoutShortOfCalls(calls, task.timeout)).toBeNull();
+});
 afterAll(async () => {
   await new Promise((fired) => setTimeout(fired, 100));
   noHarnessFault();

@@ -49,7 +49,8 @@ export const MANY_WRITES_TIMEOUT = 30_000;
  * from the source, so a test that makes many records in few calls keeps the default.
  */
 export function timeoutShortOfCalls(calls: number, timeout: number): string | null {
-  if (calls <= PAGE_SIZE || timeout >= MANY_WRITES_TIMEOUT) return null;
+  // A timeout of 0 is none at all, to Vitest.
+  if (calls <= PAGE_SIZE || timeout === 0 || timeout >= MANY_WRITES_TIMEOUT) return null;
   return `This test made ${calls} calls through the oracle, more than a page of ${PAGE_SIZE}, on a timeout of ${timeout}ms: set MANY_WRITES_TIMEOUT from test/seam.ts as its own timeout (CODING_STANDARDS.md).`;
 }
 

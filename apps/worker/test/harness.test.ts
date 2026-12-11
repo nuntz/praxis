@@ -12,13 +12,22 @@ import {
   testModel,
   unresolvedRequests,
 } from "./model-fake.ts";
-import { judge, judgeDeployment, type Records, type Seen, type SeenDeployment } from "./oracle.ts";
+import {
+  judge,
+  judgeDeployment,
+  oracleCalls,
+  type Records,
+  type Seen,
+  type SeenDeployment,
+} from "./oracle.ts";
 import {
   agent,
   connection,
+  contextIn,
   hand,
   MANY_WRITES_TIMEOUT,
   newContext,
+  newDeployment,
   timeoutShortOfCalls,
   value,
 } from "./seam.ts";
@@ -517,6 +526,28 @@ describe("the check on a test's timeout for its calls through the oracle", () =>
 
   test("passes more than a page of calls on MANY_WRITES_TIMEOUT, or on a seeded test's SEEDED_TIMEOUT", () => {
     expect(timeoutShortOfCalls(PAGE_SIZE + 1, MANY_WRITES_TIMEOUT)).toBeNull();
-    expect(timeoutShortOfCalls(500, SEEDED_TIMEOUT)).toBeNull();
+    expect(timeoutShortOfCalls(PAGE_SIZE + 1, SEEDED_TIMEOUT)).toBeNull();
+  });
+
+  test("passes more than a page of calls on a timeout of 0, which Vitest takes as none", () => {
+    expect(timeoutShortOfCalls(PAGE_SIZE + 1, 0)).toBeNull();
+  });
+
+  test("counts each call through the oracle: a Context's tool, a Deployment's, and a wake", async () => {
+    const deployment = newDeployment();
+    const { id, context } = await contextIn(deployment);
+    expect(oracleCalls()).toBe(1);
+
+    await context.call(hand, "record_entry", { words: "Counted" });
+    await context.call(hand, "list_entries", {});
+    expect(oracleCalls()).toBe(3);
+
+    await context.fireAlarm();
+    await deployment.fireAlarmOf(id);
+    expect(oracleCalls()).toBe(5);
+  });
+
+  test("starts each test's count at nothing, whatever the test before made", () => {
+    expect(oracleCalls()).toBe(0);
   });
 });
