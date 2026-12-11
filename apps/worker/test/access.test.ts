@@ -284,6 +284,33 @@ describe("the gate the Worker puts every request through", () => {
     expect(await gate.check(token, START + 60_000)).toBe("signed_in");
   });
 
+  test("requests that arrive together at a gate that has never read the keys are all signed in", async () => {
+    const access = await fakeAccess(APPLICATION);
+    const gate = new AccessGate(access.setup());
+    const token = await access.sign(START);
+
+    // A reload opens the screen with several requests at once, before a new isolate has read the keys.
+    const checks = await Promise.all(
+      Array.from({ length: 2 }, (_, i) => gate.check(token, START + i)),
+    );
+
+    expect(checks).toEqual(["signed_in", "signed_in"]);
+  });
+
+  test("requests that arrive together as the keys are read again after an hour are all signed in", async () => {
+    const access = await fakeAccess(APPLICATION);
+    const gate = new AccessGate(access.setup());
+    const token = await access.sign(START);
+    expect(await gate.check(token, START)).toBe("signed_in");
+
+    const hourLater = START + 60 * 60_000;
+    const checks = await Promise.all(
+      Array.from({ length: 2 }, (_, i) => gate.check(token, hourLater + i)),
+    );
+
+    expect(checks).toEqual(["signed_in", "signed_in"]);
+  });
+
   test("a gate that has never read the keys is unavailable while they cannot be reached", async () => {
     const access = await fakeAccess(APPLICATION);
     access.setReachable(false);

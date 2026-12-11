@@ -169,7 +169,10 @@ function claimsHold(claims: Claims, application: AccessApplication, now: number)
  * The check every request passes before anything else: that Access signed its token, and that the
  * token carries the person's address. It reads the keys and trusts them for an hour, reading them
  * again sooner when a token names a key it does not hold, as after Access rotates its keys, but
- * never twice in ten seconds, whether the read worked or not.
+ * never within ten seconds of a read that ended, whether it worked or not. Requests that arrive
+ * while a read is under way, as a reload's do on a new isolate, read the keys too rather than wait
+ * on it: a Worker request cannot count on I/O another request started, which ends if that one is
+ * cancelled.
  */
 export class AccessGate {
   readonly #keySet: AccessKeySet;
@@ -196,12 +199,13 @@ export class AccessGate {
       // Whether the token is good cannot be told until the keys are read again, which signing
       // in again would not hasten.
       if (this.#triedAt !== null && now - this.#triedAt < REREAD_AFTER) return "unavailable";
-      this.#triedAt = now;
       try {
         await this.#read(now);
       } catch (error) {
         if (error instanceof KeySetUnreachable) return "unavailable";
         throw error;
+      } finally {
+        this.#triedAt = now;
       }
       key = this.#keys.get(parts.kid);
       if (!key) return "signed_out";
