@@ -1,7 +1,7 @@
 import { type Change, type Effect, PAGE_SIZE, type ToolResult } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { SEEDED_TIMEOUT } from "../../../packages/domain/test/seeded.ts";
-import { clearBeforeChecks, failedChecks } from "./after-test.ts";
+import { clearBeforeChecks, failedChecks, runPendingClears } from "./after-test.ts";
 import { harnessFault, takeHarnessFaults } from "./harness-faults.ts";
 import { forget, leakedMarkers, logs, marked } from "./markers.ts";
 import {
@@ -438,6 +438,7 @@ describe("the scripted model", () => {
     if (!found) throw new Error("The scripted model is not there");
     const tool = { name: "record_entry", description: "Record.", parameters: { type: "object" } };
 
+    clearBeforeChecks(forgetUnresolved);
     const answer = await model.models.completeSimple(found, {
       messages: [
         { role: "system", content: "Be terse.", toolsAdded: [tool], timestamp: 0 },
@@ -446,7 +447,6 @@ describe("the scripted model", () => {
         { role: "user", content: "Hello", timestamp: 0 },
       ],
     });
-    clearBeforeChecks(forgetUnresolved);
 
     expect(answer).toMatchObject({
       stopReason: "error",
@@ -462,9 +462,9 @@ describe("the scripted model", () => {
     await context.runsEnded();
     scriptModel(answering("Never heard."));
 
+    clearBeforeChecks(forgetSuperseded);
     await context.callAny(hand, "send_message", { words: "Again" });
     await context.runsEnded();
-    clearBeforeChecks(forgetSuperseded);
 
     expect(supersededScripts()).toEqual(["Again"]);
   });
@@ -565,15 +565,22 @@ describe("the checks after a test", () => {
   test("report a harness fault against the test that kept it, whatever else it fails, leaving none for the next", () => {
     console.warn(marked("Logged by mistake"));
     harnessFault("A fake asked out of turn");
-    clearBeforeChecks(() => {
-      forget();
-      takeHarnessFaults();
-    });
+    clearBeforeChecks(forget);
 
     expect(failedChecks(0, DEFAULT_TIMEOUT)).toEqual([
       expect.stringContaining("A marker seeded in words appeared"),
       expect.stringContaining("A fake asked out of turn"),
     ]);
     expect(failedChecks(0, DEFAULT_TIMEOUT)).toEqual([expect.stringContaining("A marker seeded")]);
+  });
+
+  test("clear what a test set off once, leaving none to clear a later test's", () => {
+    let cleared = 0;
+    clearBeforeChecks(() => cleared++);
+
+    runPendingClears();
+    runPendingClears();
+
+    expect(cleared).toBe(1);
   });
 });
