@@ -135,8 +135,8 @@ test("signing in sends the browser back only to an address of the Deployment's o
     return signedIn.headers().location;
   };
 
-  // Each of these a browser reads as another host, or names one outright, or comes to a path that
-  // starts `//`, which sent on as it is a browser reads as another host.
+  // Each of these a browser reads as another host, or names one outright, or comes to a path
+  // starting `//` that, sent on as it is, a browser reads as another host.
   for (const elsewhere of [
     "/\\evil.example",
     "\\\\evil.example",
