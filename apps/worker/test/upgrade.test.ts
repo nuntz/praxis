@@ -604,11 +604,13 @@ describe("a Deployment object stuck on its upgrade", () => {
 // packages at 1.5.2, under the fixture Worker test configuration, by `dumpObject` on workerd's
 // Durable Object SQLite. A scripted model called record_entry and its second answer was held with
 // heldAnswer(); the dump was taken before letting it go, so submission 8 is still placed,
-// generation 14 runs in phase request at version 2, and tool 12 is terminal at version 3. It is
+// generation 14 runs in phase request at version 2, tool 12 is terminal at version 3, and the
+// `pi.live` document is at version 3. It is
 // made up, holds no one's data, and sits apart from the ladder's fixtures since no ladder step
 // changed. This covers a generation pending after a finished tool, not a tool cut off mid-run, a
-// compaction pending, or the signal and park paths. A release that moves `pi.generation` or
-// `pi.tool` moves the versions checked below (docs/pi-durable.md, Upgrading).
+// compaction pending, or the signal and park paths. A release that moves a task's version
+// (`pi.generation`, `pi.tool`) or a document's (`pi.live`) moves the versions checked below
+// (docs/pi-durable.md, Upgrading).
 describe("Pi 1.5.2's persisted pending generation", () => {
   test("resumes its Run and tool results after upgrade, keeping each write once", async () => {
     adoptMarkers(JSON.stringify(pending.context));
@@ -624,6 +626,12 @@ describe("Pi 1.5.2's persisted pending generation", () => {
       }),
     );
     expect(pending.context.rows.pi_submissions[0]?.status).toBe("placed");
+    // 1.5.2 stored a document's kind as JSON text; the runtime's schema 3 step unquotes it.
+    const heldLive = pending.context.rows.pi_documents?.find(({ kind }) => kind === '"pi.live"');
+    expect(heldLive).toBeDefined();
+    expect(pending.context.rows.pi_document_revisions).toContainEqual(
+      expect.objectContaining({ document_id: heldLive?.id, version: 3 }),
+    );
     const words = marked("After the upgrade");
     scriptModel(
       calling([
@@ -652,9 +660,13 @@ describe("Pi 1.5.2's persisted pending generation", () => {
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ ended: "answered", failure: null });
     expect(runs[0]?.changes).toHaveLength(2);
-    const migrated = (await dumpObject(object())).rows.pi_tasks?.map(({ record }) =>
-      JSON.parse(String(record)),
+    const { rows } = await dumpObject(object());
+    const live = rows.pi_documents?.find(({ kind }) => kind === "pi.live");
+    expect(live).toBeDefined();
+    expect(rows.pi_document_revisions).toContainEqual(
+      expect.objectContaining({ document_id: live?.id, version: 4 }),
     );
+    const migrated = rows.pi_tasks?.map(({ record }) => JSON.parse(String(record)));
     expect(migrated).toContainEqual(
       expect.objectContaining({
         id: 14,
@@ -666,7 +678,7 @@ describe("Pi 1.5.2's persisted pending generation", () => {
     expect(migrated).toContainEqual(
       expect.objectContaining({
         kind: "pi.tool",
-        version: 4,
+        version: 5,
         state: expect.objectContaining({ status: "terminal" }),
       }),
     );

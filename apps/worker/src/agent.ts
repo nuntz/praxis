@@ -1204,9 +1204,9 @@ const CLOCK_TOOLS = new Set<ToolName>(offeredTo("clock"));
 /**
  * A message of a Brief's or Review's request as it is sent: a system message adds and removes only
  * the clock's reads, since the provider refuses a request naming a tool it is not offered. The
- * runtime removes a tool whose declaration a release changed and adds it again, and removes every
- * tool when that would change their order, so a Conversation woken under a later release removes
- * tools the clock never had. One left changing nothing is not sent.
+ * runtime removes a tool whose declaration a release changed and adds it again, so a
+ * Conversation woken under a later release can remove a tool the clock never had.
+ * One left changing nothing is not sent.
  */
 function clockOffered(message: ModelMessage): ModelMessage[] {
   if (message.role !== "system") return [message];
