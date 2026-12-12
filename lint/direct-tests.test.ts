@@ -50,6 +50,8 @@ const directTests: Record<string, { namedAt: NamedAt[]; files: Record<string, st
       "focus-keeper.test.ts":
         "where the focus goes in Attention's list as a read, a page shut, an undo or a finish changes it",
       "release-watch.test.ts": "the release watch",
+      "composer-keys.test.ts":
+        "whether Escape in a composer's field leaves it for the composer's box",
     },
   },
 };

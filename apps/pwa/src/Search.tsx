@@ -11,6 +11,7 @@ import SearchIcon from "lucide-solid/icons/search";
 import X from "lucide-solid/icons/x";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
+import { createArrowList, plainKey } from "./arrow-list.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
@@ -119,6 +120,26 @@ export function createSearch(props: {
   // older answer, whose cursor reads the same as the newer one's, so it is dropped, and so is a
   // write's answer a read since has overtaken.
   let answers = 0;
+  // Where the caret was in the field as the focus last left it, by Down or any other way, so Up from
+  // the first hit puts it back there.
+  let caretLeft: Caret | null = null;
+  // Every group's hits are one Tab stop, in their order on the screen, Close in meaning's fold among
+  // them where it shows and a folded group's hits passed over (section 8.4).
+  const hitList = createArrowList({
+    rows: (within) =>
+      [...within.querySelectorAll<HTMLElement>(".search-hit, .search-fold")].filter(
+        (row) => !row.closest(".search-hits[hidden]"),
+      ),
+    parts: (row) =>
+      row.matches(".search-fold") ? [row] : [...row.querySelectorAll<HTMLElement>("a, button")],
+    home: (row) => (row.matches(".search-fold") ? row : hitOpener(row)),
+    beforeFirst() {
+      if (!field) return false;
+      field.focus({ preventScroll: false });
+      if (caretLeft) field.setSelectionRange(...caretLeft);
+      return true;
+    },
+  });
 
   /**
    * The `search` tool's input for what is asked, the time chip's days from today there. With no
@@ -154,7 +175,10 @@ export function createSearch(props: {
       } while (cursor !== null && read.length < atLeast);
       answers += 1;
       setProblem(null);
+      // Found again for what is newly asked, the hits' Tab stop is the first.
+      const fresh = answered() !== asked;
       setHits(read);
+      if (fresh) hitList.toFirst();
       setNextCursor(cursor);
       setWordsOnly(first ?? null);
       settled(asked);
@@ -641,7 +665,16 @@ export function createSearch(props: {
                 }}
                 // Folded by Escape with the caret kept in it, a press enters it again.
                 onClick={() => setEntered(true)}
-                onBlur={blurred}
+                // Down goes to the first hit, past the chips, the caret kept as the field is left.
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowDown" || !plainKey(event) || suspended()) return;
+                  if (hitList.focusFirst()) event.preventDefault();
+                }}
+                onBlur={(event) => {
+                  const input = event.currentTarget;
+                  caretLeft = [input.selectionStart, input.selectionEnd];
+                  blurred();
+                }}
               />
               {/*
                * Shown while the field holds words, spaces alone being none, and the search is not
@@ -778,7 +811,10 @@ export function createSearch(props: {
     <Show when={asking()}>
       {/* Kept while suspended, hidden, so it comes back as it was. */}
       <section
-        ref={foundElement}
+        ref={(element) => {
+          foundElement = element;
+          hitList.within(element);
+        }}
         class="search-found"
         aria-label="Found"
         hidden={!!suspended()}
@@ -921,6 +957,9 @@ function inView(element: Element): boolean {
     box.top >= Math.max(port.top, 0) && box.bottom <= Math.min(port.bottom, window.innerHeight)
   );
 }
+
+/** Where the caret is in the field: its start and end, as the field gives them. */
+type Caret = [start: number | null, end: number | null];
 
 /** What a search asks: its words, and what its chips narrow it to. */
 type Query = { words: string; narrowing: Narrowing };

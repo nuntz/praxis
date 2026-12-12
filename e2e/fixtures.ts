@@ -175,6 +175,19 @@ export function drawnAt(page: Page, x: number, y: number): Promise<string> {
 }
 
 /**
+ * Whether `target` is what is drawn on top at its middle, as `drawnAt()` asks of a point, for a
+ * control with no words to tell it by, as an icon button: nothing sticking over it, as a day's
+ * caption, covers it there.
+ */
+export function drawnOn(target: Locator): Promise<boolean> {
+  return target.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const drawn = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return drawn !== null && element.contains(drawn);
+  });
+}
+
+/**
  * How far below the top of Attention's column its first section starts, read while its said line
  * says nothing: the room the line is given while it says something comes on top of it.
  */
@@ -426,15 +439,19 @@ export async function closeSettings(page: Page) {
   ).toBeVisible();
 }
 
+/** The Context switcher's button in the top bar, named for the Context shown. */
+export const switcherOf = (page: Page) =>
+  page.getByRole("banner").getByRole("button", { name: /^Context: / });
+
+/** The Context switcher's list, a menu, while it is open. */
+export const contextMenu = (page: Page) =>
+  page.getByRole("banner").getByRole("menu", { name: "Contexts" });
+
 /** Switch Context in the top bar, as the person does, and wait until it is current. */
 export async function switchTo(page: Page, name: string) {
-  const switcher = page.getByRole("banner").getByRole("button", { name: /^Context: / });
+  const switcher = switcherOf(page);
   await switcher.click();
-  await page
-    .getByRole("banner")
-    .getByRole("list", { name: "Contexts" })
-    .getByRole("button", { name })
-    .click();
+  await contextMenu(page).getByRole("menuitemradio", { name }).click();
   await expect(switcher).toHaveAccessibleName(`Context: ${name}`);
 }
 

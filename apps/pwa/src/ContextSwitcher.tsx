@@ -1,16 +1,23 @@
 import type { ContextListing } from "@praxis/domain";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { plainKey } from "./arrow-list.ts";
+import { moveInMenu } from "./design/Menu.tsx";
 
 /** The id of the Context list, which is in the page only while it is open. */
-export const CONTEXT_LIST = "context-list";
+const CONTEXT_LIST = "context-list";
 
 /**
  * The Context switcher, in the top bar at every width (section 8.1). It names the current Context
  * in its accent and lists the others not retired. Switching changes what is shown and where new
  * records go; there is no combined view. While a Call goes on, its list says switching ends it.
- * Its list closes when it is left: the focus gone from it and its button, a press outside them, or
- * Attention opened, which it would cover in between. The focus stays where it went.
+ *
+ * Its list is a menu, with a menu's keys (`moveInMenu`): opened, by a press or by Enter, Space or
+ * Down on its button, it gives the current Context the focus; the arrows, Home and End move along
+ * it, and a letter to the next Context whose name starts with it. It closes on a choice and on
+ * Escape, the focus back on its button, and when it is left: the focus gone from it and its
+ * button, as Tab takes it on, a press outside them, or Attention opened, which it would cover in
+ * between. The focus stays where it went.
  */
 export function ContextSwitcher(props: {
   current: ContextListing;
@@ -26,7 +33,23 @@ export function ContextSwitcher(props: {
   const [open, setOpen] = createSignal(false);
   let toggle!: HTMLButtonElement;
   let switcher!: HTMLDivElement;
+  let list: HTMLDivElement | undefined;
   const shown = () => props.contexts.filter((context) => !context.retired);
+
+  const choices = () => [
+    ...(list?.querySelectorAll<HTMLButtonElement>("[role=menuitemradio]") ?? []),
+  ];
+
+  /**
+   * Open the list, the focus on the current Context, as a menu opens on its checked item; open
+   * already, only the focus goes there.
+   */
+  function show() {
+    if (!open()) props.onOpen();
+    setOpen(true);
+    const all = choices();
+    (all.find((choice) => choice.getAttribute("aria-checked") === "true") ?? all[0])?.focus();
+  }
 
   /**
    * Put the list away, with Escape from it or its button, and go back to the button. The Escape is
@@ -75,49 +98,61 @@ export function ContextSwitcher(props: {
         ref={toggle}
         type="button"
         class={`context accent-${props.current.accent}`}
+        aria-haspopup="menu"
         aria-expanded={open()}
         // It names its list only while the list is in the page: what it controls must be there.
         aria-controls={open() ? CONTEXT_LIST : undefined}
-        onClick={() => {
-          if (!open()) props.onOpen();
-          setOpen((was) => !was);
+        onClick={() => (open() ? setOpen(false) : show())}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" && plainKey(event)) {
+            // Down opens it, as Enter and Space do, or goes back into it, open.
+            event.preventDefault();
+            show();
+          } else putAway(event);
         }}
-        onKeyDown={putAway}
       >
         <span class="visually-hidden">Context: </span>
         <span class="context-name">{props.current.name}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       <Show when={open()}>
-        <ul id={CONTEXT_LIST} class="context-list" aria-label="Contexts">
+        <div
+          ref={list}
+          id={CONTEXT_LIST}
+          class="context-list"
+          role="menu"
+          aria-label="Contexts"
+          on:keydown={(event) => {
+            if (!moveInMenu(event, choices(), true)) putAway(event);
+          }}
+        >
           <Show when={props.callGoing}>
             {/* Not a choice: each choice is described by it. */}
-            <li id="switch-ends-call" class="switch-ends-call" aria-hidden="true">
+            <div id="switch-ends-call" class="switch-ends-call" aria-hidden="true">
               Switching ends the Call.
-            </li>
+            </div>
           </Show>
           <For each={shown()}>
             {(context) => (
-              <li>
-                <button
-                  type="button"
-                  class="context-choice"
-                  aria-current={context.id === props.current.id ? "true" : undefined}
-                  aria-describedby={
-                    props.callGoing && context.id !== props.current.id
-                      ? "switch-ends-call"
-                      : undefined
-                  }
-                  onClick={() => pick(context.id)}
-                  onKeyDown={putAway}
-                >
-                  <span class={`swatch accent-${context.accent}`} aria-hidden="true" />
-                  {context.name}
-                </button>
-              </li>
+              <button
+                type="button"
+                class="context-choice"
+                role="menuitemradio"
+                tabIndex={-1}
+                aria-checked={context.id === props.current.id}
+                aria-describedby={
+                  props.callGoing && context.id !== props.current.id
+                    ? "switch-ends-call"
+                    : undefined
+                }
+                onClick={() => pick(context.id)}
+              >
+                <span class={`swatch accent-${context.accent}`} aria-hidden="true" />
+                {context.name}
+              </button>
             )}
           </For>
-        </ul>
+        </div>
       </Show>
     </div>
   );

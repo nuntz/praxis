@@ -156,8 +156,8 @@ test("switching Context with a page open takes the browser back over its entries
   await switcher.click();
   await page
     .getByRole("banner")
-    .getByRole("list", { name: "Contexts" })
-    .getByRole("button", { name: other.name })
+    .getByRole("menu", { name: "Contexts" })
+    .getByRole("menuitemradio", { name: other.name })
     .press("Enter");
   await expect(switcher).toHaveAccessibleName(`Context: ${other.name}`);
   await expect(heldPage).toHaveCount(0);

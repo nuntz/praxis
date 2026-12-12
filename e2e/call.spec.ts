@@ -723,11 +723,15 @@ test("while a Call goes on, the Context switcher says that switching ends it", a
   await startCall(page, conversation, name);
 
   await page.getByRole("button", { name: /^Context: / }).click();
-  const contexts = page.getByRole("list", { name: "Contexts" });
+  const contexts = page.getByRole("menu", { name: "Contexts" });
   await expect(contexts.getByText("Switching ends the Call.", { exact: true })).toBeVisible();
   await expect(
-    contexts.getByRole("button", { name: elsewhere, exact: true }),
+    contexts.getByRole("menuitemradio", { name: elsewhere, exact: true }),
   ).toHaveAccessibleDescription("Switching ends the Call.");
+  // The current one, which switches nothing, is not.
+  await expect(
+    contexts.getByRole("menuitemradio", { name, exact: true, checked: true }),
+  ).toHaveAccessibleDescription("");
 });
 
 test("switching to another Context during a Call ends it, as switched", async ({
@@ -740,10 +744,10 @@ test("switching to another Context during a Call ends it, as switched", async ({
   await startCall(page, conversation, name);
 
   const switcher = page.getByRole("button", { name: /^Context: / });
-  const contexts = page.getByRole("list", { name: "Contexts" });
+  const contexts = page.getByRole("menu", { name: "Contexts" });
   await switcher.click();
   const ended = page.waitForResponse(/\/tools\/end_call$/);
-  await contexts.getByRole("button", { name: elsewhere, exact: true }).click();
+  await contexts.getByRole("menuitemradio", { name: elsewhere, exact: true }).click();
   expect((await (await ended).json()).value.call).toMatchObject({ ended: "switched" });
   expect(await voice.faults()).toEqual([]);
   // With no Call going any more, the switcher no longer warns.
@@ -764,8 +768,8 @@ test("switching to another Context while a Call is set up ends it once it is, as
 
   await page.getByRole("button", { name: /^Context: / }).click();
   await page
-    .getByRole("list", { name: "Contexts" })
-    .getByRole("button", { name: elsewhere, exact: true })
+    .getByRole("menu", { name: "Contexts" })
+    .getByRole("menuitemradio", { name: elsewhere, exact: true })
     .click();
   const ended = page.waitForResponse(/\/tools\/end_call$/);
   await setUp.release();

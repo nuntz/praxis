@@ -1,6 +1,7 @@
 import { type Entry, type EntryNamed, type LinkQuery, linkQueryAt, pickLink } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { Said } from "./design/Said.tsx";
 import {
   edited,
@@ -70,6 +71,8 @@ export function Composer(props: {
   const callTool = useCallTool();
   const contextId = useContextId();
   let field!: HTMLTextAreaElement;
+  let box!: HTMLFormElement;
+  const inputMethod = followInputMethod();
   // The draft outlives this Context's screen: the person may change the Context before sending.
   const draft = takeDraft(contextId);
   let { leftOff } = draft;
@@ -273,13 +276,19 @@ export function Composer(props: {
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    const composed = inputMethod.owns(event);
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       record();
       return;
     }
     const found = query();
-    if (!found) return;
+    // With no picker to shut, Escape leaves the words for the composer's box, unless an input
+    // method has it (section 8.2).
+    if (!found) {
+      leaveField(event, composed, box);
+      return;
+    }
     // Escape shuts a picker whose first answer is still out, or that answer opens it after.
     if (event.key === "Escape") {
       event.preventDefault();
@@ -327,9 +336,13 @@ export function Composer(props: {
       </Show>
       <Said words={offerSaid()} />
       <form
+        ref={box}
         class="composer"
         data-testid="composer"
         data-folded={folded() ? "" : undefined}
+        // Focusable by script alone, for Escape from the words (section 8.2): no Tab stop of its own.
+        tabIndex={-1}
+        onKeyDown={(event) => onBoxKey(event, field)}
         onFocusIn={() => setFocused(true)}
         onFocusOut={(event) => {
           const form = event.currentTarget;
@@ -409,6 +422,7 @@ export function Composer(props: {
               look();
             }}
             onKeyDown={onKeyDown}
+            onCompositionEnd={(event) => inputMethod.ended(event.timeStamp)}
             onKeyUp={(event) => {
               if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) look();
             }}

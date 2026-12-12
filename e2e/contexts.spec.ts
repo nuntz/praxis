@@ -79,13 +79,13 @@ test("the Context list closes when the focus leaves it, on a press outside it an
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto("/");
   const banner = page.getByRole("banner");
-  const list = banner.getByRole("list", { name: "Contexts" });
+  const list = banner.getByRole("menu", { name: "Contexts" });
   const attention = banner.getByRole("button", { name: /^Attention/ });
 
   // Tab out of the list, past its last Context, to the Attention button beside it.
   await switcher(page).click();
   await expect(list).toBeVisible();
-  await list.getByRole("button").last().focus();
+  await list.getByRole("menuitemradio").last().focus();
   await page.keyboard.press("Tab");
   await expect(list).toBeHidden();
   await expect(attention).toBeFocused();
@@ -108,8 +108,12 @@ test("the Context list closes when the focus leaves it, on a press outside it an
     .click();
   await expect(list).toBeHidden();
 
-  // Attention opened by its key, its heading given the focus, which the list would cover.
+  // Attention opened by its key, its heading given the focus, which the list would cover: from the
+  // switcher's button, back on it from the list, since the list itself keeps the key.
   await switcher(page).click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Shift+Tab");
+  await expect(switcher(page)).toBeFocused();
   await expect(list).toBeVisible();
   await page.keyboard.press("a");
   const heading = page
@@ -124,7 +128,7 @@ test("the switcher names its list as what it controls only while the list is in 
   page,
 }) => {
   await page.goto("/");
-  const list = page.getByRole("banner").getByRole("list", { name: "Contexts" });
+  const list = page.getByRole("banner").getByRole("menu", { name: "Contexts" });
   await expect(switcher(page)).not.toHaveAttribute("aria-controls");
 
   await switcher(page).click();
@@ -243,9 +247,9 @@ test("the Deployment's settings list the Contexts with their accents, and make, 
   await expect(row(work.name).getByText(/^Rust/)).toBeVisible();
   await expect(switcher(page)).not.toHaveAccessibleName(`Context: ${side}`);
   await switcher(page).click();
-  const listed = page.getByRole("banner").getByRole("list", { name: "Contexts" });
-  await expect(listed.getByRole("button", { name: side })).toHaveCount(0);
-  await expect(listed.getByRole("button", { name: work.name })).toBeVisible();
+  const listed = page.getByRole("banner").getByRole("menu", { name: "Contexts" });
+  await expect(listed.getByRole("menuitemradio", { name: side })).toHaveCount(0);
+  await expect(listed.getByRole("menuitemradio", { name: work.name })).toBeVisible();
   await page.keyboard.press("Escape");
 
   await behindMore(row(side), side, "Bring back");

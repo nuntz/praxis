@@ -17,6 +17,7 @@ import {
 } from "solid-js";
 import { todayIn } from "./days.tsx";
 import { openKey } from "./open-key.ts";
+import { taskRowKey } from "./row-keys.ts";
 import { shortDay } from "./short-day.ts";
 import {
   createFinishing,
@@ -133,7 +134,11 @@ function namedMark(lead: Lead | null): MarkNamed | undefined {
     : undefined;
 }
 
-/** A Task in Attention, finished from its round control and opened by the rest of its row. */
+/**
+ * A Task in Attention, finished from its round control and opened by the rest of its row. With the
+ * focus on either, `x` does what its round control does, and Enter on its round control opens its
+ * page, as the rest of the row does, where it has one (section 8.3).
+ */
 export function TaskRow(props: {
   task: Task;
   timeZone: string;
@@ -163,6 +168,25 @@ export function TaskRow(props: {
   // How many words of a Delegated mark's Person's name it shows, all of them when undefined.
   const [kept, keep] = createSignal<number>();
   let body!: HTMLElement;
+  let box!: HTMLInputElement;
+  // The control `x` was pressed on, while the round control it presses changes, which `click()`
+  // does before it returns: the finish was asked from there, so the focus is handed on from there
+  // as from the round control itself.
+  let keyedFrom: HTMLElement | null = null;
+  // A listener of the row's own, heard before the rows' arrows (`arrow-list.ts`).
+  const onKey = (event: KeyboardEvent) =>
+    taskRowKey(event, {
+      round: box,
+      opener: props.onOpen ? body : undefined,
+      finish: box.disabled
+        ? null
+        : (from) => {
+            keyedFrom = from;
+            box.click();
+            keyedFrom = null;
+          },
+      open: props.onOpen,
+    });
   // What the row draws, read field by field: a read is reconciled into the same Task, so a title
   // or a Person's name changed elsewhere leaves `props.task` itself as it was.
   makesRoom(
@@ -196,17 +220,21 @@ export function TaskRow(props: {
   );
 
   return (
-    <li class="task attention-row" classList={{ closed: finishing.closed() }}>
+    <li class="task attention-row" classList={{ closed: finishing.closed() }} on:keydown={onKey}>
       <label class="attention-row-control">
         <input
+          ref={box}
           type="checkbox"
           aria-label={props.task.title}
+          aria-keyshortcuts="x"
           data-open-key={props.onOpen ? undefined : props.openKey}
           data-record={props.onOpen ? undefined : record()}
           aria-describedby={props.onOpen ? undefined : marks}
           checked={finishing.shownFinished()}
           disabled={finishing.sending() || finishing.dropped()}
-          onChange={(event) => void finishing.toggle(event.currentTarget)}
+          onChange={(event) =>
+            void finishing.toggle(event.currentTarget, keyedFrom ?? event.currentTarget)
+          }
         />
       </label>
       <Show

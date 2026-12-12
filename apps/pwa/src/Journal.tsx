@@ -23,6 +23,7 @@ import { PeerBody } from "./design/Peer.tsx";
 import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
 import { EntryPage, type Gone, type PageStart, type Restored } from "./EntryPage.tsx";
+import { stepAlongEntries } from "./entry-steps.ts";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { focusInOrLost, handFocus } from "./hand-focus.ts";
@@ -753,7 +754,16 @@ export function Journal(props: {
             </p>
           </div>
         </Show>
-        <div class="entry-days" hidden={searching()} ref={column.content}>
+        <div
+          class="entry-days"
+          hidden={searching()}
+          ref={(element) => {
+            column.content(element);
+            stepAlongEntries(element, (days) => [
+              ...days.querySelectorAll(":scope > .entry-day > .entry-list > .entry"),
+            ]);
+          }}
+        >
           <For each={days()}>
             {(day) => (
               <div class="entry-day">
@@ -1096,14 +1106,25 @@ function EntryItem(props: {
           moreRef={(button) => {
             more = button;
           }}
+          // Edit, Follow up and Delete each have a key on the Entry's actions (section 8.4).
           frequent={[
-            { label: "Edit", icon: Pencil, onSelect: (from) => props.onOpenPage("words", from) },
+            {
+              label: "Edit",
+              icon: Pencil,
+              keys: ["e"],
+              onSelect: (from) => props.onOpenPage("words", from),
+            },
             {
               label: "Add a Task",
               icon: ListPlus,
               onSelect: (from) => props.onOpenPage("task", from),
             },
-            { label: "Follow up", icon: CornerDownRight, onSelect: () => props.onFollowUp() },
+            {
+              label: "Follow up",
+              icon: CornerDownRight,
+              keys: ["f"],
+              onSelect: () => props.onFollowUp(),
+            },
           ]}
           // Standing is no well-known action, so it is a word behind More, never an icon alone.
           rest={[
@@ -1123,6 +1144,7 @@ function EntryItem(props: {
             {
               label: "Delete",
               icon: Trash,
+              keys: ["Delete", "Backspace"],
               disabled: deleting(),
               onSelect: () => void deleteEntry(),
             },

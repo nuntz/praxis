@@ -21,7 +21,8 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { Attention } from "./Attention.tsx";
+import { Attention, type AttentionRowsWay } from "./Attention.tsx";
+import { plainKey } from "./arrow-list.ts";
 import { ContextSwitcher } from "./ContextSwitcher.tsx";
 import { NewContext } from "./Contexts.tsx";
 import {
@@ -190,6 +191,8 @@ export function App() {
   let attentionHeading: HTMLHeadingElement | undefined;
   // Attention's way back to its list, every page over it closed.
   let attentionToList: (() => void) | undefined;
+  // Attention's ways into its rows' Tab stop.
+  let attentionRows: AttentionRowsWay | undefined;
   // The Journal's way to bring a record into view, once it is read, reading earlier Entries until
   // an Entry is shown.
   let journalToEntry: ((entry: string | null, anchor: string) => void) | undefined;
@@ -236,6 +239,19 @@ export function App() {
   const layered = () => attentionOpen() && inBetween();
   const [pressedOut, setPressedOut] = createSignal(false);
   const underLayer = () => layered() || pressedOut();
+  // Opened afresh, by whatever opens it, its rows' Tab stop is the first row again (section 8.3).
+  createEffect(
+    on(attentionOpen, (open, was) => {
+      if (open && was === false) attentionRows?.toFirst();
+    }),
+  );
+
+  /** Down from Attention's heading, where `a` and the skip link land, enters its rows at the stop. */
+  function downFromHeading(event: KeyboardEvent) {
+    if (event.key !== "ArrowDown" || event.defaultPrevented || !plainKey(event)) return;
+    if (event.target !== attentionHeading) return;
+    if (attentionRows?.focusStop()) event.preventDefault();
+  }
 
   /**
    * What in Attention takes the focus as it is brought into view: a Task's or Project's page open
@@ -761,7 +777,10 @@ export function App() {
                             attentionHeading = heading;
                           }}
                           headingKey={inBetween() ? undefined : "a"}
-                          onKeyDown={putAttentionAway}
+                          onKeyDown={(event) => {
+                            putAttentionAway(event);
+                            downFromHeading(event);
+                          }}
                         >
                           <Show when={timeZone()} keyed>
                             {(zone) => (
@@ -774,6 +793,9 @@ export function App() {
                                 }}
                                 giveToPage={(toPage) => {
                                   attentionToPage = toPage;
+                                }}
+                                giveToRows={(rows) => {
+                                  attentionRows = rows;
                                 }}
                                 toJournalEntry={toJournalEntry}
                               />

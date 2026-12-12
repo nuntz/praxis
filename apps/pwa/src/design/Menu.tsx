@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-solid";
 import { createEffect, createSignal, createUniqueId, Index, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import type { RowKey } from "../row-keys.ts";
 import { spacing } from "./tokens.ts";
 
 /**
@@ -13,12 +14,64 @@ export type Action = {
   onSelect: (from: HTMLButtonElement) => void;
   disabled?: boolean;
   /**
+   * The keys that choose it from the focus on what it is an action of: `["e"]`, or `["Delete",
+   * "Backspace"]`. The menu or toolbar declares them (`keyShortcuts`); what it is an action of
+   * takes them, as an Entry's actions do (`EntryActions.tsx`).
+   */
+  keys?: readonly RowKey[];
+  /**
    * In a menu, a `rule` hairline stands above it, setting it and those after it apart: the actions
    * that take a record away from where it is (DESIGN.md, Menus). Drawn and not heard, so the menu's
    * items and their order are the same to a screen reader.
    */
   apart?: boolean;
 };
+
+/** An action's keys as `aria-keyshortcuts` says them, "Delete Backspace", or none. */
+export function keyShortcuts(action: Action): string | undefined {
+  return action.keys?.join(" ");
+}
+
+/**
+ * Move the focus along a menu's items, as the key pressed in it says: Up and Down to the item
+ * before or after, wrapping at either end, and Home and End to the first and the last. With
+ * `byLetter`, as the Context switcher's list has it, a letter goes to the next item whose words
+ * start with it, cycling through those that do; the other menus take no letters. Whether the key
+ * was one of these, its default then prevented. The focus is on an item, or on none: from none,
+ * Down goes to the first and Up to the last.
+ */
+export function moveInMenu(event: KeyboardEvent, items: HTMLElement[], byLetter = false): boolean {
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  // Up from none counts from the first, so it wraps to the last.
+  const from = at === -1 && step === -1 ? 0 : at;
+  let next: number | undefined;
+  if (step !== undefined) next = (from + step + items.length) % items.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = items.length - 1;
+  else if (byLetter && isLetter(event)) next = nextByLetter(items, at, event.key);
+  if (next === undefined) return false;
+  event.preventDefault();
+  items[next]?.focus();
+  return true;
+}
+
+/** A letter typed alone, Shift aside: no Ctrl, Meta or Alt held, and not being composed. */
+function isLetter(event: KeyboardEvent): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+  return /^\p{L}$/u.test(event.key);
+}
+
+/** The next item after `at` whose words start with `letter`, cycling, or none that do. */
+function nextByLetter(items: HTMLElement[], at: number, letter: string): number | undefined {
+  const wanted = letter.toLocaleLowerCase();
+  for (let step = 1; step <= items.length; step++) {
+    const index = (at + step + items.length) % items.length;
+    const words = items[index]?.textContent?.trim().toLocaleLowerCase() ?? "";
+    if (words.startsWith(wanted)) return index;
+  }
+  return undefined;
+}
 
 /** How far a menu stands from its button, and keeps from the edge of the window. */
 const GAP = spacing["space-1"];
@@ -74,6 +127,8 @@ export function Menu(props: {
   buttonRef?: (button: HTMLButtonElement) => void;
   /** Its button's place in the order of Tab, as a toolbar it is one of sets it. */
   tabIndex?: number;
+  /** A key pressed on its button, as an Entry's actions take their keys there on a touch screen. */
+  onButtonKey?: (event: KeyboardEvent, button: HTMLButtonElement) => void;
 }) {
   const id = createUniqueId();
   const [shown, setShown] = createSignal(false);
@@ -149,18 +204,8 @@ export function Menu(props: {
   });
 
   function onKeyDown(event: KeyboardEvent) {
-    const all = items();
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    const next = {
-      ArrowDown: (at + 1) % all.length,
-      ArrowUp: (at - 1 + all.length) % all.length,
-      Home: 0,
-      End: all.length - 1,
-    }[event.key];
-    if (next !== undefined) {
-      event.preventDefault();
-      all[next]?.focus();
-    } else if (event.key === "Escape") {
+    if (moveInMenu(event, items())) return;
+    if (event.key === "Escape") {
       // Handled here, so nothing around the menu, as Settings or a search, takes it too: listened
       // for on the menu itself, not delegated to the document, so stopping it stops it there.
       event.preventDefault();
@@ -195,6 +240,7 @@ export function Menu(props: {
         aria-expanded={shown()}
         aria-controls={shown() ? id : undefined}
         onClick={() => (shown() ? setShown(false) : show())}
+        onKeyDown={(event) => props.onButtonKey?.(event, button)}
       >
         <Dynamic component={props.icon} size={18} aria-hidden="true" />
       </button>
@@ -219,6 +265,7 @@ export function Menu(props: {
                   role="menuitem"
                   tabIndex={-1}
                   disabled={item().disabled}
+                  aria-keyshortcuts={keyShortcuts(item())}
                   onClick={() => {
                     putAway();
                     item().onSelect(button);

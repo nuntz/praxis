@@ -1,5 +1,5 @@
 import { type JSX, onCleanup, Show } from "solid-js";
-import { CONTEXT_LIST } from "./ContextSwitcher.tsx";
+import { spendKey } from "./held-key.ts";
 
 /**
  * The main screen's ways past what stands before the composers (section 8.11): skip links as its
@@ -35,7 +35,7 @@ function typedInto(target: EventTarget | null): boolean {
 }
 
 /** An open menu or list of choices: one is in the page only while it is open. */
-const POPUPS = `[role="menu"], [role="listbox"], #${CONTEXT_LIST}`;
+const POPUPS = '[role="menu"], [role="listbox"]';
 
 /**
  * Whether a key goes to an open menu or list the focus is in, as an Entry's More menu or the
@@ -71,16 +71,7 @@ function letterOf(event: KeyboardEvent): string | null {
  * composer it gave the caret.
  */
 export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
-  // The physical key that led somewhere, while it is held: its repeats reach the composer it gave
-  // the caret, and are taken too, so holding `r` a moment long types nothing there. Known by its
-  // place on the keyboard, not by what it types, which Shift pressed before its keyup changes; and
-  // let go as the window loses the focus, since its keyup then goes elsewhere.
-  let held: string | null = null;
   const onKey = (event: KeyboardEvent) => {
-    if (event.repeat && event.code === held) {
-      event.preventDefault();
-      return;
-    }
     if (!screenKey(event) || !live()) return;
     const keys: Record<ScreenKey, () => boolean> = {
       r: targets.toJournalComposer,
@@ -89,25 +80,12 @@ export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
     };
     const letter = letterOf(event);
     const to = letter === null ? undefined : keys[letter as ScreenKey];
-    if (to?.()) {
-      event.preventDefault();
-      held = event.code;
-    }
-  };
-  const onRelease = (event: KeyboardEvent) => {
-    if (event.code === held) held = null;
-  };
-  const letGo = () => {
-    held = null;
+    // Its repeats reach the composer it gave the caret, and are taken there as they are first
+    // heard (`held-key.ts`), so holding `r` a moment long types nothing there.
+    if (to?.()) spendKey(event);
   };
   document.addEventListener("keydown", onKey);
-  document.addEventListener("keyup", onRelease);
-  window.addEventListener("blur", letGo);
-  onCleanup(() => {
-    document.removeEventListener("keydown", onKey);
-    document.removeEventListener("keyup", onRelease);
-    window.removeEventListener("blur", letGo);
-  });
+  onCleanup(() => document.removeEventListener("keydown", onKey));
 }
 
 /**

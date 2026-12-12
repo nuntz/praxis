@@ -319,12 +319,10 @@ button.quiet {
   gap: var(--space-1);
   min-width: 200px;
   max-width: min(320px, calc(100vw - 2 * var(--space-4)));
-  margin: 0;
   padding: var(--space-2);
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   background: var(--surface);
-  list-style: none;
 }
 
 /*
@@ -343,7 +341,7 @@ button.quiet {
   overflow-wrap: anywhere;
 }
 
-.context-choice[aria-current="true"] {
+.context-choice[aria-checked="true"] {
   background: var(--inset);
   font-weight: 600;
 }
@@ -2522,6 +2520,14 @@ button.inspector-choice > .inspector-choice-check {
 .composer:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/*
+ * Its box focused, left by Escape from the words, takes the focus ring as any focused control does,
+ * so it is told from the words having the caret (section 8.2).
+ */
+.composer:focus-visible {
+  outline-color: var(--ink);
 }
 
 /*
