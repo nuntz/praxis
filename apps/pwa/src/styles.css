@@ -4789,8 +4789,9 @@ a.entry-mark.held-mark {
     width: 44px;
   }
 
-  /* The Edited mark, a quiet button of one word, is a 44px target both ways. */
-  button.quiet.entry-mark {
+  /* The Edited mark and Settings' Done, quiet buttons of one word, are 44px targets both ways. */
+  button.quiet.entry-mark,
+  button.quiet.settings-done {
     min-width: 44px;
   }
 
