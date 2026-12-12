@@ -19,7 +19,8 @@ const ALONG: Record<string, (at: number, count: number) => number> = {
  * rest are behind its More button, by their words, shown while the Entry is hovered or anything in
  * it has the focus, and kept in view while a tall Entry fills the column. The toolbar is one Tab
  * stop, the button last focused in it, and Left, Right, Home and End move along it, as its role
- * promises. On a touch screen all of them are a menu behind one button.
+ * promises. On a touch screen all of them are a menu behind one button. Up and Down step to the
+ * Entry before or after, by `stepAlongEntries` (`entry-steps.ts`).
  */
 export function EntryActions(props: {
   frequent: Action[];
@@ -100,4 +101,18 @@ export function EntryActions(props: {
       </div>
     </Show>
   );
+}
+
+/**
+ * An Entry's actions as the keys step along them: its toolbar's buttons in order, More's last, or a
+ * touch screen's one button; never those of an open menu.
+ */
+export function entryActionsOf(entry: Element): HTMLButtonElement[] {
+  return [
+    ...entry.querySelectorAll<HTMLButtonElement>(
+      ":scope > .entry-head > .entry-actions-rail > [role=toolbar] > button, " +
+        ":scope > .entry-head > .entry-actions-rail > [role=toolbar] > .menu > button, " +
+        ":scope > .entry-head > .menu > button",
+    ),
+  ];
 }

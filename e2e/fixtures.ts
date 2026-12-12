@@ -175,6 +175,19 @@ export function drawnAt(page: Page, x: number, y: number): Promise<string> {
 }
 
 /**
+ * Whether `target` is what is drawn on top at its middle, as `drawnAt()` asks of a point, for a
+ * control with no words to tell it by, as an icon button: nothing sticking over it, as a day's
+ * caption, covers it there.
+ */
+export function drawnOn(target: Locator): Promise<boolean> {
+  return target.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const drawn = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return drawn !== null && element.contains(drawn);
+  });
+}
+
+/**
  * How far below the top of Attention's column its first section starts, read while its said line
  * says nothing: the room the line is given while it says something comes on top of it.
  */

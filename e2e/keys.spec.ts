@@ -3,6 +3,7 @@ import {
   callContextTool,
   contextOfOwn,
   contextWith,
+  drawnOn,
   enterSearch,
   expect,
   onPhone,
@@ -892,4 +893,159 @@ test("in the search, Down passes from the last hit above Close in meaning to its
   await expect(unfolded).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(close.getByRole("link").first()).toBeFocused();
+});
+
+// Up and Down on an Entry's actions step to the Entry before or after (section 8.4).
+
+/**
+ * A Context of this journey's own whose Journal shows 50 Entries over two days, under one more
+ * page of two older Entries, so Show earlier Entries is there: "Yesterday 1" to "Yesterday 48",
+ * then "Today 1" and "Today 2", each Entry's words ending in the journey's tag, which tells
+ * "Yesterday 4" from "Yesterday 48". "Today 1" begins with a link. Recorded oldest first, at noon yesterday and two days back in the Context's zone, UTC.
+ */
+async function twoDaysOfEntries(page: Page, testInfo: TestInfo) {
+  const { id } = await contextOfOwn(page, testInfo, "Entry steps");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const MINUTE = 60 * 1000;
+  const midnight = new Date();
+  midnight.setUTCHours(0, 0, 0, 0);
+  const at = (hoursBack: number, minutes: number) =>
+    new Date(midnight.getTime() - hoursBack * 60 * MINUTE + minutes * MINUTE).toISOString();
+  for (let n = 1; n <= 2; n++) {
+    await callContextTool(page, id, "record_entry", {
+      words: `Older ${n} ${tag}`,
+      made_at: at(36, n),
+    });
+  }
+  for (let n = 1; n <= 48; n++) {
+    await callContextTool(page, id, "record_entry", {
+      words: `Yesterday ${n} ${tag}`,
+      made_at: at(12, n),
+    });
+  }
+  await callContextTool(page, id, "record_entry", {
+    words: `[the plan](https://plan.example.com/) Today 1 ${tag}`,
+  });
+  await callContextTool(page, id, "record_entry", { words: `Today 2 ${tag}` });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(50);
+  const shown = (words: string) => entries.filter({ hasText: `${words} ${tag}` });
+  return { journal, entries, shown, tag };
+}
+
+test("on a desktop Up and Down on an Entry's toolbar step to the Entry before or after at the same button, across days, and do nothing at either end", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone's one button has a journey of its own.");
+  const { journal, entries, shown, tag } = await twoDaysOfEntries(page, testInfo);
+  const toolbar = (words: string) =>
+    shown(words).getByRole("toolbar", { name: "Entry actions", exact: true });
+  const edit = (words: string) => toolbar(words).getByRole("button", { name: "Edit", exact: true });
+  const followUp = (words: string) =>
+    toolbar(words).getByRole("button", { name: "Follow up", exact: true });
+  const more = (words: string) => toolbar(words).getByRole("button", { name: /^More: / });
+  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+  await expect(journal.getByRole("heading", { level: 3 })).toHaveText(["Yesterday", "Today"]);
+
+  // Up from the newest's Edit reaches the Entry before it at its Edit, and on across the day's
+  // heading; Down on the newest does nothing.
+  await edit("Today 2").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(edit("Today 2")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(edit("Today 1")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(edit("Yesterday 48")).toBeFocused();
+
+  // From More, Up lands on the previous Entry's More, and Down comes back.
+  await page.keyboard.press("End");
+  await expect(more("Yesterday 48")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(more("Yesterday 47")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(more("Today 1")).toBeFocused();
+  // From a button between, at the same place.
+  await page.keyboard.press("ArrowLeft");
+  await expect(followUp("Today 1")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(followUp("Today 2")).toBeFocused();
+
+  // Tab from an Entry's toolbar still reaches the links in its words.
+  await edit("Today 1").focus();
+  await page.keyboard.press("Tab");
+  await expect(shown("Today 1").getByRole("link", { name: "the plan" })).toBeFocused();
+
+  // The Entry focused is scrolled into view, the column scrolled away from it first.
+  await edit("Yesterday 3").focus();
+  await journal.locator(".peer-body").evaluate((body) => {
+    body.scrollTop = body.scrollHeight;
+  });
+  await expect(edit("Yesterday 2")).not.toBeInViewport();
+  await page.keyboard.press("ArrowUp");
+  await expect(edit("Yesterday 2")).toBeFocused();
+  await expect(edit("Yesterday 2")).toBeInViewport();
+  // Drawn there, not under the day's sticky caption.
+  expect(await drawnOn(edit("Yesterday 2"))).toBe(true);
+
+  // Up on the oldest Entry shown does nothing, and Show earlier Entries is not pressed.
+  await page.keyboard.press("ArrowUp");
+  await expect(edit("Yesterday 1")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(edit("Yesterday 1")).toBeFocused();
+  await expect(earlier).toBeVisible();
+  await expect(entries).toHaveCount(50);
+
+  // With an Entry's More menu open, Down moves within the menu.
+  await more("Yesterday 5").focus();
+  await page.keyboard.press("Enter");
+  const items = shown("Yesterday 5").getByRole("menu").getByRole("menuitem");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  // An Unsent Entry's toolbar is Edit and More: from its More, Up lands on More, and Down from a
+  // button it has none of lands on its More.
+  await page.context().setOffline(true);
+  await expect(page.getByText(/^No network: recording an Entry/)).toBeVisible();
+  const { entry: composer } = composers(page);
+  await composer.fill(`Unsent ${tag}`);
+  await journal.getByRole("button", { name: "Record", exact: true }).click();
+  const unsent = journal.getByTestId("unsent-entry");
+  const unsentMore = unsent
+    .getByRole("toolbar", { name: "Entry actions", exact: true })
+    .getByRole("button", { name: /^More: / });
+  await unsentMore.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(more("Today 2")).toBeFocused();
+  await followUp("Today 2").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(unsentMore).toBeFocused();
+  // The network back, it is recorded, and the journey ends on the screen settled.
+  await page.context().setOffline(false);
+  await expect(unsent).toHaveCount(0);
+  await expect(shown("Unsent")).toHaveCount(1);
+});
+
+test("on a phone with a keyboard, Up and Down on an Entry's one button step to the one button of the Entry before or after", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "A phone's own journey: the desktop's is above.");
+  const { shown } = await twoDaysOfEntries(page, testInfo);
+  const actions = (words: string) =>
+    shown(words).getByRole("button", { name: "Actions for this Entry", exact: true });
+
+  await actions("Today 1").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(actions("Yesterday 48")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(actions("Today 2")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(actions("Today 2")).toBeFocused();
 });

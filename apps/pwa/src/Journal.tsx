@@ -23,6 +23,7 @@ import { PeerBody } from "./design/Peer.tsx";
 import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
 import { EntryPage, type Gone, type PageStart, type Restored } from "./EntryPage.tsx";
+import { stepAlongEntries } from "./entry-steps.ts";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { focusInOrLost, handFocus } from "./hand-focus.ts";
@@ -753,7 +754,16 @@ export function Journal(props: {
             </p>
           </div>
         </Show>
-        <div class="entry-days" hidden={searching()} ref={column.content}>
+        <div
+          class="entry-days"
+          hidden={searching()}
+          ref={(element) => {
+            column.content(element);
+            stepAlongEntries(element, (days) => [
+              ...days.querySelectorAll(":scope > .entry-day > .entry-list > .entry"),
+            ]);
+          }}
+        >
           <For each={days()}>
             {(day) => (
               <div class="entry-day">
