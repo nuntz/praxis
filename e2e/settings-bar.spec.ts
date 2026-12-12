@@ -5,11 +5,17 @@ import { boxOf, contextOfOwn, expect, lastShown, makeContext, onPhone, test } fr
 // wordmark from 720px up and the Context switcher hold one place on every screen with the bar,
 // whatever the Context's name, with Done in the gear's place.
 
-/** The Journal's title, on the main screen. */
-const journalTitle = (page: Page) =>
-  page
+/**
+ * The main screen's column titles' line, where the Journal's title sits at every width a desktop
+ * shows it.
+ */
+async function titleLine(page: Page) {
+  await page.goto("/");
+  const title = page
     .getByRole("region", { name: "Journal", exact: true })
     .getByRole("heading", { name: "Journal", exact: true, level: 2 });
+  return (await boxOf(title)).y;
+}
 
 /** `panel-gap`, between one panel and the next (DESIGN.md Layout). */
 const PANEL_GAP = 14;
@@ -77,12 +83,7 @@ for (const name of ["Brief and Review", "Trash", "Backups and Export", "Contexts
     const sections = page.getByRole("navigation", { name: "Settings sections" });
     for (const width of widths(testInfo)) {
       await page.setViewportSize({ width, height: 800 });
-      // The Journal's title is on the column titles' line at every width a desktop shows it.
-      let line = 0;
-      if (!onPhone(testInfo)) {
-        await page.goto("/");
-        line = (await boxOf(journalTitle(page))).y;
-      }
+      const line = onPhone(testInfo) ? undefined : await titleLine(page);
       await page.goto("/settings");
       await sections.getByRole("link", { name, exact: true }).click();
       const section = page.getByRole("region", { name, exact: true });
@@ -141,8 +142,8 @@ test("Done in the gear's place leaves Settings from a section in one tap, and on
 
   if (onPhone(testInfo)) {
     // A one-word quiet button, a 44px target both ways on a touch screen (the 44px Rule).
-    expect(end.width).toBeGreaterThanOrEqual(44);
-    expect(end.height).toBeGreaterThanOrEqual(44);
+    expect(end.width, "Done's width on a touch screen").toBeGreaterThanOrEqual(44);
+    expect(end.height, "Done's height on a touch screen").toBeGreaterThanOrEqual(44);
     // The way back to the list heads the section, over its heading.
     const toList = devices.getByRole("link", { name: "Settings", exact: true });
     const heading = devices.getByRole("heading", { name: "Devices", exact: true, level: 2 });

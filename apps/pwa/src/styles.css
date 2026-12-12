@@ -401,6 +401,11 @@ button.quiet {
   display: none;
 }
 
+/* Done never shrinks from its word, nor from its 44px on a touch screen, as the gear never does. */
+button.settings-done {
+  flex-shrink: 0;
+}
+
 /* At its words' width where the bar is short of room, so on one line: the switcher's name is cut first. */
 .settings-hint {
   flex-shrink: 0;
