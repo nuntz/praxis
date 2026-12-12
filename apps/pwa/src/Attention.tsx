@@ -16,6 +16,7 @@ import UserRound from "lucide-solid/icons/user-round";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
 import { type CameUpSaid, ProjectRow, TaskRow } from "./AttentionRows.tsx";
+import { createArrowList } from "./arrow-list.ts";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
 import { PeerBody } from "./design/Peer.tsx";
@@ -62,6 +63,11 @@ export function Attention(props: {
   giveToPage: (toPage: (record: Opened) => void) => void;
   /** Open an Entry in the Journal, its column shown first. */
   toJournalEntry: (id: string) => void;
+  /**
+   * Hands over the ways into the rows' Tab stop (section 8.3): back to the first row, for Attention
+   * opened afresh in between, and the focus to the stop, for Down from the column's heading.
+   */
+  giveToRows: (rows: AttentionRowsWay) => void;
 }) {
   const contextId = useContextId();
   const callTool = useCallTool();
@@ -126,6 +132,20 @@ export function Attention(props: {
     read: answered,
     failures,
   });
+  // The rows of the sections, Due to Loose, are one Tab stop, moved along by the arrows; the weeks
+  // ahead's rows, and what sits above the sections, keep their own (section 8.3).
+  const rows = createArrowList({
+    rows: (within) => [
+      ...within.querySelectorAll<HTMLElement>(
+        ":scope .attention-section > .task-list > .attention-row",
+      ),
+    ],
+    parts: (row) => [...row.querySelectorAll<HTMLElement>("input, button")],
+    home: (row) =>
+      row.querySelector<HTMLElement>("button.attention-row-open") ??
+      row.querySelector<HTMLElement>("input"),
+  });
+  props.giveToRows({ toFirst: rows.toFirst, focusStop: rows.focusStop });
   createEffect(() => {
     const covered = pages().length > 0;
     if (list) list.inert = covered;
@@ -448,7 +468,14 @@ export function Attention(props: {
           scroller = element;
         }}
       >
-        <div ref={list} class="attention-list" tabIndex={-1}>
+        <div
+          ref={(element) => {
+            list = element;
+            rows.within(element);
+          }}
+          class="attention-list"
+          tabIndex={-1}
+        >
           {/* What this Device sent and the server did not accept comes first (section 8.3). */}
           <RefusedWrites context={contextId} />
           {/* Standing Notices sit above the sections of the view, and are not counted (section 8.3). */}
@@ -618,6 +645,14 @@ export function Attention(props: {
     </>
   );
 }
+
+/** The ways into Attention's rows from outside the column, as its heading is. */
+export type AttentionRowsWay = {
+  /** The rows' Tab stop goes back to the first row. */
+  toFirst: () => void;
+  /** Gives the rows' Tab stop the focus; whether there was a row to take it. */
+  focusStop: () => boolean;
+};
 
 /** Attention as read, without the Tasks finished Unsent on this Device. */
 function withoutUnsentFinishes(

@@ -1,5 +1,15 @@
-import type { Locator, Page } from "@playwright/test";
-import { callContextTool, contextOfOwn, expect, onPhone, opensPage, test } from "./fixtures.ts";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import {
+  callContextTool,
+  contextOfOwn,
+  contextWith,
+  enterSearch,
+  expect,
+  onPhone,
+  openJournal,
+  opensPage,
+  test,
+} from "./fixtures.ts";
 
 // The main screen's ways past what stands before the composers: skip links as its first Tab stops,
 // and outside a field, `r`, `m` and `a` (section 8.11).
@@ -592,4 +602,294 @@ test("on a phone with a keyboard, Escape leaves the Journal's composer for its b
   await expect(entry).toHaveJSProperty("selectionStart", 4);
   await page.keyboard.type(" and eggs");
   await expect(entry).toHaveValue("Milk and eggs");
+});
+
+/**
+ * A Context of this journey's own whose Attention holds five Task rows, two in Due and three in
+ * Loose, and the screen opened on it, Attention opened by its button in between. It gives the
+ * column, its heading, and its rows' open buttons in their order.
+ */
+async function fiveRows(page: Page, testInfo: TestInfo, { inBetween = false } = {}) {
+  const titles = [
+    "Post the parcel",
+    "Pay the plumber",
+    "Oil the hinge",
+    "Sort the mail",
+    "Air the tent",
+  ];
+  const { id, tasks } = await contextWith(page, testInfo, titles);
+  for (const task of tasks.slice(0, 2)) {
+    await callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" });
+  }
+  await page.goto("/");
+  // In between, Attention is a layer shut until its button opens it.
+  if (inBetween) {
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: /^Attention/ })
+      .click();
+  }
+  const attention = column(page, "Attention");
+  const opens = attention.getByRole("button", { name: /^Open “/ });
+  await expect(opens).toHaveCount(5);
+  await expect(attention.getByRole("region", { name: /^Due/ }).getByRole("listitem")).toHaveCount(
+    2,
+  );
+  await expect(attention.getByRole("region", { name: "Loose" }).getByRole("listitem")).toHaveCount(
+    3,
+  );
+  const heading = attention.getByRole("heading", { name: "Attention" });
+  return { id, tasks, attention, opens, heading };
+}
+
+/** The title of the Task a row's open button opens, which its name begins with. */
+async function titleOf(open: Locator): Promise<string> {
+  const title = (await open.getAttribute("aria-label"))?.match(/^Open “(.+)”/)?.[1];
+  if (!title) throw new Error("the row's open button names its Task");
+  return title;
+}
+
+/** The round control of the row whose open button is `open`, named with its Task's title. */
+async function roundControlOf(attention: Locator, open: Locator): Promise<Locator> {
+  return attention.getByRole("checkbox", { name: await titleOf(open), exact: true });
+}
+
+test("Attention's rows are one Tab stop, moved along by the arrows across their sections", async ({
+  page,
+}, testInfo) => {
+  const { attention, opens, heading } = await fiveRows(page, testInfo);
+
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  // Down from the heading enters the rows at their stop, the first row as Attention opens.
+  await page.keyboard.press("ArrowDown");
+  await expect(opens.first()).toBeFocused();
+  // From the first row, Down four times reaches the last, past Due into Loose (five Downs from the
+  // heading: the ticket's "a, then Down four times" left out the one that enters the rows), and
+  // nothing wraps.
+  for (let row = 1; row < 5; row++) {
+    await page.keyboard.press("ArrowDown");
+    await expect(opens.nth(row)).toBeFocused();
+  }
+  await page.keyboard.press("ArrowDown");
+  await expect(opens.last()).toBeFocused();
+
+  // Tab leaves Attention, and Shift+Tab comes back to the row last focused.
+  await page.keyboard.press("Tab");
+  await expect(attention.locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(opens.last()).toBeFocused();
+
+  // Home and End go to the first and the last row, and Up from the first stays there.
+  await page.keyboard.press("Home");
+  await expect(opens.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(opens.first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(opens.last()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(opens.nth(3)).toBeFocused();
+
+  // Left reaches a Task row's round control, and Right goes back to its open button.
+  await page.keyboard.press("ArrowLeft");
+  await expect(await roundControlOf(attention, opens.nth(3))).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(opens.nth(3)).toBeFocused();
+  // From a round control, Tab leaves Attention too, and comes back to its row's open button.
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Tab");
+  await expect(attention.locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(opens.nth(3)).toBeFocused();
+  // Only one of the rows' controls is a Tab stop.
+  await expect(attention.locator(".attention-row [tabindex='0']")).toHaveCount(1);
+});
+
+test("a Task's page opened from a row and closed gives the focus back to that row, which the rows' Tab stop is then", async ({
+  page,
+}, testInfo) => {
+  const { attention, opens, heading } = await fiveRows(page, testInfo);
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  for (let row = 0; row < 3; row++) await page.keyboard.press("ArrowDown");
+  const third = opens.nth(2);
+  await expect(third).toBeFocused();
+  const title = await titleOf(third);
+
+  await page.keyboard.press("Enter");
+  const taskPage = page.getByRole("dialog", { name: title });
+  await expect(taskPage).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(taskPage).toBeHidden();
+  await expect(third).toBeFocused();
+
+  // Tab leaves the rows, and Tab back into them lands on that row.
+  await page.keyboard.press("Tab");
+  await expect(attention.locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(third).toBeFocused();
+});
+
+test("a row finished elsewhere while it is the rows' Tab stop hands the focus and the stop to the row now in its place", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks, attention, opens, heading } = await fiveRows(page, testInfo);
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const second = opens.nth(1);
+  await expect(second).toBeFocused();
+  const title = await titleOf(second);
+  const finished = tasks.find((task) => task.title === title);
+  if (!finished) throw new Error("the row's open button names its Task");
+  const after = opens.nth(2);
+  const next = await after.getAttribute("aria-label");
+  if (!next) throw new Error("the row after it is named");
+
+  await callContextTool(page, id, "finish_task", { id: finished.id });
+  await expect(opens).toHaveCount(4);
+  const inItsPlace = attention.getByRole("button", { name: next, exact: true });
+  await expect(inItsPlace).toBeFocused();
+
+  await page.keyboard.press("Tab");
+  await expect(attention.locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(inItsPlace).toBeFocused();
+});
+
+test("in between, Attention closed and opened again starts its rows' Tab stop at the first row", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  await page.setViewportSize({ width: 1024, height: 800 });
+  const { opens, heading } = await fiveRows(page, testInfo, { inBetween: true });
+  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  for (let row = 0; row < 3; row++) await page.keyboard.press("ArrowDown");
+  await expect(opens.nth(2)).toBeFocused();
+
+  // Put away and opened again by `a`, the heading has the focus, and Down enters at the first row.
+  await page.keyboard.press("Escape");
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await expect(open).toBeFocused();
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(opens.first()).toBeFocused();
+});
+
+test("in the search, Down from the field reaches the first hit past the chips, the hits are one Tab stop the arrows move along, and Up from the first goes back to the field", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const { id } = await contextOfOwn(page, testInfo, "Arrows in search");
+  await callContextTool(page, id, "record_entry", {
+    words: `Sorted the shed ${tag}`,
+    tasks: [{ title: `Fix the shed door ${tag}` }],
+  });
+  await page.goto("/");
+  await openJournal(page, testInfo);
+  const field = await enterSearch(page);
+  const found = column(page, "Journal").getByRole("region", { name: "Found" });
+  await field.fill(tag);
+  await expect(found.getByRole("heading")).toHaveText(["Tasks 1", "Entries 1"]);
+  const chips = column(page, "Journal").getByRole("group", { name: "Narrow the search" });
+  await expect(chips.getByRole("button", { name: "Any time" })).toBeVisible();
+  const task = found.getByRole("region", { name: /^Tasks / });
+  const taskLink = task.getByRole("link", { name: /^Task, / });
+  const finish = task.getByRole("button", { name: /^Finish “/ });
+  const entryLink = found.getByRole("region", { name: /^Entries / }).getByRole("link");
+
+  // The caret in the middle of the words, Down goes to the first hit, past the chips.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(taskLink).toBeFocused();
+  // Left and Right move between a Task found's Finish and its link.
+  await page.keyboard.press("ArrowLeft");
+  await expect(finish).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(taskLink).toBeFocused();
+  // Down goes on across the groups, and End and Home to the last and the first.
+  await page.keyboard.press("ArrowDown");
+  await expect(entryLink).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(entryLink).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(taskLink).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(entryLink).toBeFocused();
+
+  // The hits are one Tab stop: Shift+Tab from the last leaves them, and Tab comes back to it.
+  await page.keyboard.press("Shift+Tab");
+  await expect(
+    found.getByRole("link").or(found.getByRole("button")).and(page.locator(":focus")),
+  ).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(entryLink).toBeFocused();
+
+  // Up from the first hit goes back to the field, the caret where it was.
+  await page.keyboard.press("ArrowUp");
+  await expect(taskLink).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(2);
+  expect(await field.evaluate((input: HTMLInputElement) => input.selectionEnd)).toBe(2);
+  await expect(field).toHaveValue(tag);
+
+  // Tab from the field still reaches the chips, past its clear button, before the hits.
+  await page.keyboard.press("Tab");
+  await expect(
+    column(page, "Journal").getByRole("button", { name: "Clear the words" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(chips.locator(":focus")).toHaveCount(1);
+});
+
+test("in the search, Down passes from the last hit above Close in meaning to its fold, and over its hits while it is folded", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Arrows to the fold");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  // The journeys' meaning index says a lantern, a lamp and a torch mean alike (journey-worker.ts).
+  await call("record_entry", { words: "Bought a lantern for the shed" });
+  await call("record_entry", { words: "The lamp flickers at night" });
+  await call("record_entry", { words: "Packed a torch and spare batteries" });
+  await page.goto("/");
+  await openJournal(page, testInfo);
+  const field = await enterSearch(page);
+  const found = column(page, "Journal").getByRole("region", { name: "Found" });
+  // Found by meaning shortly after they are saved, not at once: each try asks afresh.
+  await expect(async () => {
+    await field.fill("");
+    await field.fill("lantern");
+    await expect(found.getByRole("heading")).toHaveText(["Entries 1", "Close in meaning 2"], {
+      timeout: 1000,
+    });
+  }).toPass();
+  const entry = found.getByRole("region", { name: /^Entries / }).getByRole("link");
+  const close = found.getByRole("region", { name: /^Close in meaning / });
+  const fold = close.getByRole("button", { name: "Show 2 Entries" });
+
+  await page.keyboard.press("ArrowDown");
+  await expect(entry).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(fold).toBeFocused();
+  // Folded, its hits are passed over: there is nothing after it.
+  await page.keyboard.press("ArrowDown");
+  await expect(fold).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(entry).toBeFocused();
+
+  // Unfolded, Down goes on from the fold to its first hit.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const unfolded = close.getByRole("button", { name: "Hide 2 Entries" });
+  await expect(unfolded).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(close.getByRole("link").first()).toBeFocused();
 });
