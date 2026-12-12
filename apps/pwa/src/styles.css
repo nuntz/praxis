@@ -343,17 +343,6 @@ button.quiet {
   overflow-wrap: anywhere;
 }
 
-/*
- * On a phone in Settings the list hangs from the top bar's edge, not from the switcher, which
- * stands to the right of the way back: from there its own width keeps it on the screen. On the
- * main screen it hangs from the switcher, clear of a Call's button under the bar's right.
- */
-@media (width < 720px) {
-  .top-bar:has(.settings-back) > .switcher {
-    position: static;
-  }
-}
-
 .context-choice[aria-current="true"] {
   background: var(--inset);
   font-weight: 600;
@@ -404,30 +393,12 @@ button.quiet {
 
 /*
  * Settings, a screen of its own in the main screen's place (section 8.6), which stays underneath as
- * it was left. On a desktop its sections are listed in a sidebar beside the one shown.
+ * it was left, under the main screen's top bar. Wider than a phone its sections are listed in a
+ * panel beside the one shown.
  */
 .peers[hidden],
 .tabs[hidden] {
   display: none;
-}
-
-.settings-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 40px;
-  padding: 0 var(--space-4) 0 10px;
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--ink);
-  font: var(--type-button);
-  text-decoration: none;
-}
-
-.settings-title {
-  margin-left: var(--space-2);
-  font: var(--type-screen-title);
-  letter-spacing: var(--tracking-screen-title);
 }
 
 .settings-hint {
@@ -509,35 +480,6 @@ button.on-a-call {
   gap: var(--space-2) var(--space-4);
 }
 
-/*
- * In Settings below about 900px its bar has no room for the Release button beside the switcher, so
- * it takes a line of its own under the bar, at its own width, as on a phone (below). The fill holds
- * the first line at the bar's own height, so nothing on it moves as the line appears.
- */
-@media (720px <= width < 900px) {
-  .top-bar:has(> .settings-back):has(> .release-button) {
-    flex-wrap: wrap;
-    row-gap: 0;
-    padding-bottom: var(--space-2);
-  }
-
-  .top-bar:has(> .settings-back):has(> .release-button) > .top-bar-fill {
-    min-height: 52px;
-  }
-
-  /* The break before the line, so the button keeps its own width on it. */
-  .top-bar:has(> .settings-back):has(> .release-button)::after {
-    content: "";
-    flex-basis: 100%;
-    order: 1;
-  }
-
-  .top-bar:has(> .settings-back) > button.release-button {
-    order: 2;
-    max-width: 100%;
-  }
-}
-
 /* In the switcher's list while a Call goes on: not a choice, but what each choice does. */
 .switch-ends-call {
   padding: var(--space-1) var(--space-2);
@@ -552,12 +494,30 @@ button.on-a-call {
   min-height: 0;
 }
 
+/*
+ * The list of sections is a panel: its title and its contents on the panel's 20px inset, 8px here
+ * and the 12px a link and a group's heading keep inside it.
+ */
 .settings-sections {
   flex: 0 0 300px;
-  padding: var(--space-2) var(--space-3) var(--space-4);
+  padding: 0 var(--space-2) var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--surface);
   overflow-y: auto;
+}
+
+/* As a peer's header, so "Settings" sits on the main screen's column-title line. */
+.settings-sections-head {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: var(--space-5) var(--space-3) var(--space-3);
+  box-sizing: content-box;
+}
+
+.settings-title {
+  font: var(--type-column-title);
+  letter-spacing: var(--tracking-column-title);
 }
 
 .settings-sections ul {
@@ -573,6 +533,7 @@ button.on-a-call {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  margin: 0;
   padding: var(--space-4) var(--space-3) 6px;
   color: var(--muted);
   font: var(--type-label);
@@ -638,25 +599,34 @@ button.on-a-call {
   text-overflow: ellipsis;
 }
 
+/*
+ * A scroller, which cuts what is drawn past its edge: the 4px its padding gives, and its margin
+ * takes back, is the focus outline's reach round what starts on the section's edge.
+ */
 .settings-shown {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: var(--panel-gap);
   min-width: 0;
+  margin-inline: calc(-1 * var(--space-1));
+  padding-inline: var(--space-1);
   overflow-y: auto;
 }
 
 /*
  * The section shown is a column on the ground, no wider than 720px, of groups: a heading, then a
  * `surface` box of rows parted by hairlines, each its words on the left and its control on the
- * right. What a section lists is a box of rows the same way.
+ * right. What a section lists is a box of rows the same way. Its heading, its note and each group's
+ * heading and box start on its edge, `panel-gap` from the list; its heading sits on the line a
+ * peer's title does, centred in the 40px under its header's 20px.
  */
 .settings-shown > .settings {
   width: 100%;
   max-width: 720px;
   gap: var(--space-4);
-  padding: var(--space-3) var(--space-2) var(--space-5);
+  padding: calc(var(--space-5) + (40px - 26px) / 2) 0 var(--space-5);
+  border-radius: 0;
   background: none;
 }
 
@@ -670,7 +640,7 @@ button.on-a-call {
 
 .settings-rows-heading {
   margin: 0;
-  padding: 0 var(--space-1) var(--space-2);
+  padding: 0 0 var(--space-2);
   color: var(--muted);
   font: var(--type-label);
   letter-spacing: var(--tracking-label);
@@ -709,9 +679,9 @@ button.on-a-call {
   border-top: 1px solid var(--rule);
 }
 
-/* What a list says with nothing in it, in its box's place. */
+/* What a list says with nothing in it, in its box's place, on the section's edge. */
 .settings-none {
-  padding: 0 var(--space-1);
+  padding: 0;
 }
 
 .settings-row-words {
@@ -1137,7 +1107,6 @@ button.accent-swatch[aria-pressed="true"] {
 }
 
 .settings-shown .new-record h3 {
-  padding: 0 var(--space-1);
   color: var(--muted);
 }
 
@@ -3601,7 +3570,7 @@ button.chip.set .chip-end {
  */
 .settings-rows > .problem,
 .settings-rows > .settings-said {
-  padding: var(--space-2) var(--space-1) 0;
+  padding: var(--space-2) 0 0;
 }
 
 /*
@@ -4797,7 +4766,7 @@ a.entry-mark.held-mark {
   .chip-range input,
   .task.entry-page-add input,
   .task label,
-  .settings-back,
+  .settings-to-list,
   .settings :is(input, select),
   .choice-field,
   .link-picker [role="option"],
@@ -5150,17 +5119,14 @@ a.entry-mark.held-mark {
     max-width: 100%;
   }
 
-  .settings-back {
-    padding: 0 var(--space-2) 0 0;
-    background: none;
-  }
-
-  .settings-done {
-    order: 1;
+  /* "Settings" heads its list in the content, as a peer's title does, at Screen title. */
+  .settings-sections-head {
+    padding: var(--space-1) 0 var(--space-2);
   }
 
   .settings-title {
-    margin-left: 0;
+    font: var(--type-screen-title);
+    letter-spacing: var(--tracking-screen-title);
   }
 
   .settings-screen {
@@ -5183,7 +5149,7 @@ a.entry-mark.held-mark {
   }
 
   .settings-sections-heading {
-    padding: var(--space-4) 6px var(--space-2);
+    padding: var(--space-4) 0 var(--space-2);
   }
 
   .settings-sections ul {
@@ -5221,19 +5187,43 @@ a.entry-mark.held-mark {
   .settings-shown {
     flex: none;
     gap: 0;
+    margin-inline: 0;
+    padding-inline: 0;
     overflow-y: visible;
   }
 
   /* On the 16px side gutter, as the list of sections is: the margin of `.settings` alone. */
   .settings-shown > .settings {
     width: auto;
-    padding-inline: 0;
+    padding-top: var(--space-1);
   }
 
-  /* The top bar's title is hidden in a section on a phone, so the section's heading takes its size. */
+  /* A section's heading is Screen title, as the list's "Settings" is. */
   .settings-shown > .settings > .column-heading {
     font: var(--type-screen-title);
     letter-spacing: var(--tracking-screen-title);
+  }
+
+  /*
+   * Its own header, as a Task's page has, holding the way back to the list over its heading: the
+   * section's gap less 8px between them, as a page's header keeps under its Back.
+   */
+  .settings-section-head {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    margin-bottom: calc(var(--space-2) - var(--space-4));
+  }
+
+  /* Shown only on a phone, so always the 44px target (above). */
+  .settings-to-list {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 var(--space-2) 0 0;
+    color: var(--ink);
+    font: var(--type-button);
+    text-decoration: none;
   }
 
   .first-context {

@@ -69,7 +69,7 @@ import { followRelease, ReleaseButton } from "./Release.tsx";
 import type { RecordShown } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { contextLanded, forgetLanded, holdPlace, pagesLanded, takeLanded } from "./reload-place.ts";
-import { focusOpenedSettings, SettingsBar, SettingsScreen } from "./Settings.tsx";
+import { focusOpenedSettings, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { readStored, store } from "./stored.ts";
 import { showInTrash } from "./Trash.tsx";
@@ -613,17 +613,11 @@ export function App() {
             conversationComposerShown={conversationComposerShown()}
           />
         </Show>
-        <Show
-          when={inSettings() ? current() : null}
-          fallback={
-            <h1 class="wordmark">
-              <Mark />
-              <span class="wordmark-word">Praxis</span>
-            </h1>
-          }
-        >
-          {(shown) => <SettingsBar section={section()} contextName={shown().name} />}
-        </Show>
+        {/* The mark and the switcher hold one place on every screen with the bar (section 8.6). */}
+        <h1 class="wordmark">
+          <Mark />
+          <span class="wordmark-word">Praxis</span>
+        </h1>
         <Show when={current()}>
           {(shown) => (
             <ContextSwitcher
@@ -666,10 +660,14 @@ export function App() {
             On a Call
           </button>
         </Show>
-        {/* Before Settings, and in Settings' own bar too; on its own line on a phone (section 8.6). */}
+        {/* Before Settings, or before Done in Settings; on its own line on a phone (section 8.1). */}
         <ReleaseButton onProblem={setProblem} />
+        {/* In the gear's place in Settings: Done, which leaves it as Escape and Back do (section 8.6). */}
         <Show when={inSettings()}>
           <span class="settings-hint">Esc closes</span>
+          <button type="button" class="quiet settings-done" onClick={leaveSettings}>
+            Done
+          </button>
         </Show>
         <Show when={current() && !inSettings()}>
           <button

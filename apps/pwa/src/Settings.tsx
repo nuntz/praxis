@@ -1,8 +1,6 @@
 import type { ContextListing, Settings as ContextSettings } from "@praxis/domain";
 import type { LucideIcon } from "lucide-solid";
 import Archive from "lucide-solid/icons/archive";
-import ArrowLeft from "lucide-solid/icons/arrow-left";
-import ChevronLeft from "lucide-solid/icons/chevron-left";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import Gauge from "lucide-solid/icons/gauge";
 import Globe from "lucide-solid/icons/globe";
@@ -30,14 +28,7 @@ import { Contexts, contextsListed } from "./Contexts.tsx";
 import { Devices, devicesListed } from "./Devices.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
 import { onPhone } from "./media.ts";
-import {
-  followed,
-  leaveSettings,
-  openSettings,
-  SECTIONS,
-  type Section,
-  sectionAddress,
-} from "./place.ts";
+import { followed, openSettings, SECTIONS, type Section, sectionAddress } from "./place.ts";
 import { SettingsSection, ShownSection, sectionHeadingId } from "./SettingsSection.tsx";
 import { SpendSettings, spendListed } from "./Spend.tsx";
 import { Standing, standingListed } from "./Standing.tsx";
@@ -209,65 +200,15 @@ const SHOWN: Record<Section, SectionShown> = {
   },
 };
 
-/** Settings' title in the top bar, the heading of the phone's list of sections. */
+/** "Settings", the heading of its list of sections. */
 const SETTINGS_TITLE = "settings-title";
 
 /**
  * Put the focus on the heading of what Settings shows as it is opened from the gear (section 8.6):
- * General's on a desktop, the list of sections' on a phone, so the next Tab starts there.
+ * General's wider than a phone, the list of sections' on a phone, so the next Tab starts there.
  */
 export function focusOpenedSettings() {
   document.getElementById(onPhone() ? SETTINGS_TITLE : sectionHeadingId("general"))?.focus();
-}
-
-/**
- * Settings' end of the top bar: the way back to the main screen, and on a phone in a section, the
- * way back to the list of sections. Escape returns to the main screen too.
- */
-export function SettingsBar(props: { section: Section | null; contextName: string }) {
-  return (
-    <>
-      <Show
-        when={onPhone()}
-        fallback={
-          <a href="/" class="settings-back" onClick={(event) => followed(event, leaveSettings)}>
-            <ArrowLeft size={18} aria-hidden="true" />
-            Back to {props.contextName}
-          </a>
-        }
-      >
-        <Show
-          when={props.section !== null}
-          fallback={
-            <a
-              href="/"
-              class="settings-back settings-done"
-              onClick={(event) => followed(event, leaveSettings)}
-            >
-              Done
-            </a>
-          }
-        >
-          <a
-            href={sectionAddress(null)}
-            class="settings-back"
-            onClick={(event) => followed(event, () => openSettings(null))}
-          >
-            <ChevronLeft size={20} aria-hidden="true" />
-            Settings
-          </a>
-        </Show>
-      </Show>
-      <h1
-        id={SETTINGS_TITLE}
-        class="settings-title"
-        classList={{ "visually-hidden": onPhone() && props.section !== null }}
-        tabIndex={-1}
-      >
-        Settings
-      </h1>
-    </>
-  );
 }
 
 /**
@@ -348,16 +289,22 @@ export function SettingsScreen(props: SettingsProps) {
     <div class="settings-screen">
       <Show when={!onPhone() || shown() === null}>
         <nav class="settings-sections" aria-label="Settings sections">
-          <h2 class="settings-sections-heading">
+          {/* On the column title's line, as a peer's title is (DESIGN.md Layout). */}
+          <div class="settings-sections-head">
+            <h2 id={SETTINGS_TITLE} class="settings-title" tabIndex={-1}>
+              Settings
+            </h2>
+          </div>
+          <h3 class="settings-sections-heading">
             <span class="settings-accent-dot" aria-hidden="true" />
             {props.contextName}, this Context
-          </h2>
+          </h3>
           <ul>
             <For each={SECTIONS.filter((each) => SHOWN[each].ofContext)}>
               {(each) => <SectionLink section={each} />}
             </For>
           </ul>
-          <h2 class="settings-sections-heading">Everything in Praxis</h2>
+          <h3 class="settings-sections-heading">Everything in Praxis</h3>
           <ul>
             <For each={SECTIONS.filter((each) => !SHOWN[each].ofContext)}>
               {(each) => <SectionLink section={each} />}

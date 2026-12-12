@@ -1,6 +1,8 @@
 import type { ToolResult } from "@praxis/domain";
+import ChevronLeft from "lucide-solid/icons/chevron-left";
 import { createContext, createSignal, type JSX, Show, useContext } from "solid-js";
-import type { Section } from "./place.ts";
+import { onPhone } from "./media.ts";
+import { followed, openSettings, type Section, sectionAddress } from "./place.ts";
 import { followWrite, SignInLapsed, unreachableMessage } from "./tools.ts";
 
 /** The section Settings shows, as its shell is given it: its address, its name, its heading. */
@@ -25,6 +27,19 @@ export function SettingsSection(props: { note?: JSX.Element; children?: JSX.Elem
   const headingId = sectionHeadingId(shown.section);
   return (
     <section id={shown.section} class="settings" aria-labelledby={headingId}>
+      {/* On a phone the way back to the list heads the section, as a Task's page's Back does. */}
+      <Show when={onPhone()}>
+        <div class="settings-section-head">
+          <a
+            href={sectionAddress(null)}
+            class="settings-to-list"
+            onClick={(event) => followed(event, () => openSettings(null))}
+          >
+            <ChevronLeft size={20} aria-hidden="true" />
+            Settings
+          </a>
+        </div>
+      </Show>
       <h2 ref={shown.heading} id={headingId} class="column-heading" tabIndex={-1}>
         {shown.name}
       </h2>
