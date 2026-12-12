@@ -39,6 +39,15 @@ import { readSpend, type SpendReport, takeSpendReport } from "./spend-rows.ts";
 import { DEPLOYMENT_LADDER, type Step } from "./steps/index.ts";
 import { noteUpgrade } from "./upgrade-rows.ts";
 
+/**
+ * A tool's result as an object of this one's own. A tool may answer with what a Context's object
+ * answered it, a refusal passed on whole; that object came over RPC and holds the runtime's
+ * disposer, which, given back to this object's caller as it is, is left there undisposed.
+ */
+function ownResult<T>(result: ToolResult<T>): ToolResult<T> {
+  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error };
+}
+
 /** Every Deployment tool's handler. */
 const handlers: DeploymentHandlers = {
   ...deploymentHandlers,
@@ -126,7 +135,7 @@ export function deploymentObject(
       if (request.device !== undefined) {
         noteSeen(this.ctx.storage.sql, request.device, request.arrivedAt);
       }
-      return result;
+      return ownResult(result);
     }
 
     /** Whether a request may reach the Context with this id: it was made and is not retired. */
