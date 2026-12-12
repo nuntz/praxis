@@ -607,8 +607,9 @@ describe("a Deployment object stuck on its upgrade", () => {
 // generation 14 runs in phase request at version 2, and tool 12 is terminal at version 3. It is
 // made up, holds no one's data, and sits apart from the ladder's fixtures since no ladder step
 // changed. This covers a generation pending after a finished tool, not a tool cut off mid-run, a
-// compaction pending, or the signal and park paths. A release that moves `pi.generation` or
-// `pi.tool` moves the versions checked below (docs/pi-durable.md, Upgrading).
+// compaction pending, or the signal and park paths. A release that moves a task's version
+// (`pi.generation`, `pi.tool`) or a document's (`pi.live`) moves the versions checked below
+// (docs/pi-durable.md, Upgrading).
 describe("Pi 1.5.2's persisted pending generation", () => {
   test("resumes its Run and tool results after upgrade, keeping each write once", async () => {
     adoptMarkers(JSON.stringify(pending.context));
@@ -624,6 +625,11 @@ describe("Pi 1.5.2's persisted pending generation", () => {
       }),
     );
     expect(pending.context.rows.pi_submissions[0]?.status).toBe("placed");
+    const heldLive = pending.context.rows.pi_documents?.find(({ kind }) => kind === '"pi.live"');
+    expect(heldLive).toBeDefined();
+    expect(pending.context.rows.pi_document_revisions).toContainEqual(
+      expect.objectContaining({ document_id: heldLive?.id, version: 3 }),
+    );
     const words = marked("After the upgrade");
     scriptModel(
       calling([
