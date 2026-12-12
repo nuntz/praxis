@@ -87,7 +87,7 @@ import { contextFile } from "./context-file.ts";
 import { heldWaiting } from "./held-change-rows.ts";
 import { forgetOldKeys, holdsKeys, rememberKey, repeatedKey } from "./keys.ts";
 import { climb, releaseOf, type StuckUpgrade, stuckWords } from "./ladder.ts";
-import { logCall } from "./log.ts";
+import { logCall, logCallCorrected } from "./log.ts";
 import { LIKE_ENOUGH, type MeaningIndex, NEAREST } from "./meaning.ts";
 import {
   anythingQueued,
@@ -1337,10 +1337,12 @@ export function contextObject(
       const months = [...new Set([monthOf(end.at), monthOf(call.ended_at ?? end.at)])];
       const late = this.ctx.storage.transactionSync(() => {
         const unheard = endCallUnheard(sql, input.call, { ...end, heard: input.provider_end });
-        if (unheard) keepCorrections(sql, months);
+        if (unheard !== null) keepCorrections(sql, months);
         return unheard;
       });
-      if (late) {
+      if (late !== null) {
+        // Logged once the transaction is kept, so a line never outlives a change rolled back.
+        logCallCorrected(late);
         await this.reportCallEnded(input.call, arrivedAt);
       } else if (input.provider_end === null) await this.endAtProvider(input.call, end);
       else if (endCall(sql, input.call, { ...end, heard: input.provider_end })) {

@@ -43,9 +43,21 @@ export function logRun(run: RunRow & { ended: RunEnd }): void {
   console.log(JSON.stringify(line));
 }
 
+/** What a Call's line says: how it ended, its seconds and its cost, or a difference in them. */
+export type CallLine = { how: CallEnd; seconds: number; cost: number };
+
 /** One line as a Call's row ends: how, how many seconds it was counted and what it cost. */
-export function logCallEnded(call: { how: CallEnd; seconds: number; cost: number }): void {
+export function logCallEnded(call: CallLine): void {
   console.log(JSON.stringify({ call: "ended", ...call }));
+}
+
+/**
+ * One line as a late end corrects a Call's row: how it now ended, and the difference in its
+ * seconds and cost, which a reader adds to the Call's earlier line, so the two equal its record.
+ * It holds no id, so the earlier line can't be named and replaced.
+ */
+export function logCallCorrected(call: CallLine): void {
+  console.log(JSON.stringify({ call: "corrected", ...call }));
 }
 
 /** One line as embedding is counted toward the month: how many texts, and what they cost. */

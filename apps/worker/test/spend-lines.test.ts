@@ -24,7 +24,8 @@ import {
 
 // The month's spend, split by what drove it, outside the screen (section 5.8, ADR 0010): a Run, a
 // Call and an embedding each leave one line in the platform's logs as it ends or is counted, of
-// codes and figures alone, which equal what its record holds.
+// codes and figures alone, which equal what its record holds; a Call a late end corrects leaves
+// one more, of the difference.
 
 type Line = Record<string, unknown>;
 
@@ -225,6 +226,45 @@ describe("a Call's line", () => {
     expect(linesOf("call")).toEqual([callLine(record)]);
   });
 
+  test("one the Device reports ended earlier, after the object ended it for want of a sign of life, leaves a line of the difference, which added to the first equals its record", async () => {
+    const context = newContext();
+    const call = await started(context);
+    const { at } = await alive(context, call.id);
+    context.advance(45_000);
+    await context.fireAlarm();
+    const unheard = await alive(context, call.id);
+    expect(unheard).toMatchObject({ ended: "no_sign_of_life", seconds: 45 });
+    context.advance(10 * 60_000);
+    const late = {
+      call: call.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(at) + 12_000).toISOString(),
+      provider_end: null,
+    };
+
+    const record = await ended(context, late);
+
+    expect(record).toMatchObject({ ended: "left", seconds: 12 });
+    const lines = linesOf("call");
+    expect(lines).toEqual([
+      callLine(unheard),
+      {
+        call: "corrected",
+        how: "left",
+        seconds: -33,
+        cost: expect.closeTo((record.cost ?? 0) - (unheard.cost ?? 0), 10),
+      },
+    ]);
+    const sum = (key: "seconds" | "cost") =>
+      lines.reduce((total, line) => total + (line[key] as number), 0);
+    expect(sum("seconds")).toBe(record.seconds);
+    expect(sum("cost")).toBeCloseTo(record.cost ?? Number.NaN, 10);
+
+    // Reported again, it changes nothing, and leaves no other line.
+    await ended(context, late);
+    expect(linesOf("call")).toHaveLength(2);
+  });
+
   test("ending one already ended leaves no other", async () => {
     const context = newContext();
     const call = await started(context);
@@ -278,12 +318,29 @@ describe("the spend lines", () => {
     await context.runsEnded();
     await context.meaningSettled();
     const call = await started(context);
-    context.advance(20_000);
-    await ended(context, { call: call.id, ended: "hung_up", provider_end: null });
+    const { at } = await alive(context, call.id);
+    context.advance(45_000);
+    await context.fireAlarm();
+    await alive(context, call.id);
+    await ended(context, {
+      call: call.id,
+      ended: "left",
+      ended_at: new Date(Date.parse(at) + 12_000).toISOString(),
+      provider_end: null,
+    });
 
     const lines = [...linesOf("run"), ...linesOf("call"), ...linesOf("meaning")];
-    expect(lines.map((line) => Object.keys(line)[0])).toEqual(["run", "call", "meaning"]);
-    const codes = new Set(["answered", "message", "ended", "hung_up", "embedded"]);
+    expect(lines.map((line) => Object.keys(line)[0])).toEqual(["run", "call", "call", "meaning"]);
+    expect(linesOf("call").map(({ call }) => call)).toEqual(["ended", "corrected"]);
+    const codes = new Set([
+      "answered",
+      "message",
+      "ended",
+      "corrected",
+      "no_sign_of_life",
+      "left",
+      "embedded",
+    ]);
     for (const line of lines) {
       expect(markersIn(JSON.stringify(line))).toEqual([]);
       for (const [key, figure] of Object.entries(line)) {

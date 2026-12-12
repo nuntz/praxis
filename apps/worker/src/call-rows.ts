@@ -1,6 +1,6 @@
 import type { CallEnd, CallRecord, EndHeardBy, ProviderEnd } from "@praxis/domain";
 import { instantToIso } from "@praxis/domain";
-import { logCallEnded } from "./log.ts";
+import { type CallLine, logCallEnded } from "./log.ts";
 import { VOICE_PRICE_PER_MINUTE } from "./voice/gpt-live-1.1.ts";
 
 /**
@@ -92,22 +92,29 @@ export function endCall(
 
 /**
  * Record a Call the object ended for want of a sign of life as the Device reports it ended, with no
- * network then, at `at`, no later than the object's own end, and count it until then. False for
- * any other Call, ended otherwise or going, and nothing changes.
+ * network then, at `at`, no later than the object's own end, and count it until then. Answers with
+ * the line of the difference from its earlier one, for the caller to log once what it changed is
+ * kept (logCallCorrected). Null for any other Call, ended otherwise or going, and nothing changes.
  */
 export function endCallUnheard(
   sql: SqlStorage,
   id: string,
   end: { at: number; ended: CallEnd; heard: ProviderEnd },
-): boolean {
+): CallLine | null {
   const call = callById(sql, id);
-  if (call?.ended !== "no_sign_of_life" || call.ended_at === null) return false;
+  if (call?.ended !== "no_sign_of_life" || call.ended_at === null) return null;
   const at = Math.min(end.at, call.ended_at);
+  // What its line said as the object ended it (endCall): the seconds from its ends, and the cost
+  // as kept then, at that day's price, which a deploy since may have changed.
+  const loggedSeconds = callSeconds(call.at, call.ended_at);
+  const loggedCost = call.cost ?? callCost(loggedSeconds);
+  const seconds = callSeconds(call.at, at);
+  const cost = callCost(seconds);
   sql.exec(
     `UPDATE calls SET ended_at = ?, ended = ?, cost = ? WHERE id = ? AND ended = 'no_sign_of_life'`,
     at,
     end.ended,
-    callCost(callSeconds(call.at, at)),
+    cost,
     id,
   );
   if (end.heard !== null) {
@@ -117,7 +124,11 @@ export function endCallUnheard(
       id,
     );
   }
-  return true;
+  return {
+    how: end.ended,
+    seconds: seconds - loggedSeconds,
+    cost: cost - loggedCost,
+  };
 }
 
 /** Keep what the object heard of the provider ending a Call's session on its side channel. */
