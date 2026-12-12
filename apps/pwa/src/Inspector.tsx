@@ -243,7 +243,10 @@ export function Inspector(props: {
     props.setPages(rest);
     if (rest.length === 0) return props.onClosed();
     // The focus goes back to what opened the page left: a Task's row on its Project's page, the
-    // line that opened a choice, or else the page's start.
+    // line that opened a choice, or else the page's start. No scroll stated: the panel is placed
+    // against the column, not in what the list's scroller scrolls, so the said line's scroll
+    // padding cannot move the list; only the page's own scroller moves. A `position` on the list's
+    // scroller would make it the panel's containing block, and then this focus would state it.
     queueMicrotask(() => {
       const opener =
         left?.kind === "task" || left?.kind === "project"
@@ -302,6 +305,12 @@ export function Inspector(props: {
       panel?.querySelector<HTMLElement>(
         ".inspector-page .choice-field, .inspector-page button.inspector-choice",
       ) ?? panel?.querySelector<HTMLElement>(".inspector-back");
+    // No scroll stated, as lint/focus-scroll-stated.grit asks in Attention's list: the panel is
+    // drawn inside the list's scroller, but placed against the column (`.inspector` is absolute
+    // in `.peer.attention`), so it is not in what that scroller scrolls, and the said line's
+    // scroll padding cannot move the list. The only scroller a focus here can move is the page's
+    // own, padded only for the focus outline. A `position` on the list's scroller would make it
+    // the panel's containing block, and then each focus here would state its scroll.
     first?.focus();
   }
 
