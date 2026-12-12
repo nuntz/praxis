@@ -2525,6 +2525,14 @@ button.inspector-choice > .inspector-choice-check {
 }
 
 /*
+ * Its box focused, left by Escape from the words, takes the focus ring as any focused control does,
+ * so it is told from the words having the caret (section 8.2).
+ */
+.composer:focus-visible {
+  outline-color: var(--ink);
+}
+
+/*
  * A label too long for its line, as a Context's long name makes it, is cut short, never the send,
  * nor the key at its end.
  */

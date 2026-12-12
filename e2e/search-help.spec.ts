@@ -126,13 +126,17 @@ test("the clear button clears the words and keeps the chips, Escape ends the sea
       : field,
   ).toBeFocused();
 
-  // A field outside the search keeps its Escape, as the composer does beside it on a desktop.
+  // A field outside the search keeps its Escape, as the composer does beside it on a desktop: it
+  // spends it leaving its words for its box, where a second Escape does nothing (section 8.2).
   if (!onPhone(testInfo)) {
     await pickTime(page, "Last 7 days");
     await expect(excerpts).toHaveText([`Just now ${tag}`]);
     await composer.focus();
     await page.keyboard.press("Escape");
-    await expect(composer).toBeFocused();
+    const box = composer.locator("xpath=ancestor::form");
+    await expect(box).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(box).toBeFocused();
     await expect(excerpts).toHaveText([`Just now ${tag}`]);
     await field.press("Escape");
     await expect(found).toHaveCount(0);

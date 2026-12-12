@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { callContextTool, contextOfOwn, expect, onPhone, opensPage, test } from "./fixtures.ts";
 
 // The main screen's ways past what stands before the composers: skip links as its first Tab stops,
@@ -357,4 +357,239 @@ test("on a desktop r, a and / go to an Entry's open menu and to the Context list
     await page.keyboard.press(key);
     await expect(context).toBeFocused();
   }
+});
+
+// Escape leaves an idle composer's field for its box, where the keys work again (section 8.2).
+
+/** A composer's box, its form, which Escape from its field gives the focus. */
+const boxOf = (field: Locator) => field.locator("xpath=ancestor::form");
+
+test("on a desktop Escape leaves the Journal's composer for its box, its draft, links and Follow-up kept, and m and r then work", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    onPhone(testInfo),
+    "A phone's Escape comes from a hardware keyboard, in a journey of its own.",
+  );
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Escape leaves");
+  const person = `Ali-${tag}`;
+  await callContextTool(page, id, "record_entry", { words: `Earlier ${tag}` });
+  await callContextTool(page, id, "create_person", { name: person });
+  await page.goto("/");
+  const { entry, message } = composers(page);
+  await expect(entry).toBeVisible();
+  const journal = column(page, "Journal");
+  const box = boxOf(entry);
+  const persons = journal.getByRole("listbox", { name: "Persons" });
+
+  // A draft with a Follow-up and a link in it.
+  const earlier = journal.getByTestId("entry").filter({ hasText: `Earlier ${tag}` });
+  await earlier.hover();
+  await earlier
+    .getByRole("toolbar", { name: "Entry actions" })
+    .getByRole("button", { name: "Follow up", exact: true })
+    .click();
+  await expect(entry).toBeFocused();
+  await entry.pressSequentially(`Lunch with @${person}`);
+  await expect(persons.getByRole("option", { name: person, exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(entry).toHaveValue(`Lunch with @${person} `);
+
+  // With a picker open, the first Escape shuts it alone, and the focus stays in the words.
+  await page.keyboard.type("and @");
+  await expect(persons.getByRole("option", { name: person, exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(persons).toBeHidden();
+  await expect(entry).toBeFocused();
+  // The next leaves the words for the box, which keeps the draft and its Follow-up, open.
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(entry).toHaveValue(`Lunch with @${person} and @`);
+  const following = journal.getByText(`Following up “Earlier ${tag}”`);
+  await expect(following).toBeVisible();
+  await expect(box).not.toHaveAttribute("data-folded");
+
+  // Tab from the box goes back into the words, past Not a Follow-up before them.
+  await page.keyboard.press("Tab");
+  await expect(entry).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+
+  // From the box the keys work: `m` gives the Conversation's composer the caret, typing nothing.
+  await page.keyboard.press("m");
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(boxOf(message)).toBeFocused();
+  await page.keyboard.press("r");
+  await expect(entry).toBeFocused();
+
+  // What it records holds the link and the Follow-up the draft kept.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const recorded = journal
+    .getByTestId("entry")
+    .filter({ hasText: `Follows up “Earlier ${tag}”` })
+    .filter({ hasText: `Lunch with @${person}` });
+  await expect(recorded.getByRole("listitem")).toHaveText([`@${person}`]);
+});
+
+test("on a desktop Escape leaves the Conversation's composer, r then gives the Journal's the caret, and m gives the Conversation's back its caret where it was", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    onPhone(testInfo),
+    "A phone's Escape comes from a hardware keyboard, in a journey of its own.",
+  );
+  await page.goto("/");
+  const { entry, message } = composers(page);
+  await expect(message).toBeVisible();
+  const words = "Ask about the parcel";
+
+  await page.keyboard.press("m");
+  await expect(message).toBeFocused();
+  await page.keyboard.type(words);
+  for (let presses = 0; presses < 4; presses++) await page.keyboard.press("ArrowLeft");
+  const caret = words.length - 4;
+  await expect(message).toHaveJSProperty("selectionStart", caret);
+
+  await page.keyboard.press("Escape");
+  await expect(boxOf(message)).toBeFocused();
+  await page.keyboard.press("r");
+  await expect(entry).toBeFocused();
+  await expect(entry).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("m");
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue(words);
+  await expect(message).toHaveJSProperty("selectionStart", caret);
+  await expect(message).toHaveJSProperty("selectionEnd", caret);
+  // Typed there, a letter goes where the caret was.
+  await page.keyboard.type("x");
+  await expect(message).toHaveValue(`${words.slice(0, caret)}x${words.slice(caret)}`);
+});
+
+test("after Escape from a composer, a reaches Attention and / the search, on a desktop and in between, and an empty composer folds once the focus leaves its box", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    onPhone(testInfo),
+    "A phone's Escape comes from a hardware keyboard, in a journey of its own.",
+  );
+  await page.goto("/");
+  const { entry } = composers(page);
+  await expect(entry).toBeVisible();
+  const box = boxOf(entry);
+  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  const search = page.getByRole("searchbox", { name: "Search this Context" });
+
+  // Open while its box has the focus, folded once the focus leaves it.
+  await page.keyboard.press("r");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(box).not.toHaveAttribute("data-folded");
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  await expect(box).toHaveAttribute("data-folded", "");
+
+  await page.keyboard.press("r");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(box).toHaveAttribute("data-folded", "");
+
+  // Shift and Tab from the box goes to what comes before the composer, and it folds. From the
+  // page, since in the search field `r` is typed.
+  await column(page, "Journal").getByRole("heading", { name: "Journal" }).click();
+  await page.keyboard.press("r");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(box).not.toBeFocused();
+  await expect(entry).not.toBeFocused();
+  await expect(box).toHaveAttribute("data-folded", "");
+
+  // In between, `a` opens Attention from the box, and `/` reaches the search once it is shut.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
+  await expect(open).toBeVisible();
+  // From the page: what comes before the composer can be a field, as the search's.
+  await column(page, "Journal").getByRole("heading", { name: "Journal" }).click();
+  await page.keyboard.press("r");
+  await expect(entry).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("a");
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("r");
+  await expect(column(page, "Attention")).toBeHidden();
+  await expect(entry).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+});
+
+test("on a desktop, with a Task's page open, Escape from a composer and a second Escape on its box leave the page open", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    onPhone(testInfo),
+    "A phone's Escape comes from a hardware keyboard, in a journey of its own.",
+  );
+  const { id } = await contextOfOwn(page, testInfo, "Escape by a page");
+  const title = "Ring the plumber";
+  await callContextTool(page, id, "record_entry", { words: "Leak", tasks: [{ title }] });
+  await page.goto("/");
+  const { entry } = composers(page);
+  await expect(entry).toBeVisible();
+  const attention = column(page, "Attention");
+  await attention.getByRole("button", { name: opensPage(title) }).click();
+  const taskPage = attention.getByRole("dialog", { name: title });
+  await expect(taskPage.getByRole("button", { name: "Back to Attention" })).toBeVisible();
+
+  await page.keyboard.press("r");
+  await expect(entry).toBeFocused();
+  const box = boxOf(entry);
+  const ring = () => box.evaluate((form) => getComputedStyle(form).outlineColor);
+  // The words focused, the composer is ringed in its accent.
+  const accent = await ring();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(taskPage).toBeVisible();
+  // The journey ends on the box focused, ringed as a focused control is, not in the accent, for
+  // the accessibility check.
+  await expect(box).toHaveCSS("outline-style", "solid");
+  expect(await ring()).not.toBe(accent);
+});
+
+test("on a phone with a keyboard, Escape leaves the Journal's composer for its box and r gives it back its caret", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "A phone's own journey: the desktop's are above.");
+  await page.goto("/");
+  await expect(column(page, "Attention")).toBeVisible();
+  const { entry } = composers(page);
+  // The composer comes with the Context's time zone, in the Journal's hidden tab.
+  await expect(
+    page.getByRole("textbox", { name: /^Record an Entry in /, includeHidden: true }),
+  ).toBeAttached();
+
+  await page.keyboard.press("r");
+  await expect(column(page, "Journal")).toBeVisible();
+  await expect(entry).toBeFocused();
+  await page.keyboard.type("Milk");
+  await page.keyboard.press("Escape");
+  await expect(boxOf(entry)).toBeFocused();
+  await expect(entry).toHaveValue("Milk");
+  await page.keyboard.press("r");
+  await expect(entry).toBeFocused();
+  await expect(entry).toHaveJSProperty("selectionStart", 4);
+  await page.keyboard.type(" and eggs");
+  await expect(entry).toHaveValue("Milk and eggs");
 });

@@ -28,6 +28,7 @@ import {
 } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { DeviceCall } from "./call.ts";
+import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { partIntoDays } from "./days.tsx";
 import { Peer, PeerBody } from "./design/Peer.tsx";
 import { download } from "./Export.tsx";
@@ -1460,12 +1461,6 @@ function pastCut(at: number, cut: Anchor): number {
 }
 
 /**
- * How long after an input method's composition ends a Return is still its own: desktop Safari ends
- * the composition before the keydown of the Return that confirmed it.
- */
-const JUST_COMPOSED = 100;
-
-/**
  * The Conversation's composer, which sends a Message to the Agent and nothing else (ADR 0022). Its
  * words are the Conversation's draft, which outlives it.
  */
@@ -1492,17 +1487,7 @@ function MessageComposer(props: {
   let form!: HTMLFormElement;
   let field!: HTMLTextAreaElement;
   onCleanup(() => props.onLeave(focusIn(form)));
-  // When the last composition ended, on the events' clock, until the next keydown.
-  let composedAt = Number.NEGATIVE_INFINITY;
-  /**
-   * Whether a keydown is an input method's: while it composes, as `isComposing` says, or `keyCode`
-   * 229 where that is not set, and the first in the moment after the composition ends.
-   */
-  function composing(event: KeyboardEvent): boolean {
-    const justEnded = event.timeStamp - composedAt < JUST_COMPOSED;
-    composedAt = Number.NEGATIVE_INFINITY;
-    return event.isComposing || event.keyCode === 229 || justEnded;
-  }
+  const inputMethod = followInputMethod();
 
   return (
     <div class="composer-area">
@@ -1510,6 +1495,9 @@ function MessageComposer(props: {
         ref={form}
         class="composer"
         data-folded={folded() ? "" : undefined}
+        // Focusable by script alone, for Escape from the field (section 8.2): no Tab stop of its own.
+        tabIndex={-1}
+        onKeyDown={(event) => onBoxKey(event, field)}
         onFocusIn={() => setFocused(true)}
         onFocusOut={(event) => {
           const form = event.currentTarget;
@@ -1547,17 +1535,16 @@ function MessageComposer(props: {
             // biome-ignore lint/plugin: the draft, not a record read again: it changes only as the person types and as a Message sent from it is taken out, the caret kept.
             value={props.words}
             onInput={(event) => props.onWords(event.currentTarget.value)}
-            onCompositionEnd={(event) => {
-              composedAt = event.timeStamp;
-            }}
+            onCompositionEnd={(event) => inputMethod.ended(event.timeStamp)}
             onKeyDown={(event) => {
-              // Not an input method's Return, which confirms what is being composed. Asked of
-              // every keydown, so only the first after a composition is passed over.
-              const composed = composing(event);
+              // Not an input method's Return, which confirms what is being composed, nor its
+              // Escape, which puts away what is being composed. Asked of every keydown, so only the
+              // first after a composition is passed over.
+              const composed = inputMethod.owns(event);
               if (event.key === "Enter" && !event.shiftKey && !composed && pointerHovers()) {
                 event.preventDefault();
                 props.onSend();
-              }
+              } else leaveField(event, composed, form);
             }}
           />
           {/* A well-known action, so its icon stands alone (section 8.11). */}
