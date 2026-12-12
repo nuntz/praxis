@@ -120,7 +120,8 @@ export function createSearch(props: {
   // older answer, whose cursor reads the same as the newer one's, so it is dropped, and so is a
   // write's answer a read since has overtaken.
   let answers = 0;
-  // Where the caret was in the field as Down left it for the hits, so Up from the first puts it back.
+  // Where the caret was in the field as the focus last left it, by Down or any other way, so Up from
+  // the first hit puts it back there.
   let caretLeft: Caret | null = null;
   // Every group's hits are one Tab stop, in their order on the screen, Close in meaning's fold among
   // them where it shows and a folded group's hits passed over (section 8.4).
@@ -664,16 +665,16 @@ export function createSearch(props: {
                 }}
                 // Folded by Escape with the caret kept in it, a press enters it again.
                 onClick={() => setEntered(true)}
-                // Down goes to the first hit, past the chips, the caret kept for Up to bring back.
+                // Down goes to the first hit, past the chips, the caret kept as the field is left.
                 onKeyDown={(event) => {
                   if (event.key !== "ArrowDown" || !plainKey(event) || suspended()) return;
-                  const input = event.currentTarget;
-                  const caret: Caret = [input.selectionStart, input.selectionEnd];
-                  if (!hitList.focusFirst()) return;
-                  caretLeft = caret;
-                  event.preventDefault();
+                  if (hitList.focusFirst()) event.preventDefault();
                 }}
-                onBlur={blurred}
+                onBlur={(event) => {
+                  const input = event.currentTarget;
+                  caretLeft = [input.selectionStart, input.selectionEnd];
+                  blurred();
+                }}
               />
               {/*
                * Shown while the field holds words, spaces alone being none, and the search is not

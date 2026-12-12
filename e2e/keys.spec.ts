@@ -868,13 +868,25 @@ test("in the search, Down from the field reaches the first hit past the chips, t
   expect(await field.evaluate((input: HTMLInputElement) => input.selectionEnd)).toBe(2);
   await expect(field).toHaveValue(tag);
 
-  // Tab from the field still reaches the chips, past its clear button, before the hits.
+  // Tab from the field still reaches the chips, past its clear button, before the hits, the caret
+  // moved to the end of the words first.
+  await page.keyboard.press("End");
   await page.keyboard.press("Tab");
   await expect(
     column(page, "Journal").getByRole("button", { name: "Clear the words" }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(chips.locator(":focus")).toHaveCount(1);
+
+  // Reached by Tab, Up from the first hit brings the caret back where the field last had it, at the
+  // end, not where an earlier Down left it.
+  const onFirst = () => taskLink.evaluate((link) => link === document.activeElement);
+  for (let tabs = 0; tabs < 8 && !(await onFirst()); tabs++) await page.keyboard.press("Tab");
+  await expect(taskLink).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(tag.length);
+  expect(await field.evaluate((input: HTMLInputElement) => input.selectionEnd)).toBe(tag.length);
 });
 
 test("in the search, Down passes from the last hit above Close in meaning to its fold, and over its hits while it is folded", async ({
