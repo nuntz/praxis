@@ -604,7 +604,8 @@ describe("a Deployment object stuck on its upgrade", () => {
 // packages at 1.5.2, under the fixture Worker test configuration, by `dumpObject` on workerd's
 // Durable Object SQLite. A scripted model called record_entry and its second answer was held with
 // heldAnswer(); the dump was taken before letting it go, so submission 8 is still placed,
-// generation 14 runs in phase request at version 2, and tool 12 is terminal at version 3. It is
+// generation 14 runs in phase request at version 2, tool 12 is terminal at version 3, and the
+// `pi.live` document is at version 3. It is
 // made up, holds no one's data, and sits apart from the ladder's fixtures since no ladder step
 // changed. This covers a generation pending after a finished tool, not a tool cut off mid-run, a
 // compaction pending, or the signal and park paths. A release that moves a task's version
@@ -625,6 +626,7 @@ describe("Pi 1.5.2's persisted pending generation", () => {
       }),
     );
     expect(pending.context.rows.pi_submissions[0]?.status).toBe("placed");
+    // 1.5.2 stored a document's kind as JSON text; the runtime's schema 3 step unquotes it.
     const heldLive = pending.context.rows.pi_documents?.find(({ kind }) => kind === '"pi.live"');
     expect(heldLive).toBeDefined();
     expect(pending.context.rows.pi_document_revisions).toContainEqual(
