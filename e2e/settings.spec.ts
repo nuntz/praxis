@@ -13,7 +13,7 @@ import {
 } from "./fixtures.ts";
 
 // Settings is a screen of its own, at /settings, each section at its own address (section 8.6). It
-// takes the main screen's place, and Back or Escape returns to the main screen as it was left.
+// takes the main screen's place, and Done, Back or Escape returns to the main screen as it was left.
 
 /** Each section's name as the screen shows it, and its address. */
 const SECTIONS = [
@@ -73,7 +73,7 @@ test("the gear's tooltip says Settings, and Enter on it puts the focus on the he
   await expect(page).toHaveURL("/settings");
   if (onPhone(testInfo)) {
     await expect(
-      page.getByRole("banner").getByRole("heading", { name: "Settings", exact: true }),
+      sections(page).getByRole("heading", { name: "Settings", exact: true }),
     ).toBeFocused();
   } else {
     await expect(
@@ -166,7 +166,7 @@ test("the browser's Back and forward move between the main screen, Settings and 
   await expect(section(page, "Spend")).toBeVisible();
 });
 
-test("Back or Escape from Settings returns to the main screen as it was left: its tab, its scroll and both drafts", async ({
+test("Done, Back or Escape from Settings returns to the main screen as it was left: its tab, its scroll and both drafts", async ({
   page,
 }, testInfo) => {
   const { id, name } = await contextOfOwn(page, testInfo, "Kept");
@@ -215,17 +215,21 @@ test("Back or Escape from Settings returns to the main screen as it was left: it
   await page.keyboard.press("Escape");
   await asLeft();
 
+  // Done, from a section and, on a phone, from the list it leads back to.
+  const done = page.getByRole("banner").getByRole("button", { name: "Done", exact: true });
   await gear(page).click();
   await sections(page).getByRole("link", { name: "Devices", exact: true }).click();
-  const banner = page.getByRole("banner");
-  if (onPhone(testInfo)) {
-    await banner.getByRole("link", { name: "Settings", exact: true }).click();
-    await expect(sections(page)).toBeVisible();
-    await banner.getByRole("link", { name: "Done", exact: true }).click();
-  } else {
-    await banner.getByRole("link", { name: `Back to ${name}`, exact: true }).click();
-  }
+  await expect(section(page, "Devices")).toBeVisible();
+  await done.click();
   await asLeft();
+  if (onPhone(testInfo)) {
+    await gear(page).click();
+    await sections(page).getByRole("link", { name: "Devices", exact: true }).click();
+    await section(page, "Devices").getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(sections(page)).toBeVisible();
+    await done.click();
+    await asLeft();
+  }
 
   await gear(page).click();
   await expect(sections(page)).toBeVisible();
@@ -246,7 +250,8 @@ test("opening a section puts the focus on its heading, and on a phone going back
   const link = (name: string) => sections(page).getByRole("link", { name, exact: true });
   const heading = (name: string) =>
     section(page, name).getByRole("heading", { level: 2, name, exact: true });
-  const toList = page.getByRole("banner").getByRole("link", { name: "Settings", exact: true });
+  // On a phone, the way back to the list heads the section shown.
+  const toList = page.getByRole("link", { name: "Settings", exact: true });
 
   // By tap, or a click where there is a pointer.
   if (onPhone(testInfo)) await link("Spend").tap();

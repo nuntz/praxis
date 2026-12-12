@@ -401,7 +401,9 @@ button.quiet {
   display: none;
 }
 
+/* At its words' width where the bar is short of room, so on one line: the switcher's name is cut first. */
 .settings-hint {
+  flex-shrink: 0;
   color: var(--muted);
   font: var(--type-meta);
 }
@@ -5077,8 +5079,12 @@ a.entry-mark.held-mark {
     flex-wrap: wrap;
   }
 
-  /* Wrapping, the switcher still shares the first line, cut short as it is without a Call. */
-  .top-bar:has(.on-a-call) > .switcher {
+  /*
+   * Wrapping, the switcher still shares the first line, cut short as it is without a Call or a
+   * Release ready: at the width of its whole name it would take a line of its own, under the mark.
+   */
+  .top-bar:has(.on-a-call) > .switcher,
+  .top-bar:has(> .release-button) > .switcher {
     flex: 1 1 0;
     min-width: 0;
   }

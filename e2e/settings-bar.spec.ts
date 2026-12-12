@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { boxOf, expect, lastShown, makeContext, onPhone, showTab, test } from "./fixtures.ts";
 
 // Settings keeps the main screen's top bar (section 8.6, DESIGN.md Navigation): the mark, the
@@ -12,6 +12,21 @@ function widths(testInfo: TestInfo) {
 
 const bar = (page: Page) => page.getByRole("banner");
 const switcher = (page: Page) => bar(page).getByRole("button", { name: /^Context: / });
+
+/**
+ * Where what an element holds starts: its box's left, past its border and its padding, where a
+ * heading's words and a box's own edge are. A group's box keeps its padding on its rows, inside.
+ */
+function startOf(element: Locator) {
+  return element.evaluate((shown) => {
+    const style = getComputedStyle(shown);
+    return (
+      shown.getBoundingClientRect().left +
+      Number.parseFloat(style.borderLeftWidth) +
+      Number.parseFloat(style.paddingLeft)
+    );
+  });
+}
 
 for (const [named, prefix] of [
   ["a short", "S"],
@@ -45,27 +60,27 @@ for (const [named, prefix] of [
   });
 }
 
-test("the section's heading, its note, each group's heading and each group's box share one edge, and from 720px up the section's heading and the list's Settings sit on the column titles' line", async ({
-  page,
-}, testInfo) => {
-  const context = await makeContext(page, {
-    name: `Edges ${crypto.randomUUID().slice(0, 8)}`,
-    time_zone: "UTC",
-    accent: "teal",
-  });
-  await lastShown(page, context.id);
-  const sections = page.getByRole("navigation", { name: "Settings sections" });
-  for (const width of widths(testInfo)) {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto("/");
-    // The Journal's title is on the line at every width a desktop shows it.
-    const journalTitle = page
-      .getByRole("region", { name: "Journal", exact: true })
-      .getByRole("heading", { name: "Journal", exact: true, level: 2 });
-    if (onPhone(testInfo)) await showTab(page, testInfo, "Journal");
-    const line = (await boxOf(journalTitle)).y;
+for (const name of ["Brief and Review", "Trash", "Backups and Export", "Contexts"]) {
+  test(`${name}: the section's heading, its note, each group's heading and each group's box share one edge, and from 720px up the section's heading and the list's Settings sit on the column titles' line`, async ({
+    page,
+  }, testInfo) => {
+    const context = await makeContext(page, {
+      name: `Edges ${crypto.randomUUID().slice(0, 8)}`,
+      time_zone: "UTC",
+      accent: "teal",
+    });
+    await lastShown(page, context.id);
+    const sections = page.getByRole("navigation", { name: "Settings sections" });
+    for (const width of widths(testInfo)) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/");
+      // The Journal's title is on the line at every width a desktop shows it.
+      const journalTitle = page
+        .getByRole("region", { name: "Journal", exact: true })
+        .getByRole("heading", { name: "Journal", exact: true, level: 2 });
+      if (onPhone(testInfo)) await showTab(page, testInfo, "Journal");
+      const line = (await boxOf(journalTitle)).y;
 
-    for (const name of ["Brief and Review", "Trash", "Backups and Export", "Contexts"]) {
       await page.goto("/settings");
       await sections.getByRole("link", { name, exact: true }).click();
       const section = page.getByRole("region", { name, exact: true });
@@ -73,7 +88,7 @@ test("the section's heading, its note, each group's heading and each group's box
       await expect(heading).toBeFocused();
       // Read: its groups are drawn, and its heading with them.
       await expect(section.locator(".settings-box, .settings-none").first()).toBeVisible();
-      const edge = (await boxOf(heading)).x;
+      const edge = await startOf(heading);
       if (onPhone(testInfo)) {
         expect(edge, `${name}'s heading on the gutter`).toBe(16);
       } else {
@@ -90,11 +105,11 @@ test("the section's heading, its note, each group's heading and each group's box
       expect(await starts.count(), `${name} has a note, groups and boxes`).toBeGreaterThan(2);
       for (const each of await starts.all()) {
         const what = await each.evaluate((element) => element.className);
-        expect((await boxOf(each)).x, `${name}: ${what} at ${width}px`).toBe(edge);
+        expect(await startOf(each), `${name}: ${what} at ${width}px`).toBe(edge);
       }
     }
-  }
-});
+  });
+}
 
 test("Done in the gear's place leaves Settings from a section in one tap, and on a phone a section's way back to the list is in its own header, not the bar", async ({
   page,

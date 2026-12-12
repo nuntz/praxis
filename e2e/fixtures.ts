@@ -403,10 +403,13 @@ export async function openSettings(page: Page, section: string) {
   return showSection(page, section);
 }
 
-/** Show another section of Settings open, from the list of sections, back to it first on a phone. */
+/**
+ * Show another section of Settings open, from the list of sections, back to it first on a phone,
+ * by the way back in the section's own header.
+ */
 export async function showSection(page: Page, section: string) {
   const sections = page.getByRole("navigation", { name: "Settings sections" });
-  const toList = page.getByRole("banner").getByRole("link", { name: "Settings", exact: true });
+  const toList = page.getByRole("link", { name: "Settings", exact: true });
   await expect(sections.or(toList)).toBeVisible();
   if (await toList.isVisible()) await toList.click();
   await sections.getByRole("link", { name: section, exact: true }).click();

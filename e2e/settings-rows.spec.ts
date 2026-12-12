@@ -142,12 +142,12 @@ test("on a phone, a section's groups sit on the 16px side gutter and its fields 
   }
 });
 
-test("on a desktop, the section shown is on inset in ink in the sidebar, under a Column title, its fields edged at 3:1", async ({
+test("on a desktop, the section shown is on inset in ink in the list of sections, under a Column title, its fields edged at 3:1", async ({
   page,
 }, testInfo) => {
   test.skip(
     onPhone(testInfo),
-    "the sidebar and the top bar's title beside a section are a desktop's",
+    "the list of sections beside a section, and their Column titles, are a desktop's",
   );
   await contextOfOwn(page, testInfo, "Rows");
   await page.goto("/");
@@ -162,11 +162,12 @@ test("on a desktop, the section shown is on inset in ink in the sidebar, under a
   await expect(shown).toHaveCSS("color", "rgb(26, 29, 35)");
   await expect(shown.locator("svg").first()).toHaveCSS("color", "rgb(26, 29, 35)");
 
-  // Under the top bar's "Settings", at Screen title, the section's own heading is a step down.
-  await expect(page.getByRole("banner").getByRole("heading", { name: "Settings" })).toHaveCSS(
-    "font-size",
-    "26px",
-  );
+  // "Settings" heads the list of sections at Column title, as the section's own heading is.
+  await expect(
+    page
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("heading", { name: "Settings", exact: true }),
+  ).toHaveCSS("font-size", "20px");
   await expect(settings.getByRole("heading", { name: "Brief and Review" })).toHaveCSS(
     "font-size",
     "20px",
@@ -305,7 +306,7 @@ test("on a phone the list of sections shows each one's current value, where it i
   await expect(row("Standing Entries")).toHaveAccessibleDescription("1");
   await callContextTool(page, id, "unmark_standing", { id: standing.record.id });
   await row("Changes").click();
-  await page.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(row("Standing Entries")).toHaveAccessibleDescription("");
 
   // With the Brief switched off, the Review's day is all there is to show.
