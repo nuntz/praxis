@@ -3,12 +3,15 @@ import {
   boxOf,
   callContextTool,
   callDeploymentTool,
+  closeSettings,
   contextWith,
   enterSearch,
   entryAction,
   expect,
   holdCall,
   holdNext,
+  lastShown,
+  makeContext,
   onPhone,
   openJournal,
   openSettings,
@@ -20,6 +23,7 @@ import {
 } from "./fixtures.ts";
 import { holdTheCall } from "./one-call.ts";
 import {
+  controlled,
   markBeforeReload,
   openControlled,
   releaseButton,
@@ -113,29 +117,43 @@ test("a Release arrives: the button shows in the top bar, before Settings, or on
   await expect(releaseStatus(page)).toHaveText("A new Release of Praxis is ready");
 });
 
-test("Settings' own top bar shows the button: in its bar on a desktop, on a line of its own below about 900px", async ({
+test("Settings' top bar holds the button as the main screen's does: in its line before Done at 720px with a long name, on a line of its own on a phone", async ({
   page,
 }, testInfo) => {
-  if (!onPhone(testInfo)) await page.setViewportSize({ width: 860, height: 800 });
-  await openControlled(page, testInfo);
+  if (!onPhone(testInfo)) await page.setViewportSize({ width: 720, height: 800 });
+  const name = `Everything about the house on the hill ${crypto.randomUUID().slice(0, 8)}`;
+  const made = await makeContext(page, { name, time_zone: "UTC", accent: "plum" });
+  await lastShown(page, made.id);
+  await page.goto("/");
+  await controlled(page);
+  const onMain = await boxOf(switcher(page));
   await openSettings(page, "Devices");
-  const before = await boxOf(switcher(page));
+  const bar = await boxOf(page.getByRole("banner"));
 
   await stageRelease(page, "in-settings");
   const button = releaseButton(page);
   await expect(button).toBeVisible();
   const shown = await boxOf(button);
   const context = await boxOf(switcher(page));
-  expect(context).toEqual(before);
-  expect(shown.y).toBeGreaterThanOrEqual(context.y + context.height);
+  // The switcher stays where the main screen has it, and the button appearing moves nothing.
+  expect([context.x, context.y]).toEqual([onMain.x, onMain.y]);
 
-  if (onPhone(testInfo)) return;
-  // Wider, it sits in Settings' bar beside the switcher.
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const wide = await boxOf(button);
-  const wideContext = await boxOf(switcher(page));
-  expect(wide.y + wide.height / 2).toBeCloseTo(wideContext.y + wideContext.height / 2, 0);
-  expect(wide.x).toBeGreaterThan(wideContext.x + wideContext.width);
+  if (onPhone(testInfo)) {
+    expect(shown.y).toBeGreaterThanOrEqual(context.y + context.height);
+    // And on the main screen, where its line would put the switcher under the mark.
+    await closeSettings(page);
+    await expect(button).toBeVisible();
+    const back = await boxOf(switcher(page));
+    expect([back.x, back.y]).toEqual([onMain.x, onMain.y]);
+    return;
+  }
+  // In the bar's one line, after the switcher and before Done, with nothing past the bar's end.
+  const done = await boxOf(page.getByRole("banner").getByRole("button", { name: "Done" }));
+  expect(shown.y + shown.height / 2).toBeCloseTo(context.y + context.height / 2, 0);
+  expect(shown.x).toBeGreaterThan(context.x + context.width);
+  expect(shown.x + shown.width).toBeLessThanOrEqual(done.x);
+  expect(await boxOf(page.getByRole("banner"))).toEqual(bar);
+  expect(done.x + done.width).toBeLessThanOrEqual(bar.x + bar.width);
 });
 
 test("a tap reloads into the new Release at once, saying so while it waits on the network, and the button is gone", async ({
