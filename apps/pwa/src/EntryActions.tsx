@@ -1,8 +1,10 @@
 import Ellipsis from "lucide-solid/icons/ellipsis";
 import { createSignal, Index, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { type Action, Menu } from "./design/Menu.tsx";
+import { type Action, keyShortcuts, Menu } from "./design/Menu.tsx";
+import { spendKey } from "./held-key.ts";
 import { pointerHovers } from "./media.ts";
+import { rowKeyOf } from "./row-keys.ts";
 
 /** The keys that move the focus along a toolbar, and where each sends it from `at` of `count`. */
 const ALONG: Record<string, (at: number, count: number) => number> = {
@@ -20,7 +22,8 @@ const ALONG: Record<string, (at: number, count: number) => number> = {
  * it has the focus, and kept in view while a tall Entry fills the column. The toolbar is one Tab
  * stop, the button last focused in it, and Left, Right, Home and End move along it, as its role
  * promises. On a touch screen all of them are a menu behind one button. Up and Down step to the
- * Entry before or after, by `stepAlongEntries` (`entry-steps.ts`).
+ * Entry before or after, by `stepAlongEntries` (`entry-steps.ts`). An action's keys (`keys`)
+ * choose it from the toolbar or the one button, never from an open menu, as `chooseByKey` does.
  */
 export function EntryActions(props: {
   frequent: Action[];
@@ -36,6 +39,7 @@ export function EntryActions(props: {
   let more!: HTMLButtonElement;
   // Its buttons in order, More's last; never those of More's open menu.
   const buttons = () => [...toolbar.querySelectorAll<HTMLButtonElement>(":scope > button"), more];
+  const actions = () => [...props.frequent, ...props.rest];
 
   return (
     <Show
@@ -44,8 +48,9 @@ export function EntryActions(props: {
         <Menu
           label="Actions for this Entry"
           icon={Ellipsis}
-          items={[...props.frequent, ...props.rest]}
+          items={actions()}
           buttonRef={(button) => props.moreRef?.(button)}
+          onButtonKey={(event, button) => chooseByKey(event, actions(), button)}
         />
       }
     >
@@ -63,6 +68,8 @@ export function EntryActions(props: {
           onKeyDown={(event) => {
             // The open menu's own keys are its own.
             if ((event.target as Element).closest("[role=menu]")) return;
+            const on = event.target as HTMLButtonElement;
+            if (buttons().includes(on) && chooseByKey(event, actions(), on)) return;
             const along = ALONG[event.key];
             // The arrows pass over a disabled button, which could not take the focus.
             const all = buttons().filter((button) => !button.disabled);
@@ -80,6 +87,7 @@ export function EntryActions(props: {
                 tabIndex={tabStop() === at ? 0 : -1}
                 aria-label={action().label}
                 title={action().label}
+                aria-keyshortcuts={keyShortcuts(action())}
                 disabled={action().disabled}
                 onClick={(event) => action().onSelect(event.currentTarget)}
               >
@@ -101,6 +109,20 @@ export function EntryActions(props: {
       </div>
     </Show>
   );
+}
+
+/**
+ * Chooses the action whose keys hold the key pressed, from `from`, the button the focus is on, as
+ * the menu chooses from its own button: not one that is disabled. Whether one was chosen; the key
+ * is then spent, and held, chooses it once.
+ */
+function chooseByKey(event: KeyboardEvent, actions: Action[], from: HTMLButtonElement): boolean {
+  const key = rowKeyOf(event);
+  const action = key && actions.find((each) => each.keys?.includes(key));
+  if (!action || action.disabled) return false;
+  spendKey(event);
+  action.onSelect(from);
+  return true;
 }
 
 /**

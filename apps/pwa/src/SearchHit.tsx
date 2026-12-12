@@ -2,6 +2,7 @@ import type { Excerpt, ProjectState, SearchHit, Task } from "@praxis/domain";
 import { Index, type JSX, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { recordAnchor } from "./Journal.tsx";
+import { taskRowKey } from "./row-keys.ts";
 import { createFinishing, DueMark, finishedSaid, reopenedSaid, TaskMarks } from "./TaskItem.tsx";
 
 /** What each kind of record a search finds is called. */
@@ -114,7 +115,8 @@ function Made(props: { hit: SearchHit; actions: HitActions }) {
  * A Task found: its round control, the Task row's, which finishes it or reopens a finished one as
  * Attention's does (section 8.3), each said in Attention's words once it holds, and beside it a
  * link that brings it into view in the Journal, named by its kind, its title, its time and its
- * marks. Its title alone never finishes it.
+ * marks. Its title alone never finishes it. With the focus on either, `x` does what its Finish or
+ * Reopen does, and Enter on that button shows the Task's place, as its link does (section 8.4).
  */
 function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: HitActions }) {
   const hit = props.hit;
@@ -137,17 +139,31 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
     },
   });
   const place = { entry: hit.origin_entry, anchor: recordAnchor("task", hit.id) };
+  let tick!: HTMLButtonElement;
+  let link!: HTMLAnchorElement;
+  // A listener of the hit's own, heard before the hits' arrows (`arrow-list.ts`).
+  const onKey = (event: KeyboardEvent) =>
+    taskRowKey(event, {
+      round: tick,
+      opener: link,
+      // Neither while its answer is awaited, nor once it is Dropped.
+      finish: finishing.sending() || tick.disabled ? null : () => tick.click(),
+      open: () => props.actions.onShow(place),
+    });
   return (
     <li
       class="search-hit search-task"
       classList={{ closed: finishing.closed(), finished: finishing.shownFinished() }}
       data-testid="search-hit"
+      on:keydown={onKey}
     >
       <div class="search-hit-body">
         <button
+          ref={tick}
           type="button"
           class="search-tick"
           aria-label={`${finishing.shownFinished() ? "Reopen" : "Finish"} “${hit.summary}”`}
+          aria-keyshortcuts="x"
           // Only said to be disabled while its answer is awaited, so it keeps the focus.
           aria-disabled={finishing.sending()}
           disabled={finishing.dropped()}
@@ -169,6 +185,7 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
           <span class="search-tick-circle" />
         </button>
         <a
+          ref={link}
           class="search-task-link"
           href={`#${place.anchor}`}
           onClick={(event) => {

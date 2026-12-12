@@ -1106,14 +1106,25 @@ function EntryItem(props: {
           moreRef={(button) => {
             more = button;
           }}
+          // Edit, Follow up and Delete each have a key on the Entry's actions (section 8.4).
           frequent={[
-            { label: "Edit", icon: Pencil, onSelect: (from) => props.onOpenPage("words", from) },
+            {
+              label: "Edit",
+              icon: Pencil,
+              keys: ["e"],
+              onSelect: (from) => props.onOpenPage("words", from),
+            },
             {
               label: "Add a Task",
               icon: ListPlus,
               onSelect: (from) => props.onOpenPage("task", from),
             },
-            { label: "Follow up", icon: CornerDownRight, onSelect: () => props.onFollowUp() },
+            {
+              label: "Follow up",
+              icon: CornerDownRight,
+              keys: ["f"],
+              onSelect: () => props.onFollowUp(),
+            },
           ]}
           // Standing is no well-known action, so it is a word behind More, never an icon alone.
           rest={[
@@ -1133,6 +1144,7 @@ function EntryItem(props: {
             {
               label: "Delete",
               icon: Trash,
+              keys: ["Delete", "Backspace"],
               disabled: deleting(),
               onSelect: () => void deleteEntry(),
             },

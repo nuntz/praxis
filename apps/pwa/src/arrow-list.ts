@@ -104,7 +104,7 @@ export function createArrowList(options: {
 
   // A listener of the element's own, so it hears a key before Solid's `on*` props inside the rows,
   // which are delegated to the document: a key a row's own prop is to take, it never sees taken.
-  // No row has one today; one added takes its key in a listener of its own.
+  // A row's own keys, as `x` on a Task's, are taken in a listener of the row's own, heard first.
   function onKeyDown(event: KeyboardEvent) {
     if (event.defaultPrevented || !plainKey(event)) return;
     const { all, row } = rowOf(event.target);

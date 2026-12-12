@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-solid";
 import { createEffect, createSignal, createUniqueId, Index, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import type { RowKey } from "../row-keys.ts";
 import { spacing } from "./tokens.ts";
 
 /**
@@ -13,12 +14,23 @@ export type Action = {
   onSelect: (from: HTMLButtonElement) => void;
   disabled?: boolean;
   /**
+   * The keys that choose it from the focus on what it is an action of: `["e"]`, or `["Delete",
+   * "Backspace"]`. The menu or toolbar declares them (`keyShortcuts`); what it is an action of
+   * takes them, as an Entry's actions do (`EntryActions.tsx`).
+   */
+  keys?: readonly RowKey[];
+  /**
    * In a menu, a `rule` hairline stands above it, setting it and those after it apart: the actions
    * that take a record away from where it is (DESIGN.md, Menus). Drawn and not heard, so the menu's
    * items and their order are the same to a screen reader.
    */
   apart?: boolean;
 };
+
+/** An action's keys as `aria-keyshortcuts` says them, "Delete Backspace", or none. */
+export function keyShortcuts(action: Action): string | undefined {
+  return action.keys?.join(" ");
+}
 
 /** How far a menu stands from its button, and keeps from the edge of the window. */
 const GAP = spacing["space-1"];
@@ -74,6 +86,8 @@ export function Menu(props: {
   buttonRef?: (button: HTMLButtonElement) => void;
   /** Its button's place in the order of Tab, as a toolbar it is one of sets it. */
   tabIndex?: number;
+  /** A key pressed on its button, as an Entry's actions take their keys there on a touch screen. */
+  onButtonKey?: (event: KeyboardEvent, button: HTMLButtonElement) => void;
 }) {
   const id = createUniqueId();
   const [shown, setShown] = createSignal(false);
@@ -195,6 +209,7 @@ export function Menu(props: {
         aria-expanded={shown()}
         aria-controls={shown() ? id : undefined}
         onClick={() => (shown() ? setShown(false) : show())}
+        onKeyDown={(event) => props.onButtonKey?.(event, button)}
       >
         <Dynamic component={props.icon} size={18} aria-hidden="true" />
       </button>
@@ -219,6 +234,7 @@ export function Menu(props: {
                   role="menuitem"
                   tabIndex={-1}
                   disabled={item().disabled}
+                  aria-keyshortcuts={keyShortcuts(item())}
                   onClick={() => {
                     putAway();
                     item().onSelect(button);

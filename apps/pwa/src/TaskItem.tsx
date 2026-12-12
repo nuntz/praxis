@@ -117,7 +117,10 @@ export type Finish = {
   finished: Task | null;
 };
 
-/** A Task was finished from its round control, which is given. */
+/**
+ * A Task was finished from its round control, or by `x` on another control of its row: the control
+ * it was finished from is given.
+ */
 export type OnFinished = (finish: Finish, control: HTMLElement) => void;
 
 /**
@@ -217,12 +220,15 @@ export function createFinishing(props: {
     return null;
   }
 
-  /** The round control changed: whatever the answer, it shows the Task as it now stands. */
-  async function toggle(box: HTMLInputElement) {
+  /**
+   * The round control changed: whatever the answer, it shows the Task as it now stands. `from` is
+   * the control it was changed from, the round control itself unless a key on its row changed it.
+   */
+  async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
     const finish = await setFinished(box.checked);
     // As the server last said it is, or finished Unsent on this Device.
     box.checked = shownFinished();
-    if (finish) props.onFinished?.(finish, box);
+    if (finish) props.onFinished?.(finish, from);
   }
 
   return {

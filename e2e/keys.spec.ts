@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  accepted,
   callContextTool,
   contextOfOwn,
   contextWith,
@@ -32,6 +33,38 @@ function composers(page: Page) {
  */
 const toConversation = (page: Page) =>
   page.getByRole("link", { name: "Skip to the Conversation's composer" });
+
+/**
+ * A letter pressed with Caps Lock on, on what has the focus. Caps Lock cannot be turned on in the
+ * browser the journeys drive: a key pressed with it on is sent as the browser sends it, an
+ * upper-case letter with no Shift. Shift held with Caps Lock on sends the lower-case letter.
+ */
+function capsLockOn(page: Page, key: string, shiftKey = false) {
+  return page.evaluate(
+    ({ key, shiftKey }) => {
+      const init = { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true };
+      const event = new KeyboardEvent("keydown", { ...init, shiftKey, modifierCapsLock: true });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+    },
+    { key, shiftKey },
+  );
+}
+
+/** How many times the screen has called each of these tools since, counted by its requests. */
+function callsTo<Tool extends string>(page: Page, tools: Tool[]): Record<Tool, number> {
+  const counts = Object.fromEntries(tools.map((tool) => [tool, 0])) as Record<Tool, number>;
+  page.on("request", (request) => {
+    const tool = request.url().match(/\/tools\/([a-z_]+)$/)?.[1] as Tool | undefined;
+    if (tool !== undefined && tool in counts) counts[tool]++;
+  });
+  return counts;
+}
+
+/** Two frames drawn, so what a key did meanwhile has been drawn too. */
+const twoFrames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
 
 test("on a desktop the first Tab reaches the skip link to the Journal's composer, which gives it the caret", async ({
   page,
@@ -295,18 +328,7 @@ test("on a desktop r, m and a work with Caps Lock on, and not with Shift held, C
   const { entry, message } = composers(page);
   await expect(entry).toBeVisible();
   const heading = column(page, "Journal").getByRole("heading", { name: "Journal" });
-  // Caps Lock cannot be turned on in the browser the journeys drive: a key pressed with it on is
-  // sent as the browser sends it, an upper-case letter with no Shift.
-  // Shift held with Caps Lock on sends the lower-case letter.
-  const withCapsLock = (key: string, shiftKey = false) =>
-    page.evaluate(
-      ({ key, shiftKey }) => {
-        const init = { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true };
-        const event = new KeyboardEvent("keydown", { ...init, shiftKey, modifierCapsLock: true });
-        (document.activeElement ?? document.body).dispatchEvent(event);
-      },
-      { key, shiftKey },
-    );
+  const withCapsLock = (key: string, shiftKey = false) => capsLockOn(page, key, shiftKey);
 
   await heading.click();
   await page.keyboard.press("Shift+R");
@@ -1048,4 +1070,291 @@ test("on a phone with a keyboard, Up and Down on an Entry's one button step to t
   await expect(actions("Today 2")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(actions("Today 2")).toBeFocused();
+});
+
+// Keys on a focused row: `x` finishes a Task, Enter opens it, and `e`, `f` and Delete act on an
+// Entry (sections 8.3, 8.4 and 8.11).
+
+test("x on an Attention Task row's open button finishes it once, held, the focus going to Reopen as from its round control, and Shift, Ctrl and a Project's row take no x", async ({
+  page,
+}, testInfo) => {
+  const titles = ["Wash the car", "Fix the gate", "Mow the lawn"];
+  await contextWith(page, testInfo, titles, { name: "Garden plan", holds: [] });
+  const calls = callsTo(page, ["finish_task", "finish_project"]);
+  await page.goto("/");
+  const attention = column(page, "Attention");
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  const rows = loose.getByRole("listitem");
+  await expect(rows).toHaveText(titles.map((title) => new RegExp(`^${title}`)));
+  const project = attention.getByRole("button", { name: opensPage("Garden plan") });
+  const open = loose.getByRole("button", { name: opensPage("Fix the gate") });
+  const round = loose.getByRole("checkbox", { name: "Fix the gate", exact: true });
+  await expect(round).toHaveAttribute("aria-keyshortcuts", "x");
+
+  // On a Project's row, and with Shift or `Ctrl` held on a Task's, `x` does nothing.
+  await project.focus();
+  await page.keyboard.press("x");
+  await open.focus();
+  await page.keyboard.press("Shift+X");
+  await page.keyboard.press("Control+x");
+
+  // Held on the open button, it finishes the Task once, and the focus goes to Reopen.
+  await accepted(page, "finish_task", async () => {
+    await page.keyboard.down("x");
+    await page.keyboard.down("x");
+    await page.keyboard.down("x");
+  });
+  const said = attention.getByRole("status").filter({ hasText: "Fix the gate" });
+  await expect(said).toHaveText("Finished “Fix the gate”. Reopen");
+  await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
+  await page.keyboard.down("x");
+  await page.keyboard.up("x");
+  await expect(rows).toHaveText([/^Wash the car/, /^Mow the lawn/]);
+
+  // With Caps Lock on, it is the same `x`, from the round control.
+  await accepted(page, "finish_task", async () => {
+    await loose.getByRole("checkbox", { name: "Mow the lawn", exact: true }).focus();
+    await capsLockOn(page, "X");
+  });
+  await expect(attention.getByRole("status")).toHaveText("Finished “Mow the lawn”. Reopen");
+  await expect(rows).toHaveText([/^Wash the car/]);
+  expect(calls).toEqual({ finish_task: 2, finish_project: 0 });
+  await expect(project).toBeVisible();
+});
+
+test("Enter on an Attention Task row's round control opens its page, held once, and the page shut gives the focus back to the row", async ({
+  page,
+}, testInfo) => {
+  const { attention, opens } = await fiveRows(page, testInfo);
+  const third = opens.nth(2);
+  const title = await titleOf(third);
+  const round = await roundControlOf(attention, third);
+  const calls = callsTo(page, ["finish_task"]);
+  await round.focus();
+
+  // Its repeats land on the page it opened, whose Back has the focus, and press nothing.
+  await page.keyboard.down("Enter");
+  const taskPage = page.getByRole("dialog", { name: title });
+  const back = taskPage.getByRole("button", { name: "Back to Attention" });
+  await expect(back).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await twoFrames(page);
+  await expect(taskPage).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(taskPage).toBeHidden();
+  await expect(third).toBeFocused();
+  await expect(round).not.toBeChecked();
+  expect(calls).toEqual({ finish_task: 0 });
+});
+
+test("in the search, x on a Task found finishes it and x again reopens it, held once, Enter on its Finish shows its place, and x typed in the field is typed", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const { id } = await contextOfOwn(page, testInfo, "Keys in search");
+  const title = `Fix the shed door ${tag}`;
+  await callContextTool(page, id, "record_entry", {
+    words: `Sorted the shed ${tag}`,
+    tasks: [{ title }],
+  });
+  const calls = callsTo(page, ["finish_task", "reopen_task"]);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const field = await enterSearch(page);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hit = found.getByRole("region", { name: /^Tasks / });
+  const link = hit.getByRole("link", { name: /^Task, / });
+  const tick = hit.getByRole("button", { name: /^(Finish|Reopen) “/ });
+
+  // Typed in the field, `x` is typed there.
+  await field.fill(tag);
+  await expect(link).toBeVisible();
+  await page.keyboard.press("x");
+  await expect(field).toHaveValue(`${tag}x`);
+  await page.keyboard.press("Backspace");
+  await expect(field).toHaveValue(tag);
+  await expect(tick).toHaveAttribute("aria-keyshortcuts", "x");
+
+  // On its link, `x` with Shift does nothing; alone it finishes the Task, and again reopens it.
+  await page.keyboard.press("ArrowDown");
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Shift+X");
+  await accepted(page, "finish_task", () => page.keyboard.press("x"));
+  await expect(tick).toHaveAccessibleName(`Reopen “${title}”`);
+  await expect(link).toBeFocused();
+  await accepted(page, "reopen_task", () => page.keyboard.press("x"));
+  await expect(tick).toHaveAccessibleName(`Finish “${title}”`);
+
+  // Held on Finish, it finishes the Task once: its repeats, the answer in, reopen nothing.
+  await page.keyboard.press("ArrowLeft");
+  await expect(tick).toBeFocused();
+  await accepted(page, "finish_task", () => page.keyboard.down("x"));
+  await expect(tick).toHaveAccessibleName(`Reopen “${title}”`);
+  await page.keyboard.down("x");
+  await page.keyboard.down("x");
+  await page.keyboard.up("x");
+
+  // Enter on it shows the Task's place in the Journal, as its link does, and reopens nothing.
+  await page.keyboard.press("Enter");
+  const task = journal
+    .getByTestId("entry")
+    .filter({ hasText: `Sorted the shed ${tag}` })
+    .getByRole("list", { name: "Tasks" })
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("checkbox", { name: title }) });
+  await expect(task).toBeFocused();
+  expect(calls).toEqual({ finish_task: 2, reopen_task: 1 });
+});
+
+test("on a desktop e on an Entry's toolbar opens its page at its words and f makes it the Follow-up, each held once, and neither works with Ctrl or Shift or in its open menu", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone's one button has a journey of its own.");
+  const { id } = await contextOfOwn(page, testInfo, "Entry keys");
+  const tag = crypto.randomUUID().slice(0, 8);
+  await callContextTool(page, id, "record_entry", { words: `Keyed ${tag}` });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.getByTestId("entry").filter({ hasText: `Keyed ${tag}` });
+  const toolbar = entry.getByRole("toolbar", { name: "Entry actions", exact: true });
+  const edit = toolbar.getByRole("button", { name: "Edit", exact: true });
+  const followUp = toolbar.getByRole("button", { name: "Follow up", exact: true });
+  const more = toolbar.getByRole("button", { name: /^More: / });
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  const followedUp = entry.getByText("Being followed up", { exact: true });
+  const { entry: composer } = composers(page);
+  await expect(edit).toHaveAttribute("aria-keyshortcuts", "e");
+  await expect(followUp).toHaveAttribute("aria-keyshortcuts", "f");
+
+  // With `Ctrl` or Shift held, and in its open More menu, `e` and `f` do nothing.
+  await followUp.focus();
+  await page.keyboard.press("Control+e");
+  await page.keyboard.press("Shift+E");
+  await page.keyboard.press("Shift+F");
+  await more.focus();
+  await page.keyboard.press("Enter");
+  const menu = toolbar.getByRole("menu");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await expect(menu.getByRole("menuitem", { name: "Delete", exact: true })).toHaveAttribute(
+    "aria-keyshortcuts",
+    "Delete Backspace",
+  );
+  await page.keyboard.press("e");
+  await page.keyboard.press("f");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+
+  // Held on More, `e` opens the Entry's page at its words, the caret at their end, and its
+  // repeats type nothing there.
+  await page.keyboard.down("e");
+  await page.keyboard.down("e");
+  await page.keyboard.down("e");
+  await page.keyboard.up("e");
+  const words = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
+  await expect(words).toBeFocused();
+  await expect(words).toHaveValue(`Keyed ${tag}`);
+  await expect(words).toHaveJSProperty("selectionStart", `Keyed ${tag}`.length);
+  // There, `e` is typed.
+  await page.keyboard.press("e");
+  await expect(words).toHaveValue(`Keyed ${tag}e`);
+  await page.keyboard.press("Backspace");
+  await expect(words).toHaveValue(`Keyed ${tag}`);
+  await expect(followedUp).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  // Held, `f` makes it the Follow-up, the composer given the caret, and its repeats type nothing.
+  await page.keyboard.down("f");
+  await page.keyboard.down("f");
+  await page.keyboard.down("f");
+  await page.keyboard.up("f");
+  await expect(composer).toBeFocused();
+  await expect(followedUp).toBeVisible();
+  await expect(composer).toHaveValue("");
+  // There, `f` is typed.
+  await page.keyboard.press("f");
+  await expect(composer).toHaveValue("f");
+});
+
+test("Delete or Backspace on an Entry's actions sends it to the Trash with the focus on Restore, and e opens its page, on a desktop's toolbar and a phone's one button", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Entry keys");
+  const tag = crypto.randomUUID().slice(0, 8);
+  await callContextTool(page, id, "record_entry", { words: `First ${tag}` });
+  await callContextTool(page, id, "record_entry", { words: `Second ${tag}` });
+  const calls = callsTo(page, ["delete_entry"]);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const shown = (words: string) => journal.getByTestId("entry").filter({ hasText: words });
+  // A desktop's toolbar, at its Edit, or a phone's one button.
+  const actions = (words: string) =>
+    onPhone(testInfo)
+      ? shown(words).getByRole("button", { name: "Actions for this Entry", exact: true })
+      : shown(words)
+          .getByRole("toolbar", { name: "Entry actions", exact: true })
+          .getByRole("button", { name: "Edit", exact: true });
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  const restore = journal.getByRole("button", { name: "Restore", exact: true });
+  await expect(shown(`Second ${tag}`)).toHaveCount(1);
+
+  // `e` opens its page, and Escape brings the focus back to where `e` was pressed.
+  await actions(`Second ${tag}`).focus();
+  await page.keyboard.press("e");
+  await expect(opened.getByRole("textbox", { name: "The Entry's words" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+  await expect(actions(`Second ${tag}`)).toBeFocused();
+
+  // With Shift or `Ctrl` held, Delete and Backspace do nothing; alone, Delete sends it to the
+  // Trash with nothing asked, and Restore, which has the focus, brings it back.
+  await page.keyboard.press("Shift+Delete");
+  await page.keyboard.press("Control+Backspace");
+  await accepted(page, "delete_entry", () => page.keyboard.press("Delete"));
+  await expect(shown(`Second ${tag}`)).toHaveCount(0);
+  await expect(journal.getByText(`“Second ${tag}” is in the Trash.`)).toBeVisible();
+  await expect(restore).toBeFocused();
+  await accepted(page, "restore", () => restore.click());
+  await expect(shown(`Second ${tag}`)).toHaveCount(1);
+
+  // Held, Backspace sends the other to the Trash once.
+  await actions(`First ${tag}`).focus();
+  await accepted(page, "delete_entry", async () => {
+    await page.keyboard.down("Backspace");
+    await page.keyboard.down("Backspace");
+    await page.keyboard.down("Backspace");
+  });
+  await page.keyboard.up("Backspace");
+  await expect(shown(`First ${tag}`)).toHaveCount(0);
+  await expect(restore).toBeFocused();
+  expect(calls).toEqual({ delete_entry: 2 });
+});
+
+test("on a Project's page, x on a Task row's open button finishes it, and Enter on another's round control opens its page", async ({
+  page,
+}, testInfo) => {
+  const titles = ["Dig the bed", "Sow the beans"];
+  await contextWith(page, testInfo, titles, { name: "Garden plan" });
+  await page.goto("/");
+  const attention = column(page, "Attention");
+  await attention.getByRole("button", { name: opensPage("Garden plan") }).click();
+  const projectPage = page.getByRole("dialog", { name: "Garden plan" });
+  const tasks = projectPage.getByRole("list", { name: "Tasks in Garden plan" });
+  const dig = tasks.getByRole("button", { name: opensPage("Dig the bed") });
+  await expect(dig).toBeVisible();
+
+  await dig.focus();
+  await accepted(page, "finish_task", () => page.keyboard.press("x"));
+  await expect(tasks.getByRole("checkbox", { name: "Dig the bed", exact: true })).toBeChecked();
+  // Its row stays on the page, finished, and keeps the focus, as a finish from its round control.
+  await expect(dig).toBeFocused();
+
+  await tasks.getByRole("checkbox", { name: "Sow the beans", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Sow the beans" })).toBeVisible();
 });
