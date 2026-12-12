@@ -243,7 +243,8 @@ export function Inspector(props: {
     props.setPages(rest);
     if (rest.length === 0) return props.onClosed();
     // The focus goes back to what opened the page left: a Task's row on its Project's page, the
-    // line that opened a choice, or else the page's start.
+    // line that opened a choice, or else the page's start. Its scroll is left to the browser, as
+    // focusPage's is, and for the same reason: the said line's scroll padding cannot reach it.
     queueMicrotask(() => {
       const opener =
         left?.kind === "task" || left?.kind === "project"
@@ -302,6 +303,14 @@ export function Inspector(props: {
       panel?.querySelector<HTMLElement>(
         ".inspector-page .choice-field, .inspector-page button.inspector-choice",
       ) ?? panel?.querySelector<HTMLElement>(".inspector-back");
+    // Its scroll is left to the browser, though each focus in Attention.tsx states its own
+    // (lint/focus-scroll-stated.grit, which does not take this file in). The panel is drawn inside
+    // the list's scroller but placed against the column (`.inspector` is absolute in
+    // `.peer.attention`), so it is not in what that scroller scrolls, and the said line's scroll
+    // padding cannot move the list. A focus here moves at most the page's own scroller, padded
+    // only for the focus outline. Anything that made the list's scroller the panel's containing
+    // block, as a `position` or a `transform` on it would, would move the list too: each focus
+    // here would then state its scroll.
     first?.focus();
   }
 
