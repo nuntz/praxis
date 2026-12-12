@@ -55,10 +55,19 @@ export async function markBeforeReload(page: Page) {
   });
 }
 
-/** Wait until the page marked has been reloaded, and the new screen drawn. */
+/**
+ * Wait until the page marked has been reloaded, and the new screen drawn on its Context: its
+ * switcher in the page, shown or not. A search the reload brings back hides the top bar on a phone
+ * (section 8.4), so waiting for the switcher to be seen passed only in the moment before the search
+ * was back.
+ */
 export async function reloaded(page: Page) {
   await page.waitForFunction(() => !(window as { beforeReload?: boolean }).beforeReload);
-  await expect(switcher(page)).toBeVisible();
+  await expect(
+    page
+      .getByRole("banner", { includeHidden: true })
+      .getByRole("button", { name: /^Context: /, includeHidden: true }),
+  ).toBeAttached();
 }
 
 /** Stage a Release, and tap the button once it shows, the new screen drawn once it has reloaded. */
