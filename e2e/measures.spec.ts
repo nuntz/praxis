@@ -88,9 +88,9 @@ test("at the narrowest phone, a long current Context's name wraps in the switche
   const bar = page.getByRole("banner");
   await bar.getByRole("button", { name: `Context: ${name}`, exact: true }).click();
   const current = bar
-    .getByRole("list", { name: "Contexts" })
-    .getByRole("button", { name, exact: true });
-  await expect(current).toHaveAttribute("aria-current", "true");
+    .getByRole("menu", { name: "Contexts" })
+    .getByRole("menuitemradio", { name, exact: true });
+  await expect(current).toHaveAttribute("aria-checked", "true");
   const room = await current.evaluate((button) => {
     const words = document.createRange();
     words.selectNodeContents(button);

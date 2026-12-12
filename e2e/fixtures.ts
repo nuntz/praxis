@@ -439,15 +439,19 @@ export async function closeSettings(page: Page) {
   ).toBeVisible();
 }
 
+/** The Context switcher's button in the top bar, named for the Context shown. */
+export const switcherOf = (page: Page) =>
+  page.getByRole("banner").getByRole("button", { name: /^Context: / });
+
+/** The Context switcher's list, a menu, while it is open. */
+export const contextMenu = (page: Page) =>
+  page.getByRole("banner").getByRole("menu", { name: "Contexts" });
+
 /** Switch Context in the top bar, as the person does, and wait until it is current. */
 export async function switchTo(page: Page, name: string) {
-  const switcher = page.getByRole("banner").getByRole("button", { name: /^Context: / });
+  const switcher = switcherOf(page);
   await switcher.click();
-  await page
-    .getByRole("banner")
-    .getByRole("list", { name: "Contexts" })
-    .getByRole("button", { name })
-    .click();
+  await contextMenu(page).getByRole("menuitemradio", { name }).click();
   await expect(switcher).toHaveAccessibleName(`Context: ${name}`);
 }
 

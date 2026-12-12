@@ -2,14 +2,19 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   accepted,
   callContextTool,
+  contextMenu,
   contextOfOwn,
   contextWith,
   drawnOn,
   enterSearch,
   expect,
+  lastShown,
+  makeContext,
   onPhone,
   openJournal,
+  openSettings,
   opensPage,
+  switcherOf,
   test,
 } from "./fixtures.ts";
 
@@ -375,21 +380,20 @@ test("on a desktop r, a and / go to an Entry's open menu and to the Context list
   await expect(field).not.toBeFocused();
   await page.keyboard.press("Escape");
 
-  // In the Context list too.
-  await page
-    .getByRole("banner")
-    .getByRole("button", { name: /^Context: / })
-    .click();
-  const context = page
-    .getByRole("banner")
-    .getByRole("list", { name: "Contexts" })
-    .getByRole("button")
-    .first();
-  await context.focus();
-  for (const key of ["r", "a", "/"]) {
+  // In the Context list too, where a letter may move to a Context it starts, but stays in it.
+  await switcherOf(page).click();
+  const contexts = contextMenu(page).getByRole("menuitemradio");
+  await expect(contexts.and(page.locator(":focus"))).toHaveCount(1);
+  for (const key of ["r", "m", "a", "/"]) {
     await page.keyboard.press(key);
-    await expect(context).toBeFocused();
+    await expect(contexts.and(page.locator(":focus"))).toHaveCount(1);
   }
+  await expect(composer).not.toBeFocused();
+  await expect(composers(page).message).not.toBeFocused();
+  await expect(field).not.toBeFocused();
+  await expect(
+    column(page, "Attention").getByRole("heading", { name: "Attention" }),
+  ).not.toBeFocused();
 });
 
 // Escape leaves an idle composer's field for its box, where the keys work again (section 8.2).
@@ -1357,4 +1361,155 @@ test("on a Project's page, x on a Task row's open button finishes it, and Enter 
   await tasks.getByRole("checkbox", { name: "Sow the beans", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Sow the beans" })).toBeVisible();
+});
+
+// The Context switcher's list is a menu: the arrows, Home and End move along it, and a letter to
+// the next Context whose name starts with it (section 8.1).
+
+/**
+ * Contexts of this journey's own, made one after another, so they are listed so, with the screen
+ * opened on the one `shown` names.
+ */
+async function contextsOfOwn(page: Page, names: string[], shown: string) {
+  const made: { id: string; name: string }[] = [];
+  for (const name of names) {
+    made.push(await makeContext(page, { name, time_zone: "UTC", accent: "teal" }));
+  }
+  const opened = made.find((context) => context.name === shown);
+  if (!opened) throw new Error(`${shown} is one of the Contexts made`);
+  await lastShown(page, opened.id);
+  await page.goto("/");
+  await expect(switcherOf(page)).toHaveAccessibleName(`Context: ${shown}`);
+}
+
+test("Enter on the Context switcher puts the focus on the current Context, checked, and Down then Enter switches to the next, the focus back on the button", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const names = ["First", "Second", "Third", "Fourth"].map((name) => `${name} ${tag}`);
+  const second = names[1] as string;
+  await contextsOfOwn(page, names, second);
+  const button = switcherOf(page);
+  const menu = contextMenu(page);
+
+  await button.focus();
+  await page.keyboard.press("Enter");
+  const current = menu.getByRole("menuitemradio", { name: second, exact: true });
+  await expect(current).toBeFocused();
+  await expect(current).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
+  await expect(button).toHaveAttribute("aria-haspopup", "menu");
+
+  // The next is the one listed after it, which another journey's Context made meanwhile may be.
+  const listed = await menu.getByRole("menuitemradio").allTextContents();
+  const next = listed[listed.indexOf(second) + 1];
+  if (!listed.includes(second) || next === undefined) {
+    throw new Error(`${second} is listed, with a Context after it`);
+  }
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitemradio", { name: next, exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAccessibleName(`Context: ${next}`);
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+});
+
+test("in the Context list Home and End reach the first and last Context, Down on the last the first and Up on the first the last, and Space, Down or a press on the button open it on the current one", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const names = ["Home", "Between", "End"].map((name) => `${name} ${tag}`);
+  const shown = names[1] as string;
+  await contextsOfOwn(page, names, shown);
+  const button = switcherOf(page);
+  const menu = contextMenu(page);
+  const choices = menu.getByRole("menuitemradio");
+  const current = menu.getByRole("menuitemradio", { name: shown, exact: true });
+
+  await button.focus();
+  await page.keyboard.press("Space");
+  await expect(current).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(choices.last()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(choices.last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(choices.first()).toBeFocused();
+
+  // Down on the button opens it too, but not with Shift held, and so does a press.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowDown");
+  await expect(current).toBeFocused();
+  await page.keyboard.press("Escape");
+  await button.click();
+  await expect(current).toBeFocused();
+});
+
+test("a letter in the Context list moves to the next Context whose name starts with it, cycling through those that do", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const letters = `Letters ${tag}`;
+  const work = `Work ${tag}`;
+  const writing = `Writing ${tag}`;
+  await contextsOfOwn(page, [letters, work, writing], letters);
+  const menu = contextMenu(page);
+  const choices = menu.getByRole("menuitemradio");
+  const choice = (name: string) => menu.getByRole("menuitemradio", { name, exact: true });
+
+  /**
+   * The Context listed after `from` whose name starts with "w", past the last to the first, read
+   * from the list as it is: other journeys' Contexts, made meanwhile, may come between this one's.
+   */
+  async function nextW(from: string) {
+    const listed = await choices.allTextContents();
+    const at = listed.indexOf(from);
+    const next = [...listed.slice(at + 1), ...listed.slice(0, at + 1)].find((name) =>
+      /^w/i.test(name),
+    );
+    if (at === -1 || next === undefined) throw new Error(`${from} is listed, and a "w" Context`);
+    return next;
+  }
+
+  /** Press `key` until `to` has the focus, each press on the next Context it starts. */
+  async function pressTo(key: string, from: string, to: string) {
+    let at = from;
+    do {
+      const next = await nextW(at);
+      await page.keyboard.press(key);
+      await expect(choice(next)).toBeFocused();
+      at = next;
+    } while (at !== to);
+  }
+
+  await switcherOf(page).click();
+  await expect(choice(letters)).toBeFocused();
+  await pressTo("w", letters, work);
+  // With Shift held, the letter is the same.
+  await pressTo("Shift+W", work, writing);
+  // Round every Context it starts, past the last of them to the first, back to where it was.
+  await pressTo("w", writing, writing);
+});
+
+test("Escape from the Context list closes it, the focus back on its button, and Settings, open, stays open", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const button = switcherOf(page);
+  const menu = contextMenu(page);
+
+  await button.click();
+  await expect(menu.getByRole("menuitemradio", { checked: true })).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(trash).toBeVisible();
 });

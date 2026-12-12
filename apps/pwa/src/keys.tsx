@@ -1,5 +1,4 @@
 import { type JSX, onCleanup, Show } from "solid-js";
-import { CONTEXT_LIST } from "./ContextSwitcher.tsx";
 import { spendKey } from "./held-key.ts";
 
 /**
@@ -36,7 +35,7 @@ function typedInto(target: EventTarget | null): boolean {
 }
 
 /** An open menu or list of choices: one is in the page only while it is open. */
-const POPUPS = `[role="menu"], [role="listbox"], #${CONTEXT_LIST}`;
+const POPUPS = '[role="menu"], [role="listbox"]';
 
 /**
  * Whether a key goes to an open menu or list the focus is in, as an Entry's More menu or the

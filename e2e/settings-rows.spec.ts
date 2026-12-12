@@ -561,8 +561,10 @@ test("at 320px, Contexts and Connections scroll nowhere sideways, with long name
     .getByRole("banner")
     .getByRole("button", { name: /^Context: / })
     .click();
-  const choices = page.getByRole("banner").getByRole("list", { name: "Contexts" });
-  await expect(choices.getByRole("button", { name: unbroken.name, exact: true })).toBeVisible();
+  const choices = page.getByRole("banner").getByRole("menu", { name: "Contexts" });
+  await expect(
+    choices.getByRole("menuitemradio", { name: unbroken.name, exact: true }),
+  ).toBeVisible();
   expect(await spills(page, choices)).toEqual([]);
 });
 
