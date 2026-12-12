@@ -652,9 +652,13 @@ describe("Pi 1.5.2's persisted pending generation", () => {
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ ended: "answered", failure: null });
     expect(runs[0]?.changes).toHaveLength(2);
-    const migrated = (await dumpObject(object())).rows.pi_tasks?.map(({ record }) =>
-      JSON.parse(String(record)),
+    const { rows } = await dumpObject(object());
+    const live = rows.pi_documents?.find(({ kind }) => kind === "pi.live");
+    expect(live).toBeDefined();
+    expect(rows.pi_document_revisions).toContainEqual(
+      expect.objectContaining({ document_id: live?.id, version: 4 }),
     );
+    const migrated = rows.pi_tasks?.map(({ record }) => JSON.parse(String(record)));
     expect(migrated).toContainEqual(
       expect.objectContaining({
         id: 14,
@@ -666,7 +670,7 @@ describe("Pi 1.5.2's persisted pending generation", () => {
     expect(migrated).toContainEqual(
       expect.objectContaining({
         kind: "pi.tool",
-        version: 4,
+        version: 5,
         state: expect.objectContaining({ status: "terminal" }),
       }),
     );
