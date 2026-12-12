@@ -104,8 +104,10 @@ export function endCallUnheard(
   const call = callById(sql, id);
   if (call?.ended !== "no_sign_of_life" || call.ended_at === null) return null;
   const at = Math.min(end.at, call.ended_at);
-  // The seconds its line said as the object ended it (endCall).
+  // What its line said as the object ended it (endCall): the seconds from its ends, and the cost
+  // as kept then, at that day's price, which a deploy since may have changed.
   const loggedSeconds = callSeconds(call.at, call.ended_at);
+  const loggedCost = call.cost ?? callCost(loggedSeconds);
   const seconds = callSeconds(call.at, at);
   const cost = callCost(seconds);
   sql.exec(
@@ -125,7 +127,7 @@ export function endCallUnheard(
   return {
     how: end.ended,
     seconds: seconds - loggedSeconds,
-    cost: cost - callCost(loggedSeconds),
+    cost: cost - loggedCost,
   };
 }
 
