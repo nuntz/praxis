@@ -27,12 +27,12 @@ import {
 } from "@praxis/domain";
 import { countBackupsFrom } from "./backup-rows.ts";
 import type { BackupToolName } from "./backups.ts";
+import { type ContextReach, LOST, type ReachedContext } from "./context-reach.ts";
 import type { DeviceToolName } from "./devices.ts";
 import type { StuckUpgrade } from "./ladder.ts";
 import type { Move, MovedBy } from "./move-rows.ts";
 import type { PushSender } from "./push.ts";
 import type { RestoreToolName } from "./restore.ts";
-import { newContextObject } from "./routing.ts";
 import {
   capChosen,
   deletedContextsSpend,
@@ -49,7 +49,8 @@ export type DeploymentCall<N extends DeploymentToolName> = {
   input: DeploymentToolInput<N>;
   arrivedAt: number;
   sql: SqlStorage;
-  env: Env;
+  /** How a Context's object is reached, each answer the Deployment object's own, or lost. */
+  contexts: ContextReach;
   /** The Deployment object's own id, which each Context it makes keeps, to ask it things. */
   deploymentId: string;
   /** How a Notification is sent, and the key a browser subscribes with. */
@@ -81,27 +82,29 @@ export const deploymentHandlers: Omit<
     return success({ items: everyContext(sql) });
   },
 
-  async create_context({ input, arrivedAt, sql, env, deploymentId }) {
+  async create_context({ input, arrivedAt, sql, contexts, deploymentId }) {
     // The Context's object is made first, so the list never names one that is not there yet.
-    const object = newContextObject(env);
-    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
-    // Made perhaps, and listed nowhere, its object is deleted for good first, as a failed restore's
-    // are: left, its alarm would run and spend for good where nothing reaches it.
-    const madeThere = await object.stub
-      .make({ name: input.name, time_zone: input.time_zone }, deploymentId, arrivedAt)
-      .catch(async () => {
-        await object.stub.deleteForGood().catch(() => {
-          console.error(JSON.stringify({ create: "object_left" }));
-        });
-        return refusal(
-          "The new Context did not answer as it was made, so none was made: make it again.",
-          [],
-        );
-      });
+    const object = contexts.made();
+    const madeThere = await object.make(
+      { name: input.name, time_zone: input.time_zone },
+      deploymentId,
+      arrivedAt,
+    );
+    if (madeThere === LOST) {
+      // Made perhaps, and listed nowhere, its object is deleted for good first, as a failed
+      // restore's are: left, its alarm would run and spend for good where nothing reaches it.
+      if ((await object.deleteForGood()) === LOST) {
+        console.error(JSON.stringify({ create: "object_left" }));
+      }
+      return refusal(
+        "The new Context did not answer as it was made, so none was made: make it again.",
+        [],
+      );
+    }
     // A new object stuck on its upgrade is a release that cannot make a Context at all.
     if (!madeThere.ok) return madeThere;
     const made: ContextListing = {
-      id: object.id.toString(),
+      id: object.id,
       name: input.name,
       accent: input.accent,
       retired: false,
@@ -112,21 +115,19 @@ export const deploymentHandlers: Omit<
     return success(written(made, [effectOnContext(made, "made")]));
   },
 
-  async rename_context({ caller, input, arrivedAt, sql, env }) {
+  async rename_context({ caller, input, arrivedAt, sql, contexts }) {
     const found = listing(sql, input.id);
     if (found === null) return noSuchContext();
     // The Context's own object keeps its name too, for its settings and the summary of an Effect
     // on it, so the rename is in its change log for whoever reads that Context. It is asked even
     // for the name the list has, since after an answer lost it may hold the other.
-    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
     // Renamed again, its object answers a name it has already as done, and logs nothing twice.
-    const renamedThere = await contextObjectOf(env, found.id)
-      .rename(input.name, { caller, at: arrivedAt })
-      .catch(() =>
-        refusal("The Context did not answer, so it may not be renamed yet: rename it again.", [
-          contextInTheWay(found),
-        ]),
-      );
+    const renamedThere = await contexts.of(found.id).rename(input.name, { caller, at: arrivedAt });
+    if (renamedThere === LOST) {
+      return refusal("The Context did not answer, so it may not be renamed yet: rename it again.", [
+        contextInTheWay(found),
+      ]);
+    }
     if (!renamedThere.ok) return renamedThere;
     if (found.name === input.name && !renamedThere.value.changed) {
       return success(written(found, []));
@@ -171,7 +172,7 @@ export const deploymentHandlers: Omit<
     return success(written(back, [effectOnContext(back, "changed")]));
   },
 
-  async delete_context({ input, sql, env }) {
+  async delete_context({ input, sql, contexts }) {
     const found = listing(sql, input.id);
     if (found === null) return noSuchContext();
     const inTheWay = [contextInTheWay(found)];
@@ -184,8 +185,7 @@ export const deploymentHandlers: Omit<
         inTheWay,
       );
     }
-    const object = contextObjectOf(env, found.id);
-    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
+    const object = contexts.of(found.id);
     // Deleting it again finishes, as its object answers a deletion done as done.
     const unanswered = refusal(
       "The Context did not answer, so it may not be deleted yet: delete it again to finish.",
@@ -194,12 +194,14 @@ export const deploymentHandlers: Omit<
     // What it corrected of its spend and could not tell before, taken before it is asked to go:
     // its storage holds them alone, so were they taken only from its answer, an answer lost would
     // lose them, and asked again it has none to give (CODING_STANDARDS.md).
-    const due = await object.spendCorrections().catch(() => unanswered);
+    const due = await object.spendCorrections();
+    if (due === LOST) return unanswered;
     if (!due.ok) return due;
     for (const correction of due.value) takeSpendReport(sql, correction);
     // Its object goes first, so the list never leaves out a Context whose storage is still there:
     // one refused or failed is still listed, retired, and can be deleted again.
-    const deleted = await object.deleteForGood().catch(() => unanswered);
+    const deleted = await object.deleteForGood();
+    if (deleted === LOST) return unanswered;
     if (!deleted.ok) return deleted;
     // Any kept since, taken with its deletion.
     for (const correction of deleted.value) takeSpendReport(sql, correction);
@@ -217,15 +219,15 @@ export const deploymentHandlers: Omit<
     return success(written(null, [effectOnContext(found, "deleted"), ...connections]));
   },
 
-  async move_record({ caller, input, arrivedAt, sql, env }) {
+  async move_record({ caller, input, arrivedAt, sql, contexts }) {
     const from = listing(sql, input.from);
     const to = listing(sql, input.to);
     if (from === null || from.retired || to === null || to.retired) return noSuchContext();
     if (from.id === to.id) {
       return failure("invalid_input", "A record is moved to another Context than its own.");
     }
-    const source = contextObjectOf(env, from.id);
-    const destination = contextObjectOf(env, to.id);
+    const source = contexts.of(from.id);
+    const destination = contexts.of(to.id);
     // Asked before anything leaves the source, so a move that cannot arrive takes nothing out.
     if (!(await takesMoves(destination))) {
       return refusal(
@@ -234,28 +236,24 @@ export const deploymentHandlers: Omit<
       );
     }
     const by: MovedBy = { caller, at: arrivedAt };
-    // An answer lost is refused, never thrown: thrown inside a write it would reset this object.
     // Moved again, the source answers as it did, and the unit arrives once.
-    const begun = await source
-      .beginMove({ id: crypto.randomUUID(), record: input.record, unit: input.unit, to: to.id }, by)
-      .catch(() =>
-        refusal(
-          `${from.name} did not answer, so the record may not have moved: move it again, unless it is in ${to.name} by then.`,
-          [contextInTheWay(from)],
-        ),
+    const begun = await source.beginMove(
+      { id: crypto.randomUUID(), record: input.record, unit: input.unit, to: to.id },
+      by,
+    );
+    if (begun === LOST) {
+      return refusal(
+        `${from.name} did not answer, so the record may not have moved: move it again, unless it is in ${to.name} by then.`,
+        [contextInTheWay(from)],
       );
+    }
     if (!begun.ok) return begun;
     // The source lets the unit go only once the destination has said it took it. Until then the
     // unit is in neither Context's view, and the source's alarm carries it.
     const { move, record, unit, effects } = begun.value;
     const taken = await carry(destination, move, by);
-    if (taken !== null) {
-      try {
-        await source.moveArrived(move.id);
-      } catch {
-        // Its alarm carries the move again, and is told it was taken.
-      }
-    }
+    // Lost, its alarm carries the move again, and is told it was taken.
+    if (taken !== null) await source.moveArrived(move.id);
     return success(
       written({ record, unit, from, to, arrived: taken !== null }, [...effects, ...(taken ?? [])]),
     );
@@ -328,18 +326,17 @@ export const deploymentHandlers: Omit<
     return success(written({ cap: input.cap }, [effectOnSpendCap(input.cap)]));
   },
 
-  async save_run_transcript({ input, sql, env, arrivedAt }) {
+  async save_run_transcript({ input, sql, contexts, arrivedAt }) {
     // A retired Context cannot be read (section 4.3): its Runs are found once it is brought back.
     const listed = listing(sql, input.context_id);
     if (listed === null || listed.retired) return noSuchContext();
     // The Context's object writes it, and this one carries it and reads none of it (ADR 0006).
-    const answer = await contextObjectOf(env, listed.id)
-      .runTranscript(input.run_id)
-      .catch(() =>
-        refusal("The Context did not answer, so no Run Transcript was saved: try again.", [
-          contextInTheWay(listed),
-        ]),
-      );
+    const answer = await contexts.of(listed.id).runTranscript(input.run_id);
+    if (answer === LOST) {
+      return refusal("The Context did not answer, so no Run Transcript was saved: try again.", [
+        contextInTheWay(listed),
+      ]);
+    }
     if (!answer.ok) return answer;
     return success({
       kind: "run_transcript",
@@ -349,8 +346,8 @@ export const deploymentHandlers: Omit<
     });
   },
 
-  async make_export({ sql, env, arrivedAt }) {
-    const { made, stuck, unanswered } = await exportOf(sql, env, arrivedAt);
+  async make_export({ sql, contexts, arrivedAt }) {
+    const { made, stuck, unanswered } = await exportOf(sql, contexts, arrivedAt);
     if (unanswered.length > 0) {
       return refusal(
         `An Export is always the whole Deployment, and ${unanswered.map(({ name }) => name).join(", ")} did not answer, so none was made: try again.`,
@@ -378,7 +375,7 @@ export const deploymentHandlers: Omit<
  */
 export async function exportOf(
   sql: SqlStorage,
-  env: Env,
+  contexts: ContextReach,
   at: number,
 ): Promise<{
   made: Export;
@@ -390,28 +387,26 @@ export async function exportOf(
   const answers = await Promise.all(
     everyContext(sql).map(async (listed) => ({
       listed,
-      answer: await contextObjectOf(env, listed.id)
-        .exportFile(at)
-        .catch(() => ({ unanswered: true as const })),
+      answer: await contexts.of(listed.id).exportFile(at),
     })),
   );
-  const unanswered = answers.flatMap(({ listed, answer }) =>
-    "unanswered" in answer ? [listed] : [],
-  );
+  const unanswered = answers.flatMap(({ listed, answer }) => (answer === LOST ? [listed] : []));
   const stuck = answers.flatMap(({ listed, answer }) =>
-    "stuck" in answer ? [{ ...listed, stuck: answer.stuck }] : [],
+    answer !== LOST && "stuck" in answer ? [{ ...listed, stuck: answer.stuck }] : [],
   );
   const files = answers.flatMap(({ listed, answer }) =>
-    "file" in answer ? [{ listed, file: contextFilePath(listed.id), content: answer.file }] : [],
+    answer !== LOST && "file" in answer
+      ? [{ listed, file: contextFilePath(listed.id), content: answer.file }]
+      : [],
   );
-  const contexts = files.map(({ listed, file }) => ({ ...listed, file }));
-  const filed = new Set(contexts.map(({ id }) => id));
+  const exported = files.map(({ listed, file }) => ({ ...listed, file }));
+  const filed = new Set(exported.map(({ id }) => id));
   const deployment: ExportFile = {
     path: DEPLOYMENT_FILE,
     content: {
       ...exportStamp(at),
       kind: "deployment",
-      contexts,
+      contexts: exported,
       spend_cap: capChosen(sql),
       deleted_contexts_spend: deletedContextsSpend(sql),
       connections: sql
@@ -538,31 +533,23 @@ function noSuchConnection(): ToolResult<never> {
  */
 export async function carryMove(
   sql: SqlStorage,
-  env: Env,
+  contexts: ContextReach,
   move: Move,
   to: string,
   by: MovedBy,
 ): Promise<"taken" | "gone" | "failed"> {
   if (listing(sql, to) === null) return "gone";
-  try {
-    await contextObjectOf(env, to).takeMove(move, by);
-  } catch {
-    // Thrown by the caller outside the write, since a throw inside would reset this object.
-    return "failed";
-  }
-  return "taken";
+  // A lost answer is thrown by the Deployment object outside the write, since thrown inside, it
+  // would reset that object.
+  return (await contexts.of(to).takeMove(move, by)) === LOST ? "failed" : "taken";
 }
 
 /**
  * Whether a Context's object can take a unit moved into it: it answers, and is not stuck on an
  * upgrade. One that does not answer cannot.
  */
-async function takesMoves(object: ReturnType<typeof contextObjectOf>): Promise<boolean> {
-  try {
-    return await object.canTakeMove();
-  } catch {
-    return false;
-  }
+async function takesMoves(object: ReachedContext): Promise<boolean> {
+  return (await object.canTakeMove()) === true;
 }
 
 /**
@@ -570,24 +557,13 @@ async function takesMoves(object: ReturnType<typeof contextObjectOf>): Promise<b
  * there; or null when it did not answer twice. Asked again after an answer lost, it takes nothing
  * twice and answers as it did.
  */
-async function carry(
-  object: ReturnType<typeof contextObjectOf>,
-  move: Move,
-  by: MovedBy,
-): Promise<Effect[] | null> {
+async function carry(object: ReachedContext, move: Move, by: MovedBy): Promise<Effect[] | null> {
   for (let tries = 0; tries < 2; tries += 1) {
-    try {
-      return await object.takeMove(move, by);
-    } catch {
-      // Not taken, or taken and the answer lost: asked once more, then left to the alarm.
-    }
+    const taken = await object.takeMove(move, by);
+    if (taken !== LOST) return taken;
+    // Not taken, or taken and the answer lost: asked once more, then left to the alarm.
   }
   return null;
-}
-
-/** The object of the Context with this id. */
-export function contextObjectOf(env: Env, id: string) {
-  return env.CONTEXT.get(env.CONTEXT.idFromString(id));
 }
 
 /** Whether the Context with this id is listed, retired or not: it has not been deleted. */

@@ -1,5 +1,6 @@
 // What a test makes go wrong when a unit is moved into a Context (section 3.9), which the test
-// Worker's ContextObject (test/worker.ts) reads: the plugin runs it in the tests' own isolate.
+// Worker's adapter for what the Deployment object asks (test/worker.ts) reads: the plugin runs it
+// in the tests' own isolate.
 // A Context's object can be made to fail taking one, before it takes it or after, as when the
 // answer is lost. One stuck on its upgrade is made so by test/upgrade-faults.ts.
 

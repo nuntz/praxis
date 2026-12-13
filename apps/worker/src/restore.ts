@@ -14,8 +14,8 @@ import {
   written,
 } from "@praxis/domain";
 import { countBackupsFrom } from "./backup-rows.ts";
+import { LOST, type ReachedContext } from "./context-reach.ts";
 import { type DeploymentHandlers, keepConnection, listContext } from "./deployment-tools.ts";
-import { type ContextStub, newContextObject } from "./routing.ts";
 import { takeSpendReport, writeCap } from "./spend-rows.ts";
 import { fromBase64, unzip } from "./unzip.ts";
 
@@ -32,7 +32,7 @@ const DELETED_BEFORE = "deleted before the restore";
  * nothing yet, by the person's hand during setup. No merge, and no restoring one Context.
  */
 export const restoreHandlers: Pick<DeploymentHandlers, RestoreToolName> = {
-  async restore_export({ input, sql, env, arrivedAt, deploymentId }) {
+  async restore_export({ input, sql, contexts, arrivedAt, deploymentId }) {
     if (holdsAnything(sql)) {
       return refusal(
         "An Export is restored only into a Deployment that holds nothing yet, and this one holds something already: restore it into a new Deployment, during setup.",
@@ -45,35 +45,40 @@ export const restoreHandlers: Pick<DeploymentHandlers, RestoreToolName> = {
     if (!files.ok) return files;
     const read = readExport(files.value);
     if (!read.ok) return read;
-    const { deployment, contexts } = read.value;
+    const { deployment } = read.value;
 
     // Each Context's object is made first, so the list never names one that is not there; its id
     // is the new object's, since only the platform mints one. One that cannot be made undoes the
     // rest, so a restore that fails leaves the Deployment holding nothing, to be tried again.
-    const made: { listed: ContextListing; was: string; stub: ContextStub; spent: number }[] = [];
-    for (const { listed, file } of contexts) {
-      const object = newContextObject(env);
-      const answer = await object.stub
-        .makeFromExport(file, { name: listed.name, deployment: deploymentId, at: arrivedAt })
-        .catch(() =>
-          refusal(
-            `${listed.name} did not answer as it was restored, so nothing was restored: try again in a while.`,
-            [],
-          ),
+    const made: { listed: ContextListing; was: string; object: ReachedContext; spent: number }[] =
+      [];
+    for (const { listed, file } of read.value.contexts) {
+      const object = contexts.made();
+      const answer = await object.makeFromExport(file, {
+        name: listed.name,
+        deployment: deploymentId,
+        at: arrivedAt,
+      });
+      if (answer === LOST) {
+        await undo([...made.map(({ object }) => object), object]);
+        return refusal(
+          `${listed.name} did not answer as it was restored, so nothing was restored: try again in a while.`,
+          [],
         );
+      }
       if (!answer.ok) {
-        await undo([...made.map(({ stub }) => stub), object.stub]);
+        await undo([...made.map(({ object }) => object), object]);
         return answer;
       }
       made.push({
         listed: {
-          id: object.id.toString(),
+          id: object.id,
           name: listed.name,
           accent: listed.accent,
           retired: listed.retired,
         },
         was: listed.id,
-        stub: object.stub,
+        object,
         spent: answer.value.spent,
       });
     }
@@ -128,12 +133,10 @@ function holdsAnything(sql: SqlStorage): boolean {
 }
 
 /** Delete for good the objects a restore made before one failed, so none is left unlisted. */
-async function undo(objects: ContextStub[]): Promise<void> {
+async function undo(objects: ReachedContext[]): Promise<void> {
   for (const object of objects) {
-    try {
-      await object.deleteForGood();
-    } catch {
-      // Unlisted, it is reached by nothing, and holds what the person still has in the file.
+    // Unlisted, one left is reached by nothing, and holds what the person still has in the file.
+    if ((await object.deleteForGood()) === LOST) {
       console.error(JSON.stringify({ restore: "object_left" }));
     }
   }
