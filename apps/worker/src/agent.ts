@@ -458,6 +458,12 @@ export class ContextAgent {
   readonly #settling = new Set<Promise<void>>();
   /** The limit of model rounds the Conversation was last configured with. */
   #maxTurns: number | undefined;
+  /**
+   * The Run whose compaction summary the model could not write, by the submission it answers. Each
+   * later round of it is past the threshold too, so it is not asked again until the next Run. Kept
+   * while the object is: one evicted mid-Run asks once more.
+   */
+  #summaryDeclinedIn: number | undefined;
 
   constructor(host: AgentHost, model: AgentModel) {
     this.#host = host;
@@ -548,7 +554,7 @@ export class ContextAgent {
           // to be answered later by itself.
           afterFailedRun: "continue",
           // Compacted only inside a Run, as it is about to ask the model, so what writing the
-          // summary costs is that Run's. The model may narrow the window, as a scripted one does.
+          // summary costs is that Run's. The model says at what size (see `AgentModel`).
           compaction: { backgroundTokens: 0, ...this.#model.compaction },
         },
         // The runtime's own failures, by kind and never with what was said (ADR 0010).
@@ -871,19 +877,24 @@ export class ContextAgent {
    * waiting are added here, named. What it costs counts in the Run it was written in. When the
    * model cannot write one, nothing is compacted this time, and the request that follows decides
    * how the Run goes: the runtime's own summary, which a throw here would fall back to, is never
-   * used.
+   * used. Nor is the model asked again in the same Run.
    */
   async #summarize(
     compaction: { readonly messages: readonly ModelMessage[] },
     api: HookApi,
     within: Context,
   ): Promise<{ kind: "summary"; summary: string } | { kind: "decline" }> {
+    const run = (await api.snapshot(LiveDoc, api.conversationId, within))?.run?.inputs[0];
+    if (run !== undefined && run === this.#summaryDeclinedIn) return { kind: "decline" };
+    let written: { kind: "summary"; summary: string } | { kind: "decline" };
     try {
-      return await this.#writeSummary(compaction.messages, api, within);
+      written = await this.#writeSummary(compaction.messages, api, within);
     } catch {
       console.error(JSON.stringify({ agent: "summary_not_written" }));
-      return { kind: "decline" };
+      written = { kind: "decline" };
     }
+    if (written.kind === "decline") this.#summaryDeclinedIn = run;
+    return written;
   }
 
   async #writeSummary(

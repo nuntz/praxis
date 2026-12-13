@@ -104,4 +104,30 @@ describe("compaction: the summary Praxis supplies", () => {
     for (const sent of afterwards) expect(sent).not.toContain("<summary>");
     expect(answer.run.ended).toBe("answered");
   });
+
+  test("one the model could not write is not asked for again in the same Run, round after round", async () => {
+    let summaries = 0;
+    let rounds = 0;
+    const context = newContext();
+    const entry = value(await context.call(hand, "record_entry", { words: marked(LONG) })).record;
+    scriptModel((request) => {
+      const [first] = request.messages;
+      if (first?.role === "system" && textOf(first) === COMPACTION_SYSTEM) {
+        summaries++;
+        return fauxAssistantMessage([], { stopReason: "error", errorMessage: UNAVAILABLE });
+      }
+      // Past the threshold, it goes on reading for a few rounds after the first summary failed.
+      if (summaries === 0 || rounds++ < 3) {
+        return fauxAssistantMessage(fauxToolCall("get_entry", { id: entry.id }), {
+          stopReason: "toolUse",
+        });
+      }
+      return fauxAssistantMessage("Done.");
+    }, SMALL);
+
+    value(await context.callAny(hand, "send_message", { words: marked(ASKED) }));
+    await context.runsEnded();
+
+    expect(summaries).toBe(1);
+  });
 });

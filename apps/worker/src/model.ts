@@ -17,8 +17,9 @@ export interface AgentModel {
   /** How a Run asks it again when it cannot be reached. */
   readonly retry: RunRetry;
   /**
-   * When the Conversation is compacted, over the runtime's defaults: none for the real model. A
-   * scripted one narrows its window so a test fills it in a few rounds.
+   * When the Conversation is compacted, over the runtime's defaults. The real model compacts it
+   * above a fixed size well inside its window; a scripted one narrows its window, so a test fills
+   * it in a few rounds.
    */
   readonly compaction?: Partial<CompactionPolicy>;
 }
@@ -95,8 +96,24 @@ export function anthropicModel(env: ModelConfiguration): AgentModel | NoAgent {
     },
   });
   models.setProvider(anthropicProvider());
-  return { models, provider: "anthropic", id, retry: RUN_RETRY };
+  // The runtime compacts above the window less `reserveTokens`, so this sets the size outright.
+  const window = models.getModel("anthropic", id)?.contextWindow ?? 0;
+  const compaction = {
+    reserveTokens: window - COMPACT_ABOVE_TOKENS,
+    keepRecentTokens: KEEP_RECENT_TOKENS,
+  };
+  return { models, provider: "anthropic", id, retry: RUN_RETRY, compaction };
 }
+
+/**
+ * The size the real model's Conversation is compacted above, whatever its window (section 5.1).
+ * Briefs and Reviews come hours apart, after the prompt cache has expired, so each Run writes its
+ * whole Conversation to the cache again: this bounds what a cold Run costs.
+ */
+const COMPACT_ABOVE_TOKENS = 80_000;
+
+/** About how much of the latest Conversation a compaction keeps as it was: about one Review. */
+const KEEP_RECENT_TOKENS = 20_000;
 
 /**
  * What the provider says when it refuses the key rather than being unavailable: the key is wrong

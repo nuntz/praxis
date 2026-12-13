@@ -121,6 +121,22 @@ if (real) {
   });
 }
 
+describe("when the real model's Conversation is compacted (section 5.1)", () => {
+  test.each(Object.keys(PRICES))(
+    "on %s, once it passes 80,000 tokens, keeping about the last 20,000",
+    (id) => {
+      const configured = anthropicModel({ AGENT_API_KEY: "sk-ant-test", AGENT_MODEL: id });
+      if (typeof configured === "string") throw new Error(`No model ${id}: ${configured}`);
+      const window = configured.models.getModel(configured.provider, configured.id)?.contextWindow;
+      if (window === undefined) throw new Error(`pi-ai gives no window for ${id}`);
+      expect(window).toBeGreaterThan(80_000);
+      // The runtime compacts above the model's window less the room it keeps free.
+      expect(window - (configured.compaction?.reserveTokens ?? window)).toBe(80_000);
+      expect(configured.compaction?.keepRecentTokens).toBe(20_000);
+    },
+  );
+});
+
 describe("why a Run failed, from the provider's answer", () => {
   test.each([
     [answer(400, "invalid_request_error", "Tool reference 'x' not found in available tools.")],
