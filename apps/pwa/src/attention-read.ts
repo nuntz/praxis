@@ -22,7 +22,8 @@ export type FollowedView<V> = FollowedRead<V> & {
  *
  * - It reads again on any change whose Effects are not all on Entries, since an Entry's words move
  *   nothing in it, and once a finish this Device sent for its Context is in.
- * - A Task finished Unsent leaves it at the tap, before the server has heard (section 8.8).
+ * - A Task finished Unsent leaves it at the tap, before the server has heard (section 8.8), with
+ *   nothing read, so `endRefusal` reads nothing for a change kept Unsent either.
  * - Each read is reconciled into what is shown, a Task or Project matched by its id, so a row a
  *   read leaves unchanged keeps its element, and the focus on it (WCAG 2.4.3).
  *

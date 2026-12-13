@@ -365,6 +365,61 @@ describe("a paged view's followed read", () => {
     expect(read.more()).toBe(false);
   });
 
+  test("an earlier page still out when a change comes is read with the read afresh", async () => {
+    const { channel, tool, read } = await paged();
+    void read.readEarlier();
+    await channel.changed(change("task"));
+    await tool.last(1).answer(page(["dropped"], null));
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    expect(tool.last().cursor).toBe("after-b");
+    await tool.last().answer(page(["c"], null));
+    expect(read.answered()).toEqual(["a2", "b2", "c"]);
+    void read.read();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    await tool.last().answer(page(["c"], null));
+    expect(tool.calls).toHaveLength(6);
+  });
+
+  test("an earlier page asked after a read afresh failed reads afresh, and one page more", async () => {
+    const { channel, tool, read } = await paged();
+    await channel.changed(change("task"));
+    await tool.last().refuse("The list could not be read.");
+    void read.readEarlier();
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    await tool.last().answer(page(["c"], null));
+    expect(read.answered()).toEqual(["a2", "b2", "c"]);
+    expect(read.problem()).toBeNull();
+  });
+
+  test("once the network is back, reads afresh from the first page, whatever was shown offline", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<Page<string>>();
+    const read = within(channel.live, () =>
+      followedRead({ page: (cursor) => tool.call(cursor), offline: () => ["k1", "k2", "k3"] }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    void read.readEarlier();
+    expect(tool.calls).toHaveLength(1);
+    await channel.readAfresh();
+    await tool.last().answer(page(["a"], "after-a"));
+    expect(tool.calls).toHaveLength(2);
+    expect(read.answered()).toEqual(["a"]);
+    expect(read.more()).toBe(true);
+  });
+
+  test("an earlier page that failed is not read with a later read afresh", async () => {
+    const { tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().refuse("The list could not be read.");
+    void read.read();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    expect(tool.calls).toHaveLength(3);
+    expect(read.answered()).toEqual(["a", "b"]);
+  });
+
   test("says a page's failure, keeping what was shown", async () => {
     const { tool, read } = await paged();
     void read.readEarlier();

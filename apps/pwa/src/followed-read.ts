@@ -1,5 +1,5 @@
 import type { Change, Page, ToolResult } from "@praxis/domain";
-import { type Accessor, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { type Accessor, batch, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { type Current, latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { Unreachable, unreachableMessage } from "./tools.ts";
@@ -43,7 +43,7 @@ export type FollowedPages<T> = FollowedRead<T[]> & {
 };
 
 /** What every view gives `followedRead()`, however it reads. */
-type Followed<V> = {
+type ViewGives<V> = {
   /** Which changes the live channel brings read the view again: every change, unless it says. */
   readAgainOn?: (change: Change) => boolean;
   /**
@@ -56,13 +56,13 @@ type Followed<V> = {
 };
 
 /** What a view read in one answer gives `followedRead()`. */
-export type OneAnswer<V> = Followed<V> & {
+export type OneAnswer<V> = ViewGives<V> & {
   /** Read the view: one call to its tool. */
   read: () => Promise<ToolResult<V>>;
 };
 
 /** What a paged view gives `followedRead()`: its list, shown offline too, read a page at a time. */
-export type Paged<T> = Followed<T[]> & {
+export type Paged<T> = ViewGives<T[]> & {
   /** Read one page of the view: from its start for a null cursor. */
   page: (cursor: string | null) => Promise<ToolResult<Page<T>>>;
 };
@@ -78,9 +78,10 @@ export type Paged<T> = Followed<T[]> & {
  * - A read's failure is kept apart from a write's refusal, and each is counted.
  *
  * A paged view is read afresh as many pages as are shown, and the next page of earlier ones when
- * asked, each page dropped once a later read overtakes it. An earlier page asked while a read
- * afresh is still to be shown is read afresh with one page more, so the change that asked for it
- * is shown.
+ * asked, each page dropped once a later read overtakes it. A read afresh and an earlier page
+ * asked of each other's way are read as one, afresh with one page more, so neither the change
+ * nor the page asked for is lost. What is shown offline has no pages: once the network is back, it
+ * is read afresh from the first.
  *
  * Saying a refusal and ending one stay the view's (`setProblem`, `endRefusal`): its writes do not go
  * through this.
@@ -102,23 +103,36 @@ export function followedRead<V, T>(
 function followPages<T>(options: Paged<T>): FollowedPages<T> {
   // Where the next page of earlier ones is read from, null once every page is shown.
   const [earlierFrom, setEarlierFrom] = createSignal<string | null>(null);
-  // Whether a read afresh was asked and none shown since, so the list may be older than a change.
+  // What the tool's pages gave, as last shown: none while what `offline` gave is.
+  let listed: T[] = [];
+  // A read afresh asked and none shown since, so the list may be older than a change; and an
+  // earlier page asked and neither shown nor failed since, so a read afresh overtaking it reads it.
   let afreshOwed = false;
+  let earlierOwed = false;
   const followed = follow<T[]>(
     {
       ...options,
-      // What is shown offline has no pages.
+      // What is shown offline has no pages, and stands for no page read.
       onShown(offline) {
-        if (offline) setEarlierFrom(null);
+        if (offline) {
+          listed = [];
+          afreshOwed = false;
+          earlierOwed = false;
+          setEarlierFrom(null);
+        }
         options.onShown?.(offline);
       },
     },
     async (current, shown, earlier) => {
-      if (!earlier) afreshOwed = true;
-      const afresh = afreshOwed;
+      if (earlier) earlierOwed = true;
+      else afreshOwed = true;
+      const [afresh, oneMore] = [afreshOwed, earlierOwed];
       const from = untrack(earlierFrom);
-      if (!afresh && from === null) return;
-      const showing = untrack(followed.answered) ?? [];
+      if (!afresh && from === null) {
+        earlierOwed = false;
+        return;
+      }
+      const showing = listed;
       const items = afresh ? [] : [...showing];
       let cursor = afresh ? null : from;
       /** Read the page from `cursor`: false once it failed or a later read overtook it. */
@@ -126,6 +140,7 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
         const result = await options.page(cursor);
         if (!current()) return false;
         if (!result.ok) {
+          earlierOwed = false;
           shown(result);
           return false;
         }
@@ -137,10 +152,14 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
       do {
         if (!(await next())) return;
       } while (afresh && cursor !== null && items.length < showing.length);
-      if (afresh && earlier && cursor !== null && !(await next())) return;
-      if (afresh) afreshOwed = false;
-      setEarlierFrom(cursor);
-      shown({ ok: true, value: items });
+      if (afresh && oneMore && cursor !== null && !(await next())) return;
+      listed = items;
+      afreshOwed = false;
+      earlierOwed = false;
+      batch(() => {
+        setEarlierFrom(cursor);
+        shown({ ok: true, value: items });
+      });
     },
   );
   return { ...followed, more: () => earlierFrom() !== null };
@@ -152,7 +171,7 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
  * what never reached the tool it throws.
  */
 function follow<V>(
-  options: Followed<V>,
+  options: ViewGives<V>,
   readWith: (
     current: Current,
     shown: (result: ToolResult<V>) => void,
