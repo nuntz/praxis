@@ -430,7 +430,7 @@ ADR 0001, 0004, 0005, 0010, 0016, 0017, 0024.
 
 ### 5.1 One Agent, one Conversation per Context
 
-- There is one Agent. Each Context has exactly one continuing Conversation with it, compacted as it grows. There is no list of past Conversations.
+- There is one Agent. Each Context has exactly one continuing Conversation with it, compacted once it passes about 80,000 tokens, keeping about the last 20,000 as they were. Briefs and Reviews come hours apart, after the model's prompt cache has expired, so a Run sends its whole Conversation at the price of writing it to the cache: the size it is compacted at bounds what a cold Run costs. There is no list of past Conversations.
 - Inside a Context the Agent knows the other Contexts' names and nothing else. It cannot read, search, count or record in them. Asked about another Context, it says to switch, which the person does by hand.
 - The Agent's tools are Praxis's Context tools and nothing else: no outside MCP server, no web search, no fetching a URL, no running code. A link in an Entry stays a link, and the Agent says it cannot open it.
 - The Agent runs on Pi Durable inside the Context's object. The runtime's tables hold only the Conversation.
