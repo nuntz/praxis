@@ -222,6 +222,8 @@ button.quiet {
   background: var(--accent);
   color: var(--on-accent);
   font: var(--type-label);
+  /* A count's digits are one width, so one changing moves nothing beside it (the One Family Rule). */
+  font-variant-numeric: tabular-nums;
   letter-spacing: var(--tracking-label);
 }
 
@@ -4716,6 +4718,11 @@ a.entry-mark.held-mark {
   font: var(--type-meta);
 }
 
+/* The lines under the top bar start where the mark starts, at the bar's own padding. */
+.screen > .problem {
+  padding-inline: var(--space-3);
+}
+
 /* A status under the top bar with nothing to say is still in the page, for a screen reader to hear
  * its words as they come, but out of the screen's flow, so the gap round it takes no room. */
 .screen > .screen-status:empty {
@@ -5199,6 +5206,28 @@ a.entry-mark.held-mark {
     margin: 0 var(--space-4) var(--space-3);
   }
 
+  /* On the phone's 16px gutter, where the mark starts: a problem by its margin, a status by its
+   * padding. */
+  .screen > .problem {
+    padding-inline: 0;
+  }
+
+  .screen > .screen-status,
+  .screen > .clearing-copy {
+    padding-inline: var(--space-4);
+  }
+
+  /* The switcher's name in Body on a phone, which takes Body's place in each of Body's roles. */
+  .context {
+    font: var(--type-body-phone);
+    font-weight: 600;
+  }
+
+  /* The Release button's box on the phone's gutter, as its button is. */
+  .release-box {
+    width: min(360px, calc(100vw - 2 * var(--space-4)));
+  }
+
   /* On a phone the list of sections and a section are each a screen of their own. */
   .settings-hint {
     display: none;
@@ -5571,6 +5600,8 @@ a.entry-mark.held-mark {
     height: 18px;
     padding: 0 5px;
     font: var(--type-caption);
+    /* Set again after the shorthand, which resets them: a count's digits one width. */
+    font-variant-numeric: tabular-nums;
     letter-spacing: var(--tracking-caption);
   }
 

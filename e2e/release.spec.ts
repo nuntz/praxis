@@ -364,6 +364,13 @@ test("words in the composers: the tap asks first, naming each; Not yet, Escape a
   const under = await boxOf(box);
   expect(under.y).toBeGreaterThanOrEqual(at.y + at.height);
   expect(await box.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("1px");
+  if (onPhone(testInfo)) {
+    // On the phone's 16px gutter, either side, as its button is.
+    const screen = page.viewportSize();
+    if (!screen) throw new Error("The phone has a size");
+    expect(under.x).toBeGreaterThanOrEqual(16);
+    expect(under.x + under.width).toBeLessThanOrEqual(screen.width - 16);
+  }
 
   // Not yet keeps them, the focus back on the button.
   await notYet.click();

@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import { placeMenu } from "./design/Menu.tsx";
 import { sendMarksBeforeReload } from "./leaving.tsx";
+import { inBetween, onPhone } from "./media.ts";
 import { afterPress } from "./press.ts";
 import { watchRelease } from "./release-watch.ts";
 import { type Loss, whatReloadLoses } from "./reload-loses.ts";
@@ -240,17 +241,21 @@ function LossBox(props: {
   let notYet!: HTMLButtonElement;
 
   function place() {
-    const placed = placeMenu(
-      props.under.getBoundingClientRect(),
-      box.getBoundingClientRect(),
-      {
-        width: document.documentElement.clientWidth,
-        height: document.documentElement.clientHeight,
-      },
-      "under",
-    );
+    const under = props.under.getBoundingClientRect();
+    const drawn = box.getBoundingClientRect();
+    const view = {
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+    };
+    const placed = placeMenu(under, drawn, view, "under");
+    // Below 1200px the button starts a line of its own on the screen's gutter (section 8.1): the
+    // box opens from its start, that gutter kept on either side.
+    const left =
+      onPhone() || inBetween()
+        ? Math.max(0, Math.min(under.left, view.width - under.left - drawn.width))
+        : placed.left;
     box.style.top = `${placed.top}px`;
-    box.style.left = `${placed.left}px`;
+    box.style.left = `${left}px`;
     box.style.maxHeight = `${placed.maxHeight}px`;
   }
 

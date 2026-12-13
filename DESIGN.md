@@ -339,7 +339,7 @@ An accent is used three ways. Solid, under `on-accent`, for the one primary butt
 
 **The Tracking Rule.** Tracking follows size: the titles and the wordmark are drawn tighter, the reading sizes at none, and Label and Caption opened up 0.01em, since Figtree has none of a system face's own tracking for small sizes. A style's tracking is its `--tracking-<name>`, set beside its `font`, which cannot carry it.
 
-**The One Family Rule.** Figtree is the only typeface. A second family never comes in for headings or emphasis. Monospace is for code, never for numbers or labels. Tabular figures serve the time on a Call.
+**The One Family Rule.** Figtree is the only typeface. A second family never comes in for headings or emphasis. Monospace is for code, never for numbers or labels. Tabular figures serve the time on a Call and the count in a badge, the Attention button's and the Attention tab's.
 
 ## Layout
 

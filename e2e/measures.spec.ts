@@ -659,3 +659,38 @@ test("a Journal control focused flush with the column's top or bottom edge shows
     expect(await outlineCut(task), `flush with its ${edge}`).toBe(0);
   }
 });
+
+test("the lines under the top bar start where the mark starts: the network gone, and a problem", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Edges");
+  // The Context's settings refused, which the screen says on its problem line.
+  await page.route(/\/tools\/get_settings$/, (route) =>
+    route.fulfill({
+      json: { ok: false, error: { code: "refused", message: "Made up for the journey." } },
+    }),
+  );
+  await page.goto("/");
+  const banner = page.getByRole("banner");
+  const mark = await banner.getByRole("heading", { name: "Praxis", exact: true }).boundingBox();
+  if (!mark) throw new Error("The mark has a box");
+  const problem = page.getByRole("alert").filter({ hasText: "Made up for the journey." });
+  await expect(problem).toBeVisible();
+  await page.context().setOffline(true);
+  const status = page.getByRole("status").filter({ hasText: /^No network/ });
+  await expect(status).toBeVisible();
+  for (const [named, line] of [
+    ["the problem line", problem],
+    ["the status line", status],
+  ] as const) {
+    const words = await line.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const first = range.getClientRects()[0];
+      if (!first) throw new Error("A line under the bar has words");
+      return first.left;
+    });
+    expect(words, named).toBeCloseTo(mark.x, 0);
+  }
+  await page.context().setOffline(false);
+});
