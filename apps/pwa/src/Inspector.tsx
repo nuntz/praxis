@@ -161,7 +161,7 @@ export function Inspector(props: {
   const records: FollowedAnswer<Held> = followedRead({
     async read(current) {
       const of = untrack(subject);
-      if (!of) return unsaid();
+      if (!of) return asHeld();
       if (of.kind === "task") {
         const result = await callTool("get_task", { id: of.id });
         if (!result.ok) return await unread(of, result, current);
@@ -189,9 +189,8 @@ export function Inspector(props: {
     task: props.pages.findLast((page) => page.kind === "task")?.held ?? null,
     project: props.pages.findLast((page) => page.kind === "project")?.held ?? null,
   }));
-  const problem = records.problem;
-  /** What the pages show stays, and nothing is said. */
-  const unsaid = (): ToolResult<Held> => ({ ok: true, value: untrack(held) });
+  /** A read's answer that leaves what the pages show as it is, and says nothing. */
+  const asHeld = (): ToolResult<Held> => ({ ok: true, value: untrack(held) });
 
   const shownTask = () => {
     const shown = task();
@@ -213,17 +212,18 @@ export function Inspector(props: {
     failed: { ok: false; error: ToolError },
     current: Current,
   ): Promise<ToolResult<Held>> {
+    if (!current()) return failed;
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (failed.error.code !== "not_found" || named === undefined) return failed;
-    if (sending()) return unsaid();
+    if (sending()) return asHeld();
     const trashed = await inTrash(current, callTool, of.id);
-    if (!current() || sending()) return unsaid();
+    if (!current() || sending()) return asHeld();
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
     if (trashed === null) return failed;
     props.onSaid(goneSaid(of, named, trashed));
     leave();
-    return unsaid();
+    return asHeld();
   }
 
   // Read again as the page shown changes, and whenever Attention's view is: the module reads it as
@@ -237,6 +237,23 @@ export function Inspector(props: {
       { defer: true },
     ),
   );
+
+  // What went wrong is said on the page it went wrong on, the panel's pages sharing one line: once
+  // another page is the one shown, by a page opened over it, Back, a page left as its record went
+  // elsewhere or the pages Attention opens, what one was refused ends, and what a read found is
+  // said no more on it, counted among the failures before it (section 8.3).
+  const [failuresBefore, setFailuresBefore] = createSignal(0);
+  createEffect(
+    on(
+      top,
+      () => {
+        records.endRefusal();
+        setFailuresBefore(untrack(records.failures));
+      },
+      { defer: true },
+    ),
+  );
+  const problem = () => (records.failures() > failuresBefore() ? records.problem() : null);
 
   /** A Task or a Project shown as a write's answer or its row gave it, a read still out sent again. */
   function hold(record: { task: Task } | { project: Project }) {
@@ -262,7 +279,6 @@ export function Inspector(props: {
     if (sending()) return;
     if (page.kind === "task" && page.held) hold({ task: page.held });
     if (page.kind === "project" && page.held) hold({ project: page.held });
-    records.endRefusal();
     setPushed(true);
     props.setPages([...props.pages, page]);
     queueMicrotask(focusPage);
@@ -270,7 +286,6 @@ export function Inspector(props: {
 
   function back() {
     if (sending() || props.pages.length === 0) return;
-    records.endRefusal();
     const left = top();
     const rest = props.pages.slice(0, -1);
     setPushed(false);
@@ -297,7 +312,6 @@ export function Inspector(props: {
    */
   props.giveToList(() => {
     if (sending() || props.pages.length === 0) return;
-    records.endRefusal();
     setPushed(false);
     props.setPages([]);
     props.onClosed();

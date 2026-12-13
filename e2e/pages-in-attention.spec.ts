@@ -7,6 +7,7 @@ import {
   contextOfOwn,
   contextWith,
   expect,
+  holdAnswers,
   makeContext,
   onPhone,
   opensPage,
@@ -265,72 +266,103 @@ test("a Task's page whose Task moved with its Entry to another Context closes, a
   await expect(attention.getByText("No such Task in this Context.")).toHaveCount(0);
 });
 
-test("a change refused on a Task's page stays said as reads land and fail, until the page shuts or the person's next change from it", async ({
-  page,
-}, testInfo) => {
-  const lamp = "Mend the lamp";
-  const { id, tasks } = await contextWith(page, testInfo, [lamp]);
-  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
-  const task = tasks[0]?.id;
-  await page.goto("/");
-  const attention = page.getByRole("region", { name: "Attention", exact: true });
-  const row = attention
-    .getByRole("region", { name: "Loose", exact: true })
-    .getByRole("button", { name: opensPage(lamp) });
-  // One page is open at a time here, whatever its title says by then.
-  const shown = attention.getByRole("dialog");
-  const alert = shown.getByRole("alert");
-  const title = shown.getByRole("textbox", { name: "Title" });
-  const refused = "Not dropped, for this journey.";
-  const refuseDrop = () =>
-    page.route(
-      /\/tools\/drop_task$/,
-      (route) =>
-        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-      { times: 1 },
+test.describe(() => {
+  // Its routes stand in for the server's answers, and a request from a page the service worker
+  // controls goes past them once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("a change refused on a page stays said as reads land and fail, until the person's next change from the pages or the page is no longer shown", async ({
+    page,
+  }, testInfo) => {
+    const lamp = "Mend the lamp";
+    const bulb = "Change the bulb";
+    const { id, tasks } = await contextWith(page, testInfo, [lamp, bulb], { name: "Lights" });
+    const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+    const [mending, changing] = tasks.map((task) => task.id);
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    // One page is shown at a time here, whatever its title says by then.
+    const shown = attention.getByRole("dialog");
+    const lights = attention.getByRole("dialog", { name: "Lights" });
+    const lampRow = lights.getByRole("button", { name: opensPage(lamp) });
+    const alert = shown.getByRole("alert");
+    const title = shown.getByRole("textbox", { name: "Title" });
+    const drop = shown.getByRole("button", { name: /^Drop/ });
+    const refused = "Not dropped, for this journey.";
+    const refuse = (tool: string) =>
+      page.route(
+        new RegExp(`/tools/${tool}$`),
+        (route) =>
+          route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+        { times: 1 },
+      );
+    // Every read of a Task fails while it is routed, since the Journal may read it too.
+    const failedRead = "Not read, for this journey.";
+    const readsOfTask = /\/tools\/get_task$/;
+    const failReadsOfTask = () =>
+      page.route(readsOfTask, (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: failedRead } } }),
+      );
+
+    await attention
+      .getByRole("region", { name: "Projects", exact: true })
+      .getByRole("button", { name: opensPage("Lights") })
+      .click();
+    await lampRow.click();
+    await refuse("drop_task");
+    await drop.click();
+    await expect(alert).toHaveText(refused);
+
+    // A change made elsewhere is read, and leaves what the Drop was told.
+    await call("rename_task", { id: mending, title: `${lamp} again` });
+    await expect(title).toHaveValue(`${lamp} again`);
+    await expect(alert).toHaveText(refused);
+
+    // A read that fails says so; the next read shown ends what it said, and the refusal is said
+    // again.
+    await failReadsOfTask();
+    await call("rename_task", { id: mending, title: `${lamp} once more` });
+    await expect(alert).toHaveText(failedRead);
+    await page.unroute(readsOfTask);
+    await call("rename_task", { id: mending, title: lamp });
+    await expect(title).toHaveValue(lamp);
+    await expect(alert).toHaveText(refused);
+
+    // Back to the Project's page ends both what the Drop was told and what a read of the Task
+    // found, said on the Task's page alone: the Project's page says neither while its read is out.
+    await failReadsOfTask();
+    await call("rename_task", { id: changing, title: `${bulb} soon` });
+    await expect(alert).toHaveText(failedRead);
+    const readsOfProject = await holdAnswers(page, "get_project");
+    await shown.getByRole("button", { name: "Back to Lights", exact: true }).click();
+    await expect(lampRow).toBeVisible();
+    await readsOfProject.sent({});
+    await expect(alert).toHaveCount(0);
+    await readsOfProject.stop();
+    await page.unroute(readsOfTask);
+
+    // A finish from a row on the Project's page is the person's next change, and ends a refusal.
+    await refuse("drop_project");
+    await drop.click();
+    await expect(alert).toHaveText(refused);
+    await accepted(page, "finish_task", () =>
+      lights.getByRole("checkbox", { name: `${bulb} soon`, exact: true }).click(),
     );
-  const drop = shown.getByRole("button", { name: /^Drop/ });
+    await expect(alert).toHaveCount(0);
 
-  await row.click();
-  await refuseDrop();
-  await drop.click();
-  await expect(alert).toHaveText(refused);
-
-  // A change made elsewhere is read, and leaves what the Drop was told.
-  await call("rename_task", { id: task, title: `${lamp} again` });
-  await expect(title).toHaveValue(`${lamp} again`);
-  await expect(alert).toHaveText(refused);
-
-  // A read that fails says so; the next read shown ends what it said, and the refusal is said
-  // again. Every read of a Task fails meanwhile, since the Journal may read it too.
-  const failedRead = "Not read, for this journey.";
-  const readsOfTask = /\/tools\/get_task$/;
-  await page.route(readsOfTask, (route) =>
-    route.fulfill({ json: { ok: false, error: { code: "refused", message: failedRead } } }),
-  );
-  await call("rename_task", { id: task, title: `${lamp} once more` });
-  await expect(alert).toHaveText(failedRead);
-  await page.unroute(readsOfTask);
-  await call("rename_task", { id: task, title: lamp });
-  await expect(title).toHaveValue(lamp);
-  await expect(alert).toHaveText(refused);
-
-  // The page shut ends it: opened again, it says nothing.
-  await shown.getByRole("button", { name: "Back to Attention", exact: true }).click();
-  await expect(shown).toHaveCount(0);
-  await row.click();
-  await expect(title).toHaveValue(lamp);
-  await expect(alert).toHaveCount(0);
-
-  // So does the person's next change from the page, as a finish from its round control.
-  await refuseDrop();
-  await drop.click();
-  await expect(alert).toHaveText(refused);
-  await accepted(page, "finish_task", () =>
-    shown.getByRole("checkbox", { name: lamp, exact: true }).click(),
-  );
-  await expect(shown.getByText("Finished", { exact: true })).toBeVisible();
-  await expect(alert).toHaveCount(0);
+    // So is a finish from a Task's own round control, kept Unsent with no network.
+    await lampRow.click();
+    await expect(title).toHaveValue(lamp);
+    await page.context().setOffline(true);
+    await drop.click();
+    await expect(alert).toHaveText("Praxis could not be reached: this needs the network.");
+    await shown.getByRole("checkbox", { name: lamp, exact: true }).click();
+    await expect(shown.getByRole("checkbox", { name: lamp, exact: true })).toBeChecked();
+    await expect(alert).toHaveCount(0);
+    const finished = page.waitForResponse(/\/tools\/finish_task$/);
+    await page.context().setOffline(false);
+    expect((await (await finished).json()).ok).toBe(true);
+  });
 });
 
 test("Back or Escape from a Task's page opened from a Project's page puts the focus on its row there, and Escape in the title first puts the title back", async ({
