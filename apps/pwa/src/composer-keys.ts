@@ -2,7 +2,7 @@
  * How a composer's field and its box answer Escape and Tab (section 8.2): Escape in an idle field
  * leaves it for the composer's box, its `form`, where the main screen's keys work again, and Tab
  * from the box goes back into the field. Both composers share it, the Journal's and the
- * Conversation's.
+ * Conversation's, and the search its box's keys, left for with nothing asked (section 8.4).
  */
 
 /**
@@ -53,11 +53,11 @@ export function leaveField(event: Pressed, owned: boolean, box: Pick<HTMLElement
 }
 
 /**
- * A key on the composer's box itself, not on what is in it: Tab goes back into its field, past a
- * Follow-up's or an aim's button before it, and a second Escape does nothing. It is spent, so the
- * search, which ends on Escape from outside a field (`Search.tsx`), leaves it; a record's page
- * takes only an Escape from nowhere (`Inspector.tsx`), and the box is somewhere. Shift and Tab is
- * the browser's, to what comes before the composer.
+ * A key on a composer's box or the search's itself, not on what is in it: Tab goes back into its
+ * field, past a Follow-up's or an aim's button before it, and a second Escape does nothing. It is
+ * spent, so the search, which ends on Escape from outside a field (`Search.tsx`), leaves it; a
+ * record's page takes only an Escape from nowhere (`Inspector.tsx`), and the box is somewhere.
+ * Shift and Tab is the browser's, to what comes before the box.
  */
 export function onBoxKey(
   event: Pressed & Pick<KeyboardEvent, "target" | "currentTarget">,

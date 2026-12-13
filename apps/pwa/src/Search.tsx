@@ -22,7 +22,7 @@ import {
 } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { createArrowList, plainKey } from "./arrow-list.ts";
-import { onBoxKey } from "./composer-keys.ts";
+import { leaveField, onBoxKey } from "./composer-keys.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
@@ -514,7 +514,8 @@ export function createSearch(props: {
    * fold away with it, so the focus they held goes to the field. On a phone the field goes with
    * its screen, so the focus goes to the button that opens it, wherever it was. Wider than a
    * phone, with nothing asked, Escape leaves the field or a chip for the search's box instead
-   * (section 8.4).
+   * (section 8.4). It says whether the focus is left for the field, so a hit that ends it, and
+   * leaves with it, hands the focus there.
    */
   function endOnEscape(event: KeyboardEvent): boolean {
     if (event.key !== "Escape" || event.defaultPrevented) return false;
@@ -537,9 +538,11 @@ export function createSearch(props: {
    * spaces alone in the field go.
    */
   function leaveForBox(event: KeyboardEvent) {
-    event.preventDefault();
+    if (!searchElement) return;
     end();
-    searchElement?.focus({ preventScroll: true });
+    // Focusable only while it holds the focus, so a press on the search never lands on it.
+    searchElement.tabIndex = -1;
+    leaveField(event, false, searchElement);
   }
 
   /** Whether a press or a focus landed in the search: its field and chips, or what is found. */
@@ -665,16 +668,20 @@ export function createSearch(props: {
       </Show>
       <div class="journal-search" classList={{ shown: shown(), "in-use": inUse() }}>
         {/*
-         * The search's box, focusable by script alone, for Escape from the field with nothing asked
-         * (section 8.4): no Tab stop of its own. On it Tab goes back into the field and a second
-         * Escape does nothing, as on a composer's box.
+         * The search's box, focused by script alone, for Escape from the field with nothing asked
+         * (section 8.4): no Tab stop of its own, and focusable only while it has the focus, so a
+         * press on the search while it asks leaves Escape to end it. On it Tab goes back into the
+         * field and a second Escape does nothing, as on a composer's box.
          */}
         <search
           ref={searchElement}
-          tabIndex={-1}
           onKeyDown={(event) => {
             if (field) onBoxKey(event, field);
             endOnEscape(event);
+          }}
+          onFocusOut={(event) => {
+            if (event.target === event.currentTarget)
+              event.currentTarget.removeAttribute("tabindex");
           }}
         >
           <div class="search-row">
