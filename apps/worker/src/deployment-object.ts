@@ -258,7 +258,8 @@ export function deploymentObject(
         try {
           return await carryMove(this.ctx.storage.sql, this.#contexts, move, to, by);
         } catch {
-          // Its rows failing too, thrown outside, since a throw here would reset this object.
+          // A fault in this object's own rows is thrown outside too, since a throw here would
+          // reset this object.
           return "failed" as const;
         }
       });
