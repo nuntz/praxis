@@ -17,9 +17,9 @@ export interface AgentModel {
   /** How a Run asks it again when it cannot be reached. */
   readonly retry: RunRetry;
   /**
-   * When the Conversation is compacted, over the runtime's defaults: the real model above a fixed
-   * size well inside its window, and a scripted one narrows its window so a test fills it in a
-   * few rounds.
+   * When the Conversation is compacted, over the runtime's defaults. The real model compacts it
+   * above a fixed size well inside its window; a scripted one narrows its window, so a test fills
+   * it in a few rounds.
    */
   readonly compaction?: Partial<CompactionPolicy>;
 }

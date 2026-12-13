@@ -548,7 +548,7 @@ export class ContextAgent {
           // to be answered later by itself.
           afterFailedRun: "continue",
           // Compacted only inside a Run, as it is about to ask the model, so what writing the
-          // summary costs is that Run's. The model may narrow the window, as a scripted one does.
+          // summary costs is that Run's. The model says at what size (see `AgentModel`).
           compaction: { backgroundTokens: 0, ...this.#model.compaction },
         },
         // The runtime's own failures, by kind and never with what was said (ADR 0010).

@@ -122,14 +122,19 @@ if (real) {
 }
 
 describe("when the real model's Conversation is compacted (section 5.1)", () => {
-  test("once it passes 80,000 tokens, keeping about the last 20,000", () => {
-    const real = anthropicModel({ AGENT_API_KEY: "sk-ant-test" });
-    if (typeof real === "string") throw new Error(`No real model: ${real}`);
-    // The runtime compacts above the model's window less the room it keeps free.
-    const window = real.models.getModel(real.provider, real.id)?.contextWindow ?? 0;
-    expect(window - (real.compaction?.reserveTokens ?? 0)).toBe(80_000);
-    expect(real.compaction?.keepRecentTokens).toBe(20_000);
-  });
+  test.each(Object.keys(PRICES))(
+    "on %s, once it passes 80,000 tokens, keeping about the last 20,000",
+    (id) => {
+      const configured = anthropicModel({ AGENT_API_KEY: "sk-ant-test", AGENT_MODEL: id });
+      if (typeof configured === "string") throw new Error(`No model ${id}: ${configured}`);
+      const window = configured.models.getModel(configured.provider, configured.id)?.contextWindow;
+      if (window === undefined) throw new Error(`pi-ai gives no window for ${id}`);
+      expect(window).toBeGreaterThan(80_000);
+      // The runtime compacts above the model's window less the room it keeps free.
+      expect(window - (configured.compaction?.reserveTokens ?? window)).toBe(80_000);
+      expect(configured.compaction?.keepRecentTokens).toBe(20_000);
+    },
+  );
 });
 
 describe("why a Run failed, from the provider's answer", () => {
