@@ -514,8 +514,8 @@ export function createSearch(props: {
    * fold away with it, so the focus they held goes to the field. On a phone the field goes with
    * its screen, so the focus goes to the button that opens it, wherever it was. Wider than a
    * phone, with nothing asked, Escape leaves the field or a chip for the search's box instead
-   * (section 8.4). It says whether the focus is left for the field, so a hit that ends it, and
-   * leaves with it, hands the focus there.
+   * (section 8.4). It says whether it ended a search that asked something, so a hit that ends it,
+   * and goes with it, can hand the focus on.
    */
   function endOnEscape(event: KeyboardEvent): boolean {
     if (event.key !== "Escape" || event.defaultPrevented) return false;
@@ -542,6 +542,7 @@ export function createSearch(props: {
     end();
     // Focusable only while it holds the focus, so a press on the search never lands on it.
     searchElement.tabIndex = -1;
+    // No input method composes in the search's field as its Escape reaches here.
     leaveField(event, false, searchElement);
   }
 
@@ -680,8 +681,9 @@ export function createSearch(props: {
             endOnEscape(event);
           }}
           onFocusOut={(event) => {
-            if (event.target === event.currentTarget)
-              event.currentTarget.removeAttribute("tabindex");
+            // The window losing the focus leaves the box focused for its return.
+            if (event.target !== event.currentTarget || !document.hasFocus()) return;
+            event.currentTarget.removeAttribute("tabindex");
           }}
         >
           <div class="search-row">

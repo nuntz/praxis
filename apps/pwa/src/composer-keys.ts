@@ -2,7 +2,7 @@
  * How a composer's field and its box answer Escape and Tab (section 8.2): Escape in an idle field
  * leaves it for the composer's box, its `form`, where the main screen's keys work again, and Tab
  * from the box goes back into the field. Both composers share it, the Journal's and the
- * Conversation's, and the search its box's keys, left for with nothing asked (section 8.4).
+ * Conversation's, and the search's field and box, left for with nothing asked (section 8.4).
  */
 
 /**
@@ -37,13 +37,13 @@ export function followInputMethod() {
   };
 }
 
-/** What of a key pressed the composer reads, and what it does with it. */
+/** What of a key pressed a field or its box reads, and what it does with it. */
 type Pressed = Pick<KeyboardEvent, "key" | "shiftKey" | "defaultPrevented" | "preventDefault">;
 
 /**
- * Escape in a composer's field that nothing else took, as a picker shutting, nor an input method
- * (`owned`): the focus goes to the composer's box, the draft and the caret kept, and the Escape is
- * spent, so nothing under it, as the search, takes it too.
+ * Escape in a composer's field, or the search's, that nothing else took, as a picker shutting, nor
+ * an input method (`owned`): the focus goes to the box, the draft and the caret kept, and the
+ * Escape is spent, so nothing under it, as the search's own Escape or a record's page, takes it too.
  */
 export function leaveField(event: Pressed, owned: boolean, box: Pick<HTMLElement, "focus">) {
   if (event.key !== "Escape" || owned || event.defaultPrevented) return;

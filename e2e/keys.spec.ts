@@ -717,16 +717,19 @@ test("on a desktop Escape in the empty search field, or one holding spaces alone
   await expect(box).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   // The focus is on what comes before the search, not in it.
-  expect(
-    await box.evaluate(
-      (search) =>
-        document.activeElement !== null &&
-        document.activeElement !== document.body &&
-        !!(
-          search.compareDocumentPosition(document.activeElement) & Node.DOCUMENT_POSITION_PRECEDING
-        ),
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      box.evaluate(
+        (search) =>
+          document.activeElement !== null &&
+          document.activeElement !== document.body &&
+          !!(
+            search.compareDocumentPosition(document.activeElement) &
+            Node.DOCUMENT_POSITION_PRECEDING
+          ),
+      ),
+    )
+    .toBe(true);
 
   // With a Task's page open, a second Escape on the box does nothing: the page stays open.
   const attention = column(page, "Attention");
