@@ -34,12 +34,15 @@ function typedInto(target: EventTarget | null): boolean {
   return target.isContentEditable || field !== null;
 }
 
-/** An open menu or list of choices: one is in the page only while it is open. */
-const POPUPS = '[role="menu"], [role="listbox"]';
+/**
+ * An open menu or list of choices, or the Release button's box: one is in the page only while it
+ * is open. The box asks before a reload would lose something, so a letter never closes it unseen.
+ */
+const POPUPS = '[role="menu"], [role="listbox"], .release-box';
 
 /**
  * Whether a key goes to an open menu or list the focus is in, as an Entry's More menu or the
- * Context list, which a letter does not leave.
+ * Context list, or to the Release button's box, which a letter does not leave.
  */
 function inPopup(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(POPUPS) !== null;

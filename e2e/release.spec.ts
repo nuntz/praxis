@@ -262,7 +262,7 @@ function lossBox(page: Page) {
   });
 }
 
-test("words in the composers: the tap asks first, naming each; Not yet, Escape and a press outside keep them; Lose them and reload reloads", async ({
+test("words in the composers: the tap asks first, naming each; Not yet, Escape and a press outside keep them, and the letter keys do nothing in it; Lose them and reload reloads", async ({
   page,
 }, testInfo) => {
   const { name } = await openControlled(page, testInfo);
@@ -309,6 +309,18 @@ test("words in the composers: the tap asks first, naming each; Not yet, Escape a
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
   await expect(button).toBeFocused();
+
+  // The screen's letter keys do nothing in it, as in an open menu (section 8.11): none closes it
+  // or takes the focus out of it.
+  await button.click();
+  await expect(notYet).toBeFocused();
+  for (const key of ["r", "m", "a"]) {
+    await page.keyboard.press(key);
+    await expect(box, `after ${key}`).toBeVisible();
+    await expect(notYet, `after ${key}`).toBeFocused();
+  }
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
 
   // So does a press outside it, under it.
   await button.click();
