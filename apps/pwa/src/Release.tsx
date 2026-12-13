@@ -72,9 +72,8 @@ export async function reloadIntoRelease(goOn: () => boolean = () => true): Promi
 }
 
 /**
- * "New Release · Reload" (section 8.6): in the top bar, just before Settings, from 720px up; on a
- * line of its own under the top bar on a phone and in Settings below about 900px, as the
- * stylesheet places it. Drawn from the Call button's own style. It stays until the reload: there
+ * "New Release · Reload" (section 8.1): in the top bar, just before Settings or Done, from 1200px
+ * up; below 1200px on a line of its own under the top bar, as the stylesheet places it. Drawn from the Call button's own style. It stays until the reload: there
  * is no dismissing it, and a second Release while it shows changes nothing. A tap reloads at once,
  * the button reading "Reloading…", at full strength and busy, and saying after a few seconds still
  * on the page that the reload waits on the network. Its status says the Release is ready once,

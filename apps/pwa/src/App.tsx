@@ -689,7 +689,7 @@ export function App() {
             On a Call
           </button>
         </Show>
-        {/* Before Settings, or before Done in Settings; on its own line on a phone (section 8.1). */}
+        {/* Before Settings, or before Done in Settings; on its own line below 1200px (section 8.1). */}
         <ReleaseButton onProblem={setProblem} />
         {/* In the gear's place in Settings: Done, which leaves it as Escape and Back do (section 8.6). */}
         <Show when={inSettings()}>

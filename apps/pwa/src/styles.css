@@ -5082,6 +5082,60 @@ a.entry-mark.held-mark {
  * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
  * column's foot under it. A phone held sideways, 375px tall, is not so short.
  */
+/*
+ * Below 1200px a Call going, in Settings, and a Release ready each take a line of their own under
+ * the bar, the Call's first, with their full words, so the switcher keeps its name and nothing on
+ * the first line moves as a line appears (section 8.1). The fill holds the first line at the bar's
+ * height, so the switcher, and the Attention button in between, stay under a finger aimed at them.
+ */
+@media (width < 1200px) {
+  .top-bar:has(.on-a-call),
+  .top-bar:has(> .release-button) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: var(--space-2);
+  }
+
+  /*
+   * Wrapping, what is on the first line would go to the next rather than shrink: the switcher grows
+   * from nothing to its name's width, and the fill takes what is left after it, by its margin, so the
+   * switcher is as wide as it is with no line under the bar, cut short only where the line has no
+   * room for its whole name.
+   */
+  .top-bar:has(.on-a-call) > .switcher,
+  .top-bar:has(> .release-button) > .switcher {
+    flex: 1 1 0;
+    max-width: max-content;
+  }
+
+  .top-bar:has(.on-a-call) > .top-bar-fill,
+  .top-bar:has(> .release-button) > .top-bar-fill {
+    flex-grow: 0;
+    min-height: 52px;
+    margin-inline-start: auto;
+  }
+
+  /* A line of its own at the Release button's height: grown round its words with a mouse, as a
+   * quiet button is, its target would reach into the first line. */
+  button.on-a-call {
+    --quiet-height: 40px;
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+
+  .top-bar:has(> .release-button)::after {
+    content: "";
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .top-bar > button.release-button {
+    order: 2;
+    max-width: 100%;
+  }
+}
+
 @media (width < 720px) and (height < 370px) {
   .screen {
     height: auto;
@@ -5150,57 +5204,10 @@ a.entry-mark.held-mark {
     display: none;
   }
 
-  /* No room beside the switcher on a phone: a Call going is said on a line of its own under it. */
-  .top-bar:has(.on-a-call) {
-    flex-wrap: wrap;
-  }
-
-  /*
-   * Wrapping, the switcher still shares the first line, cut short as it is without a Call or a
-   * Release ready: at the width of its whole name it would take a line of its own, under the mark.
-   */
-  .top-bar:has(.on-a-call) > .switcher,
-  .top-bar:has(> .release-button) > .switcher {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .top-bar:has(.on-a-call) > .top-bar-fill {
-    display: none;
-  }
-
-  button.on-a-call {
-    order: 1;
-    flex-basis: 100%;
-    justify-content: flex-start;
-  }
-
-  /*
-   * Nor for the Release button: it takes a line of its own under the bar, with its full words, so
-   * the switcher keeps its name at 320px. The fill holds the first line at the bar's 60px, so the
-   * switcher stays under a finger aimed at it as the line appears.
-   */
-  .top-bar:has(> .release-button) {
-    flex-wrap: wrap;
-    row-gap: 0;
-    padding-bottom: var(--space-2);
-  }
-
-  /* It holds the line's height alone: the switcher takes the room, so its name is cut only short of it. */
+  /* The fill holds the first line at the phone's 60px as a line appears under it. */
+  .top-bar:has(.on-a-call) > .top-bar-fill,
   .top-bar:has(> .release-button) > .top-bar-fill {
-    flex-grow: 0;
     min-height: 60px;
-  }
-
-  .top-bar:has(> .release-button)::after {
-    content: "";
-    flex-basis: 100%;
-    order: 1;
-  }
-
-  .top-bar > button.release-button {
-    order: 2;
-    max-width: 100%;
   }
 
   /* "Settings" heads its list in the content, as a peer's title does, at Screen title. */
