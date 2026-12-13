@@ -9,7 +9,7 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - No key opens the Context switcher or Settings: SPEC 8.11's table of keys is the whole set.
 - The letter keys cannot be turned off or remapped (WCAG 2.1.4): SPEC 8.11 sets that criterion aside.
 - The open layer covers the Journal's words without dimming them: DESIGN.md, the Flat Rule.
-- On a phone, Tab reaches the Release button, and "On a Call" in Settings, before the gear or Done on the line above: SPEC 8.1 puts the button "just before Settings" in the bar and on a line of its own under it below 1200px, one order of the page serving both.
+- Below 1200px, Tab reaches the Release button, and "On a Call" in Settings, before the gear or Done on the line above: SPEC 8.1 puts the button "just before Settings" in the bar from 1200px up and on a line of its own under it below, one order of the page serving both.
 
 ## Layout
 

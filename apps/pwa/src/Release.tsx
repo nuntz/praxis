@@ -10,7 +10,7 @@ import {
 } from "solid-js";
 import { placeMenu } from "./design/Menu.tsx";
 import { sendMarksBeforeReload } from "./leaving.tsx";
-import { inBetween, onPhone } from "./media.ts";
+import { belowDesktop } from "./media.ts";
 import { afterPress } from "./press.ts";
 import { watchRelease } from "./release-watch.ts";
 import { type Loss, whatReloadLoses } from "./reload-loses.ts";
@@ -74,14 +74,15 @@ export async function reloadIntoRelease(goOn: () => boolean = () => true): Promi
 
 /**
  * "New Release · Reload" (section 8.1): in the top bar, just before Settings or Done, from 1200px
- * up; below 1200px on a line of its own under the top bar, as the stylesheet places it. Drawn from the Call button's own style. It stays until the reload: there
- * is no dismissing it, and a second Release while it shows changes nothing. A tap reloads at once,
- * the button reading "Reloading…", at full strength and busy, and saying after a few seconds still
- * on the page that the reload waits on the network. Its status says the Release is ready once,
- * politely, and only while the top bar is shown: a phone's search hides the bar, and the button in
- * it, so it is said once the search is left. With something only this screen holds, which a reload
- * would lose or end, the tap asks first instead, in a box under it (`LossBox`), and the button says
- * with `aria-expanded` whether its box is open. A fault on the way to the reload is said, with
+ * up; below 1200px on a line of its own under the top bar, as the stylesheet places it. Drawn
+ * from the Call button's own style. It stays until the reload: there is no dismissing it, and a
+ * second Release while it shows changes nothing. A tap reloads at once, the button reading
+ * "Reloading…", at full strength and busy, and saying after a few seconds still on the page that
+ * the reload waits on the network. Its status says the Release is ready once, politely, and only
+ * while the top bar is shown: a phone's search hides the bar, and the button in it, so it is said
+ * once the search is left. With something only this screen holds, which a reload would lose or
+ * end, the tap asks first instead, in a box under it (`LossBox`), and the button says with
+ * `aria-expanded` whether its box is open. A fault on the way to the reload is said, with
  * `onProblem`, and the button is as it was, for another tap.
  */
 export function ReleaseButton(props: { onProblem: (message: string) => void }) {
@@ -250,10 +251,9 @@ function LossBox(props: {
     const placed = placeMenu(under, drawn, view, "under");
     // Below 1200px the button starts a line of its own on the screen's gutter (section 8.1): the
     // box opens from its start, that gutter kept on either side.
-    const left =
-      onPhone() || inBetween()
-        ? Math.max(0, Math.min(under.left, view.width - under.left - drawn.width))
-        : placed.left;
+    const left = belowDesktop()
+      ? Math.max(0, Math.min(under.left, view.width - under.left - drawn.width))
+      : placed.left;
     box.style.top = `${placed.top}px`;
     box.style.left = `${left}px`;
     box.style.maxHeight = `${placed.maxHeight}px`;

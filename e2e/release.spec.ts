@@ -390,13 +390,25 @@ test("words in the composers: the tap asks first, naming each; Not yet, Escape a
   // or takes the focus out of it.
   await button.click();
   await expect(notYet).toBeFocused();
+  // Each key counted as it reaches the page, so what stays as it was is after a key pressed.
+  await page.evaluate(() => {
+    const pressed: string[] = [];
+    Object.assign(window, { lettersPressed: pressed });
+    document.addEventListener("keydown", (event) => pressed.push(event.key));
+  });
   for (const key of ["r", "m", "a"]) {
     await page.keyboard.press(key);
+    // A frame for what the key would do once handled.
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     await expect(box, `after ${key}`).toBeVisible();
     await expect(notYet, `after ${key}`).toBeFocused();
   }
+  expect(
+    await page.evaluate(() => (window as unknown as { lettersPressed: string[] }).lettersPressed),
+  ).toEqual(["r", "m", "a"]);
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
+  await expect(button).toBeFocused();
 
   // So does a press outside it, under it.
   await button.click();

@@ -5082,14 +5082,6 @@ a.entry-mark.held-mark {
 }
 
 /*
- * A screen too short for a column to hold its header and its open composer between the top bar and
- * the tabs, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256), scrolls as a page: the
- * column is as tall as the screen, and never under 320px, so what it holds keeps a few lines over
- * the open composer, the top bar above it and the tabs under it, so the focused composer is never
- * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
- * column's foot under it. A phone held sideways, 375px tall, is not so short.
- */
-/*
  * Below 1200px a Call going, in Settings, and a Release ready each take a line of their own under
  * the bar, the Call's first, with their full words, so the switcher keeps its name and nothing on
  * the first line moves as a line appears (section 8.1). The fill holds the first line at the bar's
@@ -5143,6 +5135,14 @@ a.entry-mark.held-mark {
   }
 }
 
+/*
+ * A screen too short for a column to hold its header and its open composer between the top bar and
+ * the tabs, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256), scrolls as a page: the
+ * column is as tall as the screen, and never under 320px, so what it holds keeps a few lines over
+ * the open composer, the top bar above it and the tabs under it, so the focused composer is never
+ * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
+ * column's foot under it. A phone held sideways, 375px tall, is not so short.
+ */
 @media (width < 720px) and (height < 370px) {
   .screen {
     height: auto;
