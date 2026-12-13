@@ -1,4 +1,9 @@
-import { createMcpHandler, ProtocolErrorCode, Server } from "@modelcontextprotocol/server";
+import {
+  createMcpHandler,
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+} from "@modelcontextprotocol/server";
 import {
   type Caller,
   type Connection,
@@ -86,12 +91,43 @@ export function serveConnection(
       // Older clients are refused, never served the 2025 handshake (section 7.1). A tool sends
       // nothing before its result, so every answer is one JSON body, with no stream.
       legacy: "reject",
-      // Only the error's kind: its message could quote what was sent (section 2, principle 7).
-      onerror: (error) => console.error(JSON.stringify({ mcp: "error", error: error.name })),
+      onerror: (error) => console.error(JSON.stringify(errorLine(error))),
     },
   );
   return handler.fetch(request);
 }
+
+/**
+ * The line an error the MCP handler reports is logged as: one code for its kind, and never its
+ * message, which can quote what was sent (section 2, principle 7). A protocol error gives its
+ * numeric code; a request the SDK rejected, the fixed id it names the rejection by; a body not
+ * declared JSON, `unsupported-media-type`; anything else, `failed`. Reading the rejection's id depends on
+ * the SDK's wording, which the MCP tests pin.
+ */
+export function errorLine(error: Error): { mcp: "error"; code: number | string } {
+  return { mcp: "error", code: errorCode(error) };
+}
+
+function errorCode(error: Error): number | string {
+  if (error instanceof ProtocolError) return error.code;
+  const rejection = REJECTION.exec(error.message)?.[1];
+  if (rejection !== undefined) return REJECTION_ID.test(rejection) ? rejection : FAILED;
+  if (error.message === UNSUPPORTED_MEDIA_TYPE) return "unsupported-media-type";
+  return FAILED;
+}
+
+/** How the SDK words a request it rejected, with the rejection's id in brackets. */
+const REJECTION =
+  /^Rejected (?:inbound request|2025-era request on a modern-only endpoint) \(([^)]*)\):/;
+
+/** A rejection's id as the SDK makes them, kept only in this form: it holds no words sent. */
+const REJECTION_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** The SDK's fixed message for a POST whose body is not declared JSON. */
+const UNSUPPORTED_MEDIA_TYPE = "Unsupported Media Type: Content-Type must be application/json";
+
+/** The code of an error of no kind known here. */
+const FAILED = "failed";
 
 /**
  * Who Praxis says it is. The protocol asks for a version; Praxis versions nothing it serves

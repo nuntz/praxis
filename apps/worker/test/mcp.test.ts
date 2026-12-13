@@ -21,8 +21,10 @@ import {
 } from "@praxis/domain";
 import { beforeEach, describe, expect, test } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/access.ts";
+import { errorLine } from "../src/mcp.ts";
 import { praxis } from "../src/worker.ts";
 import { fakeAccess, TEST_APPLICATION, THROUGH_OAUTH } from "./access-fake.ts";
+import { logs, marked } from "./markers.ts";
 import { offering } from "./offering.ts";
 
 const ORIGIN = "https://praxis.test";
@@ -90,14 +92,27 @@ function entriesOf(contextId: string) {
   return byHand<{ items: Entry[] }>(`/api/contexts/${contextId}/tools/list_entries`, {});
 }
 
-/** An outside agent with the address pasted into it, speaking only the 2026-07-28 protocol. */
-async function connectTo(address: string): Promise<Client> {
+/** A tool call as a client sends it, its headers and its body, to change before it is sent. */
+type Sent = { headers: Headers; body: string };
+
+/**
+ * An outside agent with the address pasted into it, speaking only the 2026-07-28 protocol. Given
+ * `tamper`, it changes each tool call it sends, and nothing else, so it still connects.
+ */
+async function connectTo(address: string, tamper?: (sent: Sent) => void): Promise<Client> {
   const client = new Client(
     { name: "an outside agent", version: "1" },
     { versionNegotiation: { mode: { pin: "2026-07-28" } } },
   );
   const transport = new StreamableHTTPClientTransport(new URL(address, ORIGIN), {
-    fetch: (url, init) => send(url, init),
+    fetch: (url, init = {}) => {
+      const sent = { headers: new Headers(init.headers), body: String(init.body ?? "") };
+      if (tamper === undefined || sent.headers.get("mcp-method") !== "tools/call") {
+        return send(url, init);
+      }
+      tamper(sent);
+      return send(url, { ...init, headers: sent.headers, body: sent.body });
+    },
   });
   await client.connect(transport);
   return client;
@@ -110,6 +125,18 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
     isError: called.isError ?? false,
     result: called.structuredContent as ToolResult<never>,
   };
+}
+
+/** The lines the MCP handler logged in this test, read back. */
+function mcpLines(): unknown[] {
+  return logs().flatMap((line) => {
+    try {
+      const read: unknown = JSON.parse(line);
+      return typeof read === "object" && read !== null && "mcp" in read ? [read] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** The tools a column of the offering table says a caller is offered. */
@@ -349,7 +376,7 @@ describe("a Connection is checked on every call", () => {
 });
 
 describe("the protocol", () => {
-  test("an older client is refused: only the stateless 2026-07-28 protocol is served", async () => {
+  test("an older client is refused: only the stateless 2026-07-28 protocol is served, and the refusal is logged by its kind", async () => {
     const connection = await makeConnection(await makeContext("Work"));
 
     const response = await send(new URL(connection.address, ORIGIN), {
@@ -375,6 +402,88 @@ describe("the protocol", () => {
       error: { code: -32022, data: { supported: ["2026-07-28"] } },
     });
     expect(response.headers.get("mcp-session-id")).toBeNull();
+    expect(mcpLines()).toEqual([{ mcp: "error", code: "modern-only-missing-envelope" }]);
+  });
+
+  test("a request without its Mcp-Method header is logged by the rejection's kind, with nothing it sent", async () => {
+    const { address } = await makeConnection(await makeContext("Work"));
+    const words = marked("Not to be logged");
+
+    const response = await send(new URL(address, ORIGIN), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-name": "record_entry",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "record_entry",
+          arguments: { words },
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": { name: "an outside agent", version: "1" },
+          },
+        },
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(mcpLines()).toEqual([{ mcp: "error", code: "method-header-missing" }]);
+    expect(logs().filter((line) => line.includes(words))).toEqual([]);
+  });
+
+  test("a request on a protocol version Praxis does not serve is logged by the error's code", async () => {
+    const { address } = await makeConnection(await makeContext("Work"));
+    const version = "2099-01-01";
+    const client = await connectTo(address, (sent) => {
+      sent.headers.set("mcp-protocol-version", version);
+      sent.body = sent.body.replaceAll('"2026-07-28"', `"${version}"`);
+    });
+
+    await expect(call(client, "get_settings")).rejects.toThrow();
+
+    expect(mcpLines()).toEqual([{ mcp: "error", code: -32022 }]);
+    expect(logs().filter((line) => line.includes(version))).toEqual([]);
+  });
+
+  test("a body not declared JSON is logged as an unsupported media type, with nothing it sent", async () => {
+    const { address } = await makeConnection(await makeContext("Work"));
+    const words = marked("Not to be logged");
+
+    const response = await send(new URL(address, ORIGIN), {
+      method: "POST",
+      headers: { "content-type": "text/plain", accept: "application/json, text/event-stream" },
+      body: words,
+    });
+
+    expect(response.status).toBe(415);
+    expect(mcpLines()).toEqual([{ mcp: "error", code: "unsupported-media-type" }]);
+    expect(logs().filter((line) => line.includes(words))).toEqual([]);
+  });
+
+  test("an error of no kind known is logged by a fixed word, and never its message", () => {
+    const words = marked("Not to be logged");
+
+    expect(errorLine(new Error(words))).toEqual({ mcp: "error", code: "failed" });
+    expect(errorLine(new TypeError(`Cannot read ${words}`))).toEqual({
+      mcp: "error",
+      code: "failed",
+    });
+  });
+
+  test("a rejection whose id is not one the SDK makes is logged by the fixed word", () => {
+    const words = marked("Not to be logged");
+
+    expect(errorLine(new Error(`Rejected inbound request (${words}): ${words}`))).toEqual({
+      mcp: "error",
+      code: "failed",
+    });
   });
 
   test("there are no sessions to open or close", async () => {
