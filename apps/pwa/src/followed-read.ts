@@ -81,10 +81,10 @@ type ViewOptions<V> = {
    */
   offline?: () => V | null;
   /**
-   * What is said when a read never reached the tool for want of the network, and nothing is shown
-   * offline: "The Trash needs the network.". Praxis's own words unless the view says.
+   * The words said when a read never reached the tool for want of the network, and nothing is
+   * shown offline, as the Trash says it needs the network: Praxis's own unless the view says.
    */
-  needsNetwork?: string;
+  unreachedSaid?: string;
   /**
    * Where a failure the tool answered a read with is said, when not as the view's `problem`: an
    * Entry's Versions hand it to the Entry's page. Counted among the failures all the same.
@@ -125,7 +125,7 @@ export type Paged<T, C = string> = ViewOptions<T[]> & {
  *   on each change the view says moves it, and afresh when the live channel says to; a
  *   Deployment's view, which no Context's channel moves, reads at once (`followsLive`).
  * - A read's failure is kept apart from a write's refusal, and each is counted. A read that never
- *   reached the tool is said in the view's words (`needsNetwork`), and a failure the tool answered
+ *   reached the tool is said in the view's words (`unreachedSaid`), and a failure the tool answered
  *   where the view says (`failureSaidBy`).
  * - A view read in one answer shows a write's answer in place of a read (`amend`), and a read
  *   still out is sent again.
@@ -221,7 +221,7 @@ function followPages<T, C>(options: Paged<T, C>): FollowedPages<T, C> {
           if (!current()) throw error;
           earlierOwed = false;
           if (afresh) throw error;
-          failed(unreached(options, error));
+          failed(unreached(options.unreachedSaid, error));
           return false;
         }
         if (!current()) return false;
@@ -329,7 +329,7 @@ function follow<V>(
     } catch (error) {
       if (!current()) return;
       const held = error instanceof Unreachable ? (options.offline?.() ?? null) : null;
-      if (held === null) return readFailed(unreached(options, error));
+      if (held === null) return readFailed(unreached(options.unreachedSaid, error));
       show(held, true);
     }
   });
@@ -368,8 +368,6 @@ function follow<V>(
 }
 
 /** What a view says of a read that never reached the tool: in its own words for want of the network. */
-function unreached<V>(options: ViewOptions<V>, error: unknown): string {
-  return options.needsNetwork === undefined
-    ? unreachableMessage(error)
-    : needsNetwork(error, options.needsNetwork);
+function unreached(said: string | undefined, error: unknown): string {
+  return said === undefined ? unreachableMessage(error) : needsNetwork(error, said);
 }

@@ -304,7 +304,7 @@ describe("a view's followed read", () => {
     const channel = fakeLive();
     const tool = fakeTool<string>();
     const read = within(channel.live, () =>
-      followedRead({ read: () => tool.call(null), needsNetwork: "The view needs the network." }),
+      followedRead({ read: () => tool.call(null), unreachedSaid: "The view needs the network." }),
     );
     await channel.ready();
     await tool.last().unreachable();

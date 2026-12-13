@@ -45,7 +45,7 @@ export function Versions(props: {
         ...(cursor === null ? {} : { cursor }),
       }),
     followsLive: false,
-    needsNetwork: "Versions need the network.",
+    unreachedSaid: "Versions need the network.",
     failureSaidBy: (message) => props.onProblem(message),
   });
   const versions = () => listed.answered() ?? [];

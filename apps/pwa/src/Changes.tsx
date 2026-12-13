@@ -126,24 +126,19 @@ export function Changes(props: { timeZone: string }) {
       };
     },
     readAgainOn: (change) => madeBy(change, narrowed()),
-    needsNetwork: "The Changes need the network.",
+    unreachedSaid: "The Changes need the network.",
   });
   const problem = listed.problem;
   /** Whether the lists have been read once, as narrowed now. */
   const loaded = () => listed.answered() !== null;
-  const changes = () =>
-    (listed.answered() ?? []).flatMap((line) => (line.kind === "change" ? [line.change] : []));
-  const connectionReads = () =>
-    (listed.answered() ?? []).flatMap((line) => (line.kind === "read" ? [line.call] : []));
+  const read = () => listed.answered() ?? [];
 
   /** The Connections the list can be narrowed to: this Context's, and any seen in it, ended or not. */
   const connectionOptions = () => {
     const named = new Map(connections().map(({ id, name }) => [id, name]));
-    for (const line of [
-      ...changes().map((change) => change.caller),
-      ...connectionReads().map((call) => call.caller),
-    ]) {
-      if (isConnection(line) && !named.has(line.id)) named.set(line.id, line.name);
+    for (const line of read()) {
+      const caller = line.kind === "change" ? line.change.caller : line.call.caller;
+      if (isConnection(caller) && !named.has(caller.id)) named.set(caller.id, caller.name);
     }
     return [...named].map(([id, name]) => ({ id, name }));
   };
@@ -153,19 +148,16 @@ export function Changes(props: { timeZone: string }) {
    * at its oldest line, so nothing it has still to give is left out between.
    */
   const lines = (): Line[] => {
-    const shownChanges = changes();
-    const shownReads = connectionReads();
+    const shown = read();
     const from = listed.earlierFrom();
+    const oldest = (kind: Line["kind"]) => shown.findLast((line) => line.kind === kind);
     const horizons = [
-      from?.changes == null ? null : shownChanges.at(-1)?.at,
-      from?.reads == null ? null : shownReads.at(-1)?.at,
-    ].filter((at): at is string => typeof at === "string");
+      from?.changes == null ? null : oldest("change"),
+      from?.reads == null ? null : oldest("read"),
+    ].flatMap((line) => (line ? [atOf(line)] : []));
     // ISO instants of one form sort as their times do.
     const horizon = horizons.toSorted().at(-1) ?? "";
-    return [
-      ...shownChanges.map((change): Line => ({ kind: "change", change })),
-      ...shownReads.map((call): Line => ({ kind: "read", call })),
-    ]
+    return shown
       .filter((line) => atOf(line) >= horizon)
       .toSorted((a, b) => (atOf(a) < atOf(b) ? 1 : atOf(a) > atOf(b) ? -1 : 0));
   };

@@ -78,7 +78,7 @@ export function Trash(props: {
   // is said in place of the list unread, and under it once read.
   const listed = followedRead({
     page: (cursor) => callTool("list_trash", cursor === null ? {} : { cursor }),
-    needsNetwork: "The Trash needs the network.",
+    unreachedSaid: "The Trash needs the network.",
     onShown: () => setRestoredHere(new Set<string>()),
   });
   const problem = listed.problem;
@@ -196,7 +196,7 @@ export function Trash(props: {
       const shown = items() ?? [];
       const at = shown.findIndex((each) => each.record.id === item.record.id);
       marks.mark(item.record.id, false);
-      setRestoredHere((restored) => new Set([...restored, item.record.id]));
+      setRestoredHere((hidden) => new Set([...hidden, item.record.id]));
       setSaid({
         said: restoredWords(restored.record),
         before: shown[at + 1]?.record.id ?? null,
