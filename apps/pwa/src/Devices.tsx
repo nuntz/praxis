@@ -1,5 +1,5 @@
 import { type Device, failure, type PushSubscription } from "@praxis/domain";
-import { createMemo, createSignal, createUniqueId, onMount, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
 import { Problem, SaidRow, SettingRow, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import {
   canNotify,
@@ -9,7 +9,7 @@ import {
   thisDevice,
   unsubscribeHere,
 } from "./device.ts";
-import { latestRead } from "./latest-read.ts";
+import { followedRead } from "./followed-read.ts";
 import { clearCopy, copyProblem, offlineCopy, startCopy } from "./offline-copy.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import { SettingsLink } from "./SettingsLink.tsx";
@@ -19,7 +19,7 @@ import {
   SettingsSection,
   sectionChanges,
 } from "./SettingsSection.tsx";
-import { callDeploymentTool, unreachableMessage } from "./tools.ts";
+import { callDeploymentTool } from "./tools.ts";
 import { unsentKeptQuestion } from "./Unsent.tsx";
 import { discardUnsentWrites, unsent } from "./unsent.ts";
 
@@ -31,11 +31,17 @@ import { discardUnsentWrites, unsent } from "./unsent.ts";
  * asked first about any Unsent writes (section 8.8).
  */
 export function Devices() {
-  const [devices, setDevices] = createSignal<Device[]>([]);
-  const [pushKey, setPushKey] = createSignal<string | null>(null);
-  const [read, setRead] = createSignal(false);
-  // What the last read met, said in place of what it could not read.
-  const [problem, setProblem] = createSignal<string | null>(null);
+  // A Deployment's view, read as Settings opens it and again by none of a Context's changes. What
+  // the read met is said in place of what it could not read; a write's refusal is said by its
+  // group (`problemAt`).
+  const listed = followedRead({
+    read: () => callDeploymentTool("list_devices", {}),
+    followsLive: false,
+  });
+  const devices = () => listed.answered()?.items ?? [];
+  const pushKey = () => listed.answered()?.push_key ?? null;
+  const read = () => listed.answered() !== null;
+  const problem = listed.problem;
   const changes = sectionChanges();
   const { change, sending, problemAt } = changes;
   const here = thisDevice();
@@ -57,33 +63,19 @@ export function Devices() {
     return [...ids.slice(0, index), line, ...ids.slice(index)];
   });
 
-  const listed = latestRead(async (current) => {
-    try {
-      const result = await callDeploymentTool("list_devices", {});
-      if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
-      setProblem(null);
-      setDevices(result.value.items);
-      setPushKey(result.value.push_key);
-      setRead(true);
-    } catch (error) {
-      if (!current()) return;
-      setProblem(unreachableMessage(error));
-    }
-  });
-
-  onMount(() => listed.read());
-
   /** Show a Device as a write returned it, or take it off the list once it has left. */
   function show(id: string, changed: Device | null) {
-    listed.changed();
-    setDevices((shown) =>
-      changed === null
-        ? shown.filter((device) => device.id !== id)
-        : shown.some((device) => device.id === id)
-          ? shown.map((device) => (device.id === id ? changed : device))
-          : [...shown, changed],
-    );
+    listed.amend((view) => {
+      if (view === null) return view;
+      const shown = view.items;
+      const items =
+        changed === null
+          ? shown.filter((device) => device.id !== id)
+          : shown.some((device) => device.id === id)
+            ? shown.map((device) => (device.id === id ? changed : device))
+            : [...shown, changed];
+      return { ...view, items };
+    });
   }
 
   /**

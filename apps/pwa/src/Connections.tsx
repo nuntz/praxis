@@ -17,7 +17,7 @@ import {
 } from "solid-js";
 import { Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import { typedNewName } from "./follow-record.ts";
-import { latestRead } from "./latest-read.ts";
+import { followedRead } from "./followed-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { RecordRow } from "./RecordRow.tsx";
 import {
@@ -26,7 +26,7 @@ import {
   SettingsSection,
   sectionChanges,
 } from "./SettingsSection.tsx";
-import { callDeploymentTool, unreachableMessage } from "./tools.ts";
+import { callDeploymentTool } from "./tools.ts";
 
 /** A Deployment tool that changes one Connection, and returns it as it now is. */
 type ConnectionChange = Extract<
@@ -54,9 +54,18 @@ export function Connections(props: {
   /** Says what the screen must say once Connections is no longer shown to say it. */
   onProblem: (message: string) => void;
 }) {
-  const [connections, setConnections] = createSignal<Connection[]>([]);
-  // What the last read met, said in place of the list it could not read.
-  const [problem, setProblem] = createSignal<string | null>(null);
+  // A Deployment's view, read as Settings opens it and again whenever the Contexts change (below),
+  // and by none of a Context's changes. What the read met is said in place of the list; a write's
+  // refusal is said by its group (`problemAt`), and an ending's by the screen (`onProblem`).
+  const listed = followedRead({
+    read: async () => {
+      const result = await callDeploymentTool("list_connections", {});
+      return result.ok ? { ok: true, value: result.value.items } : result;
+    },
+    followsLive: false,
+  });
+  const connections = () => listed.answered() ?? [];
+  const problem = listed.problem;
   const changes = sectionChanges();
   const ending = marksSentOnLeaving<string>({
     sends: (marked) => [...marked].map((id) => () => callDeploymentTool("end_connection", { id })),
@@ -79,38 +88,23 @@ export function Connections(props: {
   const contextName = (id: string) =>
     props.contexts.find((context) => context.id === id)?.name ?? "";
 
-  // A read answers with the list as the Deployment held it when the read was sent. One overtaken
-  // by a later read, or sent before a change made here since, would show the list without that
-  // change: it is dropped, and in the second case the list is read again.
-  const listed = latestRead(async (current) => {
-    try {
-      const result = await callDeploymentTool("list_connections", {});
-      if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
-      setProblem(null);
-      setConnections(result.value.items);
-    } catch (error) {
-      if (!current()) return;
-      setProblem(unreachableMessage(error));
-    }
-  });
-
   createEffect(
     on(
       () => props.contexts,
-      () => listed.read(),
+      () => void listed.read(),
+      { defer: true },
     ),
   );
 
+  // A write's answer is shown at once, and a read sent before it is sent again (`amend`).
   function made(connection: Connection) {
-    listed.changed();
-    setConnections((listed) => [...listed, connection]);
+    listed.amend((shown) => [...(shown ?? []), connection]);
   }
 
   function show(changed: Connection) {
-    listed.changed();
-    setConnections((listed) =>
-      listed.map((connection) => (connection.id === changed.id ? changed : connection)),
+    listed.amend(
+      (shown) =>
+        shown?.map((connection) => (connection.id === changed.id ? changed : connection)) ?? shown,
     );
   }
 
