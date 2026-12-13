@@ -1,19 +1,13 @@
 import { type Entry, STANDING_CEILING, standingSize, type ToolResult } from "@praxis/domain";
 import { imageLoadingIn } from "@praxis/domain/markdown";
-import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { type JSX, Show } from "solid-js";
 import { Problem, SettingsGroup } from "./design/SettingRows.tsx";
-import { type Current, latestRead } from "./latest-read.ts";
-import { useLive } from "./live-context.ts";
+import { followedRead } from "./followed-read.ts";
+import type { Current } from "./latest-read.ts";
 import { contextCopy, readFromCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import { listedCount, SettingsSection, sectionChanges } from "./SettingsSection.tsx";
-import {
-  type CallTool,
-  Unreachable,
-  unreachableMessage,
-  useCallTool,
-  useContextId,
-} from "./tools.ts";
+import { type CallTool, useCallTool, useContextId } from "./tools.ts";
 import { Words } from "./Words.tsx";
 
 const characters = (count: number) => count.toLocaleString();
@@ -21,7 +15,7 @@ const characters = (count: number) => count.toLocaleString();
 /**
  * The Context's Standing Entries, every page of them: the list is the full one, which the ceiling
  * keeps short. The first refusal answers for the whole read, and no more pages are read once the
- * read it runs in is overtaken (`current`, from `latestRead()`), whose answer is dropped.
+ * read it runs in is overtaken (`current`, as `followedRead()` gives it), whose answer is dropped.
  */
 async function readStanding(current: Current, callTool: CallTool): Promise<ToolResult<Entry[]>> {
   const read: Entry[] = [];
@@ -56,43 +50,23 @@ export function Standing(props: {
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
-  const live = useLive();
-  const [entries, setEntries] = createSignal<Entry[] | null>(null);
-  // What the last read met, said in place of the list it could not read.
-  const [problem, setProblem] = createSignal<string | null>(null);
+  // Read again on every change. What the read met is said in place of the list; an unmarking's
+  // refusal is said by its group (`problemAt`).
+  const {
+    answered: entries,
+    problem,
+    read,
+  } = followedRead({
+    read: (current) => readStanding(current, callTool),
+    // With no network the list is the Offline Copy's, as last fetched (section 8.8).
+    offline: () => contextCopy(contextId)?.standing ?? null,
+  });
   const { change, sending, problemAt } = sectionChanges();
   const dateFormat = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeZone: props.timeZone,
   });
   const size = () => (entries() ?? []).reduce((sum, entry) => sum + standingSize(entry.words), 0);
-
-  // A read overtaken by a later one is dropped, so the list shows the last the Context said.
-  const { read } = latestRead(async (current) => {
-    try {
-      const result = await readStanding(current, callTool);
-      if (!current()) return;
-      if (!result.ok) {
-        setProblem(result.error.message);
-        return;
-      }
-      setProblem(null);
-      setEntries(result.value);
-    } catch (error) {
-      if (!current()) return;
-      // With no network the list is the Offline Copy's, as last fetched (section 8.8).
-      const held = error instanceof Unreachable ? contextCopy(contextId) : null;
-      if (held === null) return setProblem(unreachableMessage(error));
-      setProblem(null);
-      setEntries(held.standing);
-    }
-  });
-
-  onMount(async () => {
-    await live.ready;
-    await read();
-  });
-  onCleanup(live.listen({ changed: () => read(), readAfresh: () => read() }));
 
   async function unmark(id: string) {
     if ((await change("standing", () => callTool("unmark_standing", { id }))) !== null) {

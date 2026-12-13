@@ -34,6 +34,16 @@ export type FollowedRead<V> = {
   endRefusal: () => void;
 };
 
+/** A view read in one answer through `followedRead()`, and how to show a write's answer in it. */
+export type FollowedAnswer<V> = FollowedRead<V> & {
+  /**
+   * Show the view as a write made from it changed it, without reading it: a read still out
+   * answers from before the write, so it is sent again (`latestRead()`'s `changed`). What a read
+   * met is still said, since nothing was read.
+   */
+  amend: (update: (shown: V | null) => V | null) => void;
+};
+
 /** A paged view read through `followedRead()`, and how to read the next page of earlier ones. */
 export type FollowedPages<T> = FollowedRead<T[]> & {
   /** Whether there are earlier pages to read. */
@@ -44,6 +54,13 @@ export type FollowedPages<T> = FollowedRead<T[]> & {
 
 /** What every view gives `followedRead()`, however it reads. */
 type ViewOptions<V> = {
+  /**
+   * Whether the current Context's live channel moves the view: it does, unless it says. A
+   * Deployment's view, as its Devices are, says false, since no Context's channel brings its
+   * changes: it is read at once, not once the channel is ready, and again only when it asks
+   * (`read`), and it may be shown outside any Context.
+   */
+  followsLive?: boolean;
   /** Which changes the live channel brings read the view again: every change, unless it says. */
   readAgainOn?: (change: Change) => boolean;
   /**
@@ -57,8 +74,11 @@ type ViewOptions<V> = {
 
 /** What a view read in one answer gives `followedRead()`. */
 export type OneAnswer<V> = ViewOptions<V> & {
-  /** Read the view: one call to its tool. */
-  read: () => Promise<ToolResult<V>>;
+  /**
+   * Read the view: one call to its tool, or several, as every page of a list the view shows
+   * whole, which stop once `current()` is false, since a later read overtook this one.
+   */
+  read: (current: Current) => Promise<ToolResult<V>>;
 };
 
 /** What a paged view gives `followedRead()`: its list, shown offline too, read a page at a time. */
@@ -74,8 +94,11 @@ export type Paged<T> = ViewOptions<T[]> & {
  * - The last read wins (`latestRead()`), and a read that never reached the tool says so, unless
  *   the view has something to show offline.
  * - It reads once `live.ready` settles, so a change made meanwhile is either read or brought, again
- *   on each change the view says moves it, and afresh when the live channel says to.
+ *   on each change the view says moves it, and afresh when the live channel says to; a
+ *   Deployment's view, which no Context's channel moves, reads at once (`followsLive`).
  * - A read's failure is kept apart from a write's refusal, and each is counted.
+ * - A view read in one answer shows a write's answer in place of a read (`amend`), and a read
+ *   still out is sent again.
  *
  * A paged view is read afresh as many pages as are shown, and the next page of earlier ones when
  * asked, each page dropped once a later read overtakes it. A read afresh and an earlier page
@@ -86,14 +109,14 @@ export type Paged<T> = ViewOptions<T[]> & {
  * Saying a refusal and ending one stay the view's (`setProblem`, `endRefusal`): its writes do not go
  * through this.
  */
-export function followedRead<V>(options: OneAnswer<V>): FollowedRead<V>;
+export function followedRead<V>(options: OneAnswer<V>): FollowedAnswer<V>;
 export function followedRead<T>(options: Paged<T>): FollowedPages<T>;
 export function followedRead<V, T>(
   options: OneAnswer<V> | Paged<T>,
-): FollowedRead<V> | FollowedPages<T> {
+): FollowedAnswer<V> | FollowedPages<T> {
   if ("page" in options) return followPages(options);
   const { readEarlier: _, ...followed } = follow(options, async (current, shown) => {
-    const result = await options.read();
+    const result = await options.read(current);
     if (current()) shown(result);
   });
   return followed;
@@ -118,7 +141,9 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
     setEarlierFrom(cursor);
   }
 
-  const followed = follow<T[]>(
+  // A page of the tool's is what the next read afresh counts, so nothing is shown but what a read
+  // gave: a paged view has no `amend`.
+  const { amend: _, ...followed } = follow<T[]>(
     {
       ...options,
       // What is shown offline has no pages, and stands for no page read.
@@ -196,8 +221,8 @@ function follow<V>(
     failed: (message: string) => void,
     earlier: boolean,
   ) => Promise<void>,
-): FollowedRead<V> & { readEarlier: () => Promise<void> } {
-  const live = useLive();
+): FollowedAnswer<V> & { readEarlier: () => Promise<void> } {
+  const live = (options.followsLive ?? true) ? useLive() : null;
   const [answered, setAnswered] = createSignal<V | null>(null, { equals: false });
   // What the last read found wrong and what the last write was refused, each with its place among
   // the failures, so the one said last shows, and each goes on its own.
@@ -211,15 +236,20 @@ function follow<V>(
     return last?.message ?? null;
   };
 
-  /** A failure said now, counted among the failures. */
-  function faultNow(message: string): Fault {
-    const at = untrack(failures) + 1;
-    setFailures(at);
-    return { message, at };
+  /**
+   * A failure said now, counted among the failures: said and counted together (`batch`), so what
+   * follows the count reads the failure counted.
+   */
+  function faultNow(say: (fault: Fault) => void, message: string) {
+    batch(() => {
+      const at = untrack(failures) + 1;
+      setFailures(at);
+      say({ message, at });
+    });
   }
   const setProblem = (message: string | null) =>
-    setRefusal(message === null ? null : faultNow(message));
-  const readFailed = (message: string) => setReadFault(faultNow(message));
+    message === null ? setRefusal(null) : faultNow(setRefusal, message);
+  const readFailed = (message: string) => faultNow(setReadFault, message);
 
   /** Show a view, what the view keeps beside it changed with it (`onShown`). */
   function show(view: V, offline: boolean) {
@@ -248,17 +278,19 @@ function follow<V>(
   const read = () => latest.read(false);
 
   onMount(async () => {
-    await live.ready;
+    if (live) await live.ready;
     await read();
   });
-  onCleanup(
-    live.listen({
-      async changed(change) {
-        if (options.readAgainOn?.(change) ?? true) await read();
-      },
-      readAfresh: read,
-    }),
-  );
+  if (live) {
+    onCleanup(
+      live.listen({
+        async changed(change) {
+          if (options.readAgainOn?.(change) ?? true) await read();
+        },
+        readAfresh: read,
+      }),
+    );
+  }
 
   return {
     answered,
@@ -267,6 +299,10 @@ function follow<V>(
     setProblem,
     read,
     endRefusal: () => setRefusal(null),
+    amend(update) {
+      latest.changed();
+      setAnswered((shown) => update(shown));
+    },
     readEarlier: () => latest.read(true),
   };
 }

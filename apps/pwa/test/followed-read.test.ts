@@ -243,6 +243,20 @@ describe("a view's followed read", () => {
     expect(read.failures()).toBe(4);
   });
 
+  test("a failure counted is said by then, as what follows the count reads it", async () => {
+    const { tool, read } = await shown();
+    const said: (string | null)[] = [];
+    createRoot(() =>
+      createComputed(() => {
+        if (read.failures() > 0) said.push(read.problem());
+      }),
+    );
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    read.setProblem("Refused.");
+    expect(said).toEqual(["The view could not be read.", "Refused."]);
+  });
+
   test("a read overtaken says nothing of its failure", async () => {
     const { tool, read } = await shown();
     void read.read();
@@ -304,6 +318,76 @@ describe("a view's followed read", () => {
     void read.read();
     await tool.last().unreachable();
     expect(reads).toBe(3);
+  });
+
+  test("a read made of several calls is told once a later read overtook it", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const stands: (() => boolean)[] = [];
+    const read = within(channel.live, () =>
+      followedRead({
+        read: (current) => {
+          stands.push(current);
+          return tool.call(null);
+        },
+      }),
+    );
+    await channel.ready();
+    expect(stands[0]?.()).toBe(true);
+    void read.read();
+    expect(stands[0]?.()).toBe(false);
+    expect(stands[1]?.()).toBe(true);
+  });
+
+  test("shows the view as a write of its own changed it, and reads again a read still out", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    read.amend((shown) => `${shown}, renamed`);
+    expect(read.answered()).toBe("first, renamed");
+    await tool.last().answer("from before the write");
+    expect(read.answered()).toBe("first, renamed");
+    expect(tool.calls).toHaveLength(3);
+    await tool.last().answer("after the write");
+    expect(read.answered()).toBe("after the write");
+  });
+
+  test("a view changed by a write of its own still says what its read met", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    read.amend((shown) => `${shown}, renamed`);
+    expect(read.answered()).toBe("first, renamed");
+    expect(read.problem()).toBe("The view could not be read.");
+  });
+});
+
+describe("a Deployment's view, which no Context's live channel moves", () => {
+  test("reads at once, outside any Context", async () => {
+    const tool = fakeTool<string>();
+    const read = createRoot(() =>
+      followedRead({ read: () => tool.call(null), followsLive: false }),
+    );
+    await settle();
+    expect(tool.calls).toHaveLength(1);
+    await tool.last().answer("the Devices");
+    expect(read.answered()).toBe("the Devices");
+  });
+
+  test("inside a Context, reads neither once its channel is ready nor on what it brings", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), followsLive: false }),
+    );
+    await settle();
+    expect(tool.calls).toHaveLength(1);
+    await channel.ready();
+    await channel.changed(change("task"));
+    await channel.readAfresh();
+    expect(tool.calls).toHaveLength(1);
+    expect(channel.listeners.size).toBe(0);
+    void read.read();
+    expect(tool.calls).toHaveLength(2);
   });
 });
 

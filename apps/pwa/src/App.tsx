@@ -40,6 +40,7 @@ import { deviceTimeZone } from "./device.ts";
 import { receiveShared, wantComposer } from "./draft.ts";
 import { inEntryPage } from "./EntryPage.tsx";
 import { RestoreExport } from "./Export.tsx";
+import { type FollowedAnswer, followedRead } from "./followed-read.ts";
 import { CurrentHeldChanges, followHeldChanges } from "./HeldChanges.tsx";
 import { Journal, recordAnchor } from "./Journal.tsx";
 import {
@@ -49,7 +50,6 @@ import {
   type KeyTargets,
   SkipLinks,
 } from "./keys.tsx";
-import { latestRead } from "./latest-read.ts";
 import { Live, socketOpener } from "./live.ts";
 import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-context.ts";
 import { CurrentMoveTargets } from "./Move.tsx";
@@ -80,7 +80,6 @@ import {
   callDeploymentTool,
   contextTools,
   signInLapsed,
-  Unreachable,
   unreachableMessage,
 } from "./tools.ts";
 import { ClearingCopy, knowShownContexts, refusedIn, UnsentStatus } from "./Unsent.tsx";
@@ -113,7 +112,42 @@ const CONTEXTS_LAST_READ = "praxis.contexts";
 export function App() {
   // The Deployment's Contexts, once read. One is current: the one this browser last showed, or
   // the first not retired. Everything below the top bar is that Context's alone.
-  const [contexts, setContexts] = createSignal<ContextListing[] | null>(null);
+  // Whether the Contexts shown are the ones this browser last read, as no network gave any.
+  let shownAsLastRead = false;
+  // Whether the last read's failure is one to leave unsaid: a call that never reached the tool
+  // while the Contexts shown are the ones last read, which stay so until a read answers. A
+  // refusal is always said.
+  let unsaid = false;
+  /**
+   * The Contexts, a Deployment's view, read as the screen opens and again by no Context's change
+   * but one to the current Context itself, shown as it brings it (`openLive`). With no network
+   * the screen shows the ones last read, if any, and reads them again once the network is back
+   * (`readContextsIfLastRead`). A lapsed sign-in shows none: signing in again is what mends it.
+   * A change of the screen's own is shown at once, and a read sent before it is sent again
+   * (`amend`), since the Deployment tools work again once the network is back.
+   */
+  const contextsRead: FollowedAnswer<ContextListing[]> = followedRead({
+    read: async (current) => {
+      try {
+        const result = await callDeploymentTool("list_contexts", {});
+        if (current()) unsaid = false;
+        return result.ok ? { ok: true, value: result.value.items } : result;
+      } catch (error) {
+        if (current()) unsaid = shownAsLastRead;
+        throw error;
+      }
+    },
+    followsLive: false,
+    offline() {
+      if (contextsRead.answered() !== null) return null;
+      const kept = readStored(CONTEXTS_LAST_READ);
+      return kept?.some((context) => !context.retired) ? kept : null;
+    },
+    onShown(offline) {
+      shownAsLastRead = offline;
+    },
+  });
+  const contexts = contextsRead.answered;
   // A Notification's tap opens Praxis on its Context's Conversation (section 8.7).
   const opened = conversationOpened(location.search);
   if (opened !== null) {
@@ -393,8 +427,7 @@ export function App() {
 
   /** Show a Context as a Deployment tool that changed it returned it. */
   function showChangedContext(changed: ContextListing) {
-    contextsRead.changed();
-    setContexts((shown) =>
+    contextsRead.amend((shown) =>
       (shown ?? []).map((context) => (context.id === changed.id ? changed : context)),
     );
     // The Context's own settings carry its name too.
@@ -405,20 +438,17 @@ export function App() {
 
   /** A Context deleted for good leaves the list: only a retired one can be, never the current. */
   function dropContext(id: string) {
-    contextsRead.changed();
-    setContexts((shown) => (shown ?? []).filter((context) => context.id !== id));
+    contextsRead.amend((shown) => (shown ?? []).filter((context) => context.id !== id));
   }
 
   function addContext(made: ContextListing) {
-    contextsRead.changed();
-    setContexts((shown) => [...(shown ?? []), made]);
+    contextsRead.amend((shown) => [...(shown ?? []), made]);
     switchTo(made.id);
   }
 
   /** Show the Contexts an Export brought back, on the first not retired. */
   function restored(listed: ContextListing[]) {
-    contextsRead.changed();
-    setContexts(listed);
+    contextsRead.amend(() => listed);
     const shown = listed.find((context) => !context.retired);
     if (shown) switchTo(shown.id);
   }
@@ -494,40 +524,24 @@ export function App() {
     onCleanup(() => worker.removeEventListener("message", onMessage));
   });
 
-  // Whether the Contexts shown are the ones this browser last read, as no network gave any.
-  let shownAsLastRead = false;
-
-  /**
-   * Read the Contexts. With no network the screen shows the ones last read, if any, and reads them
-   * again once the network is back. A lapsed sign-in shows none: signing in again is what mends it.
-   * Only the last read's answer is shown, and one a change of the screen's own overtook is sent
-   * again, since the Deployment tools work again once the network is back.
-   */
-  const contextsRead = latestRead(async (current) => {
-    try {
-      const result = await callDeploymentTool("list_contexts", {});
-      if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
-      shownAsLastRead = false;
-      setContexts(result.value.items);
-    } catch (error) {
-      if (!current()) return;
-      const kept = error instanceof Unreachable ? readStored(CONTEXTS_LAST_READ) : null;
-      if (contexts() === null && kept?.some((context) => !context.retired)) {
-        shownAsLastRead = true;
-        return setContexts(kept);
-      }
-      // Shown as last read already, they stay so until a read answers.
-      if (!shownAsLastRead) setProblem(unreachableMessage(error));
-    }
-  });
+  // What a read of the Contexts met is said on the screen's one line, which the rest of the screen
+  // says on too: each failure, but one left unsaid while the Contexts shown are the ones last
+  // read (`unsaid`).
+  createEffect(
+    on(
+      contextsRead.failures,
+      () => {
+        if (!unsaid) setProblem(contextsRead.problem());
+      },
+      { defer: true },
+    ),
+  );
 
   /** Read the Contexts again if those shown are the ones last read, the network being back. */
   async function readContextsIfLastRead() {
     if (shownAsLastRead) await contextsRead.read();
   }
 
-  onMount(() => void contextsRead.read());
   onMount(() => {
     const onOnline = () => void readContextsIfLastRead();
     window.addEventListener("online", onOnline);
@@ -593,8 +607,7 @@ export function App() {
       async changed(change) {
         const onThis = change.effects.find((effect) => effect.kind === "context");
         if (!onThis) return;
-        contextsRead.changed();
-        setContexts(
+        contextsRead.amend(
           (shown) =>
             shown?.map((context) =>
               context.id === onThis.id ? { ...context, name: onThis.summary } : context,
