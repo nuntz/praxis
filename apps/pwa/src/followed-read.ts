@@ -84,6 +84,12 @@ type ViewOptions<V> = {
   /** Which changes the live channel brings read the view again: every change, unless it says. */
   readAgainOn?: (change: Change) => boolean;
   /**
+   * Whether the live channel moves the view now: it does, unless it says. While it does not, as
+   * Search kept suspended, neither a change nor the channel's word to read afresh reads it; the
+   * view reads again when it asks (`read`).
+   */
+  followsNow?: () => boolean;
+  /**
    * With no network, what to show in its place, or null to say it is unreachable. Asked only of the
    * read whose answer would be shown.
    */
@@ -313,6 +319,7 @@ function follow<V>(
   ) => Promise<void>,
 ): FollowedAnswer<V> & { readEarlier: () => Promise<void>; forget: () => void } {
   const live = (options.followsLive ?? true) ? useLive() : null;
+  const follows = () => options.followsNow?.() ?? true;
   const [answered, setAnswered] = createSignal<V | null>(null, { equals: false });
   // What the last read found wrong and what the last write was refused, each with its place among
   // the failures, so the one said last shows, and each goes on its own.
@@ -386,9 +393,11 @@ function follow<V>(
     onCleanup(
       live.listen({
         async changed(change) {
-          if (options.readAgainOn?.(change) ?? true) await read();
+          if (follows() && (options.readAgainOn?.(change) ?? true)) await read();
         },
-        readAfresh: read,
+        async readAfresh() {
+          if (follows()) await read();
+        },
       }),
     );
   }

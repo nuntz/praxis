@@ -11,6 +11,7 @@ import {
   expect,
   heard,
   holdLiveChanges,
+  holdNext,
   onPhone,
   openJournal,
   showTab,
@@ -433,6 +434,48 @@ test("Show more found that brings nothing to show leaves the focus on the last h
 
   changes.release();
   await expect(hits).toHaveCount(50);
+});
+
+test("Show more found whose page a change's read brings, its own page in first, still hands the focus to the first hit it brought", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Paged and changed");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  // Fifty-one Tasks, one more than a page's fifty.
+  const { record: chores } = await call("record_entry", {
+    words: "Chores",
+    tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hits = found.getByTestId("search-hit");
+  await expect(hits).toHaveCount(50);
+  const before = await found.getByTestId("search-excerpt").allTextContents();
+
+  // Show more's page is held; a change made elsewhere meanwhile is read with it, and that read is
+  // held too, so Show more's own page comes in first, overtaken, and the change's read after.
+  const address = /\/tools\/search$/;
+  const morePage = await holdNext(page, address);
+  const more = found.getByRole("button", { name: "Show more found" });
+  await more.click();
+  await morePage.asked();
+  const changeRead = await holdNext(page, address);
+  const [first] = chores.tasks as { id: string }[];
+  await call("set_task_dates", { id: first?.id, due_date: "2099-01-05" });
+  await changeRead.asked();
+  await morePage.release();
+  await expect(more).toBeFocused();
+  await changeRead.release();
+
+  await expect(hits).toHaveCount(51);
+  await expect(more).toHaveCount(0);
+  const after = await found.getByTestId("search-excerpt").allTextContents();
+  const brought = hits.nth(after.findIndex((excerpt) => !before.includes(excerpt)));
+  await expect(brought.getByRole("link")).toBeFocused();
 });
 
 test("a Task found says where it stands as Attention does, is finished and reopened from its round control, and opens from its title", async ({

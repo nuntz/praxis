@@ -187,6 +187,26 @@ describe("a view's followed read", () => {
     expect(tool.calls).toHaveLength(2);
   });
 
+  test("while the view says the live channel moves it not, reads neither on a change nor afresh", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    let follows = true;
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), followsNow: () => follows }),
+    );
+    await channel.ready();
+    await tool.last().answer("first");
+    follows = false;
+    await channel.changed(change("task"));
+    await channel.readAfresh();
+    expect(tool.calls).toHaveLength(1);
+    void read.read();
+    expect(tool.calls).toHaveLength(2);
+    follows = true;
+    await channel.readAfresh();
+    expect(tool.calls).toHaveLength(3);
+  });
+
   test("says a read's failure until a read is shown", async () => {
     const { tool, read } = await shown();
     void read.read();

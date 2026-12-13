@@ -119,8 +119,13 @@ export function createSearch(props: {
   const [suspended, setSuspended] = createSignal<Suspended | null>(null);
   // Whether Close in meaning was unfolded, for these words: new words fold it again.
   const [meaningUnfolded, setMeaningUnfolded] = createSignal(false);
-  // Counts each list shown or cleared, so a write's answer a read since has overtaken is dropped.
-  let answers = 0;
+  // Counts each list read from its first page, so a list shown says whether it was read after a
+  // Task's round control was pressed (`About`'s `sent`).
+  let readsSent = 0;
+  // What a round control's write answered, placed over each list shown that was read before it was
+  // pressed, as an earlier page joins the list read before, until a list read since shows the Task
+  // as it now is.
+  const placed = new Map<string, { task: Task; pressedAt: number }>();
   // Where the caret was in the field as the focus last left it, by Down or any other way, so Up from
   // the first hit puts it back there.
   let caretLeft: Caret | null = null;
@@ -167,24 +172,35 @@ export function createSearch(props: {
     async page(cursor: string | null): Promise<ToolResult<PageFrom<SearchHit, string, About>>> {
       const asked = reading;
       if (asked === null) return { ok: true, value: { items: [], next_cursor: null } };
+      if (cursor === null) readsSent += 1;
+      const sent = readsSent;
       const result = await callTool("search", {
         ...inputOf(asked),
         ...(cursor === null ? {} : { cursor }),
       });
       if (!result.ok) return result;
       const { items, next_cursor, words_only } = result.value;
-      return { ok: true, value: { items, next_cursor, about: { asked, wordsOnly: words_only } } };
+      const about = { asked, wordsOnly: words_only, sent };
+      return { ok: true, value: { items, next_cursor, about } };
     },
     // What is found follows what changes, as the Journal does: a record deleted leaves the list, a
     // Task finished anywhere says so. Suspended, it is read again only once it is back.
-    readAgainOn: () => reading !== null && !suspended(),
+    followsNow: () => reading !== null && !suspended(),
     unreachedSaid: SEARCH_NEEDS_NETWORK,
     onShown() {
-      answers += 1;
       settled();
-      if (moreAsked) moreAsked.shown = { held: focusIn(moreAsked.button), before: rowsNow() };
+      // Show more's page is in the list now shown, read alone or with a change's read: whether its
+      // button held the focus, and the hits drawn before, are taken before the list is drawn.
+      const pressed = moreAsked;
+      moreAsked = null;
+      if (pressed) {
+        const held = focusIn(pressed.button);
+        const before = new Set(hitRows(foundElement));
+        queueMicrotask(() => focusBrought(pressed.button, held, before));
+      }
     },
     onFailed(reached) {
+      moreAsked = null;
       // Failed for want of the network, it is asked again once the network is back.
       stopWaiting();
       if (reading !== null) setFailed({ asked: reading, askAgainOnline: !reached });
@@ -193,7 +209,6 @@ export function createSearch(props: {
   // What the hits shown answer, which a newer search still out has not yet replaced.
   const answered = () => listed.about()?.asked ?? null;
   const wordsOnly = () => listed.about()?.wordsOnly ?? null;
-  const problem = listed.problem;
   // Each list read is placed in the store by id. Found for what is newly asked, the hits' Tab stop
   // is the first.
   let shownAsked: Query | null = null;
@@ -201,8 +216,13 @@ export function createSearch(props: {
     on(
       listed.answered,
       (read) => {
-        const asked = answered();
+        const about = listed.about();
+        const asked = about?.asked ?? null;
         setHits(read === null || asked === null ? null : read);
+        for (const [id, answer] of placed) {
+          if ((about?.sent ?? Infinity) > answer.pressedAt) placed.delete(id);
+          else patchTask(answer.task);
+        }
         if (asked !== null && asked !== shownAsked) hitList.toFirst();
         shownAsked = asked;
       },
@@ -266,11 +286,7 @@ export function createSearch(props: {
     clearTimeout(slowly);
     slowly = setTimeout(() => setSlow(true), SEARCHING_AFTER);
   }
-  /**
-   * What is asked is answered, or asks nothing: nothing is out. Had what is asked failed, what is
-   * shown stays for what was answered before, dimmed and busy as for a newer search out, and the
-   * status says no more than the problem does.
-   */
+  /** What is asked is answered, or asks nothing: nothing is out, and nothing failed. */
   function settled() {
     stopWaiting();
     setFailed(null);
@@ -320,9 +336,10 @@ export function createSearch(props: {
    */
   function askAgain() {
     listed.endRefusal();
+    // Show more's page asked of the list before, which goes.
+    moreAsked = null;
     if (!asking()) {
       reading = null;
-      answers += 1;
       settled();
       void listed.readAnew();
       return;
@@ -335,24 +352,21 @@ export function createSearch(props: {
   /**
    * The next page, joined to its kinds' groups. The last one takes the button away, so the focus it
    * held as the page came goes to the first hit it brought, in the list's order, and the next Tab
-   * goes on from there. A change read meanwhile reads it with the list; a search asked meanwhile
-   * drops it: the list it would join is gone.
+   * goes on from there. A change read meanwhile reads it with the list, which hands the focus on as
+   * it comes; a search asked meanwhile drops it: the list it would join is gone.
    */
-  let moreAsked: MoreAsked | null = null;
-  const rowsNow = () => new Set(hitRows(foundElement));
-  async function showMore(button: HTMLElement) {
-    const asked = reading;
-    const pressed: MoreAsked = { button, shown: null };
-    moreAsked = pressed;
-    await listed.readEarlier();
-    if (moreAsked !== pressed) return;
-    moreAsked = null;
-    // While more remain, the button stays, the focus on it.
-    const shown = pressed.shown;
-    if (!shown || reading !== asked || listed.more() || !shown.held || !focusInOrLost(button)) {
-      return;
-    }
-    const { before } = shown;
+  let moreAsked: { button: HTMLElement } | null = null;
+  function showMore(button: HTMLElement) {
+    moreAsked = { button };
+    void listed.readEarlier();
+  }
+
+  /**
+   * The list with Show more's page is drawn: the focus its button held, `held`, goes to the first
+   * hit not drawn `before`. While more remain, the button stays, the focus on it.
+   */
+  function focusBrought(button: HTMLElement, held: boolean, before: Set<Element>) {
+    if (listed.more() || !held || !focusInOrLost(button)) return;
     const rows = hitRows(foundElement);
     const shownRows = rows.filter((row) => row.checkVisibility());
     const brought = shownRows.find((row) => !before.has(row));
@@ -465,9 +479,11 @@ export function createSearch(props: {
     // write was sent shows it as it now is, so the answer is placed only while none was (as
     // `placeAnswered` in Conversation.tsx does).
     answering() {
-      const after = answers;
+      const pressedAt = readsSent;
       return (task) => {
-        if (answers === after) patchTask(task);
+        if ((listed.about()?.sent ?? Infinity) > pressedAt) return;
+        placed.set(task.id, { task, pressedAt });
+        patchTask(task);
       };
     },
     // Said once a change from a hit is made, accepted or kept Unsent: the person's next change from
@@ -862,7 +878,7 @@ export function createSearch(props: {
             </div>
           )}
         </Show>
-        <Show when={problem()}>
+        <Show when={listed.problem()}>
           {(message) => (
             <p class="problem" role="alert">
               {message()}
@@ -987,14 +1003,8 @@ type Suspended = { opened: string; scrolled: number; leaveHistory: () => void };
 /** A search that failed: what it asked, and whether to ask it again once the network is back. */
 type Failed = { asked: Query; askAgainOnline: boolean };
 
-/** What a list read says of itself: what it was asked with, and why it is from words alone. */
-type About = { asked: Query; wordsOnly: WordsOnly | null };
-
 /**
- * A press on Show more found, while its page is out, and once a read shows it, whether its button
- * held the focus and the hits shown before, so the focus goes to the first it brought.
+ * What a list read says of itself: what it was asked with, why it is from words alone, and which
+ * read from the first page it was, counted as they are sent.
  */
-type MoreAsked = {
-  button: HTMLElement;
-  shown: { held: boolean; before: Set<Element> } | null;
-};
+type About = { asked: Query; wordsOnly: WordsOnly | null; sent: number };
