@@ -265,6 +265,74 @@ test("a Task's page whose Task moved with its Entry to another Context closes, a
   await expect(attention.getByText("No such Task in this Context.")).toHaveCount(0);
 });
 
+test("a change refused on a Task's page stays said as reads land and fail, until the page shuts or the person's next change from it", async ({
+  page,
+}, testInfo) => {
+  const lamp = "Mend the lamp";
+  const { id, tasks } = await contextWith(page, testInfo, [lamp]);
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const task = tasks[0]?.id;
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const row = attention
+    .getByRole("region", { name: "Loose", exact: true })
+    .getByRole("button", { name: opensPage(lamp) });
+  // One page is open at a time here, whatever its title says by then.
+  const shown = attention.getByRole("dialog");
+  const alert = shown.getByRole("alert");
+  const title = shown.getByRole("textbox", { name: "Title" });
+  const refused = "Not dropped, for this journey.";
+  const refuseDrop = () =>
+    page.route(
+      /\/tools\/drop_task$/,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+      { times: 1 },
+    );
+  const drop = shown.getByRole("button", { name: /^Drop/ });
+
+  await row.click();
+  await refuseDrop();
+  await drop.click();
+  await expect(alert).toHaveText(refused);
+
+  // A change made elsewhere is read, and leaves what the Drop was told.
+  await call("rename_task", { id: task, title: `${lamp} again` });
+  await expect(title).toHaveValue(`${lamp} again`);
+  await expect(alert).toHaveText(refused);
+
+  // A read that fails says so; the next read shown ends what it said, and the refusal is said
+  // again. Every read of a Task fails meanwhile, since the Journal may read it too.
+  const failedRead = "Not read, for this journey.";
+  const readsOfTask = /\/tools\/get_task$/;
+  await page.route(readsOfTask, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: failedRead } } }),
+  );
+  await call("rename_task", { id: task, title: `${lamp} once more` });
+  await expect(alert).toHaveText(failedRead);
+  await page.unroute(readsOfTask);
+  await call("rename_task", { id: task, title: lamp });
+  await expect(title).toHaveValue(lamp);
+  await expect(alert).toHaveText(refused);
+
+  // The page shut ends it: opened again, it says nothing.
+  await shown.getByRole("button", { name: "Back to Attention", exact: true }).click();
+  await expect(shown).toHaveCount(0);
+  await row.click();
+  await expect(title).toHaveValue(lamp);
+  await expect(alert).toHaveCount(0);
+
+  // So does the person's next change from the page, as a finish from its round control.
+  await refuseDrop();
+  await drop.click();
+  await expect(alert).toHaveText(refused);
+  await accepted(page, "finish_task", () =>
+    shown.getByRole("checkbox", { name: lamp, exact: true }).click(),
+  );
+  await expect(shown.getByText("Finished", { exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
 test("Back or Escape from a Task's page opened from a Project's page puts the focus on its row there, and Escape in the title first puts the title back", async ({
   page,
 }, testInfo) => {
