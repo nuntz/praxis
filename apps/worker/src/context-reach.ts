@@ -45,13 +45,13 @@ export type ReachedContext = { readonly id: string } & {
 /**
  * How what is asked reaches a Context's object, and its answer comes back: `ask` puts the
  * question to the object. Over the platform's RPC as deployed; in tests, an adapter that never
- * asks or drops the answer, as a test says (test/worker.ts). It may throw: a throw is an answer
- * lost.
+ * asks or drops the answer, as a test says (test/worker.ts). An answer lost is thrown here, as the
+ * platform's RPC throws it, and is "lost" from the module on.
  */
 export type Asking = <M extends Asked>(
   question: { object: string; asked: M },
   ask: () => Promise<Answer<M>>,
-) => Promise<Answer<M> | Lost>;
+) => Promise<Answer<M>>;
 
 /** The platform's RPC: the question is asked, and its answer is what comes back. */
 export const overRpc: Asking = (_question, ask) => ask();
@@ -66,26 +66,24 @@ export type ContextReach = {
 /** How the Deployment object reaches each Context's object, asking it as `asking` does. */
 export function contextReach(env: Env, asking: Asking = overRpc): ContextReach {
   return {
-    of: (id) => reached(env.CONTEXT.get(env.CONTEXT.idFromString(id)), id, asking),
+    // The stub is had as it is asked, so an id the platform refuses is an answer lost too.
+    of: (id) => reached(() => env.CONTEXT.get(env.CONTEXT.idFromString(id)), id, asking),
     made: () => {
       const { id, stub } = newContextObject(env);
-      return reached(stub, id.toString(), asking);
+      return reached(() => stub, id.toString(), asking);
     },
   };
 }
 
-function reached(stub: ContextStub, id: string, asking: Asking): ReachedContext {
+function reached(stubOf: () => ContextStub, id: string, asking: Asking): ReachedContext {
   const reach =
     <M extends Asked>(asked: M) =>
     async (...args: Parameters<ContextObject[M]>): Promise<Answer<M> | Lost> => {
       // The stub's own types wrap each answer for RPC; the answer is the object's, owned below.
-      const object = stub as unknown as Record<
-        M,
-        (...args: Parameters<ContextObject[M]>) => Promise<Answer<M>>
-      >;
+      type Asks = Record<M, (...args: Parameters<ContextObject[M]>) => Promise<Answer<M>>>;
       try {
-        const answer = await asking({ object: id, asked }, () => object[asked](...args));
-        return answer === LOST ? LOST : ownResult(answer);
+        const object = stubOf() as unknown as Asks;
+        return ownResult(await asking({ object: id, asked }, () => object[asked](...args)));
       } catch {
         return LOST;
       }

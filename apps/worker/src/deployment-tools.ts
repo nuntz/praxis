@@ -49,7 +49,6 @@ export type DeploymentCall<N extends DeploymentToolName> = {
   input: DeploymentToolInput<N>;
   arrivedAt: number;
   sql: SqlStorage;
-  env: Env;
   /** How a Context's object is reached, each answer the Deployment object's own, or lost. */
   contexts: ContextReach;
   /** The Deployment object's own id, which each Context it makes keeps, to ask it things. */
@@ -540,7 +539,8 @@ export async function carryMove(
   by: MovedBy,
 ): Promise<"taken" | "gone" | "failed"> {
   if (listing(sql, to) === null) return "gone";
-  // Lost, it is thrown by the caller outside the write, since a throw inside would reset it.
+  // A lost answer is thrown by the Deployment object outside the write, since thrown inside, it
+  // would reset that object.
   return (await contexts.of(to).takeMove(move, by)) === LOST ? "failed" : "taken";
 }
 

@@ -258,7 +258,7 @@ export function deploymentObject(
         try {
           return await carryMove(this.ctx.storage.sql, this.#contexts, move, to, by);
         } catch {
-          // Thrown outside, since a throw here would reset this object.
+          // Its rows failing too, thrown outside, since a throw here would reset this object.
           return "failed" as const;
         }
       });
@@ -288,7 +288,6 @@ export function deploymentObject(
         input: parsed.input,
         arrivedAt: request.arrivedAt,
         sql: this.ctx.storage.sql,
-        env: this.env,
         contexts: this.#contexts,
         deploymentId: this.ctx.id.toString(),
         push: this.#push,

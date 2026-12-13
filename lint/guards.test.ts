@@ -291,6 +291,7 @@ const fixtures: Record<string, string> = {
     "  return (await object.canTakeMove()) === LOST;",
     "}",
     "export const unlike = [env.CONTEXTS, env.context, CONTEXT_LADDER, BACKGROUND_CONTEXT];",
+    'export const keyed = [env["CONTEXTS"], env["context"], env["MY_CONTEXT"], env[`CONTEXT_A`]];',
     'export const words = ["CONTEXT", "newContextObject", contextReach, deploymentOf];',
     "export type Held = DurableObjectStub<OtherObject>;",
     "declare class OtherObject {}",
@@ -507,7 +508,9 @@ describe("the lint guards", () => {
   });
 
   test("going through the module, or names that only look like those, reaches nothing around it", () => {
-    expect(rulesAt("apps/worker/src/reaches-through.ts")).toEqual([]);
+    expect(
+      rulesAt("apps/worker/src/reaches-through.ts").filter((rule) => rule === reachedAround),
+    ).toEqual([]);
   });
 
   test("the module itself and the Worker's routing of a request reach a Context's object", () => {

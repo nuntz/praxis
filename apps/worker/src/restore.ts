@@ -59,14 +59,16 @@ export const restoreHandlers: Pick<DeploymentHandlers, RestoreToolName> = {
         deployment: deploymentId,
         at: arrivedAt,
       });
-      if (answer === LOST || !answer.ok) {
+      if (answer === LOST) {
         await undo([...made.map(({ object }) => object), object]);
-        return answer === LOST
-          ? refusal(
-              `${listed.name} did not answer as it was restored, so nothing was restored: try again in a while.`,
-              [],
-            )
-          : answer;
+        return refusal(
+          `${listed.name} did not answer as it was restored, so nothing was restored: try again in a while.`,
+          [],
+        );
+      }
+      if (!answer.ok) {
+        await undo([...made.map(({ object }) => object), object]);
+        return answer;
       }
       made.push({
         listed: {
