@@ -1,6 +1,7 @@
 import { exportZip, exportZipName, success } from "@praxis/domain";
 import { startTimer } from "./arrival.ts";
 import { countBackupsFrom, lastBackup, noteBackupMade } from "./backup-rows.ts";
+import type { ContextReach } from "./context-reach.ts";
 import { type DeploymentHandlers, exportOf } from "./deployment-tools.ts";
 import { keptBackups, noteBackedUp, noteUpgrade } from "./upgrade-rows.ts";
 
@@ -29,12 +30,17 @@ const KEPT_FOR = 30 * 24 * 60 * 60 * 1000;
  * outlives its 30 days in a Backup (ADR 0018). A failure is logged and answered, never thrown,
  * since nothing waits on the daily trigger: the standing Notice is how the person learns.
  */
-export async function backUp(sql: SqlStorage, env: Env, at: number): Promise<BackupOutcome> {
+export async function backUp(
+  sql: SqlStorage,
+  env: Env,
+  contexts: ContextReach,
+  at: number,
+): Promise<BackupOutcome> {
   const elapsed = startTimer();
   countBackupsFrom(sql, at);
   let outcome: BackupOutcome = "made";
   try {
-    const { made, stuck, unanswered, filed } = await exportOf(sql, env, at);
+    const { made, stuck, unanswered, filed } = await exportOf(sql, contexts, at);
     // A Context that did not answer is not left out as one stuck is: tried again the next day.
     if (unanswered.length > 0) throw new Error("A Context did not answer");
     // Waking each object is how a Context stuck on its upgrade, or no longer, is found out when it

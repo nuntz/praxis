@@ -36,11 +36,12 @@
     },
     {
       "includes": [
-        "apps/worker/src/deployment-tools.ts",
-        "apps/worker/src/deployment-object.ts",
-        "apps/worker/src/restore.ts"
+        "apps/worker/src/**",
+        "!apps/worker/src/context-reach.ts",
+        "!apps/worker/src/routing.ts",
+        "!apps/worker/src/worker.ts"
       ],
-      "plugins": ["./lint/context-call-caught.grit"]
+      "plugins": ["./lint/context-reach.grit"]
     },
     {
       "includes": ["packages/domain/src/**", "apps/worker/src/**", "apps/pwa/src/**"],

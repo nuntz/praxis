@@ -1,0 +1,16 @@
+language js
+
+// A Context's object reached around src/context-reach.ts, which keeps a lost answer a value and
+// every answer the Deployment object's own: by the CONTEXT binding, read as a member, a quoted
+// key or a destructured name; by what routing.ts makes or types a Context's object with; or by a
+// stub of one, typed. A name that only contains these, as CONTEXT_LADDER, is another.
+or {
+  `CONTEXT`,
+  `newContextObject`,
+  `reachContext`,
+  `ContextStub`,
+  `DurableObjectStub<ContextObject>`,
+  `$_[$key]` where { $key <: r"[\"'`]CONTEXT[\"'`]" }
+} as $reach where {
+  register_diagnostic(span=$reach, message="Reach a Context's object through context-reach.ts, whose every answer is its own or lost, and never thrown: a throw inside a Deployment write resets the Deployment object, and an answer handed on as it came leaves its disposer undisposed (CODING_STANDARDS.md).")
+}

@@ -15,10 +15,10 @@ import {
 import { startTimer } from "./arrival.ts";
 import { type BackupOutcome, backUp, backupHandlers } from "./backups.ts";
 import { callNoLongerGoing, nameCallGoing } from "./call-going-rows.ts";
+import { type Asking, type ContextReach, contextReach, LOST, overRpc } from "./context-reach.ts";
 import {
   callableConnection,
   carryMove,
-  contextObjectOf,
   type DeploymentCall,
   type DeploymentHandlers,
   deploymentHandlers,
@@ -39,15 +39,6 @@ import { readSpend, type SpendReport, takeSpendReport } from "./spend-rows.ts";
 import { DEPLOYMENT_LADDER, type Step } from "./steps/index.ts";
 import { noteUpgrade } from "./upgrade-rows.ts";
 
-/**
- * A tool's result as an object of this one's own. A tool may answer with what a Context's object
- * answered it, a refusal passed on whole; that object came over RPC and holds the runtime's
- * disposer, which, given back to this object's caller as it is, is left there undisposed.
- */
-function ownResult<T>(result: ToolResult<T>): ToolResult<T> {
-  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error };
-}
-
 /** Every Deployment tool's handler. */
 const handlers: DeploymentHandlers = {
   ...deploymentHandlers,
@@ -58,12 +49,14 @@ const handlers: DeploymentHandlers = {
 
 /**
  * The Deployment object, given how it sends a Notification: by Web Push with the Deployment's
- * key pair, or by the fake in tests (section 13); and its ladder, the release's, or one a test
- * gives it to make a step fail (test/upgrade-faults.ts).
+ * key pair, or by the fake in tests (section 13); its ladder, the release's, or one a test
+ * gives it to make a step fail (test/upgrade-faults.ts); and how it asks a Context's object,
+ * over RPC, or through a test's adapter that loses the answer (test/worker.ts).
  */
 export function deploymentObject(
   pushOf: (env: Env) => PushSender,
   ladderFor: (id: string) => readonly Step[] = () => DEPLOYMENT_LADDER,
+  asking: Asking = overRpc,
 ) {
   /**
    * The one object that belongs to the Deployment rather than to a Context (ADR 0006). It holds
@@ -76,11 +69,13 @@ export function deploymentObject(
    */
   return class DeploymentObject extends DurableObject<Env> {
     readonly #push: PushSender;
+    readonly #contexts: ContextReach;
     #stuck: StuckUpgrade | null = null;
 
     constructor(ctx: DurableObjectState, env: Env) {
       super(ctx, env);
       this.#push = pushOf(env);
+      this.#contexts = contextReach(env, asking);
       ctx.blockConcurrencyWhile(async () => {
         const climbed = await climb(ctx.storage, {
           object: "deployment",
@@ -135,7 +130,7 @@ export function deploymentObject(
       if (request.device !== undefined) {
         noteSeen(this.ctx.storage.sql, request.device, request.arrivedAt);
       }
-      return ownResult(result);
+      return result;
     }
 
     /** Whether a request may reach the Context with this id: it was made and is not retired. */
@@ -199,12 +194,9 @@ export function deploymentObject(
       const before = nameCallGoing(sql, { context_id: context, call });
       if (before === null) return;
       if (!isListed(sql, before.context_id)) return;
-      try {
-        await contextObjectOf(this.env, before.context_id).endReplaced(before.call, at);
-      } catch {
-        // Ended there once its Device falls silent.
-        console.error(JSON.stringify({ call: "unended", why: "replaced" }));
-      }
+      const ended = await this.#contexts.of(before.context_id).endReplaced(before.call, at);
+      // Ended there once its Device falls silent.
+      if (ended === LOST) console.error(JSON.stringify({ call: "unended", why: "replaced" }));
     }
 
     /** A Context's word that a Call there has ended: none is going, unless another started since. */
@@ -264,7 +256,7 @@ export function deploymentObject(
       this.serving();
       const outcome = await this.ctx.blockConcurrencyWhile(async () => {
         try {
-          return await carryMove(this.ctx.storage.sql, this.env, move, to, by);
+          return await carryMove(this.ctx.storage.sql, this.#contexts, move, to, by);
         } catch {
           // Thrown outside, since a throw here would reset this object.
           return "failed" as const;
@@ -281,7 +273,7 @@ export function deploymentObject(
      */
     async backUp(at: number): Promise<BackupOutcome> {
       this.serving();
-      return backUp(this.ctx.storage.sql, this.env, at);
+      return backUp(this.ctx.storage.sql, this.env, this.#contexts, at);
     }
 
     private async run<N extends DeploymentToolName>(
@@ -297,6 +289,7 @@ export function deploymentObject(
         arrivedAt: request.arrivedAt,
         sql: this.ctx.storage.sql,
         env: this.env,
+        contexts: this.#contexts,
         deploymentId: this.ctx.id.toString(),
         push: this.#push,
       };

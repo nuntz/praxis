@@ -137,9 +137,9 @@ const fixtures: Record<string, string> = {
   // The Worker makes or names an object only in routing.ts, in the Deployment's jurisdiction.
   "apps/worker/src/made-elsewhere.ts": [
     "declare const env: Env;",
-    "export const made = env.CONTEXT.newUniqueId();",
+    "export const made = env.DEPLOYMENT.newUniqueId();",
     'export const named = env.DEPLOYMENT.idFromName("deployment");',
-    'export const found = env.CONTEXT.idFromString("0123");',
+    'export const found = env.DEPLOYMENT.idFromString("0123");',
   ].join("\n"),
   "apps/worker/src/routing.ts": [
     "declare const env: Env;",
@@ -262,47 +262,47 @@ const fixtures: Record<string, string> = {
     "  other = 0;",
     "}",
   ].join("\n"),
-  // A Deployment write that calls a Context's object catches what it throws, since a throw inside
-  // the write resets the Deployment object, however the object is named: called on at once, held
-  // in a name, made new, or given to a helper by its type.
-  "apps/worker/src/deployment-tools.ts": [
-    "type Stub = { rename(name: string): Promise<number>; other(): Promise<number> };",
-    "type Env = { CONTEXT: { get(id: string): Stub; idFromString(id: string): string } };",
+  // The Deployment object's side reaches a Context's object only through context-reach.ts, which
+  // keeps a lost answer a value and every answer its own: never by the CONTEXT binding however it
+  // is read, nor by what routing.ts makes or types a Context's object with, nor by a stub's type.
+  "apps/worker/src/reaches-around.ts": [
+    'import { newContextObject, type ContextStub } from "./routing.ts";',
+    'import * as routing from "./routing.ts";',
+    'import type { ContextObject } from "./index.ts";',
     "declare const env: Env;",
-    "declare function contextObjectOf(env: Env, id: string): Stub;",
-    "declare function newContextObject(env: Env): { stub: Stub };",
-    "export async function uncaught() {",
-    '  await contextObjectOf(env, "a").rename("b");',
-    '  await env.CONTEXT.get(env.CONTEXT.idFromString("a")).rename("b");',
-    '  const object = contextObjectOf(env, "a");',
-    "  await object.other();",
-    "  const made = newContextObject(env);",
-    "  await made.stub.other();",
-    "  try {",
-    "    await object.other();",
-    "  } finally {",
-    "    await object.other();",
-    "  }",
+    'export const named = env.CONTEXT.get(env.CONTEXT.idFromString("a"));',
+    'export const computed = env["CONTEXT"];',
+    "const { CONTEXT } = env;",
+    "const { CONTEXT: namespace } = env;",
+    "export const made = [newContextObject, routing.reachContext, CONTEXT, namespace];",
+    "export type Held = ContextStub | DurableObjectStub<ContextObject>;",
+    "export const quoted = env['CONTEXT'];",
+    "export const templated = env[`CONTEXT`];",
+  ].join("\n"),
+  // Through the module, and with names that only look like the binding or routing's makers.
+  "apps/worker/src/reaches-through.ts": [
+    'import { contextReach, LOST, type ReachedContext } from "./context-reach.ts";',
+    'import { deploymentOf } from "./routing.ts";',
+    'import { CONTEXT_LADDER } from "./steps/index.ts";',
+    "type Env = { CONTEXTS: number; context: number };",
+    "declare const env: Env;",
+    "declare const BACKGROUND_CONTEXT: number;",
+    "export async function asked(object: ReachedContext) {",
+    "  return (await object.canTakeMove()) === LOST;",
     "}",
-    "export async function given(object: ReturnType<typeof contextObjectOf>) {",
-    "  return await object.other();",
-    "}",
-    "type ContextStub = Stub;",
-    "export async function typed(object: ContextStub) {",
-    "  return await object.other();",
-    "}",
-    "export async function caught(unrelated: { other(): Promise<number> }) {",
-    '  await contextObjectOf(env, "a").rename("b").catch(() => 0);',
-    '  await env.CONTEXT.get(env.CONTEXT.idFromString("a")).rename("b").catch(() => 0);',
-    '  const object = contextObjectOf(env, "a");',
-    "  try {",
-    "    await object.other();",
-    "  } catch {",
-    "    return 0;",
-    "  }",
-    "  await newContextObject(env).stub.other().catch(() => 0);",
-    "  return await unrelated.other();",
-    "}",
+    "export const unlike = [env.CONTEXTS, env.context, CONTEXT_LADDER, BACKGROUND_CONTEXT];",
+    'export const words = ["CONTEXT", "newContextObject", contextReach, deploymentOf];',
+    "export type Held = DurableObjectStub<OtherObject>;",
+    "declare class OtherObject {}",
+  ].join("\n"),
+  // The module itself, and the Worker's routing of a request, which forwards it whole.
+  "apps/worker/src/context-reach.ts": [
+    "declare const env: Env;",
+    'export const named = env.CONTEXT.get(env.CONTEXT.idFromString("a"));',
+  ].join("\n"),
+  "apps/worker/src/worker.ts": [
+    "declare const env: Env;",
+    'export const named = env.CONTEXT.get(env.CONTEXT.idFromString("a"));',
   ].join("\n"),
   // The screen takes a state, a flag or a view from a read, and imports no other rule to work it
   // out: from the domain or its subpaths, types and the listed names alone, imported by name.
@@ -362,7 +362,7 @@ const boundField = "plugin";
 const unstatedScroll = "plugin";
 const unlatestRead = "plugin";
 const numberedRead = "plugin";
-const uncaughtContextCall = "plugin";
+const reachedAround = "plugin";
 const derivedOnScreen = "plugin";
 const moveDropped = "plugin";
 
@@ -499,10 +499,20 @@ describe("the lint guards", () => {
     expect(rulesAt("e2e/unthrown.spec.ts")).toEqual([unthrown]);
   });
 
-  test("a call to a Context's object in the Deployment's writes is caught, however the object is named", () => {
-    expect(rulesAt("apps/worker/src/deployment-tools.ts")).toEqual(
-      Array(8).fill(uncaughtContextCall),
-    );
+  test("the Worker reaches a Context's object only through context-reach.ts, however the binding, routing's makers or a stub's type are spelled", () => {
+    // Biome's own rule asks for env.CONTEXT in place of a quoted key, which the guard holds too.
+    expect(
+      rulesAt("apps/worker/src/reaches-around.ts").filter((rule) => rule === reachedAround),
+    ).toEqual(Array(14).fill(reachedAround));
+  });
+
+  test("going through the module, or names that only look like those, reaches nothing around it", () => {
+    expect(rulesAt("apps/worker/src/reaches-through.ts")).toEqual([]);
+  });
+
+  test("the module itself and the Worker's routing of a request reach a Context's object", () => {
+    expect(rulesAt("apps/worker/src/context-reach.ts")).toEqual([]);
+    expect(rulesAt("apps/worker/src/worker.ts")).toEqual([]);
   });
 
   test("the screen touches the browser's storage only in stored.ts", () => {
