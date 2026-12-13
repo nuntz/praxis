@@ -164,6 +164,33 @@ test("a hit opened suspends the search, which Back and then a press bring back a
   await expect(page.getByRole("region", { name: "Attention", exact: true })).toBeVisible();
 });
 
+test("words typed as a hit is opened, before typing pauses, are asked as the search comes back", async ({
+  page,
+}, testInfo) => {
+  const { field, found, hits, words } = await foundWithChips(page, testInfo);
+  const narrower = `${words} note 03`;
+
+  // The words go in and a hit is opened in one go, so the pause they wait on has not ended.
+  await hits
+    .nth(9)
+    .getByRole("link")
+    .evaluate((link, typed) => {
+      const input = document.querySelector<HTMLInputElement>("#journal-search-words");
+      if (!input) throw new Error("The search field is drawn");
+      input.value = typed;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      (link as HTMLElement).click();
+    }, narrower);
+  await expect(found).toBeHidden();
+
+  // The new words find one by its words, the rest only by meaning, folded under Close in meaning;
+  // the old words' list, for words no longer asked, would stay dimmed and busy.
+  await backToRead(page);
+  await expect(field).toHaveValue(narrower);
+  await expect(found.locator(".search-shown")).not.toHaveClass(/stale/);
+  await expect(hits.filter({ visible: true })).toHaveCount(1);
+});
+
 test("a hit opened and edited on its page before the search comes back shows the edit, one gone hands the focus to the list's status, and the Journal shows the search suspended", async ({
   page,
 }, testInfo) => {

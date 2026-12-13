@@ -258,9 +258,14 @@ export function createSearch(props: {
   // The browser may not have said it was offline: the live channel open again says it is back.
   onCleanup(live.listen({ rejoined: askFailedAgain }));
 
-  // Read again as it comes back from being suspended.
+  /**
+   * Read again as it comes back from being suspended: anew, for words typed as a hit was opened,
+   * which the pause they waited on never asked (`suspend`).
+   */
   async function refind(): Promise<void> {
-    if (reading !== null && !suspended()) await listed.read();
+    if (suspended()) return;
+    if (reading !== (asking() ? query() : null)) return askAgain();
+    if (reading !== null) await listed.read();
   }
 
   // Any chip set asks with no words, the time chip too, for everything it holds, newest first, as
@@ -337,19 +342,18 @@ export function createSearch(props: {
    * from a hit was refused is said no more (section 8.4). Asking nothing, nothing is shown, and a
    * read still out answers for words no longer asked, so it is dropped.
    */
-  function askAgain() {
+  function askAgain(): Promise<void> {
     listed.endRefusal();
     // Show more's press ends: the list its page would join goes.
     moreAsked = null;
     if (!asking()) {
       reading = null;
       settled();
-      void listed.readAnew();
-      return;
+      return listed.readAnew();
     }
     reading = query();
     sent();
-    void listed.readAnew({ keepShown: true });
+    return listed.readAnew({ keepShown: true });
   }
 
   /**
