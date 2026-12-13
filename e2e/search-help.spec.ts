@@ -407,9 +407,10 @@ test("on a desktop, while the search asks something, the field shows an Esc key 
   const escKey = field.locator("..").locator(".search-escape-key");
   const heading = journal.getByRole("heading", { name: "Journal" });
 
-  // Asking nothing, there is no way out to show: focused, no key; at rest, the `/` alone.
+  // Asking nothing, there is no way out of the search to show: focused, no key, though its name
+  // says Escape, which leaves the field for the search's box (section 8.4); at rest, the `/` alone.
   await expect(escKey).toBeHidden();
-  await expect(field).toHaveAttribute("aria-keyshortcuts", "/");
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/ Escape");
   await heading.click();
   await expect(slash).toBeVisible();
   await expect(escKey).toBeHidden();
@@ -459,10 +460,11 @@ test("on a desktop, while the search asks something, the field shows an Esc key 
   await expect(slash).toBeHidden();
   await expect(field).toHaveAttribute("aria-keyshortcuts", "/ Escape");
 
-  // Escape ends it, and with nothing asked the Esc key goes.
+  // Escape ends it, and with nothing asked the Esc key goes, the next Escape still named, to leave
+  // the field.
   await page.keyboard.press("Escape");
   await expect(escKey).toBeHidden();
-  await expect(field).toHaveAttribute("aria-keyshortcuts", "/");
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/ Escape");
 });
 
 test("with words, the count names each chip set as the count with no words does, in the chips' order", async ({

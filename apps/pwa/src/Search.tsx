@@ -22,6 +22,7 @@ import {
 } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { createArrowList, plainKey } from "./arrow-list.ts";
+import { onBoxKey } from "./composer-keys.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
@@ -511,10 +512,16 @@ export function createSearch(props: {
   /**
    * Escape ends the search, unless something in it, as a chip's picker, took it first. The chips
    * fold away with it, so the focus they held goes to the field. On a phone the field goes with
-   * its screen, so the focus goes to the button that opens it, wherever it was.
+   * its screen, so the focus goes to the button that opens it, wherever it was. Wider than a
+   * phone, with nothing asked, Escape leaves the field or a chip for the search's box instead
+   * (section 8.4).
    */
   function endOnEscape(event: KeyboardEvent): boolean {
     if (event.key !== "Escape" || event.defaultPrevented) return false;
+    if (!onPhone() && !asking()) {
+      leaveForBox(event);
+      return false;
+    }
     if (!inUse() && words() === "") return false;
     event.preventDefault();
     const held = document.activeElement !== field;
@@ -522,6 +529,17 @@ export function createSearch(props: {
     end();
     if (onPhone()) openButton?.focus();
     return true;
+  }
+
+  /**
+   * Leave the field or a chip for the search's box, as a composer's Escape leaves its words
+   * (section 8.2): spent, so nothing outside the search takes it too. The chips fold with it, and
+   * spaces alone in the field go.
+   */
+  function leaveForBox(event: KeyboardEvent) {
+    event.preventDefault();
+    end();
+    searchElement?.focus({ preventScroll: true });
   }
 
   /** Whether a press or a focus landed in the search: its field and chips, or what is found. */
@@ -646,7 +664,19 @@ export function createSearch(props: {
         </button>
       </Show>
       <div class="journal-search" classList={{ shown: shown(), "in-use": inUse() }}>
-        <search ref={searchElement} onKeyDown={endOnEscape}>
+        {/*
+         * The search's box, focusable by script alone, for Escape from the field with nothing asked
+         * (section 8.4): no Tab stop of its own. On it Tab goes back into the field and a second
+         * Escape does nothing, as on a composer's box.
+         */}
+        <search
+          ref={searchElement}
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            if (field) onBoxKey(event, field);
+            endOnEscape(event);
+          }}
+        >
           <div class="search-row">
             <Show when={onPhone() && shown()}>
               <button
@@ -694,7 +724,7 @@ export function createSearch(props: {
                   narrowing().project ? "Search within this Project" : `Search ${context()}`
                 }
                 autocomplete="off"
-                aria-keyshortcuts={onPhone() ? undefined : askingShown() ? "/ Escape" : "/"}
+                aria-keyshortcuts={onPhone() ? undefined : "/ Escape"}
                 aria-describedby={describedBy()}
                 disabled={!online()}
                 value={words()}

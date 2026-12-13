@@ -631,6 +631,156 @@ test("on a phone with a keyboard, Escape leaves the Journal's composer for its b
   await expect(entry).toHaveValue("Milk and eggs");
 });
 
+/** The search's box, which Escape with nothing asked leaves its field for (section 8.4). */
+const searchBox = (page: Page) => column(page, "Journal").getByRole("search");
+
+test("on a desktop Escape ends a search with words, a second leaves its field for its box, ringed, the chips folded, and r then gives the Journal's composer the caret", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "On a phone Escape leaves the search for its button, as before.");
+  await page.goto("/");
+  const { entry } = composers(page);
+  await expect(entry).toBeVisible();
+  const field = await enterSearch(page);
+  const box = searchBox(page);
+  const chips = column(page, "Journal").getByRole("group", { name: "Narrow the search" });
+  await page.keyboard.type("parcel");
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/ Escape");
+
+  // The first Escape ends the search, the caret kept in the field.
+  await page.keyboard.press("Escape");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await expect(field).toHaveAttribute("aria-keyshortcuts", "/ Escape");
+  // The second leaves the field for the box, the chips folding with it.
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(chips).toBeHidden();
+  await expect(box).toHaveCSS("outline-style", "solid");
+
+  // From the box the keys work, typing nothing into the field.
+  await page.keyboard.press("r");
+  await expect(entry).toBeFocused();
+  await expect(entry).toHaveValue("");
+  await expect(field).toHaveValue("");
+});
+
+test("on a desktop Escape in the empty search field, or one holding spaces alone, reaches its box in one press, where m, a and / work, Tab goes back into the field, and a second Escape leaves a Task's page open", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "On a phone Escape leaves the search for its button, as before.");
+  const { id } = await contextOfOwn(page, testInfo, "Escape from search");
+  const title = "Book the van";
+  await callContextTool(page, id, "record_entry", { words: "Moving", tasks: [{ title }] });
+  await page.goto("/");
+  const { message } = composers(page);
+  await expect(message).toBeVisible();
+  const field = column(page, "Journal").getByRole("searchbox", { name: "Search this Context" });
+  const box = searchBox(page);
+  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+
+  // Reached by `/`, the empty field asks nothing: one Escape leaves it, and `m` works from the box.
+  await page.keyboard.press("/");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("m");
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue("");
+
+  // Spaces alone ask nothing either: they go with the one Escape, and `a` works from the box.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("/");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("   ");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+
+  // `/` and Tab from the box each give the field back the caret; Shift and Tab goes to what comes
+  // before the search.
+  await page.keyboard.press("/");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+Tab");
+  await expect(box).not.toBeFocused();
+  await expect(field).not.toBeFocused();
+
+  // With a Task's page open, a second Escape on the box does nothing: the page stays open.
+  const attention = column(page, "Attention");
+  await attention.getByRole("button", { name: opensPage(title) }).click();
+  const taskPage = attention.getByRole("dialog", { name: title });
+  await expect(taskPage.getByRole("button", { name: "Back to Attention" })).toBeVisible();
+  await page.keyboard.press("/");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(taskPage).toBeVisible();
+});
+
+test("on a desktop Escape on a search chip with nothing asked reaches the search's box, and with its picker open shuts the picker alone", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "On a phone Escape leaves the search for its button, as before.");
+  await page.goto("/");
+  await expect(composers(page).entry).toBeVisible();
+  const journal = column(page, "Journal");
+  const box = searchBox(page);
+  const chips = journal.getByRole("group", { name: "Narrow the search" });
+  const anyTime = chips.getByRole("button", { name: "Any time" });
+
+  // Tab from the empty field reaches the first chip, and Escape there goes straight to the box.
+  await page.keyboard.press("/");
+  await page.keyboard.press("Tab");
+  await expect(anyTime).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(chips).toBeHidden();
+
+  // With its picker open, Escape shuts the picker alone, the focus back on the chip; the next
+  // leaves for the box.
+  await page.keyboard.press("/");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const picker = journal.getByRole("dialog", { name: "Time" });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(anyTime).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+});
+
+test("in between, with Attention shut, Escape ends a search, a second leaves its field for its box, and r gives the Journal's composer the caret", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "On a phone Escape leaves the search for its button, as before.");
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto("/");
+  const { entry } = composers(page);
+  await expect(entry).toBeVisible();
+  const field = await enterSearch(page);
+  await page.keyboard.type("parcel");
+  await page.keyboard.press("Escape");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(searchBox(page)).toBeFocused();
+  await page.keyboard.press("r");
+  await expect(entry).toBeFocused();
+  await expect(field).toHaveValue("");
+});
+
 /**
  * A Context of this journey's own whose Attention holds five Task rows, two in Due and three in
  * Loose, and the screen opened on it, Attention opened by its button in between. It gives the
