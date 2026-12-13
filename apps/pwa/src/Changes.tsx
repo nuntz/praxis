@@ -131,12 +131,12 @@ export function Changes(props: { timeZone: string }) {
   const problem = listed.problem;
   /** Whether the lists have been read once, as narrowed now. */
   const loaded = () => listed.answered() !== null;
-  const read = () => listed.answered() ?? [];
+  const answeredLines = () => listed.answered() ?? [];
 
   /** The Connections the list can be narrowed to: this Context's, and any seen in it, ended or not. */
   const connectionOptions = () => {
     const named = new Map(connections().map(({ id, name }) => [id, name]));
-    for (const line of read()) {
+    for (const line of answeredLines()) {
       const caller = line.kind === "change" ? line.change.caller : line.call.caller;
       if (isConnection(caller) && !named.has(caller.id)) named.set(caller.id, caller.name);
     }
@@ -148,7 +148,7 @@ export function Changes(props: { timeZone: string }) {
    * at its oldest line, so nothing it has still to give is left out between.
    */
   const lines = (): Line[] => {
-    const shown = read();
+    const shown = answeredLines();
     const from = listed.earlierFrom();
     const oldest = (kind: Line["kind"]) => shown.findLast((line) => line.kind === kind);
     const horizons = [
