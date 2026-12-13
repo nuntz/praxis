@@ -3214,6 +3214,20 @@ button.call-control {
   outline-offset: 2px;
 }
 
+/*
+ * The search's box focused, left by Escape from the field with nothing asked, draws its ring round
+ * the field, all that is shown of it, without the ink border the field takes with the caret, so the
+ * two are told apart (section 8.4).
+ */
+.journal-search search:focus-visible {
+  outline: none;
+}
+
+.journal-search search:focus-visible .search-field {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .search-field:has(input:disabled) {
   opacity: 0.5;
 }
