@@ -5260,8 +5260,18 @@ a.entry-mark.held-mark {
     text-decoration: none;
   }
 
+  /* Across the screen between its gutters: centred at its content's width, the Restore field
+   * would set it, and at 320px it would start past the screen's left edge. */
   .first-context {
+    align-self: stretch;
     width: auto;
+    min-width: 0;
+  }
+
+  .first-context input,
+  .first-context select {
+    min-width: 0;
+    max-width: 100%;
   }
 
   /* The column shown fills the width: the widths Attention and the Conversation keep beside the
