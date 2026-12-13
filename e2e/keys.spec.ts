@@ -683,7 +683,20 @@ test("on a desktop Escape in the empty search field, or one holding spaces alone
   const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
 
   // Reached by `/`, the empty field asks nothing: one Escape leaves it, and `m` works from the box.
+  // An input method's Escape, cancelling what it composed, stays in the field.
   await page.keyboard.press("/");
+  await expect(field).toBeFocused();
+  await field.evaluate((input) =>
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await twoFrames(page);
   await expect(field).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(box).toBeFocused();
@@ -775,6 +788,14 @@ test("on a desktop Escape on a search chip with nothing asked reaches the search
   await expect(anyTime).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(box).toBeFocused();
+
+  // Offline, the field cannot take the caret, so Tab from the box goes on past it.
+  await page.context().setOffline(true);
+  await expect(journal.getByRole("searchbox", { name: "Search this Context" })).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expect(box).not.toBeFocused();
+  await expect(page.locator(":focus")).toHaveCount(1);
+  await page.context().setOffline(false);
 });
 
 test("on a desktop, after a press on the search's chips row that takes no focus, Escape still ends the search it asks", async ({

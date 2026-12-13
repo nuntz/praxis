@@ -22,7 +22,7 @@ import {
 } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { createArrowList, plainKey } from "./arrow-list.ts";
-import { leaveField, onBoxKey } from "./composer-keys.ts";
+import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
@@ -520,7 +520,8 @@ export function createSearch(props: {
   function endOnEscape(event: KeyboardEvent): boolean {
     if (event.key !== "Escape" || event.defaultPrevented) return false;
     if (!onPhone() && !asking()) {
-      leaveForBox(event);
+      // An input method's Escape, cancelling what it composed, stays in the field.
+      if (event !== composedKey) leaveForBox(event);
       return false;
     }
     if (!inUse() && words() === "") return false;
@@ -542,7 +543,7 @@ export function createSearch(props: {
     end();
     // Focusable only while it holds the focus, so a press on the search never lands on it.
     searchElement.tabIndex = -1;
-    // No input method composes in the search's field as its Escape reaches here.
+    // An input method's Escape stopped in `endOnEscape`.
     leaveField(event, false, searchElement);
   }
 
@@ -573,6 +574,9 @@ export function createSearch(props: {
   // only its back arrow leaves it.
   let lastInSearch = false;
   const wentTo = (event: Event) => {
+    // The box is focusable only while it has the focus: a press or a focus anywhere else ends that,
+    // the window's losing the focus and a change of layout aside, which keep it for its return.
+    if (event.target !== searchElement) searchElement?.removeAttribute("tabindex");
     lastInSearch = inSearch(event.target);
     if (lastInSearch || onPhone() || !entered() || askingShown()) return;
     afterPress(() => {
@@ -590,6 +594,9 @@ export function createSearch(props: {
   const fieldInReach = () => !!field?.checkVisibility() && !field.closest("[inert]");
 
   let field: HTMLInputElement | undefined;
+  // The field's input method, and the last keydown in the field that was its own (section 8.2).
+  const inputMethod = followInputMethod();
+  let composedKey: KeyboardEvent | undefined;
   let foundElement: HTMLElement | undefined;
   // Each chip's button, by the chip, which a Project or a Person found hands the focus on to.
   const chipButtons: Partial<Record<keyof Narrowing, HTMLButtonElement>> = {};
@@ -677,13 +684,9 @@ export function createSearch(props: {
         <search
           ref={searchElement}
           onKeyDown={(event) => {
-            if (field) onBoxKey(event, field);
+            // Offline the field cannot take the caret, so Tab is the browser's.
+            if (field && !field.disabled) onBoxKey(event, field);
             endOnEscape(event);
-          }}
-          onFocusOut={(event) => {
-            // The window losing the focus leaves the box focused for its return.
-            if (event.target !== event.currentTarget || !document.hasFocus()) return;
-            event.currentTarget.removeAttribute("tabindex");
           }}
         >
           <div class="search-row">
@@ -748,7 +751,10 @@ export function createSearch(props: {
                 // Folded by Escape with the caret kept in it, a press enters it again.
                 onClick={() => setEntered(true)}
                 // Down goes to the first hit, past the chips, the caret kept as the field is left.
+                onCompositionEnd={(event) => inputMethod.ended(event.timeStamp)}
                 onKeyDown={(event) => {
+                  // Asked of every keydown, as it passes over only the first after a composition.
+                  composedKey = inputMethod.owns(event) ? event : undefined;
                   if (event.key !== "ArrowDown" || !plainKey(event) || suspended()) return;
                   if (hitList.focusFirst()) event.preventDefault();
                 }}
