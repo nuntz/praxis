@@ -410,6 +410,37 @@ describe("a paged view's followed read", () => {
     expect(read.more()).toBe(true);
   });
 
+  test("pages listed, then offline, then the network back, reads afresh from the first page", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<Page<string>>();
+    const read = within(channel.live, () =>
+      followedRead({ page: (cursor) => tool.call(cursor), offline: () => ["k1", "k2", "k3"] }),
+    );
+    await channel.ready();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    void read.readEarlier();
+    await tool.last().answer(page(["c"], "after-c"));
+    await channel.readAfresh();
+    await tool.last().unreachable();
+    expect(read.answered()).toEqual(["k1", "k2", "k3"]);
+    expect(read.more()).toBe(false);
+    await channel.readAfresh();
+    await tool.last().answer(page(["a"], "after-a"));
+    expect(tool.calls).toHaveLength(4);
+    expect(read.answered()).toEqual(["a"]);
+  });
+
+  test("an earlier page that never reached the tool is not read with a later read afresh", async () => {
+    const { channel, tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().unreachable();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    await channel.changed(change("task"));
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    expect(tool.calls).toHaveLength(3);
+    expect(read.answered()).toEqual(["a", "b"]);
+  });
+
   test("an earlier page that failed is not read with a later read afresh", async () => {
     const { tool, read } = await paged();
     void read.readEarlier();
