@@ -114,6 +114,10 @@ export function App() {
   // the first not retired. Everything below the top bar is that Context's alone.
   // Whether the Contexts shown are the ones this browser last read, as no network gave any.
   let shownAsLastRead = false;
+  // Whether the last read's failure is one to leave unsaid: a call that never reached the tool
+  // while the Contexts shown are the ones last read, which stay so until a read answers. A
+  // refusal is always said.
+  let unsaid = false;
   /**
    * The Contexts, a Deployment's view, read as the screen opens and again by no Context's change
    * but one to the current Context itself, shown as it brings it (`openLive`). With no network
@@ -123,9 +127,15 @@ export function App() {
    * (`amend`), since the Deployment tools work again once the network is back.
    */
   const contextsRead: FollowedAnswer<ContextListing[]> = followedRead({
-    read: async () => {
-      const result = await callDeploymentTool("list_contexts", {});
-      return result.ok ? { ok: true, value: result.value.items } : result;
+    read: async (current) => {
+      try {
+        const result = await callDeploymentTool("list_contexts", {});
+        if (current()) unsaid = false;
+        return result.ok ? { ok: true, value: result.value.items } : result;
+      } catch (error) {
+        if (current()) unsaid = shownAsLastRead;
+        throw error;
+      }
     },
     followsLive: false,
     offline() {
@@ -515,13 +525,13 @@ export function App() {
   });
 
   // What a read of the Contexts met is said on the screen's one line, which the rest of the screen
-  // says on too: each failure, unless the Contexts shown are the ones last read, which stay so,
-  // with nothing said, until a read answers.
+  // says on too: each failure, but one left unsaid while the Contexts shown are the ones last
+  // read (`unsaid`).
   createEffect(
     on(
       contextsRead.failures,
       () => {
-        if (!shownAsLastRead) setProblem(contextsRead.problem());
+        if (!unsaid) setProblem(contextsRead.problem());
       },
       { defer: true },
     ),

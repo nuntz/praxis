@@ -40,7 +40,7 @@ export function Devices() {
   });
   const devices = () => listed.answered()?.items ?? [];
   const pushKey = () => listed.answered()?.push_key ?? null;
-  const read = () => listed.answered() !== null;
+  const everRead = () => listed.answered() !== null;
   const problem = listed.problem;
   const changes = sectionChanges();
   const { change, sending, problemAt } = changes;
@@ -224,7 +224,7 @@ export function Devices() {
   return (
     <SettingsSection note="A Device is listed while Notifications or an Offline Copy is switched on there. With Notifications it is told when the Agent leaves a Brief or a Review, in a Context whose Notifications are on, and of nothing else.">
       <Show when={!problem()} fallback={<Problem message={problem()} />}>
-        <Show when={read()}>
+        <Show when={everRead()}>
           <SettingsGroup
             heading="This Device"
             problem={problemAt("this-device") ?? copyProblem()}
