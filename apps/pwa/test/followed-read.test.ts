@@ -250,6 +250,24 @@ describe("a view's followed read", () => {
     expect(read.problem()).toBe("The view could not be read.");
   });
 
+  test("read of another record, says no more what the read of the one before met, and leaves a refusal said", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    expect(read.problem()).toBe("The view could not be read.");
+    const asked = tool.calls.length;
+    void read.readAnother();
+    expect(tool.calls).toHaveLength(asked + 1);
+    expect(read.problem()).toBeNull();
+    read.setProblem("That Task is finished already.");
+    void read.readAnother();
+    expect(read.problem()).toBe("That Task is finished already.");
+    read.endRefusal();
+    expect(read.problem()).toBeNull();
+    await tool.last().refuse("The other could not be read.");
+    expect(read.problem()).toBe("The other could not be read.");
+  });
+
   test("counts the same failure said twice as two", async () => {
     const { tool, read } = await shown();
     expect(read.failures()).toBe(0);

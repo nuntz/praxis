@@ -42,6 +42,12 @@ export type FollowedAnswer<V> = FollowedRead<V> & {
    * met is still said, since nothing was read.
    */
   amend: (update: (shown: V | null) => V | null) => void;
+  /**
+   * Read the view of another record than the one read before, as a record's page shows another:
+   * what the reads of the one before met is said no more, though nothing is shown meanwhile but
+   * what was. A refusal stays the view's to end (`endRefusal`).
+   */
+  readAnother: () => Promise<void>;
 };
 
 /** A paged view read through `followedRead()`, and how to read the next page of earlier ones. */
@@ -153,7 +159,8 @@ export type Paged<T, C = string, W = never> = ViewOptions<T[]> & {
  *   where the view says (`failureSaidBy`); the view is told of each, and whether it reached the
  *   tool (`onFailed`).
  * - A view read in one answer shows a write's answer in place of a read (`amend`), and a read
- *   still out is sent again.
+ *   still out is sent again. One that reads another record says no more what the reads of the one
+ *   before met (`readAnother`).
  *
  * A paged view is read afresh as many pages as are shown, and the next page of earlier ones when
  * asked, each page dropped once a later read overtakes it. A read afresh and an earlier page
@@ -215,6 +222,7 @@ function followPages<T, C, W>(options: Paged<T, C, W>): FollowedPages<T, C, W> {
   // gave: a paged view has no `amend`.
   const {
     amend: _,
+    readAnother: __,
     forget,
     ...followed
   } = follow<T[]>(
@@ -412,6 +420,10 @@ function follow<V>(
     amend(update) {
       latest.changed();
       setAnswered((shown) => update(shown));
+    },
+    readAnother() {
+      setReadFault(null);
+      return read();
     },
     readEarlier: () => latest.read(true),
     // Nothing shown, until the next read is.

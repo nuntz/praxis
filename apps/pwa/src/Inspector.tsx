@@ -155,8 +155,9 @@ export function Inspector(props: {
    * through `followedRead()`. Attention's view moves the page, not the live channel: it is read as
    * a page opens, as the page shown changes and whenever Attention's view is read, so a change made
    * here or elsewhere moves both. What the page was refused, a write's or a choice's, is said until
-   * the person's next change from the pages or the page shut, a read landing or failing meanwhile;
-   * a read's failure until a read is shown (section 8.3).
+   * the person's next change from the pages or another page shown, a read landing or failing
+   * meanwhile; a read's failure until a read is shown, or the page shown is of another record
+   * (section 8.3).
    */
   const records: FollowedAnswer<Held> = followedRead({
     async read(current) {
@@ -226,34 +227,32 @@ export function Inspector(props: {
     return asHeld();
   }
 
-  // Read again as the page shown changes, and whenever Attention's view is: the module reads it as
-  // the pages open.
+  // Read again as the page shown is of another record, saying no more what the reads of the one
+  // before met, and whenever Attention's view is read: the module reads it as the pages open.
   createEffect(
     on(
-      [() => JSON.stringify(subject()), props.viewRead],
+      () => JSON.stringify(subject()),
+      () => {
+        if (subject()) void records.readAnother();
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      props.viewRead,
       () => {
         if (subject()) void records.read();
       },
       { defer: true },
     ),
   );
-
-  // What went wrong is said on the page it went wrong on, the panel's pages sharing one line: once
-  // another page is the one shown, by a page opened over it, Back, a page left as its record went
-  // elsewhere or the pages Attention opens, what one was refused ends, and what a read found is
-  // said no more on it, counted among the failures before it (section 8.3).
-  const [failuresBefore, setFailuresBefore] = createSignal(0);
-  createEffect(
-    on(
-      top,
-      () => {
-        records.endRefusal();
-        setFailuresBefore(untrack(records.failures));
-      },
-      { defer: true },
-    ),
-  );
-  const problem = () => (records.failures() > failuresBefore() ? records.problem() : null);
+  // What one was refused ends once another page is the one shown, the panel's pages sharing one
+  // line: a page opened over it, Back, a page left as its record went elsewhere, or the pages
+  // Attention opens. A refusal that comes once its page is gone, as a date sent as Back left its
+  // field, is said on the page then shown, so it is heard (section 8.3).
+  createEffect(on(top, () => records.endRefusal(), { defer: true }));
+  const problem = records.problem;
 
   /** A Task or a Project shown as a write's answer or its row gave it, a read still out sent again. */
   function hold(record: { task: Task } | { project: Project }) {
