@@ -794,7 +794,7 @@ test("a Call going is said in Settings, which leads back to it, and on a phone o
     // On another tab the Agent's says a Call goes on. The browser puts a space before the words
     // hidden for a screen reader, as it does before the unread mark's.
     await showTab(page, testInfo, "Journal");
-    const columns = page.getByRole("navigation", { name: "Columns" });
+    const columns = page.getByRole("navigation", { name: "Tabs" });
     await expect(columns.getByRole("button", { name: /^Agent ?, on a Call$/ })).toBeVisible();
   } else {
     await page.getByRole("button", { name: "Settings", exact: true }).click();

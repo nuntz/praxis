@@ -42,7 +42,7 @@ test("on a desktop, Attention, the Journal and the Conversation stand side by si
   expect(attention?.x).toBeLessThan(journal?.x ?? 0);
   expect(journal?.x).toBeLessThan(conversation?.x ?? 0);
   // No tabs and no button to open Attention: it is already there.
-  await expect(page.getByRole("navigation", { name: "Columns" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
   await expect(page.getByRole("banner").getByRole("button", { name: /^Attention/ })).toBeHidden();
 });
 
@@ -84,7 +84,7 @@ test("in between, the Journal and the Conversation stand side by side and Attent
   await expect(journal).toBeVisible();
   await expect(column(page, "Conversation")).toBeVisible();
   await expect(column(page, "Attention")).toBeHidden();
-  await expect(page.getByRole("navigation", { name: "Columns" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
   const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
   await expect(composer).toBeVisible();
 
@@ -298,7 +298,7 @@ test("on a phone, the screen opens on Attention and three tabs move between the 
   test.skip(!onPhone(testInfo), "Only a phone has the tabs.");
   await page.goto("/");
 
-  const tabs = page.getByRole("navigation", { name: "Columns" });
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
   // The Attention tab carries its count, whatever the other journeys left Due.
   await expect(tabs.getByRole("button")).toHaveText([/^Attention/, "Journal", "Agent"]);
   await expect(column(page, "Attention")).toBeVisible();
@@ -332,7 +332,7 @@ test("the person records an Entry by keyboard alone, in a composer that names it
   if (onPhone(testInfo)) {
     // The tabs come after the columns, as they are drawn below them, so they are reached going
     // back from the page's end: going forward passes whatever Attention holds first.
-    const tab = page.getByRole("navigation", { name: "Columns" }).getByRole("button", {
+    const tab = page.getByRole("navigation", { name: "Tabs" }).getByRole("button", {
       name: "Journal",
     });
     for (let presses = 0; presses < 4; presses++) {
@@ -538,4 +538,33 @@ test("once an Entry is recorded in a Context with nothing in it, the Journal no 
   await expect(journal.getByTestId("entry")).toHaveCount(1);
   await expect(nothingRecorded(page, context.name)).toHaveCount(0);
   await expect(whatWordsHold(page)).toHaveCount(0);
+});
+
+test("each address's title names its place: the main screen, Settings and the section shown, and the main screen's again once Settings is left", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  await expect(page.getByRole("banner").getByRole("button", { name: /^Context: / })).toBeVisible();
+  await expect(page).toHaveTitle("Praxis");
+
+  const banner = page.getByRole("banner");
+  await banner.getByRole("button", { name: "Settings", exact: true }).click();
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(sections).toBeVisible();
+  // A phone shows the list of sections alone; a desktop shows General beside it.
+  await expect(page).toHaveTitle(
+    onPhone(testInfo) ? "Settings – Praxis" : "General – Settings – Praxis",
+  );
+  await sections.getByRole("link", { name: "Devices", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Devices", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("Devices – Settings – Praxis");
+
+  await banner.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(banner.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("Praxis");
+
+  // An address of Settings opened afresh is titled so from the start.
+  await page.goto("/settings/devices");
+  await expect(page.getByRole("region", { name: "Devices", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("Devices – Settings – Praxis");
 });

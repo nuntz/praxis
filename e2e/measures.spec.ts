@@ -200,7 +200,7 @@ test("on a phone, a tab's count is set in Caption, inside its 18px badge", async
   await page.goto("/");
 
   const badge = page
-    .getByRole("navigation", { name: "Columns" })
+    .getByRole("navigation", { name: "Tabs" })
     .getByRole("button", { name: /^Attention/ })
     .locator(".badge");
   await expect(badge).toBeVisible();

@@ -39,10 +39,7 @@ async function spills(page: Page, column: Locator) {
 
 /** Choose a tab of the phone's three, and wait until its column shows. */
 async function openTab(page: Page, tab: string, column: string) {
-  await page
-    .getByRole("navigation", { name: "Columns" })
-    .getByRole("button", { name: tab })
-    .click();
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: tab }).click();
   const shown = page.getByRole("region", { name: column, exact: true });
   await expect(shown).toBeVisible();
   return shown;

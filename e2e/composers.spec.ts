@@ -21,7 +21,7 @@ async function show(page: Page, tab: "Journal" | "Agent", title: string) {
   if (width === undefined) throw new Error("The window has a width");
   if (width < 720) {
     await page
-      .getByRole("navigation", { name: "Columns" })
+      .getByRole("navigation", { name: "Tabs" })
       .getByRole("button", { name: new RegExp(`^${tab}`) })
       .click();
   }
@@ -235,7 +235,7 @@ test("on a screen too short for the column, as a 1280px window at 400% zoom, the
 }) => {
   await page.setViewportSize({ width: 320, height: 256 });
   await page.goto("/");
-  const tabs = page.getByRole("navigation", { name: "Columns" });
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
   for (const [tab, title, skip, send] of [
     ["Journal", "Journal", "Skip to the Journal's composer", "Record"],
     ["Agent", "Conversation", "Skip to the Conversation's composer", "Send"],

@@ -149,7 +149,7 @@ test("Not a Follow-up and Not for a Project put the focus in the Journal's compo
   // Aimed at the Project from its page in Attention, then the aim put away.
   if (onPhone(testInfo)) {
     await page
-      .getByRole("navigation", { name: "Columns" })
+      .getByRole("navigation", { name: "Tabs" })
       .getByRole("button", { name: /^Attention/ })
       .click();
   }

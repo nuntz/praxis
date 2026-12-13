@@ -389,7 +389,7 @@ test("on a 320px phone, a count of 1,000 on the Attention tab stays inside its t
   await page.goto("/");
 
   const tab = page
-    .getByRole("navigation", { name: "Columns" })
+    .getByRole("navigation", { name: "Tabs" })
     .getByRole("button", { name: /^Attention/ });
   const badge = tab.locator(".badge");
   await expect(badge).toContainText("1,000", { timeout: 30_000 });

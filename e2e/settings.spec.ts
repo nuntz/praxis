@@ -46,7 +46,7 @@ test("the gear opens Settings at its address: General on a desktop, the list of 
   await expect(sections(page)).toBeVisible();
   // The main screen is put away while Settings shows.
   await expect(page.getByRole("region", { name: "Attention", exact: true })).toBeHidden();
-  await expect(page.getByRole("navigation", { name: "Columns" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
   for (const [name] of SECTIONS) {
     await expect(sections(page).getByRole("link", { name, exact: true })).toBeVisible();
   }
@@ -176,7 +176,7 @@ test("Done, Back or Escape from Settings returns to the main screen as it was le
   }
   await page.goto("/");
   const conversation = page.getByRole("region", { name: "Conversation", exact: true });
-  const tabs = page.getByRole("navigation", { name: "Columns" });
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
   if (onPhone(testInfo)) await tabs.getByRole("button", { name: "Agent", exact: true }).click();
   await conversation
     .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })

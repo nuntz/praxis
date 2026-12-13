@@ -4677,6 +4677,12 @@ a.entry-mark.held-mark {
   font: var(--type-meta);
 }
 
+/* A status under the top bar with nothing to say is still in the page, for a screen reader to hear
+ * its words as they come, but out of the screen's flow, so the gap round it takes no room. */
+.screen > .screen-status:empty {
+  position: absolute;
+}
+
 /* Asked before the Offline Copy is cleared, about the Unsent writes kept beside it. */
 .clearing-copy {
   margin: 0;

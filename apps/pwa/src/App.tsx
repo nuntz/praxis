@@ -844,7 +844,7 @@ export function App() {
                           inert={underLayer()}
                         />
                       </main>
-                      <nav class="tabs" aria-label="Columns" hidden={inSettings()}>
+                      <nav class="tabs" aria-label="Tabs" hidden={inSettings()}>
                         <TabButton tab="attention" shown={tab()} onShow={showTab}>
                           <Inbox size={20} aria-hidden="true" />
                           Attention

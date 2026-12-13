@@ -151,7 +151,7 @@ test("what is shared into Praxis already open is added to the draft there, never
   // brings the composer back with the caret, and keeps the draft as it is.
   if (onPhone(testInfo)) {
     await page
-      .getByRole("navigation", { name: "Columns" })
+      .getByRole("navigation", { name: "Tabs" })
       .getByRole("button", { name: "Attention" })
       .click();
     await expect(page.getByRole("region", { name: "Journal" })).not.toBeInViewport();

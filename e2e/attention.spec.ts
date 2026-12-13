@@ -25,7 +25,7 @@ import {
 /** Where the count of what is open to act on is shown: a phone's tab, or the column's heading. */
 function count(page: Page, testInfo: TestInfo) {
   return onPhone(testInfo)
-    ? page.getByRole("navigation", { name: "Columns" }).getByRole("button", { name: /^Attention/ })
+    ? page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: /^Attention/ })
     : page.getByRole("region", { name: "Attention", exact: true }).locator(".peer-header");
 }
 
@@ -364,7 +364,7 @@ test("on a phone the Attention tab, tapped while it is shown, closes every page 
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  const tab = page.getByRole("navigation", { name: "Columns" }).getByRole("button", {
+  const tab = page.getByRole("navigation", { name: "Tabs" }).getByRole("button", {
     name: /^Attention/,
   });
   const row = attention
@@ -412,7 +412,7 @@ test("“From its Entry” on a Task's page opens the Entry in the Journal: on a
   await expect(journal).toBeVisible();
   if (onPhone(testInfo)) {
     await expect(
-      page.getByRole("navigation", { name: "Columns" }).getByRole("button", { name: /^Journal/ }),
+      page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: /^Journal/ }),
     ).toHaveAttribute("aria-current", "true");
   } else {
     await expect(button).toHaveAttribute("aria-expanded", "false");

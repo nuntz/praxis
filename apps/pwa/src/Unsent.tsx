@@ -60,32 +60,36 @@ export function unsentEntriesIn(context: string): UnsentEntry[] {
 export function UnsentStatus() {
   // Those refused are counted in Attention, with what else is there to act on.
   const count = () => unsent().filter(toSend).length;
+  // Each status is in the page from the start and only its words come and go, so a screen reader
+  // hears them as they come: a status added with its words in it is often not read (section 8.11).
   return (
     <>
-      <Show when={!online()}>
-        <p class="screen-status" role="status">
+      <p class="screen-status" role="status">
+        <Show when={!online()}>
           No network: recording an Entry and finishing a Task still work, and are sent once it is
           back. Everything else needs the network.
-        </p>
-      </Show>
-      <Show when={copyFetchedAt()}>
-        {(fetched) => (
-          <p class="screen-status" role="status">
-            Shown from the Offline Copy, as fetched{" "}
-            <time datetime={fetched()}>{fetchedAt(fetched())}</time>.
-          </p>
-        )}
-      </Show>
-      <Show when={count() > 0}>
-        <p class="screen-status unsent-count" role="status">
+        </Show>
+      </p>
+      <p class="screen-status" role="status">
+        <Show when={copyFetchedAt()}>
+          {(fetched) => (
+            <>
+              Shown from the Offline Copy, as fetched{" "}
+              <time datetime={fetched()}>{fetchedAt(fetched())}</time>.
+            </>
+          )}
+        </Show>
+      </p>
+      <p class="screen-status unsent-count" role="status">
+        <Show when={count() > 0}>
           {count()} Unsent
           <Show when={storagePromised() === false}>
             <span class="unsent-unkept">
               , kept on this Device only: this browser may clear them
             </span>
           </Show>
-        </p>
-      </Show>
+        </Show>
+      </p>
     </>
   );
 }

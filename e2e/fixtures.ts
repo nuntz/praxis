@@ -334,7 +334,7 @@ export async function showTab(
 ) {
   if (!onPhone(testInfo)) return;
   await page
-    .getByRole("navigation", { name: "Columns" })
+    .getByRole("navigation", { name: "Tabs" })
     .getByRole("button", { name: new RegExp(`^${tab}`) })
     .click();
 }

@@ -35,7 +35,7 @@ async function contextWith(page: Page, testInfo: TestInfo, titles: string[]) {
 /** Where the count of what is open to act on is shown: a phone's tab, or the column's heading. */
 function attentionCount(page: Page, testInfo: TestInfo) {
   return onPhone(testInfo)
-    ? page.getByRole("navigation", { name: "Columns" }).getByRole("button", { name: /^Attention/ })
+    ? page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: /^Attention/ })
     : page.getByRole("region", { name: "Attention", exact: true }).locator(".peer-header");
 }
 
@@ -385,4 +385,42 @@ test("an Unsent Entry edited after its answer was lost is put to the person, not
   );
   const { items } = await callContextTool(page, id, "list_entries", {});
   expect(items).toEqual([expect.objectContaining({ words: "Met the plumber" })]);
+});
+
+test("the status lines under the top bar are in the page from the start, empty and taking no room, so their words are heard as they come", async ({
+  page,
+}, testInfo) => {
+  await contextWith(page, testInfo, []);
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  await expect(composer).toHaveAccessibleName(/^Record an Entry in Lift /);
+  const lines = page.locator(".screen > .screen-status[role='status']");
+  // No network, the Offline Copy shown and the count of Unsent writes, in that order.
+  await expect(lines).toHaveCount(3);
+  for (const line of await lines.all()) await expect(line).toBeEmpty();
+  // Empty, they leave the columns where they would be without them: one gap under the top bar.
+  const room = await page.evaluate(() => {
+    const screen = document.querySelector(".screen");
+    const bar = document.querySelector(".top-bar");
+    const main = document.querySelector(".screen > main");
+    if (!screen || !bar || !main) throw new Error("The screen has its bar and its columns");
+    return {
+      gap: Number.parseFloat(getComputedStyle(screen).rowGap),
+      between: main.getBoundingClientRect().top - bar.getBoundingClientRect().bottom,
+    };
+  });
+  expect(room.between).toBeCloseTo(room.gap, 0);
+
+  // The network gone, its words come into the line that was there, and so does the count.
+  await lines.nth(0).evaluate((line) => line.setAttribute("data-there-before", ""));
+  await lines.nth(2).evaluate((line) => line.setAttribute("data-there-before", ""));
+  await page.context().setOffline(true);
+  await expect(lines.nth(0)).toHaveText(/^No network/);
+  await expect(lines.nth(0)).toHaveAttribute("data-there-before", "");
+  await composer.fill("Recorded with no network");
+  await journal.getByRole("button", { name: "Record" }).click();
+  await expect(lines.nth(2)).toHaveText(/^1 Unsent/);
+  await expect(lines.nth(2)).toHaveAttribute("data-there-before", "");
+  await page.context().setOffline(false);
+  await expect(lines.nth(2)).toBeEmpty();
 });
