@@ -52,6 +52,8 @@ const directTests: Record<string, { namedAt: NamedAt[]; files: Record<string, st
       "release-watch.test.ts": "the release watch",
       "composer-keys.test.ts":
         "whether Escape in a composer's field leaves it for the composer's box",
+      "followed-read.test.ts": "how a view's read is followed",
+      "latest-read.test.ts": "which answer of a read wins",
     },
   },
 };

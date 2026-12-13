@@ -198,14 +198,14 @@ const fixtures: Record<string, string> = {
   ].join("\n"),
   "apps/pwa/src/stored.ts": 'export const kept = localStorage.getItem("praxis.unsent");',
   // Every read the screen makes drops an answer a later read or a change overtook: it is made in
-  // latestRead()'s callback, latestReadEach()'s or followAttentionView()'s, or in a helper given
+  // latestRead()'s callback, latestReadEach()'s or followedRead()'s, or in a helper given
   // the `current` of the read it runs in, with no stand-in for it.
   "apps/pwa/src/reads.ts": [
     "type Current = () => boolean;",
     "declare function callTool(tool: string, input: object): Promise<unknown>;",
     "declare function latestRead(read: (current: Current) => Promise<unknown>): unknown;",
     "declare function latestReadEach(read: (current: Current, id: string) => Promise<unknown>): unknown;",
-    "declare function followAttentionView(options: { tool: string; onShown: () => void }): unknown;",
+    "declare function followedRead(options: { read: () => Promise<unknown> }): unknown;",
     "export const outside = [",
     '  callTool("list_entries", {}),',
     '  callTool("get_entry", { id: "a" }),',
@@ -221,7 +221,7 @@ const fixtures: Record<string, string> = {
     "export const inside = [",
     '  latestRead(async () => callTool("list_entries", {})),',
     '  latestReadEach(async (_current, id) => callTool("get_task", { id })),',
-    '  followAttentionView({ tool: "view_ahead", onShown: () => void callTool("get_task", {}) }),',
+    '  followedRead({ read: () => callTool("view_ahead", {}) }),',
     "];",
     "export function Picker(props: { offer: (current: Current) => unknown }) {",
     '  return [props, callTool("list_persons", {})];',
