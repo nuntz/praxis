@@ -18,7 +18,7 @@
     "test:deploy": "bun test ./infra ./scripts",
     "check:tickets": "bun lint/tickets.ts",
     "test:domain": "bun test --cwd packages/domain",
-    "test:pwa": "bun test --cwd apps/pwa",
+    "test:pwa": "bun test --cwd apps/pwa --conditions browser",
     "test:worker": "bun run --cwd apps/worker test",
     "test:e2e": "playwright test",
     "test:e2e:stress": "PRAXIS_E2E_STRESS=1 playwright test --repeat-each=8 --workers=16",

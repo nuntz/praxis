@@ -1,0 +1,98 @@
+import { describe, expect, test } from "bun:test";
+import { type Current, latestRead, latestReadEach } from "../src/latest-read.ts";
+
+// The last answer wins (CODING_STANDARDS.md, Reads and changes): each read is held until the test
+// lets it land, so its answers land in the order the test chooses.
+
+/** A read whose every send is held, recording what it was asked and what it showed. */
+function heldReads<A extends unknown[]>() {
+  const sent: { args: A; current: Current; land: () => Promise<void> }[] = [];
+  const shown: A[] = [];
+  const read = (current: Current, ...args: A) =>
+    new Promise<void>((done) => {
+      sent.push({
+        args,
+        current,
+        land: async () => {
+          if (current()) shown.push(args);
+          done();
+          await settle();
+        },
+      });
+    });
+  return { sent, shown, read };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("latestRead()", () => {
+  test("drops a read a later read overtook, whichever lands first", async () => {
+    const reads = heldReads<[string]>();
+    const latest = latestRead(reads.read);
+    void latest.read("first");
+    void latest.read("second");
+    expect(reads.sent[0]?.current()).toBe(false);
+    await reads.sent[1]?.land();
+    await reads.sent[0]?.land();
+    expect(reads.shown).toEqual([["second"]]);
+  });
+
+  test("sends again, with the same arguments, a read a change overtook", async () => {
+    const reads = heldReads<[string]>();
+    const latest = latestRead(reads.read);
+    void latest.read("page");
+    latest.changed();
+    expect(reads.sent[0]?.current()).toBe(false);
+    await reads.sent[0]?.land();
+    expect(reads.sent.map((each) => each.args)).toEqual([["page"], ["page"]]);
+    await reads.sent[1]?.land();
+    expect(reads.shown).toEqual([["page"]]);
+  });
+
+  test("sends nothing again for a change overtaking a read a later read overtook too", async () => {
+    const reads = heldReads<[string]>();
+    const latest = latestRead(reads.read);
+    void latest.read("first");
+    latest.changed();
+    void latest.read("second");
+    await reads.sent[0]?.land();
+    await reads.sent[1]?.land();
+    expect(reads.sent).toHaveLength(2);
+    expect(reads.shown).toEqual([["second"]]);
+  });
+
+  test("a change with no read out sends nothing, and leaves the next read current", async () => {
+    const reads = heldReads<[]>();
+    const latest = latestRead(reads.read);
+    latest.changed();
+    expect(reads.sent).toHaveLength(0);
+    void latest.read();
+    await reads.sent[0]?.land();
+    expect(reads.shown).toEqual([[]]);
+  });
+});
+
+describe("latestReadEach()", () => {
+  test("a read of one record drops an earlier read of it, and none of another's", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    void each("task-1");
+    void each("task-2");
+    void each("task-1");
+    await reads.sent[2]?.land();
+    await reads.sent[1]?.land();
+    await reads.sent[0]?.land();
+    expect(reads.shown).toEqual([["task-1"], ["task-2"]]);
+  });
+
+  test("forgets a record once no read of it is out", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    void each("task-1");
+    await reads.sent[0]?.land();
+    void each("task-1");
+    expect(reads.sent[0]?.current()).toBe(true);
+    await reads.sent[1]?.land();
+    expect(reads.shown).toEqual([["task-1"], ["task-1"]]);
+  });
+});

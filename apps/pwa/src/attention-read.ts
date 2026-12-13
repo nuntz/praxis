@@ -1,54 +1,29 @@
-import type { Change, Task, ToolOutput } from "@praxis/domain";
-import { type Accessor, createComputed, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import type { Task, ToolOutput, ToolResult } from "@praxis/domain";
+import { type Accessor, createComputed, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { latestRead } from "./latest-read.ts";
-import { useLive } from "./live-context.ts";
-import { Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
+import { type FollowedRead, followedRead } from "./followed-read.ts";
+import { useCallTool, useContextId } from "./tools.ts";
 import { onSent, toSend, unsent, unsentFinishOf } from "./unsent.ts";
 
 /** The views Attention shows: its own sections, and the weeks ahead opened from its Due section. */
 type AttentionTool = "view_attention" | "view_ahead";
 
-export type FollowedView<V> = {
+export type FollowedView<V> = FollowedRead<V> & {
   /**
    * The view as last read, without the Tasks finished Unsent on this Device: a store, each read
    * placed in it by id, so what a read leaves unchanged keeps its place on the screen.
    */
   view: Accessor<V | null>;
-  /** The view as each read gave it, a new value each time, before anything is taken from it. */
-  answered: Accessor<V | null>;
-  /**
-   * What went wrong, the last said of what a read found and what a write made from the view was
-   * refused. A read's is said until a read is shown. A refusal is said until the person's next
-   * change ends it (`endRefusal`): a read landing meanwhile, as a change made elsewhere brings, or
-   * failing, never takes away what the person's tap said.
-   */
-  problem: Accessor<string | null>;
-  /**
-   * How many times a read, or a write made from the view, has said something went wrong: changed
-   * by each, the same words as the last included, so each reaches what follows it.
-   */
-  failures: Accessor<number>;
-  /** Say what a write made from the view was refused, or clear it. */
-  setProblem: (message: string | null) => void;
-  /** Read the view again, as after a change made from it, or a page shut. */
-  read: () => Promise<void>;
-  /**
-   * The person made a change, accepted or kept Unsent: what a write was refused is said no more.
-   * Nothing is read: a change in reads the view itself, and one kept Unsent leaves it by itself.
-   */
-  endRefusal: () => void;
 };
 
 /**
- * One of Attention's views, read as each of them is (section 8.3), so a new one keeps their rules
- * by reading through this rather than by copying them:
+ * One of Attention's views, read through `followedRead()` as each of them is (section 8.3), with
+ * what is Attention's own:
  *
- * - The last read wins (`latestRead()`), and a read that never reached the tool says so.
- * - It reads once `live.ready` settles, again on any change whose Effects are not all on Entries,
- *   since an Entry's words move nothing in it, and afresh when the live channel says to.
- * - It reads again once a finish this Device sent for its Context is in.
- * - A Task finished Unsent leaves it at the tap, before the server has heard (section 8.8).
+ * - It reads again on any change whose Effects are not all on Entries, since an Entry's words move
+ *   nothing in it, and once a finish this Device sent for its Context is in.
+ * - A Task finished Unsent leaves it at the tap, before the server has heard (section 8.8), with
+ *   nothing read, so `endRefusal` reads nothing for a change kept Unsent either.
  * - Each read is reconciled into what is shown, a Task or Project matched by its id, so a row a
  *   read leaves unchanged keeps its element, and the focus on it (WCAG 2.4.3).
  *
@@ -73,55 +48,26 @@ export function followAttentionView<N extends AttentionTool>(options: {
   type V = ToolOutput[N];
   const callTool = useCallTool();
   const contextId = useContextId();
-  const live = useLive();
-  const [answered, setAnswered] = createSignal<V | null>(null);
-  // What the last read found wrong and what the last write was refused, each with its place among
-  // the failures, so the one said last shows, and each goes on its own.
-  type Fault = { message: string; at: number };
-  const [readFault, setReadFault] = createSignal<Fault | null>(null);
-  const [refusal, setRefusal] = createSignal<Fault | null>(null);
-  const [failures, setFailures] = createSignal(0);
-  const problem = () => {
-    const [read, write] = [readFault(), refusal()];
-    const last = read && write ? (read.at > write.at ? read : write) : (read ?? write);
-    return last?.message ?? null;
-  };
-
-  /** A failure said now, counted among the failures. */
-  function faultNow(message: string): Fault {
-    const at = untrack(failures) + 1;
-    setFailures(at);
-    return { message, at };
-  }
-  const setProblem = (message: string | null) =>
-    setRefusal(message === null ? null : faultNow(message));
-  const readFailed = (message: string) => setReadFault(faultNow(message));
-
-  function show(view: V, offline: boolean) {
-    setReadFault(null);
-    options.onShown?.(offline);
-    setAnswered(() => options.keyed(view));
-  }
-
-  const { read } = latestRead(async (current) => {
-    try {
+  const followed = followedRead<V>({
+    async read(): Promise<ToolResult<V>> {
       // Neither view takes anything but its defaults, and `N` is the tool called, so its answer
       // is its view.
       const result = await callTool<AttentionTool>(options.tool, {});
-      if (!current()) return;
-      if (!result.ok) return readFailed(result.error.message);
-      show(result.value as V, false);
-    } catch (error) {
-      if (!current()) return;
-      const held = error instanceof Unreachable ? (options.offline?.() ?? null) : null;
-      if (held === null) return readFailed(unreachableMessage(error));
-      show(held, true);
-    }
+      return result.ok ? { ok: true, value: options.keyed(result.value as V) } : result;
+    },
+    // A change to a Task, a Project, a Person a Task is Delegated to, or the Context, whose time
+    // zone moves today, moves the view. An Entry's words move nothing in it.
+    readAgainOn: (change) => change.effects.some((effect) => effect.kind !== "entry"),
+    offline(): V | null {
+      const held = options.offline?.() ?? null;
+      return held && options.keyed(held);
+    },
+    onShown: (offline) => options.onShown?.(offline),
   });
 
   const [shown, setShown] = createStore<{ view: V | null }>({ view: null });
   createComputed(() => {
-    const last = answered();
+    const last = followed.answered();
     const finishesToSend = unsent().some((write) => write.kind === "finish" && toSend(write));
     const view =
       last && finishesToSend
@@ -131,38 +77,15 @@ export function followAttentionView<N extends AttentionTool>(options: {
     // Copy's view, stay as they were.
     setShown("view", reconcile(view && structuredClone(view), { key: "id" }));
   });
-  const view = () => shown.view;
 
-  /**
-   * A change to a Task, a Project, a Person a Task is Delegated to, or the Context, whose time zone
-   * moves today, moves the view. An Entry's words move nothing in it.
-   */
-  async function changed(change: Change) {
-    if (change.effects.some((effect) => effect.kind !== "entry")) await read();
-  }
-
-  // Read once the live channel is open, so a change made meanwhile is either read or brought.
-  onMount(async () => {
-    await live.ready;
-    await read();
-  });
-  onCleanup(live.listen({ changed, readAfresh: read }));
   // A finish sent from this Device moves the view as any change to a Task does.
   onCleanup(
     onSent((sent) => {
-      if (sent.context === contextId && sent.kind === "finish") void read();
+      if (sent.context === contextId && sent.kind === "finish") void followed.read();
     }),
   );
 
-  return {
-    view,
-    answered,
-    problem,
-    failures,
-    setProblem,
-    read,
-    endRefusal: () => setRefusal(null),
-  };
+  return { ...followed, view: () => shown.view };
 }
 
 /**

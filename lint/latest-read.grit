@@ -30,7 +30,7 @@ language js
   not $call <: within or {
     `latestRead($_)`,
     `latestReadEach($_)`,
-    `followAttentionView($_)`
+    `followedRead($_)`
   },
   not $call <: within or {
     JsFunctionDeclaration(parameters=$params),
@@ -40,5 +40,5 @@ language js
     $params <: JsParameters(items=$items),
     $items <: some JsFormalParameter(binding=`current`, initializer=.)
   },
-  register_diagnostic(span=$call, message="Read through latestRead() in apps/pwa/src/latest-read.ts, or latestReadEach() for one read per record, or in a helper given the `current` of the read it runs in: an answer a later read or a change overtook is dropped. A view in Attention reads through followAttentionView().")
+  register_diagnostic(span=$call, message="Read through latestRead() in apps/pwa/src/latest-read.ts, or latestReadEach() for one read per record, or in a helper given the `current` of the read it runs in: an answer a later read or a change overtook is dropped. A view whose read follows the live channel reads through followedRead() in apps/pwa/src/followed-read.ts.")
 }

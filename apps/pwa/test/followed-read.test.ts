@@ -1,0 +1,514 @@
+import { describe, expect, test } from "bun:test";
+import { type Change, failure, type Page, success, type ToolResult } from "@praxis/domain";
+import { createComponent, createComputed, createRoot } from "solid-js";
+import { isServer } from "solid-js/web";
+import { followedRead } from "../src/followed-read.ts";
+import type { LiveListener } from "../src/live.ts";
+import { CurrentContextLive, type CurrentLive } from "../src/live-context.ts";
+import { Unreachable } from "../src/tools.ts";
+
+// A view's read as the screen follows it (CODING_STANDARDS.md, Reads and changes): against a tool
+// whose answers the test holds and lets land in its own order, and a live channel it speaks down.
+// Run with Solid's browser build (`--conditions browser`, as `bun run test:pwa` passes), where a
+// signal set notifies what follows it. What a view draws from it is the browser journeys' to show.
+
+if (isServer) {
+  throw new Error(
+    "Solid resolved to its server build, where a signal set notifies nothing: run with `--conditions browser`, as `bun run test:pwa` does.",
+  );
+}
+
+/** A call to a tool, held until the test answers it, fails it or finds it never reached the tool. */
+type Held<T> = {
+  /** The cursor a page was asked from, or null for the first page or a view's one answer. */
+  cursor: string | null;
+  answer(value: T): Promise<void>;
+  refuse(message: string): Promise<void>;
+  unreachable(): Promise<void>;
+};
+
+/** A tool that holds every call until the test lets it land. */
+function fakeTool<T>() {
+  const calls: Held<T>[] = [];
+  const call = (cursor: string | null) =>
+    new Promise<ToolResult<T>>((resolve, reject) => {
+      calls.push({
+        cursor,
+        answer: (value) => landed(() => resolve(success(value))),
+        refuse: (message) => landed(() => resolve(failure("invalid_input", message))),
+        unreachable: () =>
+          landed(() =>
+            reject(new Unreachable("Praxis could not be reached: this needs the network.")),
+          ),
+      });
+    });
+  return {
+    calls,
+    call,
+    /** The call made `back` calls ago, the last by default. */
+    last: (back = 0): Held<T> => calls.at(-1 - back) ?? fail("No call made"),
+  };
+}
+
+/**
+ * The current Context's live channel, ready when the test says, speaking down to its listeners.
+ * Unlike the screen's it waits on none of them, since what they read is held until the test answers.
+ */
+function fakeLive() {
+  const listeners = new Set<LiveListener>();
+  let open: () => void = () => fail("Not made");
+  const live: CurrentLive = {
+    listen(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    ready: new Promise<void>((resolve) => {
+      open = resolve;
+    }),
+  };
+  return {
+    live,
+    listeners,
+    async ready() {
+      open();
+      await settle();
+    },
+    async changed(change: Change) {
+      for (const listener of listeners) void listener.changed?.(change);
+      await settle();
+    },
+    async readAfresh() {
+      for (const listener of listeners) void listener.readAfresh?.();
+      await settle();
+    },
+  };
+}
+
+/** A change by the hand whose Effects are on records of these kinds. */
+function change(...kinds: ("entry" | "task")[]): Change {
+  return {
+    at: "2026-12-12T09:00:00.000Z",
+    caller: { kind: "hand" },
+    tool: "edit",
+    effects: kinds.map((kind) => ({
+      kind,
+      id: `${kind}-1`,
+      what: "changed",
+      summary: "Edited",
+      by: "call",
+    })),
+  };
+}
+
+/** Made inside the Context's live channel, as a view is, until `dispose` takes it down. */
+function within<R>(live: CurrentLive, make: () => R): R & { dispose: () => void } {
+  return createRoot((dispose) => {
+    let made: R | undefined;
+    createComponent(CurrentContextLive.Provider, {
+      value: live,
+      get children() {
+        made = make();
+        return undefined;
+      },
+    });
+    return { ...(made ?? fail("Not made")), dispose };
+  });
+}
+
+/** Let what is queued run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Let a held call land, and what follows it run. */
+async function landed(land: () => void) {
+  land();
+  await settle();
+}
+
+function fail(why: string): never {
+  throw new Error(why);
+}
+
+describe("a view's followed read", () => {
+  test("reads once the live channel is ready, and shows the answer", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () => followedRead({ read: () => tool.call(null) }));
+    await settle();
+    expect(tool.calls).toHaveLength(0);
+    await channel.ready();
+    await tool.last().answer("first");
+    expect(read.answered()).toBe("first");
+    expect(read.problem()).toBeNull();
+  });
+
+  test("drops a read a later read overtook, whichever lands first", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    void read.read();
+    await tool.last().answer("later");
+    await tool.last(1).answer("earlier");
+    expect(read.answered()).toBe("later");
+  });
+
+  test("reads again on a change the live channel brings, dropping a read sent before it", async () => {
+    const { channel, tool, read } = await shown();
+    void read.read();
+    await channel.changed(change("task"));
+    expect(tool.calls).toHaveLength(3);
+    await tool.last().answer("after the change");
+    await tool.last(1).answer("before the change");
+    expect(read.answered()).toBe("after the change");
+  });
+
+  test("reads again only on the changes the view says move it", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        readAgainOn: (made) => made.effects.some((effect) => effect.kind !== "entry"),
+      }),
+    );
+    await channel.ready();
+    await tool.last().answer("first");
+    await channel.changed(change("entry"));
+    expect(tool.calls).toHaveLength(1);
+    await channel.changed(change("entry", "task"));
+    expect(tool.calls).toHaveLength(2);
+  });
+
+  test("reads afresh when the live channel says to, and no more once taken down", async () => {
+    const { channel, tool, read } = await shown();
+    await channel.readAfresh();
+    expect(tool.calls).toHaveLength(2);
+    await tool.last().answer("afresh");
+    expect(read.answered()).toBe("afresh");
+    read.dispose();
+    await channel.changed(change("task"));
+    expect(tool.calls).toHaveLength(2);
+  });
+
+  test("says a read's failure until a read is shown", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    expect(read.problem()).toBe("The view could not be read.");
+    expect(read.answered()).toBe("first");
+    void read.read();
+    await tool.last().answer("second");
+    expect(read.problem()).toBeNull();
+    expect(read.answered()).toBe("second");
+  });
+
+  test("keeps a refusal said while a read is out once the read is shown", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    read.setProblem("That Task is finished already.");
+    await tool.last().answer("second");
+    expect(read.answered()).toBe("second");
+    expect(read.problem()).toBe("That Task is finished already.");
+    read.endRefusal();
+    expect(read.problem()).toBeNull();
+  });
+
+  test("says a read failing after a refusal, and the refusal again once a read is shown", async () => {
+    const { tool, read } = await shown();
+    read.setProblem("That Task is finished already.");
+    void read.read();
+    await tool.last().unreachable();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    void read.read();
+    await tool.last().answer("second");
+    expect(read.problem()).toBe("That Task is finished already.");
+  });
+
+  test("ending a refusal leaves a read's failure said", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    read.setProblem("That Task is finished already.");
+    read.endRefusal();
+    expect(read.problem()).toBe("The view could not be read.");
+  });
+
+  test("counts the same failure said twice as two", async () => {
+    const { tool, read } = await shown();
+    expect(read.failures()).toBe(0);
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    expect(read.failures()).toBe(2);
+    read.setProblem("Refused.");
+    read.setProblem("Refused.");
+    expect(read.failures()).toBe(4);
+  });
+
+  test("a read overtaken says nothing of its failure", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    void read.read();
+    await tool.last(1).refuse("The view could not be read.");
+    await tool.last().answer("later");
+    expect(read.problem()).toBeNull();
+    expect(read.failures()).toBe(0);
+  });
+
+  test("with no network, shows what the view gives to show offline", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const shownOffline: boolean[] = [];
+    const read = within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        offline: () => "the Offline Copy",
+        onShown: (offline) => shownOffline.push(offline),
+      }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    expect(read.answered()).toBe("the Offline Copy");
+    expect(read.problem()).toBeNull();
+    void read.read();
+    await tool.last().answer("read");
+    expect(shownOffline).toEqual([true, false]);
+  });
+
+  test("with no network and nothing to show offline, says the view is unreachable", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), offline: () => null }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    expect(read.answered()).toBeNull();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    expect(read.failures()).toBe(1);
+  });
+
+  test("shows the same answer twice as two reads", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), offline: () => "the Offline Copy" }),
+    );
+    let reads = 0;
+    createRoot(() =>
+      createComputed(() => {
+        read.answered();
+        reads += 1;
+      }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    void read.read();
+    await tool.last().unreachable();
+    expect(reads).toBe(3);
+  });
+});
+
+describe("a paged view's followed read", () => {
+  test("reads the first page once ready, and the next page of earlier ones when asked", async () => {
+    const { tool, read } = await paged();
+    expect(read.answered()).toEqual(["a", "b"]);
+    expect(read.more()).toBe(true);
+    void read.readEarlier();
+    expect(tool.last().cursor).toBe("after-b");
+    await tool.last().answer(page(["c"], null));
+    expect(read.answered()).toEqual(["a", "b", "c"]);
+    expect(read.more()).toBe(false);
+    void read.readEarlier();
+    expect(tool.calls).toHaveLength(2);
+  });
+
+  test("read afresh, reads as many pages as are shown", async () => {
+    const { tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().answer(page(["c"], "after-c"));
+    void read.read();
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    expect(tool.last().cursor).toBe("after-b");
+    await tool.last().answer(page(["c2"], "after-c"));
+    expect(tool.calls).toHaveLength(4);
+    expect(read.answered()).toEqual(["a", "b", "c2"]);
+    expect(read.more()).toBe(true);
+  });
+
+  test("drops a read overtaken between two pages, and asks no page more for it", async () => {
+    const { channel, tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().answer(page(["c"], "after-c"));
+    void read.read();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    const secondPage = tool.last();
+    await channel.changed(change("task"));
+    const afresh = tool.last();
+    await secondPage.answer(page(["c-before"], "after-c"));
+    expect(read.answered()).toEqual(["a", "b", "c"]);
+    expect(tool.calls).toHaveLength(5);
+    await afresh.answer(page(["a", "b"], "after-b"));
+    await tool.last().answer(page(["c-after"], "after-c"));
+    expect(read.answered()).toEqual(["a", "b", "c-after"]);
+  });
+
+  test("an earlier page asked while a read afresh is out reads afresh, and one page more", async () => {
+    const { channel, tool, read } = await paged();
+    await channel.changed(change("task"));
+    void read.readEarlier();
+    await tool.last(1).answer(page(["dropped"], null));
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    expect(tool.last().cursor).toBe("after-b");
+    await tool.last().answer(page(["c"], null));
+    expect(read.answered()).toEqual(["a2", "b2", "c"]);
+    expect(read.more()).toBe(false);
+  });
+
+  test("an earlier page still out when a change comes is read with the read afresh", async () => {
+    const { channel, tool, read } = await paged();
+    void read.readEarlier();
+    await channel.changed(change("task"));
+    await tool.last(1).answer(page(["dropped"], null));
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    expect(tool.last().cursor).toBe("after-b");
+    await tool.last().answer(page(["c"], null));
+    expect(read.answered()).toEqual(["a2", "b2", "c"]);
+    void read.read();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    await tool.last().answer(page(["c"], null));
+    expect(tool.calls).toHaveLength(6);
+  });
+
+  test("an earlier page asked after a read afresh failed reads afresh, and one page more", async () => {
+    const { channel, tool, read } = await paged();
+    await channel.changed(change("task"));
+    await tool.last().refuse("The list could not be read.");
+    void read.readEarlier();
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    await tool.last().answer(page(["c"], null));
+    expect(read.answered()).toEqual(["a2", "b2", "c"]);
+    expect(read.problem()).toBeNull();
+  });
+
+  test("once the network is back, reads afresh from the first page, whatever was shown offline", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<Page<string>>();
+    const read = within(channel.live, () =>
+      followedRead({ page: (cursor) => tool.call(cursor), offline: () => ["k1", "k2", "k3"] }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    void read.readEarlier();
+    expect(tool.calls).toHaveLength(1);
+    await channel.readAfresh();
+    await tool.last().answer(page(["a"], "after-a"));
+    expect(tool.calls).toHaveLength(2);
+    expect(read.answered()).toEqual(["a"]);
+    expect(read.more()).toBe(true);
+  });
+
+  test("pages listed, then offline, then the network back, reads afresh from the first page", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<Page<string>>();
+    const read = within(channel.live, () =>
+      followedRead({ page: (cursor) => tool.call(cursor), offline: () => ["k1", "k2", "k3"] }),
+    );
+    await channel.ready();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    void read.readEarlier();
+    await tool.last().answer(page(["c"], "after-c"));
+    await channel.readAfresh();
+    await tool.last().unreachable();
+    expect(read.answered()).toEqual(["k1", "k2", "k3"]);
+    expect(read.more()).toBe(false);
+    await channel.readAfresh();
+    await tool.last().answer(page(["a"], "after-a"));
+    expect(tool.calls).toHaveLength(4);
+    expect(read.answered()).toEqual(["a"]);
+  });
+
+  test("an earlier page that never reached the tool says so, keeping the pages shown, offline or not", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<Page<string>>();
+    const read = within(channel.live, () =>
+      followedRead({ page: (cursor) => tool.call(cursor), offline: () => ["kept"] }),
+    );
+    await channel.ready();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    void read.readEarlier();
+    await tool.last().unreachable();
+    expect(read.answered()).toEqual(["a", "b"]);
+    expect(read.more()).toBe(true);
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+  });
+
+  test("an earlier page that never reached the tool is not read with a later read afresh", async () => {
+    const { channel, tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().unreachable();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    await channel.changed(change("task"));
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    expect(tool.calls).toHaveLength(3);
+    expect(read.answered()).toEqual(["a", "b"]);
+  });
+
+  test("an earlier page that failed is not read with a later read afresh", async () => {
+    const { tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().refuse("The list could not be read.");
+    void read.read();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    expect(tool.calls).toHaveLength(3);
+    expect(read.answered()).toEqual(["a", "b"]);
+  });
+
+  test("says a page's failure, keeping what was shown", async () => {
+    const { tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().refuse("The list could not be read.");
+    expect(read.problem()).toBe("The list could not be read.");
+    expect(read.answered()).toEqual(["a", "b"]);
+    expect(read.more()).toBe(true);
+  });
+
+  test("with no network, shows what the view gives to show offline, with nothing earlier", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<Page<string>>();
+    const read = within(channel.live, () =>
+      followedRead({ page: (cursor) => tool.call(cursor), offline: () => ["kept"] }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    expect(read.answered()).toEqual(["kept"]);
+    expect(read.more()).toBe(false);
+  });
+});
+
+/** A page of a list, and where the next is read from. */
+function page(items: string[], next: string | null): Page<string> {
+  return { items, next_cursor: next };
+}
+
+/** A paged view read through a tool the test holds, its first page "a" and "b", with more. */
+async function paged() {
+  const channel = fakeLive();
+  const tool = fakeTool<Page<string>>();
+  const read = within(channel.live, () => followedRead({ page: (cursor) => tool.call(cursor) }));
+  await channel.ready();
+  await tool.last().answer(page(["a", "b"], "after-b"));
+  return { channel, tool, read };
+}
+
+/** A view read through a tool the test holds, its first read answered "first". */
+async function shown() {
+  const channel = fakeLive();
+  const tool = fakeTool<string>();
+  const read = within(channel.live, () => followedRead({ read: () => tool.call(null) }));
+  await channel.ready();
+  await tool.last().answer("first");
+  return { channel, tool, read };
+}
