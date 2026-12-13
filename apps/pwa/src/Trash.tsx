@@ -1,21 +1,12 @@
 import type { RecordKind, RecordNamed, TrashItem } from "@praxis/domain";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { Problem, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
-import { type Current, latestRead } from "./latest-read.ts";
+import { followedRead } from "./followed-read.ts";
+import type { Current } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
-import { useLive } from "./live-context.ts";
 import { openSettings } from "./place.ts";
 import { SettingsSection, sectionChanges } from "./SettingsSection.tsx";
-import { type CallTool, needsNetwork, useCallTool } from "./tools.ts";
+import { type CallTool, useCallTool } from "./tools.ts";
 
 /** What each kind of record is called, in the glossary's words, one and many. */
 const KIND: Record<RecordKind, string> = {
@@ -81,12 +72,26 @@ export function Trash(props: {
   onProblem: (message: string) => void;
 }) {
   const callTool = useCallTool();
-  const live = useLive();
-  const [items, setItems] = createSignal<TrashItem[] | null>(null);
-  /** The cursor to the earlier items, or null once every one is shown. */
-  const [earlierFrom, setEarlierFrom] = createSignal<string | null>(null);
-  // What the last read met: in place of the list unread, and under it once read.
-  const [problem, setProblem] = createSignal<string | null>(null);
+  /** The items restored here since the last read shown, gone from the list before it reads so. */
+  const [restoredHere, setRestoredHere] = createSignal<ReadonlySet<string>>(new Set());
+  // Read again on every change, since any delete, restore or removal changes it. What the read met
+  // is said in place of the list unread, and under it once read.
+  const listed = followedRead({
+    page: (cursor) => callTool("list_trash", cursor === null ? {} : { cursor }),
+    unreachedSaid: "The Trash needs the network.",
+    onShown: () => setRestoredHere(new Set<string>()),
+  });
+  const problem = listed.problem;
+  /** The items as read, less those restored since, each kept as the object already shown. */
+  const items = createMemo<TrashItem[] | null>((shown) => {
+    const read = listed.answered();
+    if (read === null) return null;
+    const restored = restoredHere();
+    return keptAsShown(
+      shown ?? [],
+      read.filter((item) => !restored.has(item.record.id)),
+    );
+  }, null);
   const changes = sectionChanges();
   /** The record id of the item whose restore is out, if one is. */
   const [restoring, setRestoring] = createSignal<string | null>(null);
@@ -143,36 +148,6 @@ export function Trash(props: {
     }),
   };
 
-  /**
-   * Read the newest items afresh, as many pages as were shown, or the next page of earlier ones.
-   * A read overtaken by a later one is dropped, so the list shows the last the Context said.
-   */
-  const listed = latestRead(async (current, earlier: boolean) => {
-    const shown = items() ?? [];
-    let cursor = earlier ? earlierFrom() : null;
-    if (earlier && cursor === null) return;
-    const read: TrashItem[] = earlier ? [...shown] : [];
-    try {
-      do {
-        const result = await callTool("list_trash", cursor === null ? {} : { cursor });
-        if (!current()) return;
-        if (!result.ok) return setProblem(result.error.message);
-        read.push(...result.value.items);
-        cursor = result.value.next_cursor;
-      } while (!earlier && cursor !== null && read.length < shown.length);
-      setProblem(null);
-      setItems(keptAsShown(shown, read));
-      setEarlierFrom(cursor);
-    } catch (error) {
-      if (!current()) return;
-      setProblem(needsNetwork(error, "The Trash needs the network."));
-    }
-  });
-
-  onMount(async () => {
-    await live.ready;
-    await listed.read(false);
-  });
   // The item a record shown from elsewhere is in, its Restore taking the focus once drawn.
   const [shownItem, setShownItem] = createSignal<string | null>(null);
   createEffect(() => {
@@ -189,12 +164,9 @@ export function Trash(props: {
       return queueMicrotask(() => setShownItem(null));
     }
     // Not among those shown: read on until it is, or until there is nothing earlier.
-    if (earlierFrom() !== null) void listed.read(true);
+    if (listed.more()) void listed.readEarlier();
     else setToShow(null);
   });
-  onCleanup(
-    live.listen({ changed: () => listed.read(false), readAfresh: () => listed.read(false) }),
-  );
   /** How an item is marked to be removed for good on leaving: by emptying, by itself, or not. */
   function markOf(item: TrashItem): Mark {
     const upTo = emptyingUpTo();
@@ -224,15 +196,14 @@ export function Trash(props: {
       const shown = items() ?? [];
       const at = shown.findIndex((each) => each.record.id === item.record.id);
       marks.mark(item.record.id, false);
-      setItems(shown.filter((each) => each.record.id !== item.record.id));
+      setRestoredHere((hidden) => new Set([...hidden, item.record.id]));
       setSaid({
         said: restoredWords(restored.record),
         before: shown[at + 1]?.record.id ?? null,
       });
       document.getElementById(saidId)?.focus();
-      // A read still out answers from before the restore, so it is sent again.
-      listed.changed();
-      void listed.read(false);
+      // A read still out answers from before the restore, and this one overtakes it.
+      void listed.read();
     } finally {
       setRestoring(null);
     }
@@ -296,13 +267,13 @@ export function Trash(props: {
               }}
               below={
                 <Show when={listedItems().length > 0}>
-                  <Show when={earlierFrom() !== null}>
+                  <Show when={listed.more()}>
                     <button
                       type="button"
                       class="quiet"
                       onClick={() => {
                         setSaid(null);
-                        void listed.read(true);
+                        void listed.readEarlier();
                       }}
                     >
                       Show earlier

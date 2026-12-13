@@ -2,10 +2,10 @@ import { type Author, type Entry, isHeld, type Version } from "@praxis/domain";
 import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { Comparison } from "./Comparison.tsx";
-import { latestRead } from "./latest-read.ts";
+import { followedRead } from "./followed-read.ts";
 import { useLive } from "./live-context.ts";
 import { online } from "./online.ts";
-import { needsNetwork, unreachableMessage, useCallTool } from "./tools.ts";
+import { unreachableMessage, useCallTool } from "./tools.ts";
 
 /** How many Versions are shown at first, and how many more each "Show earlier Versions" shows. */
 const SHOWN_AT_ONCE = 5;
@@ -28,47 +28,35 @@ export function Versions(props: {
   const live = useLive();
   // Each Version's heading is named by this and its number, for its Restore to point at.
   const headingIds = createUniqueId();
-  const [versions, setVersions] = createSignal<Version[]>([]);
-  // Whether earlier Versions are still to be read, past those read.
-  const [more, setMore] = createSignal(false);
   const [shown, setShown] = createSignal(SHOWN_AT_ONCE);
   const [sending, setSending] = createSignal(false);
-  // Said in the box while the Versions could not be read: that they need the network.
-  const [note, setNote] = createSignal<string | null>(null);
   // What the last restore did, under the Entry, which takes the focus once it is said.
   const [restored, setRestored] = createSignal<string | null>(null);
   let box!: HTMLElement;
   let line: HTMLParagraphElement | undefined;
 
-  // Every read is from the newest, as far as is shown, so the last one sent is the list whole.
-  const listed = latestRead(async (current) => {
-    try {
-      const read: Version[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: { id: string; cursor?: string } =
-          cursor === null ? { id: props.entry.id } : { id: props.entry.id, cursor };
-        const result = await callTool("list_entry_versions", page);
-        if (!current()) return;
-        if (!result.ok) return props.onProblem(result.error.message);
-        read.push(...result.value.items);
-        cursor = result.value.next_cursor;
-      } while (cursor !== null && read.length < shown());
-      setNote(null);
-      setVersions(read);
-      setMore(cursor !== null);
-    } catch (error) {
-      if (!current()) return;
-      // An Entry's Versions are not in the Offline Copy (section 8.8).
-      setNote(needsNetwork(error, "Versions need the network."));
-    }
+  // Read as the Versions open, and again as the Entry shown changes, not on the live channel's
+  // changes. A read's refusal is said by the Entry's page; that the Versions need the network, in
+  // the box (`note`), since an Entry's Versions are not in the Offline Copy (section 8.8).
+  const listed = followedRead({
+    page: (cursor) =>
+      callTool("list_entry_versions", {
+        id: props.entry.id,
+        ...(cursor === null ? {} : { cursor }),
+      }),
+    followsLive: false,
+    unreachedSaid: "Versions need the network.",
+    failureSaidBy: (message) => props.onProblem(message),
   });
+  const versions = () => listed.answered() ?? [];
+  const note = listed.problem;
 
   // Read again whenever the words change, here or anywhere, since each change makes a Version.
   createEffect(
     on(
       () => props.entry.version,
       () => void listed.read(),
+      { defer: true },
     ),
   );
   // Read again once the network, and with it the live channel, is back.
@@ -81,7 +69,7 @@ export function Versions(props: {
   /** Five more, read first where fewer are read than are to be shown. */
   function showEarlier() {
     setShown((now) => now + SHOWN_AT_ONCE);
-    if (versions().length < shown() && more()) void listed.read();
+    if (versions().length < shown() && listed.more()) void listed.readEarlier();
   }
 
   async function restore(version: Version) {
@@ -154,7 +142,7 @@ export function Versions(props: {
             }}
           </For>
         </ol>
-        <Show when={versions().length > shown() || more()}>
+        <Show when={versions().length > shown() || listed.more()}>
           <button type="button" class="quiet" onClick={showEarlier}>
             Show earlier Versions
           </button>

@@ -1,6 +1,12 @@
-import { type Change, type ConnectionCall, isConnection, type ToolInput } from "@praxis/domain";
+import {
+  type Change,
+  type ConnectionCall,
+  isConnection,
+  type ToolInput,
+  type ToolResult,
+} from "@praxis/domain";
 import { ChevronRight } from "lucide-solid";
-import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createSignal, For, Match, onMount, Show, Switch } from "solid-js";
 import {
   callerName,
   changeCaller,
@@ -9,16 +15,22 @@ import {
   readWords,
 } from "./change-words.ts";
 import { Problem } from "./design/SettingRows.tsx";
-import { latestRead } from "./latest-read.ts";
+import { followedRead, type PageFrom } from "./followed-read.ts";
 import { useLive } from "./live-context.ts";
 import { SettingsSection } from "./SettingsSection.tsx";
-import { callDeploymentTool, needsNetwork, useCallTool, useContextId } from "./tools.ts";
+import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
 
 /** Who the list is narrowed to: every caller, or one, a Connection by its id. */
 type Narrowed = NonNullable<ToolInput<"list_changes">["caller"]> | null;
 
 /** One line of the list: a change, or a Connection's read beside the changes. */
 type Line = { kind: "change"; change: Change } | { kind: "read"; call: ConnectionCall };
+
+/**
+ * Where a page of the list goes on from: each list's cursor, or null once that list is read to its
+ * end, or the narrowing shows none of it.
+ */
+type From = { changes: string | null; reads: string | null };
 
 const atOf = (line: Line) => (line.kind === "change" ? line.change.at : line.call.at);
 
@@ -57,16 +69,7 @@ export function Changes(props: { timeZone: string }) {
   const contextId = useContextId();
   const live = useLive();
   const [narrowed, setNarrowed] = createSignal<Narrowed>(null);
-  const [changes, setChanges] = createSignal<Change[]>([]);
-  const [connectionReads, setConnectionReads] = createSignal<ConnectionCall[]>([]);
-  /** The cursor to the earlier changes, and to the earlier reads, or null once all are shown. */
-  const [changesFrom, setChangesFrom] = createSignal<string | null>(null);
-  const [readsFrom, setReadsFrom] = createSignal<string | null>(null);
   const [connections, setConnections] = createSignal<{ id: string; name: string }[]>([]);
-  /** Whether the lists have been read once, as narrowed now. */
-  const [loaded, setLoaded] = createSignal(false);
-  // What the last read met: the lists stay as last read, and the problem is said under them.
-  const [problem, setProblem] = createSignal<string | null>(null);
   const timeFormat = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -82,58 +85,60 @@ export function Changes(props: { timeZone: string }) {
   const showsReads = (by: Narrowed) => by === null || by.kind === "connection";
 
   /**
-   * Read the newest of both lists afresh, or the earlier of each that has more: one read, so the
-   * last asked wins, and narrowing or a change meanwhile drops what a read still out answers.
+   * Both lists read a page of each at a time, the newest first, or the earlier of each that has
+   * more, as one read, so the last asked wins and a change or a narrowing meanwhile drops what a
+   * read still out answers. A change has no id to place it by, so the newest are read afresh on
+   * each one the narrowing shows: the answer then holds it, once. What the last read met is said
+   * under the lists, which stay as last read.
    */
-  const listed = latestRead(async (current, earlier: boolean) => {
-    const by = narrowed();
-    const changesCursor = earlier ? changesFrom() : null;
-    const readsCursor = earlier ? readsFrom() : null;
-    const asksChanges = !earlier || changesCursor !== null;
-    const asksReads = showsReads(by) && (!earlier || readsCursor !== null);
-    try {
+  const listed = followedRead({
+    async page(from: From | null): Promise<ToolResult<PageFrom<Line, From>>> {
+      const by = narrowed();
+      const asksChanges = from === null || from.changes !== null;
+      const asksReads = showsReads(by) && (from === null || from.reads !== null);
       const [changed, called] = await Promise.all([
         asksChanges
           ? callTool("list_changes", {
               newest_first: true,
-              ...(changesCursor === null ? {} : { cursor: changesCursor }),
+              ...(from?.changes == null ? {} : { cursor: from.changes }),
               ...(by === null ? {} : { caller: by }),
             })
           : null,
         asksReads
-          ? callTool("list_connection_calls", readsInput(by, readsCursor ?? undefined))
+          ? callTool("list_connection_calls", readsInput(by, from?.reads ?? undefined))
           : null,
       ]);
-      if (!current()) return;
-      if (changed !== null && !changed.ok) return setProblem(changed.error.message);
-      if (called !== null && !called.ok) return setProblem(called.error.message);
-      setProblem(null);
-      if (changed !== null) {
-        setChanges((shown) => [...(earlier ? shown : []), ...changed.value.items]);
-        setChangesFrom(changed.value.more ? changed.value.cursor : null);
-      }
-      if (called !== null) {
-        setConnectionReads((shown) => [...(earlier ? shown : []), ...called.value.items]);
-        setReadsFrom(called.value.next_cursor);
-      } else if (!earlier) {
-        setConnectionReads([]);
-        setReadsFrom(null);
-      }
-      setLoaded(true);
-    } catch (error) {
-      if (!current()) return;
-      setProblem(needsNetwork(error, "The Changes need the network."));
-    }
+      if (changed !== null && !changed.ok) return changed;
+      if (called !== null && !called.ok) return called;
+      const next: From = {
+        changes: changed?.value.more ? changed.value.cursor : null,
+        reads: called?.value.next_cursor ?? null,
+      };
+      return {
+        ok: true,
+        value: {
+          items: [
+            ...(changed?.value.items ?? []).map((change): Line => ({ kind: "change", change })),
+            ...(called?.value.items ?? []).map((call): Line => ({ kind: "read", call })),
+          ],
+          next_cursor: next.changes === null && next.reads === null ? null : next,
+        },
+      };
+    },
+    readAgainOn: (change) => madeBy(change, narrowed()),
+    unreachedSaid: "The Changes need the network.",
   });
+  const problem = listed.problem;
+  /** Whether the lists have been read once, as narrowed now. */
+  const loaded = () => listed.answered() !== null;
+  const answeredLines = () => listed.answered() ?? [];
 
   /** The Connections the list can be narrowed to: this Context's, and any seen in it, ended or not. */
   const connectionOptions = () => {
     const named = new Map(connections().map(({ id, name }) => [id, name]));
-    for (const line of [
-      ...changes().map((change) => change.caller),
-      ...connectionReads().map((call) => call.caller),
-    ]) {
-      if (isConnection(line) && !named.has(line.id)) named.set(line.id, line.name);
+    for (const line of answeredLines()) {
+      const caller = line.kind === "change" ? line.change.caller : line.call.caller;
+      if (isConnection(caller) && !named.has(caller.id)) named.set(caller.id, caller.name);
     }
     return [...named].map(([id, name]) => ({ id, name }));
   };
@@ -143,25 +148,22 @@ export function Changes(props: { timeZone: string }) {
    * at its oldest line, so nothing it has still to give is left out between.
    */
   const lines = (): Line[] => {
-    const shownChanges = changes();
-    const shownReads = connectionReads();
+    const shown = answeredLines();
+    const from = listed.earlierFrom();
+    const oldest = (kind: Line["kind"]) => shown.findLast((line) => line.kind === kind);
     const horizons = [
-      changesFrom() === null ? null : shownChanges.at(-1)?.at,
-      readsFrom() === null ? null : shownReads.at(-1)?.at,
-    ].filter((at): at is string => typeof at === "string");
+      from?.changes == null ? null : oldest("change"),
+      from?.reads == null ? null : oldest("read"),
+    ].flatMap((line) => (line ? [atOf(line)] : []));
     // ISO instants of one form sort as their times do.
     const horizon = horizons.toSorted().at(-1) ?? "";
-    return [
-      ...shownChanges.map((change): Line => ({ kind: "change", change })),
-      ...shownReads.map((call): Line => ({ kind: "read", call })),
-    ]
+    return shown
       .filter((line) => atOf(line) >= horizon)
       .toSorted((a, b) => (atOf(a) < atOf(b) ? 1 : atOf(a) > atOf(b) ? -1 : 0));
   };
 
   onMount(async () => {
     await live.ready;
-    await listed.read(false);
     try {
       const listed = await callDeploymentTool("list_connections", {});
       if (listed.ok) {
@@ -175,23 +177,9 @@ export function Changes(props: { timeZone: string }) {
       // The Connections seen in the list are offered still.
     }
   });
-  onCleanup(
-    live.listen({
-      // A change has no id to place it by, so the newest are read afresh, which drops a read
-      // still out: the answer then holds it, once.
-      changed: (change) => (madeBy(change, narrowed()) ? listed.read(false) : undefined),
-      readAfresh: () => listed.read(false),
-    }),
-  );
-
   function narrow(option: string) {
     setNarrowed(narrowedBy(option));
-    setChanges([]);
-    setConnectionReads([]);
-    setChangesFrom(null);
-    setReadsFrom(null);
-    setLoaded(false);
-    void listed.read(false);
+    void listed.readAnew();
   }
 
   return (
@@ -232,8 +220,8 @@ export function Changes(props: { timeZone: string }) {
             </For>
           </ol>
         </Show>
-        <Show when={changesFrom() !== null || readsFrom() !== null}>
-          <button type="button" class="quiet" onClick={() => void listed.read(true)}>
+        <Show when={listed.more()}>
+          <button type="button" class="quiet" onClick={() => void listed.readEarlier()}>
             Show earlier
           </button>
         </Show>
