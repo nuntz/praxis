@@ -1,6 +1,5 @@
 import type {
   Day,
-  Entry,
   NewRecurrence,
   Project,
   Task,
@@ -48,6 +47,7 @@ import { Dynamic } from "solid-js/web";
 import { type CameUpSaid, cameUpWords, TaskRow } from "./AttentionRows.tsx";
 import { todayIn } from "./days.tsx";
 import { createScrolledAway } from "./design/Peer.tsx";
+import { type FollowedAnswer, followedRead } from "./followed-read.ts";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
@@ -66,13 +66,7 @@ import { followPages } from "./place.ts";
 import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { createFinishing, DueMark, TaskMarks } from "./TaskItem.tsx";
-import {
-  type CallTool,
-  Unreachable,
-  unreachableMessage,
-  useCallTool,
-  useContextId,
-} from "./tools.ts";
+import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { Words } from "./Words.tsx";
 
 /**
@@ -88,6 +82,9 @@ export type Page =
   | { kind: "project"; id: string; held?: Project }
   | { kind: "recurrence" | "delegate" | "wait" | "place"; task: string }
   | { kind: "move"; project: string };
+
+/** The Task and the Project the pages show, each as last read or as a write's answer gave it. */
+type Held = { task: Task | null; project: Project | null };
 
 /** What a change said in Attention's status line, and how to undo it, where it can be. */
 export type Said = {
@@ -139,15 +136,6 @@ export function Inspector(props: {
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
-  // The records the pages were opened with, as their rows held them, until read afresh: the first
-  // page's, or each page's, as a reload into a Release opens them again (section 8.8).
-  const [task, setTask] = createSignal<Task | null>(
-    props.pages.findLast((page) => page.kind === "task")?.held ?? null,
-  );
-  const [project, setProject] = createSignal<Project | null>(
-    props.pages.findLast((page) => page.kind === "project")?.held ?? null,
-  );
-  const [problem, setProblem] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
   // A page pushed comes in from the side; one returned to by back is simply there.
   const [pushed, setPushed] = createSignal(true);
@@ -162,6 +150,49 @@ export function Inspector(props: {
     if (page.kind === "move") return { kind: "project", id: page.project };
     return { kind: "task", id: page.task };
   };
+  /**
+   * The Task and the Project the pages show, each as last read or as a write's answer gave it, read
+   * through `followedRead()`. Attention's view moves the page, not the live channel: it is read as
+   * a page opens, as the page shown changes and whenever Attention's view is read, so a change made
+   * here or elsewhere moves both. What the page was refused, a write's or a choice's, is said until
+   * the person's next change from the pages or another page shown, a read landing or failing
+   * meanwhile; a read's failure until a read is shown, or the page shown is of another record
+   * (section 8.3).
+   */
+  const records: FollowedAnswer<Held> = followedRead({
+    async read(current) {
+      const of = untrack(subject);
+      if (!of) return asHeld();
+      if (of.kind === "task") {
+        const result = await callTool("get_task", { id: of.id });
+        if (!result.ok) return await unread(of, result, current);
+        return { ok: true, value: { ...untrack(held), task: result.value } };
+      }
+      const result = await callTool("get_project", { id: of.id });
+      if (!result.ok) return await unread(of, result, current);
+      return { ok: true, value: { ...untrack(held), project: result.value } };
+    },
+    followsLive: false,
+    // With no network the page shows the record as Attention holds it, from the Offline Copy
+    // where there is one, and says nothing until a write needs the network (section 8.8).
+    offline: () => {
+      const of = subject();
+      const shown = of?.kind === "task" ? shownTask() : shownProject();
+      return shown === null ? null : held();
+    },
+  });
+  const held = () => records.answered() ?? { task: null, project: null };
+  const task = () => held().task;
+  const project = () => held().project;
+  // The records the pages were opened with, as their rows held them, until read afresh: the first
+  // page's, or each page's, as a reload into a Release opens them again (section 8.8).
+  records.amend(() => ({
+    task: props.pages.findLast((page) => page.kind === "task")?.held ?? null,
+    project: props.pages.findLast((page) => page.kind === "project")?.held ?? null,
+  }));
+  /** A read's answer that leaves what the pages show as it is, and says nothing. */
+  const asHeld = (): ToolResult<Held> => ({ ok: true, value: untrack(held) });
+
   const shownTask = () => {
     const shown = task();
     return subject()?.kind === "task" && shown?.id === subject()?.id ? shown : null;
@@ -171,64 +202,81 @@ export function Inspector(props: {
     return subject()?.kind === "project" && shown?.id === subject()?.id ? shown : null;
   };
 
-  const { read, changed } = latestRead(async (current) => {
-    const of = untrack(subject);
-    if (!of) return;
-    // With no network the page shows the record as Attention holds it, from the Offline Copy
-    // where there is one, and says nothing until a write needs the network (section 8.8).
-    const held = () => (of.kind === "task" ? shownTask() : shownProject()) !== null;
-    try {
-      if (of.kind === "task") {
-        const result = await callTool("get_task", { id: of.id });
-        if (!current()) return;
-        if (!result.ok) return await unread(of, result.error, current);
-        setTask(result.value);
-      } else {
-        const result = await callTool("get_project", { id: of.id });
-        if (!current()) return;
-        if (!result.ok) return await unread(of, result.error, current);
-        setProject(result.value);
-      }
-    } catch (error) {
-      if (current() && !(error instanceof Unreachable && untrack(held))) {
-        setProblem(unreachableMessage(error));
-      }
-    }
-  });
   /**
    * The page's read was refused. A record gone elsewhere has its page close and say where it went:
    * deleted, it is in the Trash, with Restore, as a delete made from it says; else it is no longer
    * in this Context, as when it moved with its Entry or by itself to another. Not while a write from
-   * the page is out, whose own answer says what became of it.
+   * the page is out, whose own answer says what became of it. Gone, the page says nothing of it.
    */
-  async function unread(of: Opened, error: ToolError, current: Current) {
+  async function unread(
+    of: Opened,
+    failed: { ok: false; error: ToolError },
+    current: Current,
+  ): Promise<ToolResult<Held>> {
+    if (!current()) return failed;
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
-    if (error.code !== "not_found" || named === undefined) return setProblem(error.message);
-    if (sending()) return;
+    if (failed.error.code !== "not_found" || named === undefined) return failed;
+    if (sending()) return asHeld();
     const trashed = await inTrash(current, callTool, of.id);
-    if (!current() || sending()) return;
+    if (!current() || sending()) return asHeld();
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
-    if (trashed === null) return setProblem(error.message);
+    if (trashed === null) return failed;
     props.onSaid(goneSaid(of, named, trashed));
     leave();
+    return asHeld();
   }
 
-  // Read on opening a page, and again whenever Attention's view is: a change made here or
-  // elsewhere moves both.
+  // Read again as the page shown is of another record, saying no more what the reads of the one
+  // before met, and whenever Attention's view is read: the module reads it as the pages open.
   createEffect(
-    on([() => JSON.stringify(subject()), props.viewRead], () => {
-      void read();
-    }),
+    on(
+      () => JSON.stringify(subject()),
+      () => {
+        if (subject()) void records.readAnother();
+      },
+      { defer: true },
+    ),
   );
+  createEffect(
+    on(
+      props.viewRead,
+      () => {
+        if (subject()) void records.read();
+      },
+      { defer: true },
+    ),
+  );
+  // What one was refused ends once another page is the one shown, the panel's pages sharing one
+  // line: a page opened over it, Back, a page left as its record went elsewhere, or the pages
+  // Attention opens. A refusal that comes once its page is gone, as a date sent as Back left its
+  // field, is said on the page then shown, so it is heard (section 8.3).
+  createEffect(on(top, () => records.endRefusal(), { defer: true }));
+
+  /** A Task or a Project shown as a write's answer or its row gave it, a read still out sent again. */
+  function hold(record: { task: Task } | { project: Project }) {
+    records.amend((shown) => ({ task: null, project: null, ...shown, ...record }));
+  }
+
+  /**
+   * The person made a change from the pages, accepted or kept Unsent: what one was refused is said
+   * no more (section 8.3), and the view under them is told.
+   */
+  function changedHere() {
+    records.endRefusal();
+    props.onChanged();
+  }
+  function keptHere() {
+    records.endRefusal();
+    props.onKept();
+  }
 
   // While a write is out, the page stays as it was when the write was sent: nothing goes back or
   // opens, and no other write starts, so its answer lands on the page it was made from.
   function push(page: Page) {
     if (sending()) return;
-    if (page.kind === "task" && page.held) setTask(page.held);
-    if (page.kind === "project" && page.held) setProject(page.held);
-    setProblem(null);
+    if (page.kind === "task" && page.held) hold({ task: page.held });
+    if (page.kind === "project" && page.held) hold({ project: page.held });
     setPushed(true);
     props.setPages([...props.pages, page]);
     queueMicrotask(focusPage);
@@ -236,7 +284,6 @@ export function Inspector(props: {
 
   function back() {
     if (sending() || props.pages.length === 0) return;
-    setProblem(null);
     const left = top();
     const rest = props.pages.slice(0, -1);
     setPushed(false);
@@ -263,7 +310,6 @@ export function Inspector(props: {
    */
   props.giveToList(() => {
     if (sending() || props.pages.length === 0) return;
-    setProblem(null);
     setPushed(false);
     props.setPages([]);
     props.onClosed();
@@ -329,8 +375,7 @@ export function Inspector(props: {
     // sent all the same, never dropped.
     if (holds && sending()) return null;
     if (holds) setSending(true);
-    setProblem(null);
-    changed();
+    records.endRefusal();
     try {
       // A Context tool's input and output are its own, whatever the caller also reaches.
       const call = callTool as unknown as (
@@ -339,13 +384,13 @@ export function Inspector(props: {
       ) => Promise<ToolResult<ToolOutput[N]>>;
       const result = await call(tool, input);
       if (!result.ok) {
-        setProblem(result.error.message);
+        records.setProblem(result.error.message);
         return null;
       }
       props.onChanged();
       return result.value;
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      records.setProblem(unreachableMessage(error));
       return null;
     } finally {
       if (holds) setSending(false);
@@ -355,12 +400,12 @@ export function Inspector(props: {
   /** A Task as an answer gave it, shown only while its own page is the one shown. */
   function placeTask(answered: Task) {
     const of = subject();
-    if (of?.kind === "task" && of.id === answered.id) setTask(answered);
+    if (of?.kind === "task" && of.id === answered.id) hold({ task: answered });
   }
 
   function placeProject(answered: Project) {
     const of = subject();
-    if (of?.kind === "project" && of.id === answered.id) setProject(answered);
+    if (of?.kind === "project" && of.id === answered.id) hold({ project: answered });
   }
 
   async function writeTask<N extends ToolName>(
@@ -470,7 +515,7 @@ export function Inspector(props: {
     if (!made) return;
     setPushed(true);
     props.setPages([...props.pages.slice(0, -1), { kind: "project", id: made.id }]);
-    setProject(made);
+    hold({ project: made });
     queueMicrotask(focusPage);
   }
 
@@ -618,7 +663,7 @@ export function Inspector(props: {
       <Show when={top()} keyed>
         {(page) => (
           <PageBody entering={untrack(pushed)}>
-            <Show when={problem()}>
+            <Show when={records.problem()}>
               {(message) => (
                 <p class="problem" role="alert">
                   {message()}
@@ -643,10 +688,10 @@ export function Inspector(props: {
                   onOpenEntry={props.toJournalEntry}
                   onTask={(changedTask) => {
                     placeTask(changedTask);
-                    props.onChanged();
+                    changedHere();
                   }}
-                  onKept={props.onKept}
-                  onProblem={setProblem}
+                  onKept={keptHere}
+                  onProblem={records.setProblem}
                 />
               )}
             </Show>
@@ -669,9 +714,9 @@ export function Inspector(props: {
                   onEnd={(end) => void endProject(end)}
                   onReopen={() => void reopenProject()}
                   onDelete={() => void deleteProject()}
-                  onChanged={props.onChanged}
-                  onKept={props.onKept}
-                  onProblem={setProblem}
+                  onChanged={changedHere}
+                  onKept={keptHere}
+                  onProblem={records.setProblem}
                 />
               )}
             </Show>
@@ -1026,16 +1071,14 @@ function TaskPage(props: {
     onProblem: props.onProblem,
   });
   const open = () => openState(props.task);
-  const [origin, setOrigin] = createSignal<Entry | null>(null);
-  // The Entry it came from, which says what there is to say about it (section 3.3).
-  const { read: readOrigin } = latestRead(async (current) => {
-    try {
-      const result = await callTool("get_entry", { id: props.task.origin_entry });
-      if (current() && result.ok) setOrigin(result.value);
-    } catch {
-      // With no network the page shows the Task without its Entry.
-    }
+  // The Entry it came from, which says what there is to say about it (section 3.3), read as the
+  // page opens and again as the Task's Origin Entry changes, not on the live channel. A read that
+  // fails, as with no network, is said nowhere: the page shows the Task without its Entry.
+  const originRead = followedRead({
+    read: () => callTool("get_entry", { id: props.task.origin_entry }),
+    followsLive: false,
   });
+  const origin = originRead.answered;
   // A Project Attention does not list, being at an end, is named by reading it.
   const [closedProject, setClosedProject] = createSignal<{ id: string; name: string } | null>(null);
   const { read: readProject } = latestRead(async (current, id: string) => {
@@ -1055,7 +1098,8 @@ function TaskPage(props: {
   createEffect(
     on(
       () => props.task.origin_entry,
-      () => void readOrigin(),
+      () => void originRead.read(),
+      { defer: true },
     ),
   );
 
