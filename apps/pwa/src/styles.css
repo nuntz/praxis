@@ -317,8 +317,20 @@ button.quiet {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  /* As wide as its longest name, whatever the button's width, and inside the screen: the room
+   * beside and under the switcher is measured as it opens (ContextSwitcher.tsx), the list kept a
+   * gutter short of each edge, space-2 below the switcher; past its height it scrolls, never the
+   * page. */
+  width: max-content;
   min-width: 200px;
-  max-width: min(320px, calc(100vw - 2 * var(--space-4)));
+  max-width: min(
+    320px,
+    calc(var(--context-list-beside, 100vw) - var(--space-4)),
+    calc(100vw - 2 * var(--space-4))
+  );
+  max-height: calc(var(--context-list-below, 100dvh) - var(--space-2) - var(--space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-2);
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
@@ -326,21 +338,48 @@ button.quiet {
 }
 
 /*
- * A name with no break in it is broken anywhere, rather than run the list off the screen. Wrapped,
- * its lines keep room above and below them inside the highlight; on one line the button's height
- * holds it as before.
+ * A menu's item: a row at radius-sm in row-title, on inset when hovered or focused (DESIGN.md,
+ * Menus). A name with no break in it is broken anywhere, rather than run the list off the screen.
+ * Its marks are a line high at its top, so they sit by its first line when it wraps, and its padding
+ * makes one line the button's height, so wrapped lines keep that room above and below them.
  */
 .context-choice {
+  flex-shrink: 0;
+  align-items: flex-start;
   justify-content: flex-start;
   width: 100%;
-  padding: var(--space-2) var(--space-3);
+  padding: calc((40px - 1lh) / 2) var(--space-3);
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--ink);
-  font: var(--type-body);
+  font: var(--type-row-title);
   text-align: left;
   overflow-wrap: anywhere;
 }
 
+.context-choice-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.context-choice-mark {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 1lh;
+}
+
+.context-choice:focus-visible {
+  background: var(--inset);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .context-choice:hover {
+    background: var(--inset);
+  }
+}
+
+/* The current one on inset at 600, its check at its first line's end (DESIGN.md, Context switcher). */
 .context-choice[aria-checked="true"] {
   background: var(--inset);
   font-weight: 600;
@@ -4808,6 +4847,11 @@ a.entry-mark.held-mark {
   .run-calls summary,
   .change-rule summary {
     min-height: 44px;
+  }
+
+  /* A Context in the list: one line is the 44px, its wrapped lines keeping that room round them. */
+  .context-choice {
+    padding-block: calc((44px - 1lh) / 2);
   }
 
   /* The round ones, 44px across too. */

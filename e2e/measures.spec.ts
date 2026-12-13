@@ -106,6 +106,10 @@ test("at the narrowest phone, a long current Context's name wraps in the switche
   // A space-2 at least, either side, a pixel given for rounding.
   expect(room.above).toBeGreaterThanOrEqual(7);
   expect(room.below).toBeGreaterThanOrEqual(7);
+  // As wide as the name asks, and still a gutter short of the screen's right edge.
+  const list = await bar.getByRole("menu", { name: "Contexts" }).boundingBox();
+  if (!list) throw new Error("The open list has a box");
+  expect(list.x + list.width).toBeLessThanOrEqual(320 - 16 + 1);
 });
 
 test("from 720px up, the top bar shows the mark and the word Praxis", async ({

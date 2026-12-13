@@ -1,4 +1,5 @@
 import type { ContextListing } from "@praxis/domain";
+import Check from "lucide-solid/icons/check";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { plainKey } from "./arrow-list.ts";
@@ -46,6 +47,7 @@ export function ContextSwitcher(props: {
    */
   function show() {
     if (!open()) props.onOpen();
+    measureRoom();
     setOpen(true);
     const all = choices();
     (all.find((choice) => choice.getAttribute("aria-checked") === "true") ?? all[0])?.focus();
@@ -86,6 +88,32 @@ export function ContextSwitcher(props: {
     if (props.attentionOpen) setOpen(false);
   });
 
+  /**
+   * The room on the screen under the switcher and beside it, which the list's styles keep within, a
+   * gutter short of each edge, so many Contexts or a phone held sideways scroll the list and never
+   * the page, and a long name wraps inside the screen. Measured from the switcher, before the list
+   * opens: a list past the edge would widen a phone's page, and the room read with it.
+   */
+  function measureRoom() {
+    const at = switcher.getBoundingClientRect();
+    const screen = document.documentElement;
+    switcher.style.setProperty(
+      "--context-list-below",
+      `${Math.max(screen.clientHeight - at.bottom, 0)}px`,
+    );
+    switcher.style.setProperty(
+      "--context-list-beside",
+      `${Math.max(screen.clientWidth - at.left, 0)}px`,
+    );
+  }
+
+  // Again as the screen turns or resizes while it is open.
+  createEffect(() => {
+    if (!open()) return;
+    window.addEventListener("resize", measureRoom);
+    onCleanup(() => window.removeEventListener("resize", measureRoom));
+  });
+
   function pick(id: string) {
     setOpen(false);
     toggle.focus();
@@ -122,6 +150,8 @@ export function ContextSwitcher(props: {
           class="context-list"
           role="menu"
           aria-label="Contexts"
+          // No stop of its own as it scrolls: Tab and Shift+Tab leave it from its Contexts.
+          tabIndex={-1}
           on:keydown={(event) => {
             if (!moveInMenu(event, choices(), true)) putAway(event);
           }}
@@ -147,8 +177,17 @@ export function ContextSwitcher(props: {
                 }
                 onClick={() => pick(context.id)}
               >
-                <span class={`swatch accent-${context.accent}`} aria-hidden="true" />
-                {context.name}
+                {/* Each mark is a line high, so it sits by the name's first line when it wraps. */}
+                <span class="context-choice-mark" aria-hidden="true">
+                  <span class={`swatch accent-${context.accent}`} />
+                </span>
+                <span class="context-choice-name">{context.name}</span>
+                {/* Drawn, not heard: the item already says it is the one checked. */}
+                <Show when={context.id === props.current.id}>
+                  <span class="context-choice-mark" aria-hidden="true">
+                    <Check size={16} />
+                  </span>
+                </Show>
               </button>
             )}
           </For>

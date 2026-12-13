@@ -8,6 +8,7 @@ import {
   onPhone,
   openJournal,
   openSettings,
+  sharedContext,
   showSection,
   switchTo,
   test,
@@ -19,6 +20,8 @@ import {
 /** Rust and Moss, solid, in light: the accents the two Contexts here are made in. */
 const RUST = "rgb(168, 72, 12)";
 const MOSS = "rgb(76, 106, 20)";
+/** What sits inside a panel, in light: a menu's item hovered, focused or current. */
+const INSET = "rgb(244, 245, 248)";
 
 const switcher = (page: Page) =>
   page.getByRole("banner").getByRole("button", { name: /^Context: / });
@@ -326,3 +329,115 @@ test("a retired Context is deleted for good from the settings once its name is t
   const listed = await callDeploymentTool(page, "list_contexts", {});
   expect(listed.items.map((context: { id: string }) => context.id)).not.toContain(old.id);
 });
+
+/**
+ * Open the screen with these Contexts listed after the Deployment's own, made up for the list alone
+ * so no other journey's switcher is crowded by them, the shared Context shown.
+ */
+async function listedWith(page: Page, names: string[]) {
+  const shared = await sharedContext(page);
+  await lastShown(page, shared.id);
+  await page.route(/\/tools\/list_contexts$/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const [at, name] of names.entries()) {
+      json.value.items.push({ ...shared, id: `made-up-${at}`, name, accent: "moss" });
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/");
+  await switcher(page).click();
+  const list = page.getByRole("banner").getByRole("menu", { name: "Contexts" });
+  await expect(list).toBeVisible();
+  return { shared, list };
+}
+
+test("with many Contexts, or a phone held sideways, the open list scrolls within the screen and the page never scrolls", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize(
+    onPhone(testInfo) ? { width: 844, height: 390 } : { width: 1280, height: 800 },
+  );
+  const { list } = await listedWith(
+    page,
+    Array.from({ length: 22 }, (_, at) => `Made up ${at + 1}`),
+  );
+  const shown = await list.evaluate((box) => ({
+    bottom: box.getBoundingClientRect().bottom,
+    scrolls: box.scrollHeight > box.clientHeight,
+    screen: window.innerHeight,
+    page: document.documentElement.scrollHeight,
+  }));
+  // A gutter short of the screen's bottom, a pixel given for rounding.
+  expect(shown.bottom).toBeLessThanOrEqual(shown.screen - 16 + 1);
+  expect(shown.scrolls).toBe(true);
+  expect(shown.page).toBeLessThanOrEqual(shown.screen);
+  // The last Context is reached by the keyboard, scrolled to inside the list.
+  await page.keyboard.press("End");
+  const last = list.getByRole("menuitemradio", { name: "Made up 22", exact: true });
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await expect(page.getByRole("banner")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
+});
+
+test("the Context list is as wide as its names, its items rows that show the hovered, the focused and the current one", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A pointer that hovers is the desktop's.");
+  const long = "Everything about the house on the hill and the barns behind it";
+  const { shared, list } = await listedWith(page, [long]);
+  const longItem = list.getByRole("menuitemradio", { name: long, exact: true });
+  const current = list.getByRole("menuitemradio", { name: shared.name, exact: true });
+
+  // Wider than the switcher beside a short name, so the long one takes two lines, not six.
+  const listBox = await list.boundingBox();
+  const buttonBox = await switcher(page).boundingBox();
+  if (!listBox || !buttonBox) throw new Error("The open list and its button have boxes");
+  expect(listBox.width).toBeGreaterThan(buttonBox.width);
+  expect(await linesOf(longItem)).toBeLessThanOrEqual(2);
+
+  // A row at radius-sm in row-title; its swatch by its first line.
+  await expect(longItem).toHaveCSS("border-top-left-radius", "10px");
+  await expect(longItem).toHaveCSS("font-size", "15px");
+  await expect(longItem).toHaveCSS("font-weight", "500");
+  const swatch = await longItem.evaluate((item) => {
+    const dot = item.querySelector(".swatch")?.getBoundingClientRect();
+    const words = document.createRange();
+    const name = item.querySelector(".context-choice-name") ?? item;
+    if (!dot) throw new Error("A Context in the list has its swatch");
+    words.selectNodeContents(name);
+    const first = [...words.getClientRects()][0];
+    if (!first) throw new Error("A Context's name in the list takes a line");
+    return { dot: dot.top + dot.height / 2, line: first.top + first.height / 2 };
+  });
+  expect(swatch.dot).toBeCloseTo(swatch.line, 0);
+
+  // The current one on inset at 600 with its check, drawn alone.
+  await expect(current).toHaveCSS("background-color", INSET);
+  await expect(current).toHaveCSS("font-weight", "600");
+  await expect(current.locator("svg")).toHaveCount(1);
+  await expect(longItem.locator("svg")).toHaveCount(0);
+
+  // Hovered, and reached by the arrow keys, a row sits on inset too.
+  await expect(longItem).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await longItem.hover();
+  await expect(longItem).toHaveCSS("background-color", INSET);
+  await page.mouse.move(0, 0);
+  await expect(longItem).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(current).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(longItem).toBeFocused();
+  await expect(longItem).toHaveCSS("background-color", INSET);
+});
+
+/** How many lines a Context's name takes in the list. */
+function linesOf(item: Locator) {
+  return item.evaluate((button) => {
+    // Its name, or the whole item where the name is not set apart in it.
+    const name = button.querySelector(".context-choice-name") ?? button;
+    const words = document.createRange();
+    words.selectNodeContents(name);
+    return new Set([...words.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  });
+}
