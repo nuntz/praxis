@@ -1,5 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { Locator, Route } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import type { SearchHit } from "@praxis/domain";
 import {
   boxOf,
@@ -10,6 +10,7 @@ import {
   entryAction,
   expect,
   heard,
+  holdLiveChanges,
   onPhone,
   openJournal,
   showTab,
@@ -404,6 +405,8 @@ test("Show more found that brings nothing to show leaves the focus on the last h
     tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
   });
 
+  const changes = await holdLiveChanges(page);
+
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
   await (await enterSearch(page)).fill(tag);
@@ -412,20 +415,15 @@ test("Show more found that brings nothing to show leaves the focus on the last h
   await expect(hits).toHaveCount(50);
 
   // The one Task the first page left out is deleted before the next page is asked for, and the
-  // list read again for it is held, so the next page brings nothing.
+  // change is held from the screen, so the list is not read again for it and the next page brings
+  // nothing. A read again for it out as Show more is pressed would read the page with it.
   const shown = await found.getByTestId("search-excerpt").allTextContents();
   const left = (chores.tasks as { id: string; title: string }[]).find(
     (task) => !shown.includes(task.title),
   );
   if (!left) throw new Error("One Task is on the next page");
-  const address = /\/tools\/search$/;
-  const reads: Route[] = [];
-  await page.route(address, (route) => {
-    if ("cursor" in (route.request().postDataJSON() ?? {})) return route.continue();
-    reads.push(route);
-  });
+  changes.hold();
   await call("delete_task", { id: left.id });
-  await expect.poll(() => reads.length).toBeGreaterThan(0);
   const more = found.getByRole("button", { name: "Show more found" });
   await more.click();
   await expect(more).toHaveCount(0);
@@ -433,8 +431,7 @@ test("Show more found that brings nothing to show leaves the focus on the last h
   await expect(last).toBeFocused();
   await expect(last).toBeInViewport();
 
-  for (const route of reads.splice(0)) await route.continue();
-  await page.unroute(address);
+  changes.release();
   await expect(hits).toHaveCount(50);
 });
 
@@ -579,6 +576,74 @@ test("a Task found says where it stands as Attention does, is finished and reope
   await link(titles.open).click();
   await expect(journal.getByRole("checkbox", { name: titles.open, exact: true })).not.toBeChecked();
   expect((await call("get_task", { id: open })).state.is).toBe("open");
+});
+
+test("a change refused from a hit stays said as reads land and fail, until the person's next change from Search or a new query", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Refused");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  const titles = { paid: `Paid the deposit ${tag}`, post: `Post the parcel ${tag}` };
+  const { record: entry } = await call("record_entry", {
+    words: "Errands",
+    tasks: [{ title: titles.paid }, { title: titles.post }],
+  });
+  const [paid, post] = (entry.tasks as { id: string }[]).map(({ id }) => id);
+  await call("finish_task", { id: paid });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const search = await enterSearch(page);
+  await search.fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const alert = found.getByRole("alert");
+  const finishPost = (title: string) =>
+    found.getByRole("button", { name: `Finish “${title}”`, exact: true });
+  const reopenPaid = found.getByRole("button", { name: `Reopen “${titles.paid}”`, exact: true });
+  const refused = "Not reopened, for this journey.";
+  const refuseReopen = () =>
+    page.route(
+      /\/tools\/reopen_task$/,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+      { times: 1 },
+    );
+
+  await refuseReopen();
+  await reopenPaid.click();
+  await expect(alert).toHaveText(refused);
+
+  // A change made elsewhere is read, and leaves what the Reopen was told.
+  await call("rename_task", { id: post, title: `${titles.post} again` });
+  await expect(finishPost(`${titles.post} again`)).toBeVisible();
+  await expect(alert).toHaveText(refused);
+
+  // A read that fails says so; the next read shown ends what it said, and the refusal is said again.
+  const failedRead = "Not read, for this journey.";
+  await page.route(
+    /\/tools\/search$/,
+    (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: failedRead } } }),
+    { times: 1 },
+  );
+  await call("rename_task", { id: post, title: `${titles.post} once more` });
+  await expect(alert).toHaveText(failedRead);
+  await call("rename_task", { id: post, title: titles.post });
+  await expect(finishPost(titles.post)).toBeVisible();
+  await expect(alert).toHaveText(refused);
+
+  // The person's next change from Search ends it.
+  await finishPost(titles.post).click();
+  await expect(found.getByRole("button", { name: `Reopen “${titles.post}”` })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+
+  // So does a new query.
+  await refuseReopen();
+  await reopenPaid.click();
+  await expect(alert).toHaveText(refused);
+  await search.fill(`deposit ${tag}`);
+  await expect(alert).toHaveCount(0);
 });
 
 test("at 320px a hit's line stays inside its card, a mark longer than a line wrapping within itself, at a large text size too", async ({

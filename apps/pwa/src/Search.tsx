@@ -3,20 +3,30 @@ import {
   narrowsSearch,
   type SearchHit,
   type Task,
+  type ToolResult,
   type WordsOnly,
   wordsOnlySaying,
 } from "@praxis/domain";
 import ArrowLeft from "lucide-solid/icons/arrow-left";
 import SearchIcon from "lucide-solid/icons/search";
 import X from "lucide-solid/icons/x";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import {
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { createArrowList, plainKey } from "./arrow-list.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
+import { followedRead, type PageFrom } from "./followed-read.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { screenKey } from "./keys.tsx";
-import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
 import { onPhone } from "./media.ts";
 import {
@@ -41,7 +51,7 @@ import {
   type NarrowsTo,
 } from "./SearchHit.tsx";
 import { CapLink } from "./SettingsLink.tsx";
-import { needsNetwork, useCallTool } from "./tools.ts";
+import { useCallTool } from "./tools.ts";
 import { askOnPause } from "./typing-pause.ts";
 
 /** Search runs on the server, over the whole Journal, so it needs the network (section 8.8). */
@@ -94,15 +104,8 @@ export function createSearch(props: {
   // row, its round control keeping the focus, and only what changed in it is drawn again.
   const [found, setFound] = createStore<{ hits: SearchHit[] | null }>({ hits: null });
   const hits = () => found.hits;
-  const setHits = (next: SearchHit[] | null | ((shown: SearchHit[] | null) => SearchHit[])) => {
-    const hits = typeof next === "function" ? next(found.hits) : next;
+  const setHits = (hits: SearchHit[] | null) =>
     setFound("hits", hits === null ? null : reconcile(hits, { key: "id" }));
-  };
-  const [nextCursor, setNextCursor] = createSignal<string | null>(null);
-  // What the hits shown answer, which a newer search still out has not yet replaced.
-  const [answered, setAnswered] = createSignal<Query | null>(null);
-  const [wordsOnly, setWordsOnly] = createSignal<WordsOnly | null>(null);
-  const [problem, setProblem] = createSignal<string | null>(null);
   // What a Task found's round control last did, said out of sight as Attention says it, the same
   // words again too; a new search says nothing of it.
   const [said, setSaid] = createSignal<{ text: string } | null>(null);
@@ -116,9 +119,7 @@ export function createSearch(props: {
   const [suspended, setSuspended] = createSignal<Suspended | null>(null);
   // Whether Close in meaning was unfolded, for these words: new words fold it again.
   const [meaningUnfolded, setMeaningUnfolded] = createSignal(false);
-  // Counts each list read from its first page or cleared: a later page asked for before is from an
-  // older answer, whose cursor reads the same as the newer one's, so it is dropped, and so is a
-  // write's answer a read since has overtaken.
+  // Counts each list shown or cleared, so a write's answer a read since has overtaken is dropped.
   let answers = 0;
   // Where the caret was in the field as the focus last left it, by Down or any other way, so Up from
   // the first hit puts it back there.
@@ -150,45 +151,64 @@ export function createSearch(props: {
     ...narrowingInputs(asked.narrowing, todayIn(props.timeZone)),
   });
 
-  // Each change to the words or the chips asks afresh, from the first page, and only the answer to
-  // the latest is shown. Read again for a change, the list reads as many pages as it shows, so a
-  // page "Show more found" brought stays: it reads pages until it holds `atLeast` hits.
-  const { read: find, changed } = latestRead(async (current, asked: Query, atLeast: number) => {
-    try {
-      // Read once the live channel is ready, so a change made meanwhile is either read or brought.
-      await live.ready;
-      const read: SearchHit[] = [];
-      let cursor: string | null = null;
-      let first: WordsOnly | null | undefined;
-      do {
-        const page: { cursor?: string } = cursor === null ? {} : { cursor };
-        const result = await callTool("search", { ...inputOf(asked), ...page });
-        // Emptied meanwhile, the field asks nothing: its answer would show under no words.
-        if (!current() || query() !== asked) return;
-        if (!result.ok) {
-          unanswered({ asked, atLeast, askAgainOnline: false });
-          return setProblem(result.error.message);
-        }
-        read.push(...result.value.items);
-        cursor = result.value.next_cursor;
-        first ??= result.value.words_only;
-      } while (cursor !== null && read.length < atLeast);
+  // What the reads ask: the words and chips last sent, null while nothing is. It changes only as a
+  // read anew is sent, which overtakes every read before it, so a read shown was asked with it.
+  let reading: Query | null = null;
+
+  /**
+   * What is found, read as the module keeps a paged view's read (CODING_STANDARDS.md, Reads and
+   * changes): each change to the words or the chips reads anew from the first page, what was found
+   * before shown dimmed until it comes, and only the answer to the latest is shown. Read again for
+   * a change the live channel brings, the list reads as many pages as it shows, so a page "Show more
+   * found" brought stays. Each page says what it was asked with and, the first, why it is from words
+   * alone, if it is. Asking nothing, it reads nothing, and a read out is dropped.
+   */
+  const listed = followedRead({
+    async page(cursor: string | null): Promise<ToolResult<PageFrom<SearchHit, string, About>>> {
+      const asked = reading;
+      if (asked === null) return { ok: true, value: { items: [], next_cursor: null } };
+      const result = await callTool("search", {
+        ...inputOf(asked),
+        ...(cursor === null ? {} : { cursor }),
+      });
+      if (!result.ok) return result;
+      const { items, next_cursor, words_only } = result.value;
+      return { ok: true, value: { items, next_cursor, about: { asked, wordsOnly: words_only } } };
+    },
+    // What is found follows what changes, as the Journal does: a record deleted leaves the list, a
+    // Task finished anywhere says so. Suspended, it is read again only once it is back.
+    readAgainOn: () => reading !== null && !suspended(),
+    unreachedSaid: SEARCH_NEEDS_NETWORK,
+    onShown() {
       answers += 1;
-      setProblem(null);
-      // Found again for what is newly asked, the hits' Tab stop is the first.
-      const fresh = answered() !== asked;
-      setHits(read);
-      if (fresh) hitList.toFirst();
-      setNextCursor(cursor);
-      setWordsOnly(first ?? null);
-      settled(asked);
-    } catch (error) {
-      if (current() && query() === asked) {
-        unanswered({ asked, atLeast, askAgainOnline: true });
-        setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
-      }
-    }
+      settled();
+      if (moreAsked) moreAsked.shown = { held: focusIn(moreAsked.button), before: rowsNow() };
+    },
+    onFailed(reached) {
+      // Failed for want of the network, it is asked again once the network is back.
+      stopWaiting();
+      if (reading !== null) setFailed({ asked: reading, askAgainOnline: !reached });
+    },
   });
+  // What the hits shown answer, which a newer search still out has not yet replaced.
+  const answered = () => listed.about()?.asked ?? null;
+  const wordsOnly = () => listed.about()?.wordsOnly ?? null;
+  const problem = listed.problem;
+  // Each list read is placed in the store by id. Found for what is newly asked, the hits' Tab stop
+  // is the first.
+  let shownAsked: Query | null = null;
+  createComputed(
+    on(
+      listed.answered,
+      (read) => {
+        const asked = answered();
+        setHits(read === null || asked === null ? null : read);
+        if (asked !== null && asked !== shownAsked) hitList.toFirst();
+        shownAsked = asked;
+      },
+      { defer: true },
+    ),
+  );
 
   // A search that failed: what is shown is not its answer. Failed for want of the network, it is
   // asked again once the network is back, as far as it was to read, and its answer takes the
@@ -201,7 +221,7 @@ export function createSearch(props: {
     // first asks.
     setFailed(null);
     sent();
-    void find(failure.asked, failure.atLeast);
+    void listed.read();
   }
   createEffect(
     on(
@@ -215,13 +235,9 @@ export function createSearch(props: {
   // The browser may not have said it was offline: the live channel open again says it is back.
   onCleanup(live.listen({ rejoined: askFailedAgain }));
 
-  // What is found follows what changes, as the Journal does: a record deleted leaves the list, a
-  // Task finished anywhere says so, and the list is read again as far as it is shown.
-  onCleanup(live.listen({ changed: refind, readAfresh: refind }));
-
-  // Suspended, it is read again only once it is back.
+  // Read again as it comes back from being suspended.
   async function refind(): Promise<void> {
-    if (asking() && !suspended()) await find(query(), hits()?.length ?? 0);
+    if (reading !== null && !suspended()) await listed.read();
   }
 
   // Any chip set asks with no words, the time chip too, for everything it holds, newest first, as
@@ -250,19 +266,14 @@ export function createSearch(props: {
     clearTimeout(slowly);
     slowly = setTimeout(() => setSlow(true), SEARCHING_AFTER);
   }
-  /** What is asked is answered, or asks nothing: what is shown is for it, and nothing is out. */
-  function settled(asked: Query | null) {
+  /**
+   * What is asked is answered, or asks nothing: nothing is out. Had what is asked failed, what is
+   * shown stays for what was answered before, dimmed and busy as for a newer search out, and the
+   * status says no more than the problem does.
+   */
+  function settled() {
     stopWaiting();
     setFailed(null);
-    setAnswered(asked);
-  }
-  /**
-   * What is asked failed: what is shown stays for what was answered before, dimmed and busy as for
-   * a newer search out, and the status says no more than the problem does.
-   */
-  function unanswered(failure: Failed) {
-    stopWaiting();
-    setFailed(failure);
   }
   function stopWaiting() {
     clearTimeout(slowly);
@@ -302,65 +313,63 @@ export function createSearch(props: {
     pause.now(askAgain);
   }
 
+  /**
+   * Ask what the field and the chips now hold, from the first page: a new query, so what a change
+   * from a hit was refused is said no more (section 8.4). Asking nothing, nothing is shown, and a
+   * read still out answers for words no longer asked, so it is dropped.
+   */
   function askAgain() {
+    listed.endRefusal();
     if (!asking()) {
+      reading = null;
       answers += 1;
-      settled(null);
-      setHits(null);
-      setNextCursor(null);
-      setWordsOnly(null);
-      setProblem(null);
-      // A read still out answers for words no longer asked, so it is dropped.
-      changed();
+      settled();
+      void listed.readAnew();
       return;
     }
+    reading = query();
     sent();
-    void find(query(), 0);
+    void listed.readAnew({ keepShown: true });
   }
 
   /**
    * The next page, joined to its kinds' groups. The last one takes the button away, so the focus it
-   * held goes to the first hit it brought, in the list's order, and the next Tab goes on from there.
-   * The last asked wins, and a search asked or read again meanwhile drops it: the list it would
-   * join is gone.
+   * held as the page came goes to the first hit it brought, in the list's order, and the next Tab
+   * goes on from there. A change read meanwhile reads it with the list; a search asked meanwhile
+   * drops it: the list it would join is gone.
    */
-  const { read: showMore } = latestRead(async (current, button: HTMLElement, cursor: string) => {
-    const asked = query();
-    const after = answers;
-    const stillAsked = () => current() && query() === asked && answers === after;
-    try {
-      const result = await callTool("search", { ...inputOf(asked), cursor });
-      if (!stillAsked()) return;
-      if (!result.ok) return setProblem(result.error.message);
-      const held = focusIn(button);
-      const before = new Set(hitRows(foundElement));
-      setHits((shown) => [...(shown ?? []), ...result.value.items]);
-      setNextCursor(result.value.next_cursor);
-      // While more remain, the button stays, the focus on it.
-      if (result.value.next_cursor !== null || !held || !focusInOrLost(button)) return;
-      const rows = hitRows(foundElement);
-      const shownRows = rows.filter((row) => row.checkVisibility());
-      const brought = shownRows.find((row) => !before.has(row));
-      const last = shownRows.at(-1);
-      // Bringing only Entries folded under Close in meaning, the fold that holds them has it; and
-      // bringing none, as when what was left was deleted meanwhile, the last hit shown.
-      const to = brought
-        ? hitOpener(brought)
-        : rows.some((row) => !before.has(row))
-          ? foundElement?.querySelector<HTMLElement>(".search-fold")
-          : last && hitOpener(last);
-      if (!to) return;
-      // In the button's place, as at the end of the last group, it is in view and nothing moves;
-      // in an earlier group it may be out of view, and is scrolled to, no further than it takes.
-      to.focus({ preventScroll: true });
-      if (!inView(to)) to.scrollIntoView({ block: "nearest" });
-    } catch (error) {
-      if (!stillAsked()) return;
-      // Asked again once the network is back, the list is read as far as it is shown.
-      unanswered({ asked, atLeast: hits()?.length ?? 0, askAgainOnline: true });
-      setProblem(needsNetwork(error, SEARCH_NEEDS_NETWORK));
+  let moreAsked: MoreAsked | null = null;
+  const rowsNow = () => new Set(hitRows(foundElement));
+  async function showMore(button: HTMLElement) {
+    const asked = reading;
+    const pressed: MoreAsked = { button, shown: null };
+    moreAsked = pressed;
+    await listed.readEarlier();
+    if (moreAsked !== pressed) return;
+    moreAsked = null;
+    // While more remain, the button stays, the focus on it.
+    const shown = pressed.shown;
+    if (!shown || reading !== asked || listed.more() || !shown.held || !focusInOrLost(button)) {
+      return;
     }
-  });
+    const { before } = shown;
+    const rows = hitRows(foundElement);
+    const shownRows = rows.filter((row) => row.checkVisibility());
+    const brought = shownRows.find((row) => !before.has(row));
+    const last = shownRows.at(-1);
+    // Bringing only Entries folded under Close in meaning, the fold that holds them has it; and
+    // bringing none, as when what was left was deleted meanwhile, the last hit shown.
+    const to = brought
+      ? hitOpener(brought)
+      : rows.some((row) => !before.has(row))
+        ? foundElement?.querySelector<HTMLElement>(".search-fold")
+        : last && hitOpener(last);
+    if (!to) return;
+    // In the button's place, as at the end of the last group, it is in view and nothing moves;
+    // in an earlier group it may be out of view, and is scrolled to, no further than it takes.
+    to.focus({ preventScroll: true });
+    if (!inView(to)) to.scrollIntoView({ block: "nearest" });
+  }
 
   /**
    * The search ends, words and chips both, and the Journal is as it was left: by Escape, by back on
@@ -461,8 +470,15 @@ export function createSearch(props: {
         if (answers === after) patchTask(task);
       };
     },
-    onSaid: (text) => setSaid({ text }),
-    onProblem: setProblem,
+    // Said once a change from a hit is made, accepted or kept Unsent: the person's next change from
+    // Search, so what one was refused is said no more (section 8.4).
+    onSaid(text) {
+      listed.endRefusal();
+      setSaid({ text });
+    },
+    // Said until the person's next change from Search or a new query, whatever reads land
+    // meanwhile.
+    onProblem: listed.setProblem,
   };
 
   /**
@@ -775,7 +791,7 @@ export function createSearch(props: {
                 {hasWords({ words: shownWords() })
                   ? foundSaid(
                       found().length,
-                      nextCursor() !== null,
+                      listed.more(),
                       shownNarrowing(),
                       todayIn(props.timeZone),
                     )
@@ -874,16 +890,14 @@ export function createSearch(props: {
                * Its cursor is the list's shown, so while a newer search is out, or failed, it is
                * not offered: the page it brought would be of the words before, asked with the newer.
                */}
-              <Show when={!out() && nextCursor()}>
-                {(cursor) => (
-                  <button
-                    type="button"
-                    class="quiet"
-                    onClick={(event) => void showMore(event.currentTarget, cursor())}
-                  >
-                    Show more found
-                  </button>
-                )}
+              <Show when={!out() && listed.more()}>
+                <button
+                  type="button"
+                  class="quiet"
+                  onClick={(event) => void showMore(event.currentTarget)}
+                >
+                  Show more found
+                </button>
               </Show>
             </div>
           )}
@@ -970,5 +984,17 @@ type Query = { words: string; narrowing: Narrowing };
  */
 type Suspended = { opened: string; scrolled: number; leaveHistory: () => void };
 
-/** A search that failed: what it asked, how far it was to read, and whether to ask it again. */
-type Failed = { asked: Query; atLeast: number; askAgainOnline: boolean };
+/** A search that failed: what it asked, and whether to ask it again once the network is back. */
+type Failed = { asked: Query; askAgainOnline: boolean };
+
+/** What a list read says of itself: what it was asked with, and why it is from words alone. */
+type About = { asked: Query; wordsOnly: WordsOnly | null };
+
+/**
+ * A press on Show more found, while its page is out, and once a read shows it, whether its button
+ * held the focus and the hits shown before, so the focus goes to the first it brought.
+ */
+type MoreAsked = {
+  button: HTMLElement;
+  shown: { held: boolean; before: Set<Element> } | null;
+};
