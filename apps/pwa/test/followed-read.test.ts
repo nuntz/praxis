@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Change, failure, type Page, success, type ToolResult } from "@praxis/domain";
 import { createComponent, createComputed, createRoot } from "solid-js";
 import { isServer } from "solid-js/web";
-import { followedRead } from "../src/followed-read.ts";
+import { followedRead, type PageFrom } from "../src/followed-read.ts";
 import type { LiveListener } from "../src/live.ts";
 import { CurrentContextLive, type CurrentLive } from "../src/live-context.ts";
 import { Unreachable } from "../src/tools.ts";
@@ -19,18 +19,18 @@ if (isServer) {
 }
 
 /** A call to a tool, held until the test answers it, fails it or finds it never reached the tool. */
-type Held<T> = {
+type Held<T, C> = {
   /** The cursor a page was asked from, or null for the first page or a view's one answer. */
-  cursor: string | null;
+  cursor: C | null;
   answer(value: T): Promise<void>;
   refuse(message: string): Promise<void>;
   unreachable(): Promise<void>;
 };
 
 /** A tool that holds every call until the test lets it land. */
-function fakeTool<T>() {
-  const calls: Held<T>[] = [];
-  const call = (cursor: string | null) =>
+function fakeTool<T, C = string>() {
+  const calls: Held<T, C>[] = [];
+  const call = (cursor: C | null) =>
     new Promise<ToolResult<T>>((resolve, reject) => {
       calls.push({
         cursor,
@@ -46,7 +46,7 @@ function fakeTool<T>() {
     calls,
     call,
     /** The call made `back` calls ago, the last by default. */
-    last: (back = 0): Held<T> => calls.at(-1 - back) ?? fail("No call made"),
+    last: (back = 0): Held<T, C> => calls.at(-1 - back) ?? fail("No call made"),
   };
 }
 
@@ -300,6 +300,43 @@ describe("a view's followed read", () => {
     expect(read.failures()).toBe(1);
   });
 
+  test("with no network and nothing to show offline, says it in the view's words", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), needsNetwork: "The view needs the network." }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    expect(read.problem()).toBe("The view needs the network.");
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    expect(read.problem()).toBe("The view could not be read.");
+  });
+
+  test("hands a failure the tool answered to where the view says, keeping the one no tool answered", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const handed: string[] = [];
+    const read = within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        failureSaidBy: (message) => handed.push(message),
+      }),
+    );
+    await channel.ready();
+    await tool.last().unreachable();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    void read.read();
+    await tool.last().refuse("The view could not be read.");
+    expect(handed).toEqual(["The view could not be read."]);
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    expect(read.failures()).toBe(2);
+    void read.read();
+    await tool.last().answer("read");
+    expect(read.problem()).toBeNull();
+  });
+
   test("shows the same answer twice as two reads", async () => {
     const channel = fakeLive();
     const tool = fakeTool<string>();
@@ -436,6 +473,20 @@ describe("a paged view's followed read", () => {
     expect(read.answered()).toEqual(["a", "b", "c-after"]);
   });
 
+  test("a read overtaken between two pages says nothing of its later page's failure", async () => {
+    const { tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().answer(page(["c"], "after-c"));
+    void read.read();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    const secondPage = tool.last();
+    void read.read();
+    await secondPage.refuse("The list could not be read.");
+    expect(read.answered()).toEqual(["a", "b", "c"]);
+    expect(read.problem()).toBeNull();
+    expect(read.failures()).toBe(0);
+  });
+
   test("an earlier page asked while a read afresh is out reads afresh, and one page more", async () => {
     const { channel, tool, read } = await paged();
     await channel.changed(change("task"));
@@ -557,6 +608,56 @@ describe("a paged view's followed read", () => {
     expect(read.problem()).toBe("The list could not be read.");
     expect(read.answered()).toEqual(["a", "b"]);
     expect(read.more()).toBe(true);
+  });
+
+  test("asked anew, shows nothing until its first page, and drops what was out", async () => {
+    const { tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().answer(page(["c"], "after-c"));
+    void read.readEarlier();
+    const earlier = tool.last();
+    void read.readAnew();
+    expect(read.answered()).toBeNull();
+    expect(read.more()).toBe(false);
+    expect(tool.last().cursor).toBeNull();
+    const anew = tool.last();
+    await earlier.answer(page(["d"], null));
+    expect(read.answered()).toBeNull();
+    await anew.answer(page(["p"], "after-p"));
+    // No earlier page is owed: the one still out asked of what the view asked before.
+    expect(tool.calls).toHaveLength(4);
+    expect(read.answered()).toEqual(["p"]);
+    expect(read.more()).toBe(true);
+  });
+
+  test("asked anew, says what the read before met until its first page is shown", async () => {
+    const { tool, read } = await paged();
+    void read.read();
+    await tool.last().refuse("The list could not be read.");
+    void read.readAnew();
+    expect(read.problem()).toBe("The list could not be read.");
+    await tool.last().answer(page(["p"], null));
+    expect(read.problem()).toBeNull();
+  });
+
+  test("a page read from two tools goes on from where each stopped, as the view's cursor says", async () => {
+    type From = { first: string | null; second: string | null };
+    const channel = fakeLive();
+    const tool = fakeTool<PageFrom<string, From>, From>();
+    const read = within(channel.live, () =>
+      followedRead<string, From>({ page: (from) => tool.call(from) }),
+    );
+    await channel.ready();
+    await tool
+      .last()
+      .answer({ items: ["a", "x"], next_cursor: { first: "after-a", second: null } });
+    expect(read.earlierFrom()).toEqual({ first: "after-a", second: null });
+    void read.readEarlier();
+    expect(tool.last().cursor).toEqual({ first: "after-a", second: null });
+    await tool.last().answer({ items: ["b"], next_cursor: null });
+    expect(read.answered()).toEqual(["a", "x", "b"]);
+    expect(read.earlierFrom()).toBeNull();
+    expect(read.more()).toBe(false);
   });
 
   test("with no network, shows what the view gives to show offline, with nothing earlier", async () => {

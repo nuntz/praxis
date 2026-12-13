@@ -1,8 +1,8 @@
-import type { Change, Page, ToolResult } from "@praxis/domain";
+import type { Change, ToolResult } from "@praxis/domain";
 import { type Accessor, batch, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { type Current, latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
-import { Unreachable, unreachableMessage } from "./tools.ts";
+import { needsNetwork, Unreachable, unreachableMessage } from "./tools.ts";
 
 /** A view read through `followedRead()`: as it is shown, what went wrong, and how to read it again. */
 export type FollowedRead<V> = {
@@ -45,11 +45,22 @@ export type FollowedAnswer<V> = FollowedRead<V> & {
 };
 
 /** A paged view read through `followedRead()`, and how to read the next page of earlier ones. */
-export type FollowedPages<T> = FollowedRead<T[]> & {
+export type FollowedPages<T, C = string> = FollowedRead<T[]> & {
+  /**
+   * Where the next page of earlier ones is read from, as the last page shown said: null once none
+   * is left.
+   */
+  earlierFrom: Accessor<C | null>;
   /** Whether there are earlier pages to read. */
   more: Accessor<boolean>;
   /** Read the next page of earlier ones, after those shown. */
   readEarlier: () => Promise<void>;
+  /**
+   * Read the view from its first page with nothing shown meanwhile, as when it asks its tool
+   * something else, as Changes narrowed to one caller: what is shown, and any read or page still
+   * out, answer what it asked before. What the read before met is said until a read is shown.
+   */
+  readAnew: () => Promise<void>;
 };
 
 /** What every view gives `followedRead()`, however it reads. */
@@ -57,7 +68,8 @@ type ViewOptions<V> = {
   /**
    * Whether the current Context's live channel moves the view: it does, unless it says. A
    * Deployment's view, as its Devices are, says false, since no Context's channel brings its
-   * changes: it is read at once, not once the channel is ready, and again only when it asks
+   * changes, and so does a view another moves, as an Entry's Versions are read again as the Entry
+   * shown changes: it is read at once, not once the channel is ready, and again only when it asks
    * (`read`), and it may be shown outside any Context.
    */
   followsLive?: boolean;
@@ -68,6 +80,16 @@ type ViewOptions<V> = {
    * read whose answer would be shown.
    */
   offline?: () => V | null;
+  /**
+   * What is said when a read never reached the tool for want of the network, and nothing is shown
+   * offline: "The Trash needs the network.". Praxis's own words unless the view says.
+   */
+  needsNetwork?: string;
+  /**
+   * Where a failure the tool answered a read with is said, when not as the view's `problem`: an
+   * Entry's Versions hand it to the Entry's page. Counted among the failures all the same.
+   */
+  failureSaidBy?: (message: string) => void;
   /** Each answer shown, and whether it was the one `offline` gave. */
   onShown?: (offline: boolean) => void;
 };
@@ -81,10 +103,16 @@ export type OneAnswer<V> = ViewOptions<V> & {
   read: (current: Current) => Promise<ToolResult<V>>;
 };
 
+/**
+ * One page of a paged view, and where the next is read from: a tool's cursor, as `Page` has it, or
+ * one of the view's own, as a page read from two tools goes on from where each stopped.
+ */
+export type PageFrom<T, C = string> = { items: T[]; next_cursor: C | null };
+
 /** What a paged view gives `followedRead()`: its list, shown offline too, read a page at a time. */
-export type Paged<T> = ViewOptions<T[]> & {
+export type Paged<T, C = string> = ViewOptions<T[]> & {
   /** Read one page of the view: from its start for a null cursor. */
-  page: (cursor: string | null) => Promise<ToolResult<Page<T>>>;
+  page: (cursor: C | null) => Promise<ToolResult<PageFrom<T, C>>>;
 };
 
 /**
@@ -96,7 +124,9 @@ export type Paged<T> = ViewOptions<T[]> & {
  * - It reads once `live.ready` settles, so a change made meanwhile is either read or brought, again
  *   on each change the view says moves it, and afresh when the live channel says to; a
  *   Deployment's view, which no Context's channel moves, reads at once (`followsLive`).
- * - A read's failure is kept apart from a write's refusal, and each is counted.
+ * - A read's failure is kept apart from a write's refusal, and each is counted. A read that never
+ *   reached the tool is said in the view's words (`needsNetwork`), and a failure the tool answered
+ *   where the view says (`failureSaidBy`).
  * - A view read in one answer shows a write's answer in place of a read (`amend`), and a read
  *   still out is sent again.
  *
@@ -104,18 +134,24 @@ export type Paged<T> = ViewOptions<T[]> & {
  * asked, each page dropped once a later read overtakes it. A read afresh and an earlier page
  * asked of each other's way are read as one, afresh with one page more, so neither the change
  * nor the page asked for is lost. What is shown offline has no pages: once the network is back, it
- * is read afresh from the first.
+ * is read afresh from the first. A view that asks its tool something else reads anew from its
+ * first page, nothing shown meanwhile (`readAnew`). A page is the view's to make, its cursor too,
+ * as Changes reads one from two tools.
  *
  * Saying a refusal and ending one stay the view's (`setProblem`, `endRefusal`): its writes do not go
  * through this.
  */
 export function followedRead<V>(options: OneAnswer<V>): FollowedAnswer<V>;
-export function followedRead<T>(options: Paged<T>): FollowedPages<T>;
-export function followedRead<V, T>(
-  options: OneAnswer<V> | Paged<T>,
-): FollowedAnswer<V> | FollowedPages<T> {
+export function followedRead<T, C = string>(options: Paged<T, C>): FollowedPages<T, C>;
+export function followedRead<V, T, C>(
+  options: OneAnswer<V> | Paged<T, C>,
+): FollowedAnswer<V> | FollowedPages<T, C> {
   if ("page" in options) return followPages(options);
-  const { readEarlier: _, ...followed } = follow(options, async (current, shown) => {
+  const {
+    readEarlier: _,
+    forget: __,
+    ...followed
+  } = follow(options, async (current, shown) => {
     const result = await options.read(current);
     if (current()) shown(result);
   });
@@ -123,9 +159,9 @@ export function followedRead<V, T>(
 }
 
 /** A paged view's read, followed as `followedRead()` says. */
-function followPages<T>(options: Paged<T>): FollowedPages<T> {
+function followPages<T, C>(options: Paged<T, C>): FollowedPages<T, C> {
   // Where the next page of earlier ones is read from, null once every page is shown.
-  const [earlierFrom, setEarlierFrom] = createSignal<string | null>(null);
+  const [earlierFrom, setEarlierFrom] = createSignal<C | null>(null);
   // What the tool's pages gave, as last shown: none while what `offline` gave is.
   let listed: T[] = [];
   // A read afresh asked and none shown since, so the list may be older than a change; and an
@@ -134,16 +170,20 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
   let earlierOwed = false;
 
   /** A list shown, and where its next page of earlier ones is read from: nothing is owed. */
-  function listedNow(items: T[], cursor: string | null) {
+  function listedNow(items: T[], cursor: C | null) {
     listed = items;
     afreshOwed = false;
     earlierOwed = false;
-    setEarlierFrom(cursor);
+    setEarlierFrom(() => cursor);
   }
 
   // A page of the tool's is what the next read afresh counts, so nothing is shown but what a read
   // gave: a paged view has no `amend`.
-  const { amend: _, ...followed } = follow<T[]>(
+  const {
+    amend: _,
+    forget,
+    ...followed
+  } = follow<T[]>(
     {
       ...options,
       // What is shown offline has no pages, and stands for no page read.
@@ -174,14 +214,14 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
        * pages shown stay.
        */
       async function next(): Promise<boolean> {
-        let result: ToolResult<Page<T>>;
+        let result: ToolResult<PageFrom<T, C>>;
         try {
           result = await options.page(cursor);
         } catch (error) {
           if (!current()) throw error;
           earlierOwed = false;
           if (afresh) throw error;
-          failed(unreachableMessage(error));
+          failed(unreached(options, error));
           return false;
         }
         if (!current()) return false;
@@ -205,7 +245,19 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
       });
     },
   );
-  return { ...followed, more: () => earlierFrom() !== null };
+  return {
+    ...followed,
+    earlierFrom,
+    more: () => earlierFrom() !== null,
+    readAnew() {
+      // Nothing listed before the read is sent, so it reads the first page alone.
+      batch(() => {
+        listedNow([], null);
+        forget();
+      });
+      return followed.read();
+    },
+  };
 }
 
 /**
@@ -221,7 +273,7 @@ function follow<V>(
     failed: (message: string) => void,
     earlier: boolean,
   ) => Promise<void>,
-): FollowedAnswer<V> & { readEarlier: () => Promise<void> } {
+): FollowedAnswer<V> & { readEarlier: () => Promise<void>; forget: () => void } {
   const live = (options.followsLive ?? true) ? useLive() : null;
   const [answered, setAnswered] = createSignal<V | null>(null, { equals: false });
   // What the last read found wrong and what the last write was refused, each with its place among
@@ -250,6 +302,12 @@ function follow<V>(
   const setProblem = (message: string | null) =>
     message === null ? setRefusal(null) : faultNow(setRefusal, message);
   const readFailed = (message: string) => faultNow(setReadFault, message);
+  /** A failure the tool answered a read with: the view's to say, unless it hands it on. */
+  function answeredFailure(message: string) {
+    const saidBy = options.failureSaidBy;
+    if (saidBy) faultNow(() => saidBy(message), message);
+    else readFailed(message);
+  }
 
   /** Show a view, what the view keeps beside it changed with it (`onShown`). */
   function show(view: V, offline: boolean) {
@@ -264,14 +322,14 @@ function follow<V>(
     try {
       await readWith(
         current,
-        (result) => (result.ok ? show(result.value, false) : readFailed(result.error.message)),
+        (result) => (result.ok ? show(result.value, false) : answeredFailure(result.error.message)),
         readFailed,
         earlier,
       );
     } catch (error) {
       if (!current()) return;
       const held = error instanceof Unreachable ? (options.offline?.() ?? null) : null;
-      if (held === null) return readFailed(unreachableMessage(error));
+      if (held === null) return readFailed(unreached(options, error));
       show(held, true);
     }
   });
@@ -304,5 +362,14 @@ function follow<V>(
       setAnswered((shown) => update(shown));
     },
     readEarlier: () => latest.read(true),
+    // Nothing shown, until the next read is.
+    forget: () => setAnswered(null),
   };
+}
+
+/** What a view says of a read that never reached the tool: in its own words for want of the network. */
+function unreached<V>(options: ViewOptions<V>, error: unknown): string {
+  return options.needsNetwork === undefined
+    ? unreachableMessage(error)
+    : needsNetwork(error, options.needsNetwork);
 }
