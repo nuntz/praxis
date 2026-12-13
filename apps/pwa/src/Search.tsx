@@ -120,12 +120,12 @@ export function createSearch(props: {
   // Whether Close in meaning was unfolded, for these words: new words fold it again.
   const [meaningUnfolded, setMeaningUnfolded] = createSignal(false);
   // Counts each list read from its first page, so a list shown says whether it was read after a
-  // Task's round control was pressed (`About`'s `sent`).
+  // Task's round control was pressed (`About`'s `nth`).
   let readsSent = 0;
   // What a round control's write answered, placed over each list shown that was read before it was
   // pressed, as an earlier page joins the list read before, until a list read since shows the Task
   // as it now is.
-  const placed = new Map<string, { task: Task; pressedAt: number }>();
+  const placed = new Map<string, { task: Task; readsAtPress: number }>();
   // Where the caret was in the field as the focus last left it, by Down or any other way, so Up from
   // the first hit puts it back there.
   let caretLeft: Caret | null = null;
@@ -173,14 +173,14 @@ export function createSearch(props: {
       const asked = reading;
       if (asked === null) return { ok: true, value: { items: [], next_cursor: null } };
       if (cursor === null) readsSent += 1;
-      const sent = readsSent;
+      const nth = readsSent;
       const result = await callTool("search", {
         ...inputOf(asked),
         ...(cursor === null ? {} : { cursor }),
       });
       if (!result.ok) return result;
       const { items, next_cursor, words_only } = result.value;
-      const about = { asked, wordsOnly: words_only, sent };
+      const about = { asked, wordsOnly: words_only, nth };
       return { ok: true, value: { items, next_cursor, about } };
     },
     // What is found follows what changes, as the Journal does: a record deleted leaves the list, a
@@ -220,7 +220,7 @@ export function createSearch(props: {
         const asked = about?.asked ?? null;
         setHits(read === null || asked === null ? null : read);
         for (const [id, answer] of placed) {
-          if ((about?.sent ?? Infinity) > answer.pressedAt) placed.delete(id);
+          if ((about?.nth ?? Infinity) > answer.readsAtPress) placed.delete(id);
           else patchTask(answer.task);
         }
         if (asked !== null && asked !== shownAsked) hitList.toFirst();
@@ -236,7 +236,10 @@ export function createSearch(props: {
   const [failed, setFailed] = createSignal<Failed | null>(null);
   function askFailedAgain() {
     const failure = failed();
-    if (failure === null || !failure.askAgainOnline || failure.asked !== query()) return;
+    // Suspended, its hits are kept as last read: it is read again once it is back.
+    if (failure === null || !failure.askAgainOnline || failure.asked !== query() || suspended()) {
+      return;
+    }
     // Out again, not failed: the network's return and the live channel's both say so, and only the
     // first asks.
     setFailed(null);
@@ -336,7 +339,7 @@ export function createSearch(props: {
    */
   function askAgain() {
     listed.endRefusal();
-    // Show more's page asked of the list before, which goes.
+    // Show more's press ends: the list its page would join goes.
     moreAsked = null;
     if (!asking()) {
       reading = null;
@@ -441,11 +444,15 @@ export function createSearch(props: {
     });
   }
 
-  /** A Task found, where it stands as a write from its round control left it. */
+  /**
+   * A Task found, where it stands as a write from its round control left it: a copy, since the
+   * store takes what it is given as its own, and the next list read reconciles into it, so the
+   * answer kept to place again (`placed`) would hold what that list said in its place.
+   */
   function patchTask(task: Task) {
     const at = found.hits?.findIndex((hit) => hit.kind === "task" && hit.id === task.id) ?? -1;
     if (at === -1) return;
-    const { due_date, defer_date, recurrence, state } = task;
+    const { due_date, defer_date, recurrence, state } = structuredClone(task);
     setFound("hits", at, { due_date, defer_date, recurrence, state });
   }
 
@@ -479,10 +486,10 @@ export function createSearch(props: {
     // write was sent shows it as it now is, so the answer is placed only while none was (as
     // `placeAnswered` in Conversation.tsx does).
     answering() {
-      const pressedAt = readsSent;
+      const readsAtPress = readsSent;
       return (task) => {
-        if ((listed.about()?.sent ?? Infinity) > pressedAt) return;
-        placed.set(task.id, { task, pressedAt });
+        if ((listed.about()?.nth ?? Infinity) > readsAtPress) return;
+        placed.set(task.id, { task, readsAtPress });
         patchTask(task);
       };
     },
@@ -1007,4 +1014,4 @@ type Failed = { asked: Query; askAgainOnline: boolean };
  * What a list read says of itself: what it was asked with, why it is from words alone, and which
  * read from the first page it was, counted as they are sent.
  */
-type About = { asked: Query; wordsOnly: WordsOnly | null; sent: number };
+type About = { asked: Query; wordsOnly: WordsOnly | null; nth: number };

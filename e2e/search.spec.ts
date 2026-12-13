@@ -478,6 +478,49 @@ test("Show more found whose page a change's read brings, its own page in first, 
   await expect(brought.getByRole("link")).toBeFocused();
 });
 
+test("a Task reopened from its round control while Show more's page is out stays open as that page joins the list", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Paged and finished");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  // Fifty-one Tasks, one more than a page's fifty.
+  const { record: chores } = await call("record_entry", {
+    words: "Chores",
+    tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+  // The Reopen's change is held from the screen, so no read of it mends what the page shows.
+  const changes = await holdLiveChanges(page);
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hits = found.getByTestId("search-hit");
+  await expect(hits).toHaveCount(50);
+  const chore = await found.getByTestId("search-excerpt").first().textContent();
+  const task = (chores.tasks as { id: string; title: string }[]).find((t) => t.title === chore);
+  if (!chore || !task) throw new Error("The first Task found is one of the Chores");
+  const finish = found.getByRole("button", { name: `Finish “${chore}”`, exact: true });
+  const reopen = found.getByRole("button", { name: `Reopen “${chore}”`, exact: true });
+  await call("finish_task", { id: task.id });
+  await expect(reopen).toBeVisible();
+
+  // Show more's page, asked before the Reopen, comes in after the Reopen's answer.
+  const morePage = await holdNext(page, /\/tools\/search$/);
+  await found.getByRole("button", { name: "Show more found" }).click();
+  await morePage.asked();
+  changes.hold();
+  await reopen.click();
+  await expect(finish).toBeVisible();
+  await morePage.release();
+  await expect(hits).toHaveCount(51);
+  await expect(finish).toBeVisible();
+
+  changes.release();
+  await expect(finish).toBeVisible();
+});
+
 test("a Task found says where it stands as Attention does, is finished and reopened from its round control, and opens from its title", async ({
   page,
 }, testInfo) => {
