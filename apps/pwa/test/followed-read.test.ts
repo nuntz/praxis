@@ -430,6 +430,21 @@ describe("a paged view's followed read", () => {
     expect(read.answered()).toEqual(["a"]);
   });
 
+  test("an earlier page that never reached the tool says so, keeping the pages shown, offline or not", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<Page<string>>();
+    const read = within(channel.live, () =>
+      followedRead({ page: (cursor) => tool.call(cursor), offline: () => ["kept"] }),
+    );
+    await channel.ready();
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    void read.readEarlier();
+    await tool.last().unreachable();
+    expect(read.answered()).toEqual(["a", "b"]);
+    expect(read.more()).toBe(true);
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+  });
+
   test("an earlier page that never reached the tool is not read with a later read afresh", async () => {
     const { channel, tool, read } = await paged();
     void read.readEarlier();

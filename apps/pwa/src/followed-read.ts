@@ -127,7 +127,7 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
         options.onShown?.(offline);
       },
     },
-    async (current, shown, earlier) => {
+    async (current, shown, failed, earlier) => {
       if (earlier) earlierOwed = true;
       else afreshOwed = true;
       // What this read owes, as it is sent: a later read may owe more.
@@ -144,15 +144,20 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
       /**
        * Read the page from `cursor`: false once it failed or a later read overtook it. A page that
        * failed, refused or never reaching the tool, ends the earlier page owed; a read afresh owed
-       * stays owed, and is read at the next change or read afresh.
+       * stays owed, and is read at the next change or read afresh. What is shown offline stands
+       * for the whole list, so an earlier page alone that never reached the tool says so, and the
+       * pages shown stay.
        */
       async function next(): Promise<boolean> {
         let result: ToolResult<Page<T>>;
         try {
           result = await options.page(cursor);
         } catch (error) {
-          if (current()) earlierOwed = false;
-          throw error;
+          if (!current()) throw error;
+          earlierOwed = false;
+          if (afresh) throw error;
+          failed(unreachableMessage(error));
+          return false;
         }
         if (!current()) return false;
         if (!result.ok) {
@@ -181,13 +186,14 @@ function followPages<T>(options: Paged<T>): FollowedPages<T> {
 /**
  * What `followedRead()` keeps for any view. `readWith` reads the view, afresh or the next page of
  * earlier ones, and hands `shown` its tool's answer, or a failed page's, only while `current()`;
- * what never reached the tool it throws.
+ * what never reached the tool it throws, for what the view shows offline, or says by `failed`.
  */
 function follow<V>(
   options: ViewOptions<V>,
   readWith: (
     current: Current,
     shown: (result: ToolResult<V>) => void,
+    failed: (message: string) => void,
     earlier: boolean,
   ) => Promise<void>,
 ): FollowedRead<V> & { readEarlier: () => Promise<void> } {
@@ -229,6 +235,7 @@ function follow<V>(
       await readWith(
         current,
         (result) => (result.ok ? show(result.value, false) : readFailed(result.error.message)),
+        readFailed,
         earlier,
       );
     } catch (error) {
