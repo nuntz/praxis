@@ -252,7 +252,6 @@ export function Inspector(props: {
   // Attention opens. A refusal that comes once its page is gone, as a date sent as Back left its
   // field, is said on the page then shown, so it is heard (section 8.3).
   createEffect(on(top, () => records.endRefusal(), { defer: true }));
-  const problem = records.problem;
 
   /** A Task or a Project shown as a write's answer or its row gave it, a read still out sent again. */
   function hold(record: { task: Task } | { project: Project }) {
@@ -664,7 +663,7 @@ export function Inspector(props: {
       <Show when={top()} keyed>
         {(page) => (
           <PageBody entering={untrack(pushed)}>
-            <Show when={problem()}>
+            <Show when={records.problem()}>
               {(message) => (
                 <p class="problem" role="alert">
                   {message()}

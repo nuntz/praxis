@@ -45,7 +45,9 @@ export type FollowedAnswer<V> = FollowedRead<V> & {
   /**
    * Read the view of another record than the one read before, as a record's page shows another:
    * what the reads of the one before met is said no more, though nothing is shown meanwhile but
-   * what was. A refusal stays the view's to end (`endRefusal`).
+   * what was. A refusal stays the view's to end (`endRefusal`). A paged view asked something else
+   * keeps saying what the read before met until a read is shown (`readAnew`): what it asks is
+   * still of the same list, where a page shows another record.
    */
   readAnother: () => Promise<void>;
 };

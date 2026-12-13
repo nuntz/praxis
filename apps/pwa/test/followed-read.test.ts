@@ -268,6 +268,37 @@ describe("a view's followed read", () => {
     expect(read.problem()).toBe("The other could not be read.");
   });
 
+  test("read of another record, a read of the one before still out says nothing as it fails", async () => {
+    const { tool, read } = await shown();
+    void read.read();
+    const before = tool.last();
+    void read.readAnother();
+    await before.refuse("The one before could not be read.");
+    expect(read.problem()).toBeNull();
+    await tool.last().answer("the other");
+    expect(read.answered()).toBe("the other");
+    expect(read.problem()).toBeNull();
+  });
+
+  test("read of another record with no network, shows what the view gives offline or says it is unreachable", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    let held: string | null = "the other, as held";
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), offline: () => held }),
+    );
+    await channel.ready();
+    await tool.last().refuse("The one before could not be read.");
+    void read.readAnother();
+    await tool.last().unreachable();
+    expect(read.answered()).toBe("the other, as held");
+    expect(read.problem()).toBeNull();
+    held = null;
+    void read.readAnother();
+    await tool.last().unreachable();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+  });
+
   test("counts the same failure said twice as two", async () => {
     const { tool, read } = await shown();
     expect(read.failures()).toBe(0);
