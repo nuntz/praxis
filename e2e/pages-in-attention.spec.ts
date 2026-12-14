@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   accepted,
   boxOf,
@@ -6,12 +6,16 @@ import {
   callDeploymentTool,
   contextOfOwn,
   contextWith,
+  dayAfter,
   expect,
   holdAnswers,
   makeContext,
+  markDay,
   onPhone,
   opensPage,
+  settled,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 // A Task's or a Project's page pushed inside Attention keeps the frame of the column it covers: its
@@ -29,7 +33,7 @@ const SURFACE = "rgb(255, 255, 255)";
 
 /**
  * The page shown over Attention holds the column's frame: a header as high as a peer's, Back at the
- * column's inset (44px high on a phone), an edge under the header only once scrolled, and on a phone
+ * column's inset (44px high on a phone, 40px with a mouse), an edge under the header only once scrolled, and on a phone
  * its boxes on surface over the ground.
  */
 async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back: string) {
@@ -54,6 +58,8 @@ async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back:
   } else {
     expect(header.height, name).toBeCloseTo(72, 0);
     expect(backBox.x - column.x, name).toBeCloseTo(20, 0);
+    // A desktop's control with a mouse, 40px high, on the header's own line.
+    expect(backBox.height, `${name}'s Back`).toBe(40);
   }
   // Back stands on the peers' line, centred where their titles are.
   expect(backBox.y + backBox.height / 2, name).toBeCloseTo(title.y + title.height / 2, 0);
@@ -149,6 +155,37 @@ test("each page over Attention has a heading under Attention's, a row's open but
   const fixing = attention.getByRole("dialog", { name: shelf });
   await expect(fixing.getByRole("checkbox", { name: shelf, exact: true })).toBeChecked();
   await expect(fixing.getByText("Finished", { exact: true })).toBeVisible();
+});
+
+test("a Project's page's marks are heard apart, as a Task's are, while drawn apart by their gap alone", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Porch");
+  const today = await todayOf(page, id);
+  const due = dayAfter(today, 3);
+  // Due, and with no open Task, so its page shows three marks.
+  await callContextTool(page, id, "create_project", { name: "Porch", due_date: due });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage("Porch") })
+    .click();
+  const porch = attention.getByRole("dialog", { name: "Porch" });
+  const marks = porch.locator(".inspector-marks");
+  const dueMark = `Due ${markDay(due, today)}`;
+  // A comma between each, heard and not drawn, and none after the last (SPEC 8.3).
+  await expect(marks).toMatchAriaSnapshot(
+    `- paragraph: Project, ${dueMark}, Needs a next Task or finishing`,
+  );
+  // What is drawn is each mark alone, with no comma of its own.
+  await expect(marks.locator(".task-mark")).toHaveText([
+    "Project",
+    dueMark,
+    "Needs a next Task or finishing",
+  ]);
+  // Ended on the page as it stays, slid in, for the accessibility check.
+  await settled(porch);
 });
 
 test("a page opened from a Newly actionable row says why it came up, as its row does, and one opened from its Project's page does not", async ({
@@ -363,7 +400,109 @@ test.describe(() => {
     await page.context().setOffline(false);
     expect((await (await finished).json()).ok).toBe(true);
   });
+
+  test("a Task row's round control on a Project's page keeps the focus while its finish or Reopen is on its way, busy and sending nothing more, so x finishes it and x again reopens it", async ({
+    page,
+  }, testInfo) => {
+    const hinge = "Oil the hinge";
+    await contextWith(page, testInfo, [hinge], { name: "Shed" });
+    const sent = callsTo(page, ["finish_task", "reopen_task"]);
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await attention
+      .getByRole("region", { name: "Projects", exact: true })
+      .getByRole("button", { name: opensPage("Shed") })
+      .click();
+    const shed = attention.getByRole("dialog", { name: "Shed" });
+    const round = shed.getByRole("checkbox", { name: hinge, exact: true });
+    await round.focus();
+
+    const finishes = await holdAnswers(page, "finish_task");
+    await page.keyboard.press("x");
+    await finishes.sent({});
+    await expect(round).toBeFocused();
+    await expect(round).toHaveAttribute("aria-busy", "true");
+    // A second press while the finish is on its way sends nothing more.
+    await page.keyboard.press("x");
+    await page.keyboard.press("Space");
+    await finishes.stop();
+    // Checked once the Project's read brings the Task finished.
+    await expect(round).toBeChecked();
+    await expect(round).not.toHaveAttribute("aria-busy");
+    await expect(round).toBeFocused();
+    expect(sent).toEqual({ finish_task: 1, reopen_task: 0 });
+
+    await accepted(page, "reopen_task", () => page.keyboard.press("x"));
+    await expect(round).not.toBeChecked();
+    await expect(round).toBeFocused();
+    expect(sent).toEqual({ finish_task: 1, reopen_task: 1 });
+    await settled(shed);
+  });
+
+  test("a Task page's round control keeps the focus while its finish is on its way, busy and sending nothing more, and once it is in", async ({
+    page,
+  }, testInfo) => {
+    const gate = "Paint the gate";
+    await contextWith(page, testInfo, [gate]);
+    const sent = callsTo(page, ["finish_task", "reopen_task"]);
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await attention
+      .getByRole("region", { name: "Loose", exact: true })
+      .getByRole("button", { name: opensPage(gate) })
+      .click();
+    const gated = attention.getByRole("dialog", { name: gate });
+    const round = gated.getByRole("checkbox", { name: gate, exact: true });
+    await round.focus();
+
+    const finishes = await holdAnswers(page, "finish_task");
+    await page.keyboard.press("Space");
+    await finishes.sent({});
+    await expect(round).toBeFocused();
+    await expect(round).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Space");
+    await finishes.stop();
+    await expect(round).toBeChecked();
+    await expect(round).not.toHaveAttribute("aria-busy");
+    await expect(round).toBeFocused();
+    expect(sent).toEqual({ finish_task: 1, reopen_task: 0 });
+    await settled(gated);
+  });
+
+  test("a finish refused from an Attention row leaves the focus on its round control, never on nothing", async ({
+    page,
+  }, testInfo) => {
+    const shelf = "Fix the shelf";
+    await contextWith(page, testInfo, [shelf]);
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    const round = attention
+      .getByRole("region", { name: "Loose", exact: true })
+      .getByRole("checkbox", { name: shelf, exact: true });
+    const refused = "Not finished, for this journey.";
+    await page.route(
+      /\/tools\/finish_task$/,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+      { times: 1 },
+    );
+    await round.focus();
+    await page.keyboard.press("x");
+    await expect(attention.getByRole("alert")).toHaveText(refused);
+    await expect(round).not.toBeChecked();
+    await expect(round).toBeFocused();
+  });
 });
+
+/** How many calls each of these tools has been sent from the page since. */
+function callsTo<Tool extends string>(page: Page, tools: Tool[]): Record<Tool, number> {
+  const counts = Object.fromEntries(tools.map((tool) => [tool, 0])) as Record<Tool, number>;
+  page.on("request", (request) => {
+    const tool = request.url().match(/\/tools\/([a-z_]+)$/)?.[1] as Tool | undefined;
+    if (tool !== undefined && tool in counts) counts[tool]++;
+  });
+  return counts;
+}
 
 test("Back or Escape from a Task's page opened from a Project's page puts the focus on its row there, and Escape in the title first puts the title back", async ({
   page,
@@ -432,4 +571,63 @@ test("on a 320px phone a Task's page keeps its date fields inside their group", 
     expect(box.x).toBeGreaterThanOrEqual(group.x);
     expect(box.x + box.width).toBeLessThanOrEqual(group.x + group.width);
   }
+});
+
+/**
+ * The circle of a Task's round control, as drawn: by the control itself, or where the control is a
+ * target wider than its circle, after it (`::after`), as a phone's Attention rows draw theirs.
+ */
+function circleOf(control: Locator) {
+  return control.evaluate((input) => {
+    const own = input.getBoundingClientRect();
+    const after = getComputedStyle(input, "::after");
+    if (after.content === "none" || after.content === "normal") return own;
+    return {
+      x: own.x + Number.parseFloat(after.left),
+      y: own.y + Number.parseFloat(after.top),
+      width: Number.parseFloat(after.width),
+      height: Number.parseFloat(after.height),
+    };
+  });
+}
+
+test("on a touch screen a Task's page's round control is a 44px target, its circle where it was and a tap in its corner finishing the Task", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
+  const title = "Water the ferns";
+  await contextWith(page, testInfo, [title]);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage(title) }).click();
+  const opened = attention.getByRole("dialog", { name: title });
+  await settled(opened);
+  const control = opened.getByRole("checkbox", { name: title, exact: true });
+  const field = opened.getByRole("textbox", { name: "Title", exact: true });
+
+  // The circle, 22px, at the page's 16px gutter and 6px down the title's line, as it always sat,
+  // and the title 12px after it.
+  const [column, circle, titled] = [
+    await boxOf(attention),
+    await circleOf(control),
+    await boxOf(field),
+  ];
+  expect(circle.width, "the circle").toBe(22);
+  expect(circle.height, "the circle").toBe(22);
+  expect(circle.x - column.x, "the circle, at the gutter").toBeCloseTo(16, 0);
+  expect(circle.y - titled.y, "the circle, down the title's line").toBeCloseTo(6, 0);
+  // The title's field reaches 4px before its words, which start 12px after the circle.
+  expect(titled.x - (circle.x + circle.width), "the title, after the circle").toBeCloseTo(8, 0);
+
+  // The target round it is 44px each way, ending where the title's field begins.
+  const target = await boxOf(control);
+  expect(target.width, "the round control's target").toBeGreaterThanOrEqual(44);
+  expect(target.height, "the round control's target").toBeGreaterThanOrEqual(44);
+  expect(target.x + target.width, "the target, before the title").toBeLessThanOrEqual(
+    titled.x + 0.5,
+  );
+
+  // A tap in its corner, under the circle in the gutter, finishes the Task.
+  await control.tap({ position: { x: 2, y: 42 } });
+  await expect(control).toBeChecked();
 });

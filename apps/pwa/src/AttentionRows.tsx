@@ -21,13 +21,13 @@ import { taskRowKey } from "./row-keys.ts";
 import { shortDay } from "./short-day.ts";
 import {
   createFinishing,
-  dueMark,
   dueOn,
   type Mark,
   type MarkNamed,
   Marks,
   type MarkTone,
   type OnFinished,
+  projectMarks,
   TaskMarks,
   TitleShown,
 } from "./TaskItem.tsx";
@@ -178,13 +178,15 @@ export function TaskRow(props: {
     taskRowKey(event, {
       round: box,
       opener: props.onOpen ? body : undefined,
-      finish: box.disabled
-        ? null
-        : (from) => {
-            keyedFrom = from;
-            box.click();
-            keyedFrom = null;
-          },
+      // Neither while its answer is awaited, nor once it is Dropped.
+      finish:
+        box.disabled || finishing.sending()
+          ? null
+          : (from) => {
+              keyedFrom = from;
+              box.click();
+              keyedFrom = null;
+            },
       open: props.onOpen,
     });
   // What the row draws, read field by field: a read is reconciled into the same Task, so a title
@@ -230,8 +232,7 @@ export function TaskRow(props: {
           data-open-key={props.onOpen ? undefined : props.openKey}
           data-record={props.onOpen ? undefined : record()}
           aria-describedby={props.onOpen ? undefined : marks}
-          checked={finishing.shownFinished()}
-          disabled={finishing.sending() || finishing.dropped()}
+          {...finishing.control}
           onChange={(event) =>
             void finishing.toggle(event.currentTarget, keyedFrom ?? event.currentTarget)
           }
@@ -292,12 +293,14 @@ export function OccurrenceRow(props: { title: string; marks: Mark[] }) {
   return (
     <li class="task attention-row future-occurrence">
       <span class="attention-row-control" />
-      <span ref={body} class="attention-row-open">
+      {/* What is drawn, its title and one mark, is heard from the line under it whole. */}
+      <span ref={body} class="attention-row-open" aria-hidden="true">
         <TitleShown title={props.title} />{" "}
         <LeadMark lead={{ parts: ["Not made yet"] }} kept={undefined} />
       </span>
+      {/* Its title, then every mark apart: "Water the plants, Not made yet, Due 14 Dec". */}
       <span class="visually-hidden">
-        <Marks marks={[{ words: "Not made yet" }, ...props.marks]} />
+        {props.title}, <Marks marks={[{ words: "Not made yet" }, ...props.marks]} />
       </span>
     </li>
   );
@@ -328,17 +331,14 @@ export function ProjectRow(props: {
   // Every mark but the one its name says, apart: "Project, Due 3 Dec". While it is flagged for
   // having no open Task its count is left out, since the flag says none is actionable; listed for
   // its Due Date, where its mark is that date or "Project", the flag is said here alone.
-  const described = (): Mark[] => {
+  const described = () => {
     const says = lead().says;
-    const due = props.project.due_date;
-    return [
-      ...(says === "project" ? [] : [{ words: "Project" }]),
-      ...(props.actionable !== undefined && says !== "count" && !props.noOpenTask
-        ? [{ words: `${props.actionable} actionable` }]
-        : []),
-      ...(due !== null && says !== "due" ? [dueMark(due, overdue(), props.timeZone)] : []),
-      ...(props.noOpenTask ? [{ words: "Needs a next Task or finishing" }] : []),
-    ];
+    return projectMarks(props.project, props.timeZone, {
+      kind: says !== "project",
+      actionable: says === "count" ? undefined : props.actionable,
+      due: says !== "due",
+      noOpenTask: props.noOpenTask,
+    });
   };
   let button!: HTMLButtonElement;
   makesRoom(

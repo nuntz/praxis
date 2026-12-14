@@ -65,7 +65,7 @@ import {
 import { followPages } from "./place.ts";
 import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
-import { createFinishing, DueMark, TaskMarks } from "./TaskItem.tsx";
+import { createFinishing, Marks, projectMarks, TaskMarks } from "./TaskItem.tsx";
 import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { Words } from "./Words.tsx";
 
@@ -959,7 +959,12 @@ function ChoiceLine(props: {
   onClick: () => void;
 }) {
   return (
-    <button type="button" class="inspector-line" data-page={props.page} onClick={props.onClick}>
+    <button
+      type="button"
+      class="inspector-line inspector-opens"
+      data-page={props.page}
+      onClick={props.onClick}
+    >
       <Dynamic component={props.icon} size={18} aria-hidden="true" />
       <span class="inspector-line-label">{props.label}</span>
       <span class="inspector-line-value">{props.value}</span>
@@ -1119,8 +1124,7 @@ function TaskPage(props: {
           <input
             type="checkbox"
             aria-label={props.task.title}
-            checked={finishing.shownFinished()}
-            disabled={finishing.sending() || finishing.dropped()}
+            {...finishing.control}
             onChange={(event) => void finishing.toggle(event.currentTarget)}
           />
         </label>
@@ -1280,6 +1284,13 @@ function ProjectPage(props: {
   const open = () => openTasks(props.project);
   const drops = () =>
     open() === 0 ? undefined : `Drops its ${open()} open ${open() === 1 ? "Task" : "Tasks"}`;
+  const marks = () =>
+    projectMarks(props.project, props.timeZone, {
+      kind: true,
+      state: "ended",
+      due: true,
+      noOpenTask: open() === 0,
+    });
   return (
     <>
       {/* Under Attention's h2 and over "Its Tasks": the name is drawn as the field it changes in. */}
@@ -1290,19 +1301,9 @@ function ProjectPage(props: {
         </span>
         <TitleField value={props.project.name} label="Name" onCommit={props.onRename} />
       </div>
+      {/* Drawn apart by their gap and heard apart by a comma, as a Task's page's marks are. */}
       <p class="inspector-marks">
-        <span class="task-mark">Project</span>
-        <Show when={props.project.state.is !== "open"}>
-          <span class="task-mark">
-            {props.project.state.is === "finished" ? "Finished" : "Dropped"}
-          </span>
-        </Show>
-        <Show when={props.project.due_date}>
-          {(due) => <DueMark due={due()} overdue={overdue()} timeZone={props.timeZone} />}
-        </Show>
-        <Show when={props.project.state.is === "open" && open() === 0}>
-          <span class="task-mark flag">Needs a next Task or finishing</span>
-        </Show>
+        <Marks marks={marks()} />
       </p>
       <div class="inspector-group">
         <DateLine

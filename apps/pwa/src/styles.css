@@ -2077,15 +2077,6 @@ button.task-dates-toggle[aria-expanded="true"] {
   vertical-align: top;
 }
 
-.task-list:has(> .attention-row) {
-  gap: 2px;
-}
-
-/* A day of the weeks ahead keeps its Tasks' gap with a Project's row among them. */
-.weeks-ahead-day > .task-list {
-  gap: var(--space-1);
-}
-
 .task.attention-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -2256,7 +2247,8 @@ button.inspector-back {
   gap: 2px;
   min-width: 0;
   max-width: 60%;
-  min-height: 36px;
+  /* A desktop's control with a mouse (the 44px Rule), on the header's 40px line. */
+  min-height: 40px;
   /* Its chevron's box starts at the header's inset, where a peer's title does. */
   padding: 0 var(--space-2) 0 0;
   background: none;
@@ -2276,9 +2268,14 @@ button.inspector-back > span {
   letter-spacing: var(--tracking-label);
 }
 
-/* A grid, so the page scrolls and nothing on it is squeezed to fit; it scrolls as a peer's body. */
+/*
+ * A grid, so the page scrolls and nothing on it is squeezed to fit; it scrolls as a peer's body. Its
+ * one column is the page's width, never what is in it: at a large text size the title's field, as
+ * wide as its own default, would widen it past the column's edge (the One Line Rule).
+ */
 .inspector-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
   align-content: start;
 }
@@ -2313,26 +2310,41 @@ button.inspector-back > span {
   gap: var(--space-3);
 }
 
+/*
+ * A Task's round control, or a Project's folder, `--circle-down` down the title's line. On a phone
+ * the control's 44px target starts that far above its circle, at the line's top (below).
+ */
 .inspector-control {
+  --circle: 22px;
+  --circle-down: 6px;
   display: flex;
   flex-shrink: 0;
-  padding-top: 6px;
+  padding-top: var(--circle-down);
   color: var(--muted);
 }
 
-/* A Task's round control, as `.task input[type="checkbox"]` draws it in a row, a step larger. */
 .inspector-control input {
-  width: 22px;
-  height: 22px;
   margin: 0;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
   background: transparent;
   appearance: none;
   cursor: pointer;
 }
 
-.inspector-control input:checked {
+/*
+ * A Task's round control, as `.task input[type="checkbox"]` draws it in a row, a step larger: the
+ * control itself, or on a phone the circle drawn after it inside its 44px target (`::after`, which
+ * has no box elsewhere). Its border turns `ink` once Finished, an `ink` dot in it.
+ */
+.inspector-control input,
+.inspector-control input[type="checkbox"]::after {
+  width: var(--circle);
+  height: var(--circle);
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.inspector-control input:checked,
+.inspector-control input[type="checkbox"]:checked::after {
   border-color: var(--ink);
   background: radial-gradient(var(--ink) 0 5px, transparent 6px);
 }
@@ -2352,27 +2364,37 @@ button.inspector-back > span {
   resize: none;
 }
 
+/* A mark wraps inside itself where one of its words is longer than the page is wide. */
 .inspector-marks {
   display: flex;
   flex-wrap: wrap;
   gap: 2px var(--space-2);
   margin: calc(-1 * var(--space-2)) 0 0 34px;
+  overflow-wrap: anywhere;
 }
 
 .inspector-marks:empty {
   display: none;
 }
 
+/*
+ * It clips nothing, so a focused control's outline is drawn whole past its edge (section 8.11):
+ * its first and last lines take its corners instead, and a line's hover tone stays inside them.
+ */
 .inspector-group {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   border-radius: var(--radius-md);
   background: var(--inset);
 }
 
 .inspector-group > :is(.inspector-line, .attention-row) + :is(.inspector-line, .attention-row) {
   border-top: 1px solid var(--rule);
+}
+
+/* A Project's Tasks in their group are 2px apart, a hairline at each, not a section's space-1. */
+.task-list.inspector-group {
+  gap: 2px;
 }
 
 .inspector-group-title {
@@ -2403,10 +2425,15 @@ button.inspector-line {
   color: var(--muted);
 }
 
+/*
+ * A line's name is whole on its line, and wraps only where the line is too narrow for it, as at a
+ * large text size on a phone, a word longer than the line wrapping within itself (the One Line
+ * Rule).
+ */
 .inspector-line-label {
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
+  overflow-wrap: anywhere;
 }
 
 .inspector-line-sub {
@@ -2414,11 +2441,19 @@ button.inspector-line {
   font: var(--type-meta);
 }
 
+/*
+ * A line that opens a choice: its name takes the room it needs first, and what is chosen, at the
+ * line's end, the rest, cut short with an ellipsis, down to none before the name wraps.
+ */
+button.inspector-line.inspector-opens {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
 .inspector-line-value {
-  min-width: 0;
-  margin-left: auto;
   overflow: hidden;
   color: var(--muted);
+  text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2437,8 +2472,10 @@ button.inspector-line {
 }
 
 .inspector-date input {
+  min-width: 0;
+  max-width: 100%;
   margin-left: auto;
-  padding: 4px var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -2453,8 +2490,26 @@ button.inspector-line {
 
 /* A Project's Tasks, as Attention lists them, on the page's own ground. */
 .inspector-group > .task.attention-row {
-  border-radius: 0;
   background: none;
+}
+
+/*
+ * Square inside the group, as its lines are, a Task row too, but for the group's corners on
+ * whatever is first and last in it, which the group does not clip to: those rules come after this
+ * one, of the same weight, so they win.
+ */
+.inspector-group > .task {
+  border-radius: 0;
+}
+
+.inspector-group > :first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.inspector-group > :last-child {
+  border-bottom-right-radius: inherit;
+  border-bottom-left-radius: inherit;
 }
 
 /* Hovered, a step lighter than the group, as a line of the page is. */
@@ -2481,7 +2536,7 @@ button.inspector-choice {
   justify-content: flex-start;
   gap: var(--space-3);
   min-height: 44px;
-  padding: 8px var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: none;
   color: var(--ink);
@@ -2526,17 +2581,6 @@ button.inspector-choice > .inspector-choice-check {
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-.inspector-origin blockquote {
-  display: -webkit-box;
-  padding-left: var(--space-3);
-  overflow: hidden;
-  border-left: 2px solid var(--rule);
-  white-space: pre-line;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
-  line-clamp: 6;
 }
 
 /* A composer marks where the person is about to write: the Context's tint, edged in its accent. */
@@ -4999,7 +5043,9 @@ a.entry-mark.held-mark {
   .attention-row-control input[type="checkbox"],
   .attention-row-control input[type="checkbox"]:checked,
   .task-control input[type="checkbox"],
-  .task-control input[type="checkbox"]:checked {
+  .task-control input[type="checkbox"]:checked,
+  .inspector-control input[type="checkbox"],
+  .inspector-control input[type="checkbox"]:checked {
     position: relative;
     width: 44px;
     height: 44px;
@@ -5017,6 +5063,45 @@ a.entry-mark.held-mark {
     /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
     inset: 12px;
     box-sizing: border-box;
+  }
+
+  /*
+   * A Task's page's round control is a 44px target too, drawn as Attention's rows draw theirs, its
+   * circle after it where it sat. The target starts at the title's line, `--circle-down` above the
+   * circle, as the control's padding puts it, and reaches `--circle-in` into the gutter, ending
+   * where the title's field begins: its margins take back what it adds, so nothing round it moves.
+   */
+  .inspector-control {
+    --circle-in: 14px;
+  }
+
+  .inspector-control input[type="checkbox"],
+  .inspector-control input[type="checkbox"]:checked {
+    margin: calc(-1 * var(--circle-down)) calc(var(--circle-in) + var(--circle) - 44px)
+      calc(var(--circle-down) + var(--circle) - 44px) calc(-1 * var(--circle-in));
+    /* Square, so a tap in its corners, outside the circle, is on it too. */
+    border-radius: 0;
+  }
+
+  .inspector-control input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    top: var(--circle-down);
+    left: var(--circle-in);
+    box-sizing: border-box;
+  }
+
+  /*
+   * Its ring 2px off the circle, as anywhere else, not off the whole target: drawn on the circle,
+   * since the circle is off the target's centre, where Attention's rows inset the target's own.
+   */
+  .inspector-control input[type="checkbox"]:focus-visible {
+    outline: none;
+  }
+
+  .inspector-control input[type="checkbox"]:focus-visible::after {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
 }
 
@@ -5200,15 +5285,20 @@ a.entry-mark.held-mark {
     white-space: nowrap;
   }
 
-  .problem,
   .settings,
   .first-context {
     margin: 0 var(--space-4) var(--space-3);
   }
 
+  /* A problem keeps 12px under it, wherever its place sets no margin of its own. */
+  .problem {
+    margin-bottom: var(--space-3);
+  }
+
   /* On the phone's 16px gutter, where the mark starts: a problem by its margin, a status by its
-   * padding. */
+   * padding. A problem said inside a column is on the column's gutter already. */
   .screen > .problem {
+    margin: 0 var(--space-4) var(--space-3);
     padding-inline: 0;
   }
 

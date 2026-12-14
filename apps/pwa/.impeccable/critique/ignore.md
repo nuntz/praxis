@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), for Search in its second review (#292), and for the main screen's shell in its third (#440). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), for Search in its second review (#292), for the main screen's shell in its third (#440), and for Attention in its third pass (#448). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
 
 ## Attention in between, and the keys
 
@@ -87,6 +87,12 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - Below 720px the base is 16px while Row title, Button, Label, Meta and Caption keep their sizes: DESIGN.md, Body on a phone, "the base size below 720px".
 - A Task's title is 15px on a phone, under the phone's 16px base, in Attention as under its Entry: DESIGN.md, Row title, "a Task's at every width, in Attention, under its Entry and on its Entry's page, with no phone step".
 - A Notice's words, in the Conversation and in a standing Notice, are set in the base, 15px from 720px up and 16px below, not in Meta: DESIGN.md, Body, "a Notice's words, in the Conversation and in a standing Notice in Attention", and "Below 720px each is Body on a phone".
+
+## Attention
+
+- A Task's page opened from a Project's names the Project in its Back, its Project line and the inert row under it (`repeated-container-text`): SPEC 8.3, Back goes "from a Task's page opened from a Project's page, to that Task's row there", and the page shows "its Project, with taking it out of one".
+- Below 320 CSS px, as a phone at 200% zoom is, a row's title keeps its 7em and runs past the row: SPEC 8.11, "WCAG 2.2 AA", whose reflow is held at 320 CSS px, and DESIGN.md, Task row, the title "keeps about 7em of the part of the row that opens it".
+- The weeks ahead's marks end further right than Attention's rows' marks: DESIGN.md, Task row, the weeks ahead draws its Tasks "with no calendar button, no chevron and no hover step".
 
 ## Elsewhere
 

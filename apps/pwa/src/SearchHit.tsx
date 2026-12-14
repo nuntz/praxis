@@ -1,9 +1,16 @@
-import type { Excerpt, ProjectState, SearchHit, Task } from "@praxis/domain";
+import type { Excerpt, SearchHit, Task } from "@praxis/domain";
 import { Index, type JSX, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { taskRowKey } from "./row-keys.ts";
-import { createFinishing, DueMark, finishedSaid, reopenedSaid, TaskMarks } from "./TaskItem.tsx";
+import {
+  createFinishing,
+  finishedSaid,
+  Marks,
+  projectMarks,
+  reopenedSaid,
+  TaskMarks,
+} from "./TaskItem.tsx";
 
 /** What each kind of record a search finds is called. */
 const KIND: Record<SearchHit["kind"], string> = {
@@ -17,13 +24,6 @@ const KIND: Record<SearchHit["kind"], string> = {
 const TAP_LEADS_TO: Record<NarrowsTo["kind"], string> = {
   project: "Everything in it",
   person: "Everything about them",
-};
-
-/** What a Project found says of where it stands. */
-const PROJECT_STATE: Record<ProjectState["is"], string> = {
-  open: "Open",
-  finished: "Finished",
-  dropped: "Dropped",
 };
 
 /** Where a record found is shown in the Journal: the Entry to read it on, and its anchor there. */
@@ -240,34 +240,22 @@ function ProjectFound(props: {
   actions: HitActions;
 }) {
   const hit = props.hit;
-  const open = () => (hit.state.is === "open" ? hit.state : null);
+  const marks = () => {
+    const open = hit.state.is === "open";
+    return projectMarks(hit, props.actions.timeZone, {
+      state: "always",
+      actionable: open ? hit.actionable_tasks : undefined,
+      due: open,
+      noOpenTask: hit.no_open_task,
+    });
+  };
   return (
     // A Project found narrows the search to it, so a closed one, which Attention never opens,
     // leads to everything in it too.
     <Narrowing hit={hit} actions={props.actions}>
       <Made hit={hit} actions={props.actions} />
-      <span class="task-mark">{PROJECT_STATE[hit.state.is]}</span>
-      <Show when={open()}>
-        {(state) => (
-          <>
-            <Show when={!hit.no_open_task}>
-              <span class="task-mark">{hit.actionable_tasks} actionable</span>
-            </Show>
-            <Show when={hit.due_date}>
-              {(due) => (
-                <DueMark
-                  due={due()}
-                  overdue={state().overdue !== null}
-                  timeZone={props.actions.timeZone}
-                />
-              )}
-            </Show>
-            <Show when={hit.no_open_task}>
-              <span class="task-mark flag">Needs a next Task or finishing</span>
-            </Show>
-          </>
-        )}
-      </Show>
+      {/* Each its own, so the line's dots part them, as every part of a hit's line is parted. */}
+      <Index each={marks()}>{(mark) => <Marks marks={[mark()]} />}</Index>
     </Narrowing>
   );
 }
