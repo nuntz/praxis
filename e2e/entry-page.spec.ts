@@ -1,12 +1,13 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   asTallAsItsWords,
-  atTextSize,
+  atThePhonesOwnWidth,
   boxOf,
   callContextTool,
   contextOfOwn,
   entryAction,
   expect,
+  keepsWholeAsResized,
   markDay,
   onPhone,
   openJournal,
@@ -239,27 +240,37 @@ test("an Entry's page keeps its words whole in their field as the width or the t
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
-  await page.setViewportSize({ width: 390, height: 800 });
+  await atThePhonesOwnWidth(page);
   // Inside the field's least height of eight lines at the phone's own size, past it at twice it.
   const words = "The light came in low over the field and the hedges were still wet. ".repeat(3);
   const { opened, field } = await pageOpened(page, testInfo, "Resized page", words.trimEnd());
+  await keepsWholeAsResized(opened, field);
+});
 
-  // At the phone's own size and width, as it always was.
-  await asTallAsItsWords(field, "The words, as opened");
-  const own = await boxOf(field);
+test("an Entry's words a line past what the field's least height holds grow it by that line, and give it back once gone", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await atThePhonesOwnWidth(page);
+  const { field } = await pageOpened(page, testInfo, "A line past", "The first line");
+  const least = (await boxOf(field)).height;
+  const line = await field.evaluate((area) => Number.parseFloat(getComputedStyle(area).lineHeight));
 
-  // Drawn at 320px with twice its text size, they take more lines and the field is as tall as them.
-  const size = await field.evaluate((area) => Number.parseFloat(getComputedStyle(area).fontSize));
-  await atTextSize(opened, size * 2);
-  await page.setViewportSize(NARROW);
-  await asTallAsItsWords(field, "The words, at 320px and twice their size");
-  const large = await boxOf(field);
-  expect(large.height, "the words, on more lines").toBeGreaterThan(own.height);
+  // A line at a time, as typed, until the field first grows: by that one line, its words whole.
+  await field.press("End");
+  let lines = 1;
+  while ((await boxOf(field)).height === least) {
+    expect(lines, "lines the field holds at its least").toBeLessThan(20);
+    await field.press("Enter");
+    lines += 1;
+  }
+  await asTallAsItsWords(field, "The words, a line past");
+  expect((await boxOf(field)).height, "the field, a line past").toBeCloseTo(least + line, 0);
 
-  // Widened again, they take fewer lines, and the field gives the room back.
-  await page.setViewportSize({ width: 600, height: 800 });
-  await asTallAsItsWords(field, "The words, widened");
-  expect((await boxOf(field)).height, "the words, on fewer lines").toBeLessThan(large.height);
+  // That line gone, the field is at its least again.
+  await field.press("Backspace");
+  await asTallAsItsWords(field, "The words, back inside");
+  expect((await boxOf(field)).height, "the field, back inside").toBe(least);
 });
 
 test("on an Entry's page a tap on a Task's title finishes nothing, and its round control alone finishes it", async ({

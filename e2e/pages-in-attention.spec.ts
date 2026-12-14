@@ -1,8 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   accepted,
-  asTallAsItsWords,
-  atTextSize,
+  atThePhonesOwnWidth,
   boxOf,
   callContextTool,
   callDeploymentTool,
@@ -11,6 +10,7 @@ import {
   dayAfter,
   expect,
   holdAnswers,
+  keepsWholeAsResized,
   makeContext,
   markDay,
   onPhone,
@@ -575,10 +575,6 @@ test("on a 320px phone a Task's page keeps its date fields inside their group", 
   }
 });
 
-/** The narrowest phone a journey draws at, and the phone's own width a page is opened at. */
-const NARROWEST = { width: 320, height: 800 };
-const OWN = { width: 390, height: 800 };
-
 for (const [kind, named, label] of [
   ["Task", "its title", "Title"],
   ["Project", "its name", "Name"],
@@ -590,31 +586,14 @@ for (const [kind, named, label] of [
     const title = "Send the countersigned agreement to procurement before the quarter closes";
     const name = "Regional data residency for the EU, UK and Switzerland contract templates";
     const opens = kind === "Task" ? title : name;
-    await page.setViewportSize(OWN);
+    await atThePhonesOwnWidth(page);
     await contextWith(page, testInfo, [title], { name, holds: [] });
     await page.goto("/");
     const attention = page.getByRole("region", { name: "Attention", exact: true });
     await attention.getByRole("button", { name: opensPage(opens) }).click();
     const shown = attention.getByRole("dialog", { name: opens });
     await settled(shown);
-    const field = shown.getByRole("textbox", { name: label, exact: true });
-
-    // At the phone's own size and width, as it always was.
-    await asTallAsItsWords(field, "The field, as opened");
-    const opened = await boxOf(field);
-
-    // Drawn at 320px with twice its text size, it takes more lines and is as tall as them.
-    const size = await field.evaluate((area) => Number.parseFloat(getComputedStyle(area).fontSize));
-    await atTextSize(shown, size * 2);
-    await page.setViewportSize(NARROWEST);
-    await asTallAsItsWords(field, "The field, at 320px and twice its size");
-    const large = await boxOf(field);
-    expect(large.height, "the field, on more lines").toBeGreaterThan(opened.height);
-
-    // Widened again, its words take fewer lines, and it gives the room back.
-    await page.setViewportSize({ width: 600, height: 800 });
-    await asTallAsItsWords(field, "The field, widened");
-    expect((await boxOf(field)).height, "the field, on fewer lines").toBeLessThan(large.height);
+    await keepsWholeAsResized(shown, shown.getByRole("textbox", { name: label, exact: true }));
   });
 }
 
