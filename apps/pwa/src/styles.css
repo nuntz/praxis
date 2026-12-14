@@ -2256,7 +2256,8 @@ button.inspector-back {
   gap: 2px;
   min-width: 0;
   max-width: 60%;
-  min-height: 36px;
+  /* A desktop's control with a mouse (the 44px Rule), on the header's 40px line. */
+  min-height: 40px;
   /* Its chevron's box starts at the header's inset, where a peer's title does. */
   padding: 0 var(--space-2) 0 0;
   background: none;
@@ -2276,9 +2277,14 @@ button.inspector-back > span {
   letter-spacing: var(--tracking-label);
 }
 
-/* A grid, so the page scrolls and nothing on it is squeezed to fit; it scrolls as a peer's body. */
+/*
+ * A grid, so the page scrolls and nothing on it is squeezed to fit; it scrolls as a peer's body. Its
+ * one column is the page's width, never what is in it: at a large text size the title's field, as
+ * wide as its own default, would widen it past the column's edge (the One Line Rule).
+ */
 .inspector-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
   align-content: start;
 }
@@ -2352,11 +2358,13 @@ button.inspector-back > span {
   resize: none;
 }
 
+/* A mark wraps inside itself where one of its words is longer than the page is wide. */
 .inspector-marks {
   display: flex;
   flex-wrap: wrap;
   gap: 2px var(--space-2);
   margin: calc(-1 * var(--space-2)) 0 0 34px;
+  overflow-wrap: anywhere;
 }
 
 .inspector-marks:empty {
@@ -2406,10 +2414,15 @@ button.inspector-line {
   color: var(--muted);
 }
 
+/*
+ * A line's name is whole on its line, and wraps only where the line is too narrow for it, as at a
+ * large text size on a phone, a word longer than the line wrapping within itself (the One Line
+ * Rule).
+ */
 .inspector-line-label {
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
+  overflow-wrap: anywhere;
 }
 
 .inspector-line-sub {
@@ -2417,11 +2430,19 @@ button.inspector-line {
   font: var(--type-meta);
 }
 
+/*
+ * A line that opens a choice: its name takes the room it needs first, and what is chosen, at the
+ * line's end, the rest, cut short with an ellipsis, down to none before the name wraps.
+ */
+button.inspector-line.inspector-opens {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
 .inspector-line-value {
-  min-width: 0;
-  margin-left: auto;
   overflow: hidden;
   color: var(--muted);
+  text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2440,6 +2461,8 @@ button.inspector-line {
 }
 
 .inspector-date input {
+  min-width: 0;
+  max-width: 100%;
   margin-left: auto;
   padding: 4px var(--space-2);
   border: 0;
@@ -5031,6 +5054,50 @@ a.entry-mark.held-mark {
     /* 12px in from each side of the 44px: the 20px circle, its border inside it. */
     inset: 12px;
     box-sizing: border-box;
+  }
+
+  /*
+   * A Task's page's round control is a 44px target too, its 22px circle drawn after it, where it
+   * sat: the target starts at the title's line and reaches into the gutter, ending where the
+   * title's field begins, and margins take back what it adds, so nothing round it moves.
+   */
+  .inspector-control input[type="checkbox"],
+  .inspector-control input[type="checkbox"]:checked {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    margin: -6px -8px -16px -14px;
+    border: 0;
+    /* Square, so a tap in its corners, outside the circle, is on it too. */
+    border-radius: 0;
+    background: none;
+  }
+
+  .inspector-control input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 14px;
+    width: 22px;
+    height: 22px;
+    box-sizing: border-box;
+    border: 2px solid var(--muted);
+    border-radius: 50%;
+  }
+
+  .inspector-control input[type="checkbox"]:checked::after {
+    border-color: var(--ink);
+    background: radial-gradient(var(--ink) 0 5px, transparent 6px);
+  }
+
+  /* Its ring 2px off the circle, as anywhere else, not off the whole target. */
+  .inspector-control input[type="checkbox"]:focus-visible {
+    outline: none;
+  }
+
+  .inspector-control input[type="checkbox"]:focus-visible::after {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
 }
 

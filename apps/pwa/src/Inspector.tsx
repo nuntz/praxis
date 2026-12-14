@@ -959,7 +959,12 @@ function ChoiceLine(props: {
   onClick: () => void;
 }) {
   return (
-    <button type="button" class="inspector-line" data-page={props.page} onClick={props.onClick}>
+    <button
+      type="button"
+      class="inspector-line inspector-opens"
+      data-page={props.page}
+      onClick={props.onClick}
+    >
       <Dynamic component={props.icon} size={18} aria-hidden="true" />
       <span class="inspector-line-label">{props.label}</span>
       <span class="inspector-line-value">{props.value}</span>

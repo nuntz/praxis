@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   accepted,
   boxOf,
@@ -13,6 +13,7 @@ import {
   markDay,
   onPhone,
   opensPage,
+  settled,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -32,7 +33,7 @@ const SURFACE = "rgb(255, 255, 255)";
 
 /**
  * The page shown over Attention holds the column's frame: a header as high as a peer's, Back at the
- * column's inset (44px high on a phone), an edge under the header only once scrolled, and on a phone
+ * column's inset (44px high on a phone, 40px with a mouse), an edge under the header only once scrolled, and on a phone
  * its boxes on surface over the ground.
  */
 async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back: string) {
@@ -57,6 +58,8 @@ async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back:
   } else {
     expect(header.height, name).toBeCloseTo(72, 0);
     expect(backBox.x - column.x, name).toBeCloseTo(20, 0);
+    // A desktop's control with a mouse, 40px high, on the header's own line.
+    expect(backBox.height, `${name}'s Back`).toBe(40);
   }
   // Back stands on the peers' line, centred where their titles are.
   expect(backBox.y + backBox.height / 2, name).toBeCloseTo(title.y + title.height / 2, 0);
@@ -565,4 +568,63 @@ test("on a 320px phone a Task's page keeps its date fields inside their group", 
     expect(box.x).toBeGreaterThanOrEqual(group.x);
     expect(box.x + box.width).toBeLessThanOrEqual(group.x + group.width);
   }
+});
+
+/**
+ * The circle of a Task's round control, as drawn: by the control itself, or where the control is a
+ * target wider than its circle, after it (`::after`), as a phone's Attention rows draw theirs.
+ */
+function circleOf(control: Locator) {
+  return control.evaluate((input) => {
+    const own = input.getBoundingClientRect();
+    const after = getComputedStyle(input, "::after");
+    if (after.content === "none" || after.content === "normal") return own;
+    return {
+      x: own.x + Number.parseFloat(after.left),
+      y: own.y + Number.parseFloat(after.top),
+      width: Number.parseFloat(after.width),
+      height: Number.parseFloat(after.height),
+    };
+  });
+}
+
+test("on a touch screen a Task's page's round control is a 44px target, its circle where it was and a tap in its corner finishing the Task", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
+  const title = "Water the ferns";
+  await contextWith(page, testInfo, [title]);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage(title) }).click();
+  const opened = attention.getByRole("dialog", { name: title });
+  await settled(opened);
+  const control = opened.getByRole("checkbox", { name: title, exact: true });
+  const field = opened.getByRole("textbox", { name: "Title", exact: true });
+
+  // The circle, 22px, at the page's 16px gutter and 6px down the title's line, as it always sat,
+  // and the title 12px after it.
+  const [column, circle, titled] = [
+    await boxOf(attention),
+    await circleOf(control),
+    await boxOf(field),
+  ];
+  expect(circle.width, "the circle").toBe(22);
+  expect(circle.height, "the circle").toBe(22);
+  expect(circle.x - column.x, "the circle, at the gutter").toBeCloseTo(16, 0);
+  expect(circle.y - titled.y, "the circle, down the title's line").toBeCloseTo(6, 0);
+  // The title's field reaches 4px before its words, which start 12px after the circle.
+  expect(titled.x - (circle.x + circle.width), "the title, after the circle").toBeCloseTo(8, 0);
+
+  // The target round it is 44px each way, ending where the title's field begins.
+  const target = await boxOf(control);
+  expect(target.width, "the round control's target").toBeGreaterThanOrEqual(44);
+  expect(target.height, "the round control's target").toBeGreaterThanOrEqual(44);
+  expect(target.x + target.width, "the target, before the title").toBeLessThanOrEqual(
+    titled.x + 0.5,
+  );
+
+  // A tap in its corner, under the circle in the gutter, finishes the Task.
+  await control.tap({ position: { x: 2, y: 42 } });
+  await expect(control).toBeChecked();
 });

@@ -455,3 +455,103 @@ test("at twice its text size on the narrowest phone, a mark that is never cut go
   }
   await asWideAsThePhone(page);
 });
+
+/**
+ * What is drawn on a page over Attention past the edge of `column`, on either side: each element's
+ * box and each line of words, as far as it is drawn. A box that clips what it holds, as a value's
+ * ellipsis or a description kept for a screen reader does, cuts it at its edge, but not the page's
+ * own body, which would scroll sideways to show it. Each is named by its tag, class and words.
+ */
+function pastTheColumn(shown: Locator, column: Box): Promise<string[]> {
+  return shown.evaluate((root, edge) => {
+    const [left, right] = [edge.x - 0.5, edge.x + edge.width + 0.5];
+    const past: string[] = [];
+    /** The left and right of the boxes round `inside` that cut what it holds, short of the body. */
+    const clipOf = (inside: Element | null) => {
+      let [from, to] = [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY];
+      for (let at = inside; at && !at.matches(".inspector-page"); at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.overflowX === "visible" && style.clipPath === "none") continue;
+        const box = at.getBoundingClientRect();
+        [from, to] = [Math.max(from, box.left), Math.min(to, box.right)];
+      }
+      return { from, to };
+    };
+    /** Whether any of `boxes`, as far as `inside` draws it, is past the column's edge. */
+    const pastIn = (boxes: Iterable<DOMRect>, inside: Element | null) => {
+      const { from, to } = clipOf(inside);
+      for (const box of boxes) {
+        if (box.width === 0 || box.height === 0) continue;
+        const [start, end] = [Math.max(box.left, from), Math.min(box.right, to)];
+        if (start < end && (start < left || end > right)) return true;
+      }
+      return false;
+    };
+    for (const element of root.querySelectorAll("*")) {
+      if (pastIn([element.getBoundingClientRect()], element.parentElement))
+        past.push(`${element.tagName.toLowerCase()}.${element.classList.value}`);
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      if (pastIn(range.getClientRects(), text.parentElement))
+        past.push(`the words “${text.textContent?.slice(0, 40)}”`);
+    }
+    return past;
+  }, column);
+}
+
+test("at twice its text size on the narrowest phone, a Task's page and a Project's stay inside their column, nothing on them scrolling sideways", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case pages large");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const today = await todayOf(page, id);
+  const title = "Send the countersigned agreement to procurement";
+  const { record } = await call("record_entry", { words: "Contracts", tasks: [{ title }] });
+  const [task] = record.tasks as { id: string }[];
+  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  const { record: project } = await call("create_project", { name: residency });
+  await call("move_task", { id: task?.id, project_id: project.id });
+  await call("set_project_due_date", { id: project.id, due_date: dayAfter(today, -40) });
+  await call("set_task_dates", {
+    id: task?.id,
+    due_date: dayAfter(today, -40),
+    defer_date: dayAfter(today, -60),
+  });
+  const { record: person } = await call("create_person", {
+    name: "Aleksandra Konstantinopoulou-Vanderberghe of Northwind Industries Holdings",
+  });
+  await call("delegate_task", { id: task?.id, person_id: person.id });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+
+  // Each page is set large at the phone's own width, then drawn at 320px, as a phone opened with
+  // large text lays it out.
+  for (const [named, opens] of [
+    ["The Task's page", title],
+    ["The Project's page", residency],
+  ] as const) {
+    await page.setViewportSize({ width: 412, height: 800 });
+    await attention
+      .getByRole("button", { name: opensPage(opens) })
+      .first()
+      .click();
+    const shown = attention.getByRole("dialog", { name: opens });
+    await settled(shown);
+    await atTwiceItsSize(shown, shown.locator(".inspector-line-label").first());
+    await page.setViewportSize(NARROWEST);
+    const column = await boxOf(attention);
+    await expect
+      .poll(() => pastTheColumn(shown, column), { message: `${named}, inside its column` })
+      .toEqual([]);
+    const scroller = shown.locator(".inspector-page");
+    const sideways = await scroller.evaluate((body) => body.scrollWidth - body.clientWidth);
+    expect(sideways, `${named}, scrolled sideways`).toBeLessThanOrEqual(0);
+    await asWideAsThePhone(page);
+    await shown.getByRole("button", { name: "Back to Attention", exact: true }).click();
+    await expect(shown).toHaveCount(0);
+  }
+});
