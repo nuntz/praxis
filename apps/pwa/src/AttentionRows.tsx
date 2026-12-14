@@ -178,13 +178,15 @@ export function TaskRow(props: {
     taskRowKey(event, {
       round: box,
       opener: props.onOpen ? body : undefined,
-      finish: box.disabled
-        ? null
-        : (from) => {
-            keyedFrom = from;
-            box.click();
-            keyedFrom = null;
-          },
+      // Neither while its answer is awaited, nor once it is Dropped.
+      finish:
+        box.disabled || finishing.sending()
+          ? null
+          : (from) => {
+              keyedFrom = from;
+              box.click();
+              keyedFrom = null;
+            },
       open: props.onOpen,
     });
   // What the row draws, read field by field: a read is reconciled into the same Task, so a title
@@ -231,7 +233,10 @@ export function TaskRow(props: {
           data-record={props.onOpen ? undefined : record()}
           aria-describedby={props.onOpen ? undefined : marks}
           checked={finishing.shownFinished()}
-          disabled={finishing.sending() || finishing.dropped()}
+          // Busy, not disabled, while its change is on its way, so it keeps the focus.
+          aria-busy={finishing.sending() ? "true" : undefined}
+          disabled={finishing.dropped()}
+          onClick={finishing.pressed}
           onChange={(event) =>
             void finishing.toggle(event.currentTarget, keyedFrom ?? event.currentTarget)
           }

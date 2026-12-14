@@ -233,6 +233,13 @@ export function createFinishing(props: {
 
   return {
     sending,
+    /**
+     * A press on the round control while its finish or Reopen is on its way, which changes nothing:
+     * the control is busy then, not disabled, so it keeps the keyboard's focus (section 8.3).
+     */
+    pressed: (event: MouseEvent) => {
+      if (sending()) event.preventDefault();
+    },
     /** Finished, on the server or Unsent on this Device. */
     shownFinished,
     dropped: () => props.task().state.is === "dropped",

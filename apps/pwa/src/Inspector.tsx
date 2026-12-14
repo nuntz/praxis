@@ -1120,7 +1120,10 @@ function TaskPage(props: {
             type="checkbox"
             aria-label={props.task.title}
             checked={finishing.shownFinished()}
-            disabled={finishing.sending() || finishing.dropped()}
+            // Busy, not disabled, while its change is on its way, so it keeps the focus.
+            aria-busy={finishing.sending() ? "true" : undefined}
+            disabled={finishing.dropped()}
+            onClick={finishing.pressed}
             onChange={(event) => void finishing.toggle(event.currentTarget)}
           />
         </label>

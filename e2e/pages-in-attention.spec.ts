@@ -363,7 +363,109 @@ test.describe(() => {
     await page.context().setOffline(false);
     expect((await (await finished).json()).ok).toBe(true);
   });
+
+  test("a Task row's round control on a Project's page keeps the focus while its finish or Reopen is on its way, busy and sending nothing more, so x finishes it and x again reopens it", async ({
+    page,
+  }, testInfo) => {
+    const hinge = "Oil the hinge";
+    await contextWith(page, testInfo, [hinge], { name: "Shed" });
+    const sent = callsTo(page, ["finish_task", "reopen_task"]);
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await attention
+      .getByRole("region", { name: "Projects", exact: true })
+      .getByRole("button", { name: opensPage("Shed") })
+      .click();
+    const round = attention
+      .getByRole("dialog", { name: "Shed" })
+      .getByRole("checkbox", { name: hinge, exact: true });
+    await round.focus();
+
+    const finishes = await holdAnswers(page, "finish_task");
+    await page.keyboard.press("x");
+    await finishes.sent({});
+    await expect(round).toBeFocused();
+    await expect(round).toHaveAttribute("aria-busy", "true");
+    // A second press while the finish is on its way sends nothing more.
+    await page.keyboard.press("x");
+    await page.keyboard.press("Space");
+    await finishes.stop();
+    // Checked once the Project's read brings the Task finished.
+    await expect(round).toBeChecked();
+    await expect(round).not.toHaveAttribute("aria-busy");
+    await expect(round).toBeFocused();
+    expect(sent).toEqual({ finish_task: 1, reopen_task: 0 });
+
+    await accepted(page, "reopen_task", () => page.keyboard.press("x"));
+    await expect(round).not.toBeChecked();
+    await expect(round).toBeFocused();
+    expect(sent).toEqual({ finish_task: 1, reopen_task: 1 });
+  });
+
+  test("a Task page's round control keeps the focus while its finish is on its way, busy and sending nothing more, and once it is in", async ({
+    page,
+  }, testInfo) => {
+    const gate = "Paint the gate";
+    await contextWith(page, testInfo, [gate]);
+    const sent = callsTo(page, ["finish_task", "reopen_task"]);
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await attention
+      .getByRole("region", { name: "Loose", exact: true })
+      .getByRole("button", { name: opensPage(gate) })
+      .click();
+    const round = attention
+      .getByRole("dialog", { name: gate })
+      .getByRole("checkbox", { name: gate, exact: true });
+    await round.focus();
+
+    const finishes = await holdAnswers(page, "finish_task");
+    await page.keyboard.press("Space");
+    await finishes.sent({});
+    await expect(round).toBeFocused();
+    await expect(round).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Space");
+    await finishes.stop();
+    await expect(round).toBeChecked();
+    await expect(round).not.toHaveAttribute("aria-busy");
+    await expect(round).toBeFocused();
+    expect(sent).toEqual({ finish_task: 1, reopen_task: 0 });
+  });
+
+  test("a finish refused from an Attention row leaves the focus on its round control, never on nothing", async ({
+    page,
+  }, testInfo) => {
+    const shelf = "Fix the shelf";
+    await contextWith(page, testInfo, [shelf]);
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    const round = attention
+      .getByRole("region", { name: "Loose", exact: true })
+      .getByRole("checkbox", { name: shelf, exact: true });
+    const refused = "Not finished, for this journey.";
+    await page.route(
+      /\/tools\/finish_task$/,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+      { times: 1 },
+    );
+    await round.focus();
+    await page.keyboard.press("x");
+    await expect(attention.getByRole("alert")).toHaveText(refused);
+    await expect(round).not.toBeChecked();
+    await expect(round).toBeFocused();
+  });
 });
+
+/** How many calls each of these tools has been sent from the page since. */
+function callsTo<Tool extends string>(page: Page, tools: Tool[]): Record<Tool, number> {
+  const counts = Object.fromEntries(tools.map((tool) => [tool, 0])) as Record<Tool, number>;
+  page.on("request", (request) => {
+    const tool = request.url().match(/\/tools\/([a-z_]+)$/)?.[1] as Tool | undefined;
+    if (tool !== undefined && tool in counts) counts[tool]++;
+  });
+  return counts;
+}
 
 test("Back or Escape from a Task's page opened from a Project's page puts the focus on its row there, and Escape in the title first puts the title back", async ({
   page,
