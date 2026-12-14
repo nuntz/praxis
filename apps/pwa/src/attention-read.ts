@@ -23,7 +23,9 @@ export type FollowedView<V> = FollowedRead<V> & {
  * - It reads again on any change whose Effects are not all on Entries, since an Entry's words move
  *   nothing in it, and once a finish this Device sent for its Context is in.
  * - A Task finished Unsent leaves it at the tap, before the server has heard (section 8.8), with
- *   nothing read, so `endRefusal` reads nothing for a change kept Unsent either.
+ *   nothing read.
+ * - A read that fails but for want of the network says so in the view's words (`failedSaid`). A
+ *   change refused from it is Attention's said line's to say, not the view's.
  * - Each read is reconciled into what is shown, a Task or Project matched by its id, so a row a
  *   read leaves unchanged keeps its element, and the focus on it (WCAG 2.4.3).
  *
@@ -42,6 +44,8 @@ export function followAttentionView<N extends AttentionTool>(options: {
    * read whose answer would be shown.
    */
   offline?: () => ToolOutput[N] | null;
+  /** What a read that fails but for want of the network says, in the view's words (section 8.3). */
+  failedSaid: string;
   /** Each view shown, and whether it was the one `offline` gave. */
   onShown?: (offline: boolean) => void;
 }): FollowedView<ToolOutput[N]> {
@@ -62,6 +66,7 @@ export function followAttentionView<N extends AttentionTool>(options: {
       const held = options.offline?.() ?? null;
       return held && options.keyed(held);
     },
+    failedSaid: options.failedSaid,
     onShown: (offline) => options.onShown?.(offline),
   });
 

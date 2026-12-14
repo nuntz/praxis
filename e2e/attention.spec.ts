@@ -1675,10 +1675,11 @@ test("a recurring Task's finish coming in leaves the line to a change said since
   const posted = await holdFinishOf(page, posting?.id);
   await page.context().setOffline(false);
   await posted.asked();
+  // Said on the line in its place, its Try again reopening it once the finish is in.
+  const waitFor = "Its finish is on its way to Praxis: Reopen it once it is in.";
   await said.getByRole("button", { name: "Reopen" }).click();
-  await expect(attention.getByRole("alert")).toHaveText(
-    "Its finish is on its way to Praxis: Reopen it once it is in.",
-  );
+  await expect(said).toHaveText(`${waitFor} Try again`);
+  await expect(said.getByRole("button", { name: "Try again" })).toBeFocused();
   // A change made elsewhere meanwhile is read, and leaves what Reopen said.
   const { loose } = await callContextTool(page, id, "view_attention", {});
   const nextWatering = loose.find((task: { title: string }) => task.title === plants);
@@ -1687,16 +1688,18 @@ test("a recurring Task's finish coming in leaves the line to a change said since
     title: "Water the ferns",
   });
   await expect(attention.getByRole("button", { name: opensPage("Water the ferns") })).toBeVisible();
-  await expect(attention.getByRole("alert")).toHaveText(
-    "Its finish is on its way to Praxis: Reopen it once it is in.",
-  );
+  await expect(said).toHaveText(`${waitFor} Try again`);
   await posted.release();
   expect((await callContextTool(page, id, "get_task", { id: posting?.id })).state.is).toBe(
     "finished",
   );
-  await expect(said).toHaveText(`Finished “${letter}”. Reopen`);
+  await expect(said).toHaveText(`${waitFor} Try again`);
 
-  // Once it is in, Reopen reopens it on the server, and the focus is on its row again.
-  await accepted(page, "reopen_task", () => said.getByRole("button", { name: "Reopen" }).click());
+  // Once it is in, Try again reopens it on the server, the line says so, and the focus is on its
+  // row again.
+  await accepted(page, "reopen_task", () =>
+    said.getByRole("button", { name: "Try again" }).click(),
+  );
+  await expect(said).toHaveText(`Reopened “${letter}”.`);
   await expect(attention.getByRole("button", { name: opensPage(letter) })).toBeFocused();
 });

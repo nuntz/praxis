@@ -126,6 +126,12 @@ export type Finish = {
 export type OnFinished = (finish: Finish, control: HTMLElement) => void;
 
 /**
+ * A round control's change refused, sent again, as Attention's line offers it: why it was refused
+ * again, or null once it is made or kept Unsent, a finish handed on as the control's own is.
+ */
+export type SendAgain = () => Promise<string | null>;
+
+/**
  * Whether a finish has made its Task's next Occurrence: a Task with a Recurrence whose finish has
  * reached the server, so reopening the one finished would leave two open (section 3.5).
  */
@@ -173,7 +179,16 @@ export function createFinishing(props: {
   task: () => Finishable;
   onTask: (task: Task) => void;
   onFinished?: OnFinished | undefined;
-  onProblem: (message: string) => void;
+  /**
+   * A change refused, or that never reached Praxis, and, for one made from the round control, how
+   * to send it again, as Attention's line offers it (section 8.3).
+   */
+  onProblem: (message: string, again?: SendAgain) => void;
+  /**
+   * A change sent from the round control, before its answer: the person's next change, as
+   * Attention's line counts it (section 8.3).
+   */
+  onSending?: (() => void) | undefined;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
@@ -183,7 +198,11 @@ export function createFinishing(props: {
   const unsentFinish = () => unsentFinishOf(props.task().id);
   const shownFinished = () => finished() || unsentFinish() !== null;
 
-  async function setFinished(finish: boolean): Promise<Finish | null> {
+  /** What a refusal says goes to `refused`, as the round control's own does. */
+  async function setFinished(
+    finish: boolean,
+    refused: (message: string) => void = props.onProblem,
+  ): Promise<Finish | null> {
     // A finish still Unsent is undone on the Device, with no trace (section 8.8).
     const unsent = unsentFinish();
     if (unsent) {
@@ -199,7 +218,7 @@ export function createFinishing(props: {
         // With no network the finish is kept Unsent, and the Task shows it.
         const outcome = await finishTask(contextId, task);
         if (outcome.kind === "refused") {
-          props.onProblem(outcome.message);
+          refused(outcome.message);
           return null;
         }
         if (outcome.kind === "unsent") return { task, finished: null };
@@ -208,14 +227,14 @@ export function createFinishing(props: {
       }
       const result = await callTool("reopen_task", { id });
       if (!result.ok) {
-        props.onProblem(result.error.message);
+        refused(result.error.message);
         return null;
       }
       // What a rule did besides, releasing a Task waiting on it or making the next Occurrence,
       // comes over the live channel.
       props.onTask(result.value.record);
     } catch (error) {
-      props.onProblem(unreachableMessage(error));
+      refused(unreachableMessage(error));
     } finally {
       setSending(false);
     }
@@ -227,10 +246,37 @@ export function createFinishing(props: {
    * the control it was changed from, the round control itself unless a key on its row changed it.
    */
   async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
-    const finish = await setFinished(box.checked);
+    const finish = box.checked;
+    props.onSending?.();
+    await change(finish, box, from, (message) =>
+      props.onProblem(message, () => sendAgain(finish, box, from)),
+    );
+  }
+
+  /** The change sent: the round control shows the Task as it then stands, a finish handed on. */
+  async function change(
+    finish: boolean,
+    box: HTMLInputElement,
+    from: HTMLElement,
+    refused: (message: string) => void,
+  ) {
+    const finished = await setFinished(finish, refused);
     // As the server last said it is, or finished Unsent on this Device.
     box.checked = shownFinished();
-    if (finish) props.onFinished?.(finish, from);
+    if (finished) props.onFinished?.(finished, from);
+  }
+
+  /** The change refused sent again, as a Try again does: why it was refused again, or null. */
+  async function sendAgain(
+    finish: boolean,
+    box: HTMLInputElement,
+    from: HTMLElement,
+  ): Promise<string | null> {
+    let refusal: string | null = null;
+    await change(finish, box, from, (message) => {
+      refusal = message;
+    });
+    return refusal;
   }
 
   const dropped = () => props.task().state.is === "dropped";

@@ -28,6 +28,7 @@ import {
   type MarkTone,
   type OnFinished,
   projectMarks,
+  type SendAgain,
   TaskMarks,
   TitleShown,
 } from "./TaskItem.tsx";
@@ -153,7 +154,10 @@ export function TaskRow(props: {
   onOpen?: (() => void) | undefined;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
-  onProblem: (message: string) => void;
+  /** A change from its round control refused, with how to send it again. */
+  onProblem: (message: string, again?: SendAgain) => void;
+  /** A change sent from its round control, before its answer. */
+  onSending?: (() => void) | undefined;
 }) {
   const marks = createUniqueId();
   const finishing = createFinishing({
@@ -161,6 +165,7 @@ export function TaskRow(props: {
     onTask: props.onTask,
     onFinished: props.onFinished,
     onProblem: props.onProblem,
+    onSending: props.onSending,
   });
   const lead = () => taskLead(props.task, props.timeZone, props.place);
   const open = () => (props.task.state.is === "open" ? props.task.state : null);

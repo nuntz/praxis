@@ -30,17 +30,18 @@ export type FocusKeeper = {
   replaceLine: (replace: () => void) => void;
   /**
    * The weeks ahead's read, the signal set once each of their reads is drawn, and the count of
-   * their reads that failed and writes from them refused, given as they are shown and followed
-   * while they are: a row it takes away hands the focus on as Attention's rows do, a wait on a row
-   * they list, or may, is settled by it, and each failure ends a page shut's wait on their read.
+   * their reads that failed, given as they are shown and followed while they are: a row it takes
+   * away hands the focus on as Attention's rows do, a wait on a row they list, or may, is settled
+   * by it, and each failure ends a page shut's wait on their read.
    */
   followAhead: (read: Accessor<unknown>, failures: Accessor<number>) => void;
 };
 
 /**
  * Made once in the Attention column's setup, given its list and its said line, each read late, its
- * own read (a signal set once each read is drawn), and the count of its reads that failed and
- * changes from it refused, each of which ends a page shut's wait on its read.
+ * own read (a signal set once each read is drawn), and the count of its reads that failed, each of
+ * which ends a page shut's wait on its read. A change refused from the column is said on its line
+ * and leaves the focus where it is, or on the line where it was there (`replaceLine`, `refused`).
  */
 export function createFocusKeeper(options: {
   list: () => HTMLElement | undefined;
@@ -140,9 +141,8 @@ export function createFocusKeeper(options: {
   }
 
   /**
-   * Each read of either view that failed, or write from it refused, made in the setup of what
-   * reads as `follow` is: counted, not followed by its words, since one that says the same as the
-   * last is a failure of its own.
+   * Each read of either view that failed, made in the setup of what reads as `follow` is: counted,
+   * not followed by its words, since one that says the same as the last is a failure of its own.
    */
   function followFailed(failures: Accessor<number>, by: Reader) {
     createEffect(
@@ -272,10 +272,7 @@ export type Happened =
   | { kind: "finished"; onControl: boolean }
   /** The said line replaced, as the line had the focus or not. */
   | { kind: "replaced"; lineHadFocus: boolean }
-  /**
-   * A read of this view failed, or a change from it was refused: what it showed draws nothing to
-   * wait for.
-   */
+  /** A read of this view failed: what it showed draws nothing to wait for. */
   | { kind: "failed"; by: Reader };
 
 /** A read drawn. */

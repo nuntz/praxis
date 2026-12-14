@@ -5,7 +5,7 @@ import { isServer } from "solid-js/web";
 import { followedRead, type PageFrom } from "../src/followed-read.ts";
 import type { LiveListener } from "../src/live.ts";
 import { CurrentContextLive, type CurrentLive } from "../src/live-context.ts";
-import { Unreachable } from "../src/tools.ts";
+import { Unanswered, Unreachable } from "../src/tools.ts";
 
 // A view's read as the screen follows it (CODING_STANDARDS.md, Reads and changes): against a tool
 // whose answers the test holds and lets land in its own order, and a live channel it speaks down.
@@ -25,6 +25,8 @@ type Held<T, C> = {
   answer(value: T): Promise<void>;
   refuse(message: string): Promise<void>;
   unreachable(): Promise<void>;
+  /** Praxis answered with no tool's answer, as a server error. */
+  unanswered(): Promise<void>;
 };
 
 /** A tool that holds every call until the test lets it land. */
@@ -40,6 +42,7 @@ function fakeTool<T, C = string>() {
           landed(() =>
             reject(new Unreachable("Praxis could not be reached: this needs the network.")),
           ),
+        unanswered: () => landed(() => reject(new Unanswered("Praxis could not answer just now."))),
       });
     });
   return {
@@ -380,6 +383,46 @@ describe("a view's followed read", () => {
     expect(read.problem()).toBe("The view needs the network.");
     void read.read();
     await tool.last().refuse("The view could not be read.");
+    expect(read.problem()).toBe("The view could not be read.");
+  });
+
+  test("a read that fails but for want of the network says the view's own words, a tool's refusal or Praxis answering with no tool's answer", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), failedSaid: "The view could not be read." }),
+    );
+    await channel.ready();
+    await tool.last().refuse("Something inside went wrong.");
+    expect(read.problem()).toBe("The view could not be read.");
+    void read.read();
+    await tool.last().unanswered();
+    expect(read.problem()).toBe("The view could not be read.");
+    expect(read.failures()).toBe(2);
+    // For want of the network, it says so.
+    void read.read();
+    await tool.last().unreachable();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    void read.read();
+    await tool.last().answer("read");
+    expect(read.problem()).toBeNull();
+  });
+
+  test("a read Praxis answered with no tool's answer says it failed, never showing what the view keeps for no network", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        offline: () => "copy",
+        failedSaid: "The view could not be read.",
+      }),
+    );
+    await channel.ready();
+    await tool.last().answer("read");
+    void read.read();
+    await tool.last().unanswered();
+    expect(read.answered()).toBe("read");
     expect(read.problem()).toBe("The view could not be read.");
   });
 
