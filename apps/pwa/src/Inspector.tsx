@@ -65,7 +65,7 @@ import {
 import { followPages } from "./place.ts";
 import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
-import { createFinishing, dueMark, type Mark, Marks, TaskMarks } from "./TaskItem.tsx";
+import { createFinishing, Marks, projectMarks, TaskMarks } from "./TaskItem.tsx";
 import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { Words } from "./Words.tsx";
 
@@ -1124,11 +1124,7 @@ function TaskPage(props: {
           <input
             type="checkbox"
             aria-label={props.task.title}
-            checked={finishing.shownFinished()}
-            // Busy, not disabled, while its change is on its way, so it keeps the focus.
-            aria-busy={finishing.sending() ? "true" : undefined}
-            disabled={finishing.dropped()}
-            onClick={finishing.pressed}
+            {...finishing.control}
             onChange={(event) => void finishing.toggle(event.currentTarget)}
           />
         </label>
@@ -1288,17 +1284,13 @@ function ProjectPage(props: {
   const open = () => openTasks(props.project);
   const drops = () =>
     open() === 0 ? undefined : `Drops its ${open()} open ${open() === 1 ? "Task" : "Tasks"}`;
-  const marks = (): Mark[] => {
-    const { state, due_date } = props.project;
-    return [
-      { words: "Project" },
-      ...(state.is === "open" ? [] : [{ words: state.is === "finished" ? "Finished" : "Dropped" }]),
-      ...(due_date === null ? [] : [dueMark(due_date, overdue(), props.timeZone)]),
-      ...(state.is === "open" && open() === 0
-        ? [{ words: "Needs a next Task or finishing", tone: "flag" as const }]
-        : []),
-    ];
-  };
+  const marks = () =>
+    projectMarks(props.project, props.timeZone, {
+      kind: true,
+      state: "ended",
+      due: true,
+      noOpenTask: open() === 0,
+    });
   return (
     <>
       {/* Under Attention's h2 and over "Its Tasks": the name is drawn as the field it changes in. */}

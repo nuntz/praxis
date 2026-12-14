@@ -21,13 +21,13 @@ import { taskRowKey } from "./row-keys.ts";
 import { shortDay } from "./short-day.ts";
 import {
   createFinishing,
-  dueMark,
   dueOn,
   type Mark,
   type MarkNamed,
   Marks,
   type MarkTone,
   type OnFinished,
+  projectMarks,
   TaskMarks,
   TitleShown,
 } from "./TaskItem.tsx";
@@ -232,11 +232,7 @@ export function TaskRow(props: {
           data-open-key={props.onOpen ? undefined : props.openKey}
           data-record={props.onOpen ? undefined : record()}
           aria-describedby={props.onOpen ? undefined : marks}
-          checked={finishing.shownFinished()}
-          // Busy, not disabled, while its change is on its way, so it keeps the focus.
-          aria-busy={finishing.sending() ? "true" : undefined}
-          disabled={finishing.dropped()}
-          onClick={finishing.pressed}
+          {...finishing.control}
           onChange={(event) =>
             void finishing.toggle(event.currentTarget, keyedFrom ?? event.currentTarget)
           }
@@ -335,17 +331,14 @@ export function ProjectRow(props: {
   // Every mark but the one its name says, apart: "Project, Due 3 Dec". While it is flagged for
   // having no open Task its count is left out, since the flag says none is actionable; listed for
   // its Due Date, where its mark is that date or "Project", the flag is said here alone.
-  const described = (): Mark[] => {
+  const described = () => {
     const says = lead().says;
-    const due = props.project.due_date;
-    return [
-      ...(says === "project" ? [] : [{ words: "Project" }]),
-      ...(props.actionable !== undefined && says !== "count" && !props.noOpenTask
-        ? [{ words: `${props.actionable} actionable` }]
-        : []),
-      ...(due !== null && says !== "due" ? [dueMark(due, overdue(), props.timeZone)] : []),
-      ...(props.noOpenTask ? [{ words: "Needs a next Task or finishing" }] : []),
-    ];
+    return projectMarks(props.project, props.timeZone, {
+      kind: says !== "project",
+      actionable: says === "count" ? undefined : props.actionable,
+      due: says !== "due",
+      noOpenTask: props.noOpenTask,
+    });
   };
   let button!: HTMLButtonElement;
   makesRoom(

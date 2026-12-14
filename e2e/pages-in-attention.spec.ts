@@ -171,7 +171,8 @@ test("a Project's page's marks are heard apart, as a Task's are, while drawn apa
     .getByRole("region", { name: "Projects", exact: true })
     .getByRole("button", { name: opensPage("Porch") })
     .click();
-  const marks = attention.getByRole("dialog", { name: "Porch" }).locator(".inspector-marks");
+  const porch = attention.getByRole("dialog", { name: "Porch" });
+  const marks = porch.locator(".inspector-marks");
   const dueMark = `Due ${markDay(due, today)}`;
   // A comma between each, heard and not drawn, and none after the last (SPEC 8.3).
   await expect(marks).toMatchAriaSnapshot(
@@ -183,6 +184,8 @@ test("a Project's page's marks are heard apart, as a Task's are, while drawn apa
     dueMark,
     "Needs a next Task or finishing",
   ]);
+  // Ended on the page as it stays, slid in, for the accessibility check.
+  await settled(porch);
 });
 
 test("a page opened from a Newly actionable row says why it came up, as its row does, and one opened from its Project's page does not", async ({
@@ -410,9 +413,8 @@ test.describe(() => {
       .getByRole("region", { name: "Projects", exact: true })
       .getByRole("button", { name: opensPage("Shed") })
       .click();
-    const round = attention
-      .getByRole("dialog", { name: "Shed" })
-      .getByRole("checkbox", { name: hinge, exact: true });
+    const shed = attention.getByRole("dialog", { name: "Shed" });
+    const round = shed.getByRole("checkbox", { name: hinge, exact: true });
     await round.focus();
 
     const finishes = await holdAnswers(page, "finish_task");
@@ -434,6 +436,7 @@ test.describe(() => {
     await expect(round).not.toBeChecked();
     await expect(round).toBeFocused();
     expect(sent).toEqual({ finish_task: 1, reopen_task: 1 });
+    await settled(shed);
   });
 
   test("a Task page's round control keeps the focus while its finish is on its way, busy and sending nothing more, and once it is in", async ({
@@ -448,9 +451,8 @@ test.describe(() => {
       .getByRole("region", { name: "Loose", exact: true })
       .getByRole("button", { name: opensPage(gate) })
       .click();
-    const round = attention
-      .getByRole("dialog", { name: gate })
-      .getByRole("checkbox", { name: gate, exact: true });
+    const gated = attention.getByRole("dialog", { name: gate });
+    const round = gated.getByRole("checkbox", { name: gate, exact: true });
     await round.focus();
 
     const finishes = await holdAnswers(page, "finish_task");
@@ -464,6 +466,7 @@ test.describe(() => {
     await expect(round).not.toHaveAttribute("aria-busy");
     await expect(round).toBeFocused();
     expect(sent).toEqual({ finish_task: 1, reopen_task: 0 });
+    await settled(gated);
   });
 
   test("a finish refused from an Attention row leaves the focus on its round control, never on nothing", async ({

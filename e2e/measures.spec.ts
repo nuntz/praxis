@@ -12,6 +12,7 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  settled,
   test,
 } from "./fixtures.ts";
 
@@ -404,12 +405,36 @@ test("Attention's rows in a section are space-1 apart, as the weeks ahead's are"
     .getByRole("region", { name: "Loose", exact: true })
     .getByRole("listitem");
   await expect(rows).toHaveCount(3);
+  expect(await gapsBetween(rows)).toEqual([4, 4]);
+});
+
+test("a Project's page keeps its Tasks 2px apart in their group, a hairline at each, as Attention's rows were", async ({
+  page,
+}, testInfo) => {
+  const titles = ["Sweep the porch", "Oil the hinge", "Mend the gate"];
+  await contextWith(page, testInfo, titles, { name: "Porch" });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage("Porch") }).click();
+  const porch = attention.getByRole("dialog", { name: "Porch" });
+  await settled(porch);
+  const rows = porch.getByRole("list", { name: "Tasks in Porch" }).getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  expect(await gapsBetween(rows)).toEqual([2, 2]);
+  await expect(rows.nth(1)).toHaveCSS("border-top", `1px solid ${RULE}`);
+});
+
+/** How far each of these rows starts below the end of the one before it, each box read whole. */
+async function gapsBetween(rows: Locator): Promise<number[]> {
   const boxes = await rows.evaluateAll((items) =>
     items.map((item) => item.getBoundingClientRect()),
   );
-  const gaps = boxes.slice(1).map((box, at) => box.top - (boxes[at]?.bottom ?? 0));
-  expect(gaps).toEqual([4, 4]);
-});
+  return boxes.slice(1).map((box, at) => {
+    const above = boxes[at];
+    if (!above) throw new Error(`The row before row ${at + 2} has no box`);
+    return box.top - above.bottom;
+  });
+}
 
 test("a row that opens a page takes a tone step while hovered, and its chevron turns ink", async ({
   page,
@@ -702,6 +727,8 @@ test("on a Project's page and a Task's, a control focused in one of the page's g
 
   await attention.getByRole("button", { name: opensPage("Kitchen") }).click();
   const kitchen = attention.getByRole("dialog", { name: "Kitchen" });
+  // Measured once it has slid in, as it stays.
+  await settled(kitchen);
   const itsTasks = kitchen.getByRole("list", { name: "Tasks in Kitchen" });
   await whole([
     ["the Due Date, its first line", kitchen.getByLabel("Due Date", { exact: true })],
@@ -726,6 +753,7 @@ test("on a Project's page and a Task's, a control focused in one of the page's g
 
   await itsTasks.getByRole("button", { name: opensPage(dishes) }).click();
   const washing = attention.getByRole("dialog", { name: dishes });
+  await settled(washing);
   await whole([
     ["the Due Date, its first line", washing.getByLabel("Due Date", { exact: true })],
     ["Recurrence", washing.getByRole("button", { name: /^Recurrence/ })],
@@ -817,5 +845,28 @@ test.describe(() => {
     });
     expect(row.x).toBeCloseTo(notice.x, 0);
     expect(words).toBeCloseTo(notice.x, 0);
+    // On a phone it keeps the 12px under it every problem line has there.
+    if (onPhone(testInfo)) await expect(problem).toHaveCSS("margin-bottom", "12px");
+  });
+
+  test("on a phone, a problem said in the Journal starts on the column's gutter, where its Entries start, 12px kept under it", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!onPhone(testInfo), "Only a phone gives a problem line the room under it.");
+    const { id } = await contextOfOwn(page, testInfo, "Journal problem");
+    const { record } = await callContextTool(page, id, "record_entry", { words: "Errands" });
+    const refused = "Not deleted, for this journey.";
+    await page.route(/\/tools\/delete_entry$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+    );
+    await page.goto("/");
+    const { journal } = await openJournal(page, testInfo);
+    const entry = journal.locator(`[id="entry-${record.id}"]`);
+    await (await entryAction(entry, "Delete", testInfo)).click();
+    const problem = journal.getByRole("alert").filter({ hasText: refused });
+    await expect(problem).toBeVisible();
+    // On the 16px gutter, as an Entry's card and the status line beside it are.
+    expect((await boxOf(problem)).x).toBeCloseTo((await boxOf(entry)).x, 0);
+    await expect(problem).toHaveCSS("margin-bottom", "12px");
   });
 });

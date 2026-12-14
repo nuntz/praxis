@@ -2310,26 +2310,41 @@ button.inspector-back > span {
   gap: var(--space-3);
 }
 
+/*
+ * A Task's round control, or a Project's folder, `--circle-down` down the title's line. On a phone
+ * the control's 44px target starts that far above its circle, at the line's top (below).
+ */
 .inspector-control {
+  --circle: 22px;
+  --circle-down: 6px;
   display: flex;
   flex-shrink: 0;
-  padding-top: 6px;
+  padding-top: var(--circle-down);
   color: var(--muted);
 }
 
-/* A Task's round control, as `.task input[type="checkbox"]` draws it in a row, a step larger. */
 .inspector-control input {
-  width: 22px;
-  height: 22px;
   margin: 0;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
   background: transparent;
   appearance: none;
   cursor: pointer;
 }
 
-.inspector-control input:checked {
+/*
+ * A Task's round control, as `.task input[type="checkbox"]` draws it in a row, a step larger: the
+ * control itself, or on a phone the circle drawn after it inside its 44px target (`::after`, which
+ * has no box elsewhere). Its border turns `ink` once Finished, an `ink` dot in it.
+ */
+.inspector-control input,
+.inspector-control input[type="checkbox"]::after {
+  width: var(--circle);
+  height: var(--circle);
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.inspector-control input:checked,
+.inspector-control input[type="checkbox"]:checked::after {
   border-color: var(--ink);
   background: radial-gradient(var(--ink) 0 5px, transparent 6px);
 }
@@ -2375,6 +2390,11 @@ button.inspector-back > span {
 
 .inspector-group > :is(.inspector-line, .attention-row) + :is(.inspector-line, .attention-row) {
   border-top: 1px solid var(--rule);
+}
+
+/* A Project's Tasks in their group are 2px apart, a hairline at each, not a section's space-1. */
+.task-list.inspector-group {
+  gap: 2px;
 }
 
 .inspector-group-title {
@@ -2470,17 +2490,24 @@ button.inspector-line.inspector-opens {
 
 /* A Project's Tasks, as Attention lists them, on the page's own ground. */
 .inspector-group > .task.attention-row {
-  border-radius: 0;
   background: none;
 }
 
-/* The group's corners, on the lines and rows at its ends, which the group does not clip to. */
-.inspector-group > :is(.inspector-line, .task.attention-row):first-child {
+/*
+ * Square inside the group, as its lines are, a Task row too, but for the group's corners on
+ * whatever is first and last in it, which the group does not clip to: those rules come after this
+ * one, of the same weight, so they win.
+ */
+.inspector-group > .task {
+  border-radius: 0;
+}
+
+.inspector-group > :first-child {
   border-top-left-radius: inherit;
   border-top-right-radius: inherit;
 }
 
-.inspector-group > :is(.inspector-line, .task.attention-row):last-child {
+.inspector-group > :last-child {
   border-bottom-right-radius: inherit;
   border-bottom-left-radius: inherit;
 }
@@ -5016,7 +5043,9 @@ a.entry-mark.held-mark {
   .attention-row-control input[type="checkbox"],
   .attention-row-control input[type="checkbox"]:checked,
   .task-control input[type="checkbox"],
-  .task-control input[type="checkbox"]:checked {
+  .task-control input[type="checkbox"]:checked,
+  .inspector-control input[type="checkbox"],
+  .inspector-control input[type="checkbox"]:checked {
     position: relative;
     width: 44px;
     height: 44px;
@@ -5037,40 +5066,35 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * A Task's page's round control is a 44px target too, its 22px circle drawn after it, where it
-   * sat: the target starts at the title's line and reaches into the gutter, ending where the
-   * title's field begins, and margins take back what it adds, so nothing round it moves.
+   * A Task's page's round control is a 44px target too, drawn as Attention's rows draw theirs, its
+   * circle after it where it sat. The target starts at the title's line, `--circle-down` above the
+   * circle, as the control's padding puts it, and reaches `--circle-in` into the gutter, ending
+   * where the title's field begins: its margins take back what it adds, so nothing round it moves.
    */
+  .inspector-control {
+    --circle-in: 14px;
+  }
+
   .inspector-control input[type="checkbox"],
   .inspector-control input[type="checkbox"]:checked {
-    position: relative;
-    width: 44px;
-    height: 44px;
-    margin: -6px -8px -16px -14px;
-    border: 0;
+    margin: calc(-1 * var(--circle-down)) calc(var(--circle-in) + var(--circle) - 44px)
+      calc(var(--circle-down) + var(--circle) - 44px) calc(-1 * var(--circle-in));
     /* Square, so a tap in its corners, outside the circle, is on it too. */
     border-radius: 0;
-    background: none;
   }
 
   .inspector-control input[type="checkbox"]::after {
     content: "";
     position: absolute;
-    top: 6px;
-    left: 14px;
-    width: 22px;
-    height: 22px;
+    top: var(--circle-down);
+    left: var(--circle-in);
     box-sizing: border-box;
-    border: 2px solid var(--muted);
-    border-radius: 50%;
   }
 
-  .inspector-control input[type="checkbox"]:checked::after {
-    border-color: var(--ink);
-    background: radial-gradient(var(--ink) 0 5px, transparent 6px);
-  }
-
-  /* Its ring 2px off the circle, as anywhere else, not off the whole target. */
+  /*
+   * Its ring 2px off the circle, as anywhere else, not off the whole target: drawn on the circle,
+   * since the circle is off the target's centre, where Attention's rows inset the target's own.
+   */
   .inspector-control input[type="checkbox"]:focus-visible {
     outline: none;
   }
@@ -5264,6 +5288,11 @@ a.entry-mark.held-mark {
   .settings,
   .first-context {
     margin: 0 var(--space-4) var(--space-3);
+  }
+
+  /* A problem keeps 12px under it, wherever its place sets no margin of its own. */
+  .problem {
+    margin-bottom: var(--space-3);
   }
 
   /* On the phone's 16px gutter, where the mark starts: a problem by its margin, a status by its

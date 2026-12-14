@@ -3,6 +3,8 @@ import {
   dayIn,
   nextDueDate,
   type OpenState,
+  type Project,
+  type ProjectState,
   type Task,
   type TaskDates,
   waitedOnName,
@@ -231,18 +233,37 @@ export function createFinishing(props: {
     if (finish) props.onFinished?.(finish, from);
   }
 
+  const dropped = () => props.task().state.is === "dropped";
+
+  /** A press on the round control while its finish or Reopen is on its way changes nothing. */
+  function cancelPressWhileSending(event: MouseEvent) {
+    if (sending()) event.preventDefault();
+  }
+
   return {
     sending,
     /**
-     * A press on the round control while its finish or Reopen is on its way, which changes nothing:
-     * the control is busy then, not disabled, so it keeps the keyboard's focus (section 8.3).
+     * What a round control drawn as a checkbox is given, in Attention, the weeks ahead and the
+     * pages over them: Finished as `shownFinished` says, and busy, not disabled, while its finish
+     * or Reopen is on its way, so it keeps the keyboard's focus, a screen reader hears it is busy
+     * and a press sends nothing more (section 8.3). Disabled once Dropped. Spread on the control,
+     * whose getters it then follows.
      */
-    pressed: (event: MouseEvent) => {
-      if (sending()) event.preventDefault();
+    control: {
+      get checked() {
+        return shownFinished();
+      },
+      get "aria-busy"() {
+        return sending() ? ("true" as const) : undefined;
+      },
+      get disabled() {
+        return dropped();
+      },
+      onClick: cancelPressWhileSending,
     },
     /** Finished, on the server or Unsent on this Device. */
     shownFinished,
-    dropped: () => props.task().state.is === "dropped",
+    dropped,
     /** At an end, or finished Unsent: drawn muted. */
     closed: () => props.task().state.is !== "open" || unsentFinish() !== null,
     setFinished,
@@ -373,9 +394,44 @@ export function dueMark(due: Day, overdue: boolean, timeZone: string): Mark {
   return { words: `Due ${day}` };
 }
 
-/** A Due Date as its own mark, where a place draws its marks one by one. */
-export function DueMark(props: { due: Day; overdue: boolean; timeZone: string }) {
-  return <Marks marks={[dueMark(props.due, props.overdue, props.timeZone)]} />;
+/** What a Project's state is called in its marks. */
+const PROJECT_STATE: Record<ProjectState["is"], string> = {
+  open: "Open",
+  finished: "Finished",
+  dropped: "Dropped",
+};
+
+/**
+ * A Project's marks, in the one order every place keeps: "Project", where its place says it this
+ * way; its state, at an end, or open too where its place says that; its count of actionable Tasks;
+ * its Due Date; and Attention's flag while it is open with no open Task, which leaves the count
+ * out, since it says none is actionable. Each place asks for those it tells: its row in Attention,
+ * its page and search.
+ */
+export function projectMarks(
+  project: Pick<Project, "state" | "due_date">,
+  timeZone: string,
+  told: {
+    kind?: boolean;
+    state?: "ended" | "always";
+    actionable?: number | undefined;
+    due?: boolean;
+    noOpenTask?: boolean | undefined;
+  },
+): Mark[] {
+  const open = project.state.is === "open" ? project.state : null;
+  const flagged = open !== null && told.noOpenTask === true;
+  const stated = told.state === "always" || (told.state === "ended" && open === null);
+  const due = told.due ? project.due_date : null;
+  return [
+    ...(told.kind ? [{ words: "Project" }] : []),
+    ...(stated ? [{ words: PROJECT_STATE[project.state.is] }] : []),
+    ...(told.actionable !== undefined && !flagged
+      ? [{ words: `${told.actionable} actionable` }]
+      : []),
+    ...(due === null ? [] : [dueMark(due, open?.overdue != null, timeZone)]),
+    ...(flagged ? [{ words: "Needs a next Task or finishing", tone: "flag" as const }] : []),
+  ];
 }
 
 /**
