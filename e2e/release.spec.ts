@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
@@ -185,7 +185,33 @@ test("from 1200px up the Release button stays in the bar's line, before Done in 
   expect(await boxOf(page.getByRole("banner"))).toEqual(bar);
 });
 
-test("in Settings below 1200px, a Call going takes a line of its own, the mark and the switcher where the main screen has them, and holds its place as a Release arrives", async ({
+test("the Release button's box, open, stays under its button as the window crosses 1200px either way", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only a desktop's window crosses 1200px.");
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await openControlled(page, testInfo);
+  const { composer } = await openJournal(page, testInfo);
+  await composer.fill("Half a thought about the gutters");
+  await stageRelease(page, "crossing");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+  await button.click();
+  const box = lossBox(page);
+  await expect(box).toBeVisible();
+  await expectUnder(box, button);
+
+  // Into the bar's line, at its end: the box goes with it.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(box).toBeVisible();
+  await expectUnder(box, button);
+  // Back on a line of its own: the box opens from the button's start again.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expectUnder(box, button);
+  expect((await boxOf(box)).x).toBeCloseTo((await boxOf(button)).x, 0);
+});
+
+test("in Settings below 1200px, a Call going takes a line of its own, the mark and the switcher where the main screen has them, and holds its place as a Release arrives, the box following its button up as the Call ends", async ({
   page,
 }, testInfo) => {
   const letGo = await holdTheCall(testInfo);
@@ -206,6 +232,9 @@ test("in Settings below 1200px, a Call going takes a line of its own, the mark a
     await callButton.click();
     expect((await (await started).json()).ok).toBe(true);
     const onMain = { mark: await boxOf(mark), switcher: await boxOf(switcher(page)) };
+    // Words kept, so the box stays open once the Call has gone.
+    const { composer } = await openJournal(page, testInfo);
+    await composer.fill("A line about the gutters");
 
     await openSettings(page, "Devices");
     const onACall = banner.getByRole("button", { name: "On a Call", exact: true });
@@ -220,6 +249,16 @@ test("in Settings below 1200px, a Call going takes a line of its own, the mark a
     expect(await boxOf(onACall)).toEqual(call);
     expect({ mark: await boxOf(mark), switcher: await boxOf(switcher(page)) }).toEqual(onMain);
     expect((await boxOf(button)).y).toBeGreaterThanOrEqual(call.y + call.height);
+
+    // The box open, the Call ending takes its line away: the box follows its button up a line.
+    await button.click();
+    const box = lossBox(page);
+    await expect(box).toBeVisible();
+    await expectUnder(box, button);
+    await page.evaluate(() => window.__voiceFake.end("The Agent ended it"));
+    await expect(onACall).toBeHidden();
+    await expect(box).toBeVisible();
+    await expectUnder(box, button);
   } finally {
     letGo();
   }
@@ -329,6 +368,18 @@ function lossBox(page: Page) {
   return page.getByRole("alertdialog", {
     name: "A reload would lose what only this screen holds:",
   });
+}
+
+/** The box opens just under its button, and stays there as the button moves, with no resize. */
+async function expectUnder(box: Locator, button: Locator) {
+  await expect(async () => {
+    const at = await boxOf(button);
+    const drawn = await boxOf(box);
+    expect(drawn.y).toBeGreaterThanOrEqual(at.y + at.height);
+    expect(drawn.y).toBeLessThanOrEqual(at.y + at.height + 16);
+    expect(drawn.x).toBeLessThanOrEqual(at.x + at.width);
+    expect(drawn.x + drawn.width).toBeGreaterThanOrEqual(at.x);
+  }).toPass({ timeout: 2000 });
 }
 
 test("words in the composers: the tap asks first, naming each; Not yet, Escape and a press outside keep them, and the letter keys do nothing in it; Lose them and reload reloads", async ({

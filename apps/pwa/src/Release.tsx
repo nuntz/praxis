@@ -265,6 +265,14 @@ function LossBox(props: {
     notYet.focus();
     window.addEventListener("resize", place);
     onCleanup(() => window.removeEventListener("resize", place));
+    // A Call's line going moves the button with no resize, and a resize across 1200px is heard
+    // before the media queries say so: the bar's size changing places the box again, once both
+    // are settled.
+    const bar = props.under.parentElement;
+    if (bar === null) throw new Error("The Release button sits in the top bar");
+    const barSized = new ResizeObserver(place);
+    barSized.observe(bar);
+    onCleanup(() => barSized.disconnect());
     // A press outside takes it away, and gives the focus back to the button unless the press gave
     // it to something else.
     const outside = (event: PointerEvent) => {
