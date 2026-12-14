@@ -89,7 +89,14 @@ export function WeeksAhead(props: {
   return (
     <section id={props.id} class="weeks-ahead" aria-label="The weeks ahead">
       <Show when={problem()}>
-        {(message) => <ReadFailed message={message()} read={read} focusAfter={props.list} />}
+        {(message) => (
+          <ReadFailed
+            message={message()}
+            failures={failures()}
+            read={read}
+            focusAfter={props.list}
+          />
+        )}
       </Show>
       <Show when={view()}>
         {(shown) => (

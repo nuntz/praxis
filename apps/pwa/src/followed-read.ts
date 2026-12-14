@@ -396,7 +396,10 @@ function follow<V>(
       );
     } catch (error) {
       if (!current()) return;
-      const held = error instanceof Unreachable ? (options.offline?.() ?? null) : null;
+      // What the view keeps offline stands in for a read only for want of the network: Praxis
+      // answering with no tool's answer is a read that failed.
+      const offline = error instanceof Unreachable && !(error instanceof Unanswered);
+      const held = offline ? (options.offline?.() ?? null) : null;
       if (held === null) return readFailed(unreached(options, error), false);
       show(held, true);
     }

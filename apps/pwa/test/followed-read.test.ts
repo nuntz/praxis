@@ -42,7 +42,7 @@ function fakeTool<T, C = string>() {
           landed(() =>
             reject(new Unreachable("Praxis could not be reached: this needs the network.")),
           ),
-        unanswered: () => landed(() => reject(new Unanswered("Praxis answered 500."))),
+        unanswered: () => landed(() => reject(new Unanswered("Praxis could not answer just now."))),
       });
     });
   return {
@@ -406,6 +406,24 @@ describe("a view's followed read", () => {
     void read.read();
     await tool.last().answer("read");
     expect(read.problem()).toBeNull();
+  });
+
+  test("a read Praxis answered with no tool's answer says it failed, never showing what the view keeps for no network", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        offline: () => "copy",
+        failedSaid: "The view could not be read.",
+      }),
+    );
+    await channel.ready();
+    await tool.last().answer("read");
+    void read.read();
+    await tool.last().unanswered();
+    expect(read.answered()).toBe("read");
+    expect(read.problem()).toBe("The view could not be read.");
   });
 
   test("hands a failure the tool answered to where the view says, keeping the one no tool answered", async () => {

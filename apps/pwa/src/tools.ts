@@ -125,7 +125,8 @@ async function post<T>(
     location.reload();
     throw new Unreachable("Praxis could not upgrade.");
   }
-  if (!response.ok) throw new Unanswered(`Praxis answered ${response.status}.`);
+  // Said in the person's words: the status is no word of theirs.
+  if (!response.ok) throw new Unanswered("Praxis could not answer just now.");
   return (await response.json()) as ToolResult<T>;
 }
 

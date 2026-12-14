@@ -30,8 +30,7 @@ export type FocusKeeper = {
   replaceLine: (replace: () => void) => void;
   /**
    * The weeks ahead's read, the signal set once each of their reads is drawn, and the count of
-   * their reads that failed, given as they are shown and followed
-   * while they are: a row it takes away hands the focus on as Attention's rows do, a wait on a row
+   * their reads that failed, given as they are shown and followed while they are: a row it takes away hands the focus on as Attention's rows do, a wait on a row
    * they list, or may, is settled by it, and each failure ends a page shut's wait on their read.
    */
   followAhead: (read: Accessor<unknown>, failures: Accessor<number>) => void;
@@ -141,8 +140,8 @@ export function createFocusKeeper(options: {
   }
 
   /**
-   * Each read of either view that failed, made in the setup of what reads as `follow` is: counted, not followed by its words, since one that says the same as the
-   * last is a failure of its own.
+   * Each read of either view that failed, made in the setup of what reads as `follow` is: counted,
+   * not followed by its words, since one that says the same as the last is a failure of its own.
    */
   function followFailed(failures: Accessor<number>, by: Reader) {
     createEffect(

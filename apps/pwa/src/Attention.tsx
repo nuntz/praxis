@@ -132,11 +132,12 @@ export function Attention(props: {
   /**
    * A change from the column refused: said on the line in place of what it said, with Try again,
    * which sends it again. Once that is in, the line says what it undid (`after.undone`), or nothing,
-   * and the focus goes to the row it was made on (`after.returnsTo`), as an undo's does.
+   * and a focus lost with the line's Try again goes to the row it brings back (`after.returnsTo`),
+   * as an undo's does; a finish sent again says its own, the focus on its Reopen.
    */
   function sayRefused(
     message: string,
-    again: Run | undefined,
+    again: LineAction | undefined,
     after: { returnsTo?: string | undefined; undone?: string | undefined },
   ) {
     const shown: Said = { text: message };
@@ -388,24 +389,20 @@ export function Attention(props: {
 
   /**
    * What Tasks made but not put in their Project say, and how to try again to put them there. A
-   * try refused is said in its place, and its Try again tries those still not put in.
+   * try refused is said in its place, naming those still not put in, and its Try again tries them.
    */
   function notPutInSaid(left: NotPutIn): Said {
-    const titles = left.tasks.map((task) => `“${task.title}”`);
-    const named =
-      titles.length === 1
-        ? titles[0]
-        : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
     // Those still not put in, as each try leaves them.
     let tasks = left.tasks;
     return {
-      text: `${named} ${titles.length === 1 ? "was" : "were"} made but not put in ${left.project.name}.`,
+      text: notPutInWords(tasks, left.project.name),
       undo: {
         label: "Try again",
         run: async (call) => {
           const still = await putTasksIn(call, left.project.id, tasks);
           tasks = still.tasks;
-          return still.tasks.length === 0 ? null : still.problem;
+          if (tasks.length === 0) return null;
+          return `${notPutInWords(tasks, left.project.name)} ${still.problem}`;
         },
       },
     };
@@ -441,8 +438,11 @@ export function Attention(props: {
    * An undo, or a try again, refused: said on the line in place of it, its Try again sending the
    * same again, and the line takes the focus its pressed button had.
    */
-  function undoRefused(message: string, shown: Said & { undo: { run: Run } }) {
+  function undoRefused(message: string, shown: Said & { undo: { run: LineAction } }) {
     sayRefused(message, shown.undo.run, shown);
+    // A recurring finish's Reopen refused while the finish is on its way is still that finish's
+    // line: once it is in, it says the next Occurrence, with no Try again to reopen it.
+    if (saidFinish?.said === shown) saidFinish = { ...saidFinish, said: refusalSaid ?? shown };
     focusKeeper.refused();
   }
 
@@ -526,7 +526,14 @@ export function Attention(props: {
           <StandingNotices />
           {/* A read that failed, which is not the person's change, so leaves the line as it is. */}
           <Show when={problem()}>
-            {(message) => <ReadFailed message={message()} read={read} focusAfter={() => list} />}
+            {(message) => (
+              <ReadFailed
+                message={message()}
+                failures={failures()}
+                read={read}
+                focusAfter={() => list}
+              />
+            )}
           </Show>
           <Section id="held-changes" title="Held Changes" icon={Hand} items={heldChanges.shown()}>
             {(held) => (
@@ -687,8 +694,18 @@ export function Attention(props: {
   );
 }
 
+/** What Tasks made but not put in their Project say: "“<title>” was made but not put in <Project>." */
+function notPutInWords(tasks: NotPutIn["tasks"], project: string): string {
+  const titles = tasks.map((task) => `“${task.title}”`);
+  const named =
+    titles.length === 1
+      ? titles[0]
+      : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
+  return `${named} ${titles.length === 1 ? "was" : "were"} made but not put in ${project}.`;
+}
+
 /** How the line's button undoes a change, or sends again one refused. */
-type Run = NonNullable<Said["undo"]>["run"];
+type LineAction = NonNullable<Said["undo"]>["run"];
 
 /** A line said with a way back, or a way to try again. */
 function hasUndo(shown: Said): shown is Said & { undo: NonNullable<Said["undo"]> } {

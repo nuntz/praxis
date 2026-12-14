@@ -6,6 +6,7 @@ import {
   contextWith,
   dayAfter,
   expect,
+  markDay,
   opensPage,
   test,
   todayOf,
@@ -14,6 +15,10 @@ import {
 // Where Attention says a change refused and a read that failed (section 8.3): a refusal on the said
 // line at the column's top, which takes no room, so the row just pressed stays where it was; a read
 // that failed in the list's flow, in the view's words, with Try again.
+
+// Each journey's routes stand in for the server's answers, which a service worker claiming the
+// page mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
 
 const refused = "Not finished, for this journey.";
 
@@ -168,11 +173,15 @@ test("a read of Attention that fails says so in its words, with Try again, the l
   await expect(loose.getByRole("checkbox", { name: "Oil the hinge", exact: true })).toBeVisible();
   await expect(said).toHaveText("Finished “Sweep the porch”. Reopen");
 
-  // Try again reads again: failing still, it says so still; shown, the line goes.
+  // Try again reads again: failing still, it says so again, its words drawn afresh so they are
+  // heard again, the focus kept on Try again; shown, the line goes.
+  const words = await alert.locator("span").elementHandle();
   const again = page.waitForResponse(reads);
   await alert.getByRole("button", { name: "Try again" }).click();
   await again;
   await expect(alert).toHaveText("Attention could not be read. Try again");
+  await expect.poll(() => words?.evaluate((element) => element.isConnected)).toBe(false);
+  await expect(alert.getByRole("button", { name: "Try again" })).toBeFocused();
   await page.unroute(reads);
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect(alert).toHaveCount(0);
@@ -212,4 +221,54 @@ test("a read of the weeks ahead that fails says so in their words, with Try agai
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect(alert).toHaveCount(0);
   await expect(ahead.getByRole("checkbox", { name: "Errand 1, late", exact: true })).toBeVisible();
+});
+
+test("a Reopen refused while a recurring finish is on its way says its next Occurrence once the finish is in, with no Try again to reopen it", async ({
+  page,
+}) => {
+  const plants = "Water the plants";
+  const { id, tasks } = await contextWith(page, test.info(), [plants, "Feed the cat"]);
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", { id: tasks[0]?.id, due_date: today });
+  await callContextTool(page, id, "set_recurrence", {
+    id: tasks[0]?.id,
+    recurrence: { kind: "days", every: 7 },
+  });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = attention.getByRole("status").first();
+  await expect(attention.getByRole("button", { name: opensPage("Feed the cat") })).toBeVisible();
+
+  // Finished Unsent, its finish held on the way once the network is back.
+  await page.context().setOffline(true);
+  await attention.getByRole("checkbox", { name: plants, exact: true }).click();
+  await expect(said).toHaveText(`Finished “${plants}”. Reopen`);
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let asked!: () => void;
+  const wasAsked = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  await page.route(/\/tools\/finish_task$/, async (route) => {
+    asked();
+    const answer = await route.fetch();
+    await released;
+    await route.fulfill({ response: answer });
+  });
+  await page.context().setOffline(false);
+  await wasAsked;
+
+  await said.getByRole("button", { name: "Reopen" }).click();
+  await expect(said).toHaveText(
+    "Its finish is on its way to Praxis: Reopen it once it is in. Try again",
+  );
+  const answered = page.waitForResponse(/\/tools\/finish_task$/);
+  release();
+  await answered;
+  await expect(said).toHaveText(
+    `Finished “${plants}”. Next due ${markDay(dayAfter(today, 7), today)}.`,
+  );
+  await expect(said.getByRole("button")).toHaveCount(0);
 });

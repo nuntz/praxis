@@ -204,12 +204,14 @@ test("a Task made but not put in its Project is said at the top of Attention, wi
   await expect(said).toHaveText(/^“Plane the shed door” was made but not put in Shed\. Try again$/);
 
   // Tried again while the Project is still in the Trash, it is refused, said on the line in its
-  // place, with Try again, and the focus on the line's Try again.
+  // place, still naming the Task, with Try again, and the focus on the line's Try again.
   const line = attention.getByRole("status").first();
   const refused = page.waitForResponse(/\/tools\/move_task$/);
   await said.getByRole("button", { name: "Try again" }).click();
   const refusal = (await (await refused).json()).error.message;
-  await expect(line).toHaveText(`${refusal} Try again`);
+  await expect(line).toHaveText(
+    `“Plane the shed door” was made but not put in Shed. ${refusal} Try again`,
+  );
   await expect(line.getByRole("button", { name: "Try again" })).toBeFocused();
   await expect(attention.getByRole("alert")).toHaveCount(0);
 
