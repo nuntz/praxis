@@ -47,6 +47,8 @@ export function WeeksAhead(props: {
    * key (section 8.3).
    */
   onRefused: (message: string, again: SendAgain | undefined, key: string) => void;
+  /** A change sent from a row, by its key, before its answer. */
+  onSending: (key: string) => void;
   /** The list they are drawn in, which takes the focus their read's Try again had once one is shown. */
   list: () => HTMLElement | undefined;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
@@ -119,6 +121,7 @@ export function WeeksAhead(props: {
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
                           onRefused={props.onRefused}
+                          onSending={props.onSending}
                         />
                       )}
                     </For>
@@ -147,6 +150,7 @@ function AheadEntry(props: {
   onOpenProject: (project: Project, key: string) => void;
   flagged: (projectId: string) => boolean;
   onRefused: (message: string, again: SendAgain | undefined, key: string) => void;
+  onSending: (key: string) => void;
 }) {
   const item = props.item;
   if (item.kind === "task") {
@@ -160,6 +164,7 @@ function AheadEntry(props: {
         onTask={props.onTask}
         onFinished={props.onFinished}
         onProblem={(message, again) => props.onRefused(message, again, key)}
+        onSending={() => props.onSending(key)}
       />
     );
   }

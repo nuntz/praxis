@@ -143,6 +143,129 @@ test("a finish refused from the weeks ahead is said on the said line, with Try a
   await expect(round("Errand 2")).toHaveCount(0);
 });
 
+/**
+ * Hold the next call of this tool until `release`, then refuse it; the calls after it go through.
+ * `asked` is settled once it is held.
+ */
+function holdThenRefuse(page: Page, tool: string) {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held!: () => void;
+  const asked = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  let first = true;
+  const routed = page.route(new RegExp(`/tools/${tool}$`), async (route) => {
+    if (!first) return route.fallback();
+    first = false;
+    held();
+    await released;
+    await route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } });
+  });
+  return { routed, asked, release };
+}
+
+test("a refusal that comes back after another change was said leaves that change said, with its Reopen", async ({
+  page,
+}) => {
+  const titles = ["Sweep the porch", "Oil the hinge", "Fix the shelf"];
+  const [sweep, hinge, shelf] = titles as [string, string, string];
+  await contextWith(page, test.info(), titles);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  const said = attention.getByRole("status").first();
+  const round = (title: string) => loose.getByRole("checkbox", { name: title, exact: true });
+  await expect(loose.getByRole("listitem")).toHaveCount(3);
+
+  // A finish from a row, its answer slow, and another finished meanwhile.
+  const slowFinish = holdThenRefuse(page, "finish_task");
+  await slowFinish.routed;
+  await round(sweep).click();
+  await slowFinish.asked;
+  await accepted(page, "finish_task", () => round(hinge).click());
+  await expect(said).toHaveText(`Finished “${hinge}”. Reopen`);
+  await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
+  const refusedLate = page.waitForResponse(/\/tools\/finish_task$/);
+  slowFinish.release();
+  await refusedLate;
+  await expect(round(sweep)).not.toBeChecked();
+  await expect(said).toHaveText(`Finished “${hinge}”. Reopen`);
+  await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
+  await page.unroute(/\/tools\/finish_task$/);
+
+  // A Reopen from the line, its answer slow, and another finished meanwhile.
+  const slowReopen = holdThenRefuse(page, "reopen_task");
+  await slowReopen.routed;
+  await said.getByRole("button", { name: "Reopen" }).click();
+  await slowReopen.asked;
+  await accepted(page, "finish_task", () => round(shelf).click());
+  await expect(said).toHaveText(`Finished “${shelf}”. Reopen`);
+  const reopenRefused = page.waitForResponse(/\/tools\/reopen_task$/);
+  slowReopen.release();
+  await reopenRefused;
+  await expect(said).toHaveText(`Finished “${shelf}”. Reopen`);
+  await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
+});
+
+test("Try again pressed twice while its finish is on its way sends it once", async ({ page }) => {
+  const titles = ["Sweep the porch", "Oil the hinge"];
+  await contextWith(page, test.info(), titles);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = attention.getByRole("status").first();
+  const sweep = attention.getByRole("checkbox", { name: "Sweep the porch", exact: true });
+  await refuseNextFinish(page);
+  await sweep.click();
+  await expect(said).toHaveText(`${refused} Try again`);
+
+  // The finish sent again is held until both presses are made.
+  let sent = 0;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/tools\/finish_task$/, async (route) => {
+    sent += 1;
+    const answer = await route.fetch();
+    await released;
+    await route.fulfill({ response: answer });
+  });
+  const again = said.getByRole("button", { name: "Try again" });
+  await again.click();
+  await expect.poll(() => sent).toBe(1);
+  await again.click();
+  release();
+  await expect(said).toHaveText("Finished “Sweep the porch”. Reopen");
+  expect(sent).toBe(1);
+});
+
+test("a read of Attention that fails, its Try again focused, hands the focus to the list once any read is shown", async ({
+  page,
+}) => {
+  const { id, tasks } = await contextWith(page, test.info(), ["Sweep the porch", "Oil the hinge"]);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const loose = attention.getByRole("region", { name: "Loose", exact: true });
+  await expect(loose.getByRole("listitem")).toHaveCount(2);
+  const reads = /\/tools\/view_attention$/;
+  await page.route(reads, (route) => route.fulfill({ status: 500, body: "" }));
+  const failed = page.waitForResponse(reads);
+  await callContextTool(page, id, "rename_task", { id: tasks[0]?.id, title: "Sweep the yard" });
+  await failed;
+  const alert = attention.getByRole("alert");
+  await alert.getByRole("button", { name: "Try again" }).focus();
+
+  // A read the live channel sends, not the Try again's, is shown.
+  await page.unroute(reads);
+  await callContextTool(page, id, "rename_task", { id: tasks[1]?.id, title: "Oil the lock" });
+  await expect(loose.getByRole("checkbox", { name: "Oil the lock", exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await expect(attention.locator(".attention-list")).toBeFocused();
+});
+
 test("a read of Attention that fails says so in its words, with Try again, the last read's rows under it", async ({
   page,
 }) => {

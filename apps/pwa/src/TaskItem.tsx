@@ -184,6 +184,11 @@ export function createFinishing(props: {
    * to send it again, as Attention's line offers it (section 8.3).
    */
   onProblem: (message: string, again?: SendAgain) => void;
+  /**
+   * A change sent from the round control, before its answer: the person's next change, as
+   * Attention's line counts it (section 8.3).
+   */
+  onSending?: (() => void) | undefined;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
@@ -242,6 +247,7 @@ export function createFinishing(props: {
    */
   async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
     const finish = box.checked;
+    props.onSending?.();
     await change(finish, box, from, (message) =>
       props.onProblem(message, () => sendAgain(finish, box, from)),
     );
