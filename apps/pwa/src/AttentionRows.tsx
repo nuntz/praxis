@@ -1,4 +1,4 @@
-import { dayIn, type Project, type Task } from "@praxis/domain";
+import { type AheadDate, dayIn, type Project, type Task } from "@praxis/domain";
 import ChevronRight from "lucide-solid/icons/chevron-right";
 import Folder from "lucide-solid/icons/folder";
 import Hourglass from "lucide-solid/icons/hourglass";
@@ -64,17 +64,26 @@ type Lead = {
 };
 
 /**
- * The mark a Task's row leads with: Overdue, then due today, then why the place shows it, who it
- * is Delegated to, the day it is Deferred until, and its Due Date. Overdue and due today are never
- * left out, since they are what Attention is for.
+ * The mark a Task's row leads with: in the weeks ahead, which of its dates puts it on its day,
+ * "Due" or "Deferred until", with no day, since the day's heading gives it, never cut nor left out;
+ * elsewhere Overdue, then due today, then why the place shows it, who it is Delegated to, the day
+ * it is Deferred until, and its Due Date. Overdue and due today are never left out, since they are
+ * what Attention is for.
  */
-function taskLead(task: Task, timeZone: string, place: CameUpSaid | undefined): Lead | null {
+function taskLead(
+  task: Task,
+  timeZone: string,
+  place: CameUpSaid | undefined,
+  listedOn: AheadDate | undefined,
+): Lead | null {
   const state = task.state;
   if (state.is !== "open") {
     return state.is === "finished"
       ? { parts: ["Finished"] }
       : { parts: ["Dropped"], says: "dropped" };
   }
+  if (listedOn === "due_date") return { parts: ["Due"] };
+  if (listedOn === "defer_date") return { parts: ["Deferred", "until"] };
   const due =
     task.due_date === null ? null : dueOn(task.due_date, state.overdue !== null, timeZone);
   if (due?.tone !== undefined) return { ...dueLead(due), says: "due" };
@@ -145,6 +154,8 @@ export function TaskRow(props: {
   timeZone: string;
   /** Why the place shows it, said first after Overdue and due today: "Wait ended" "24 Nov". */
   place?: CameUpSaid | undefined;
+  /** In the weeks ahead, the date it is listed on, which its row and its description lead with. */
+  listedOn?: AheadDate | undefined;
   /**
    * Its key on the page (openKey), so the focus can come back to it: on the part that opens its
    * page, or on its round control in a row with none.
@@ -167,7 +178,7 @@ export function TaskRow(props: {
     onProblem: props.onProblem,
     onSending: props.onSending,
   });
-  const lead = () => taskLead(props.task, props.timeZone, props.place);
+  const lead = () => taskLead(props.task, props.timeZone, props.place, props.listedOn);
   const open = () => (props.task.state.is === "open" ? props.task.state : null);
   const record = () => openKey({ kind: "task", id: props.task.id });
   // How many words of a Delegated mark's Person's name it shows, all of them when undefined.
@@ -277,6 +288,7 @@ export function TaskRow(props: {
           task={props.task}
           timeZone={props.timeZone}
           marks={props.place ? [cameUpWords(props.place)] : []}
+          first={props.listedOn}
           // A Person's name cut in the row is said whole here, the mark with it.
           named={props.onOpen ? namedMark(lead()) : undefined}
         />

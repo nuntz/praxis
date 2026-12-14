@@ -1,38 +1,7 @@
 import { addDays, type Day, dayIn, utcMidnight } from "@praxis/domain";
 import { createMemo, createSignal, Show } from "solid-js";
+import { datedDay, dayFormats, type Weekday, yearOf } from "./day-names.ts";
 import { shortDay } from "./short-day.ts";
-
-/** How a day's weekday is written: in full in a caption, shortened beside a time. */
-type Weekday = "long" | "short";
-
-/** Whether a day is of today's year, or of another, which is then written with it. */
-type Year = "thisYear" | "anotherYear";
-
-/**
- * Days as the Device's locale writes them, in each year's form: the month and day, with the
- * weekday when one is given, and the year for another year than today's. A Day is a date, read at
- * its midnight in UTC, so it has no zone of its own.
- */
-function dayFormats(weekday?: Weekday): Record<Year, Intl.DateTimeFormat> {
-  const format = (year: Year) =>
-    new Intl.DateTimeFormat(undefined, {
-      ...(weekday === undefined ? {} : { weekday }),
-      month: "short",
-      day: "numeric",
-      ...(year === "anotherYear" ? { year: "numeric" } : {}),
-      timeZone: "UTC",
-    });
-  return { thisYear: format("thisYear"), anotherYear: format("anotherYear") };
-}
-
-/**
- * A day older than yesterday, its weekday and its date, by how its weekday is written and whether
- * the day is of another year than today's.
- */
-const dated: Record<Weekday, Record<Year, Intl.DateTimeFormat>> = {
-  long: dayFormats("long"),
-  short: dayFormats("short"),
-};
 
 /**
  * The time now by this Device's clock, moved on every minute, so that today, wherever the screen
@@ -46,9 +15,6 @@ export function todayIn(zone: string): Day {
   return dayIn(now(), zone);
 }
 
-/** The year a day falls in. */
-const yearOf = (day: Day) => new Date(utcMidnight(day)).getUTCFullYear();
-
 /**
  * "Today", "Yesterday", or the weekday and the date, with a year only for another year than
  * today's, against today. A day has no zone of its own.
@@ -56,8 +22,7 @@ const yearOf = (day: Day) => new Date(utcMidnight(day)).getUTCFullYear();
 function dayLabel(day: Day, today: Day, weekday: Weekday = "long"): string {
   if (day === today) return "Today";
   if (day === addDays(today, -1)) return "Yesterday";
-  const format = dated[weekday][yearOf(day) === yearOf(today) ? "thisYear" : "anotherYear"];
-  return format.format(utcMidnight(day));
+  return datedDay(day, today, weekday);
 }
 
 /**

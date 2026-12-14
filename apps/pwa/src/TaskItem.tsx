@@ -1,4 +1,5 @@
 import {
+  type AheadDate,
   type Day,
   dayIn,
   nextDueDate,
@@ -364,6 +365,11 @@ export function TaskMarks(props: {
   marks?: string[];
   /** The mark said in the name of what it describes, which it leaves out. */
   named?: MarkNamed | undefined;
+  /**
+   * In the weeks ahead, the date it is listed on, whose mark comes first, as its row leads with it,
+   * the rest in their order (section 8.3).
+   */
+  first?: AheadDate | undefined;
 }) {
   const marks = (): Mark[] => {
     const task = props.task;
@@ -371,22 +377,31 @@ export function TaskMarks(props: {
     const today = todayIn(props.timeZone);
     const day = (of: Day) => shortDay(of, today);
     const told = (mark: MarkNamed) => props.named !== mark;
-    const shown: Mark[] = [];
+    const due =
+      task.due_date !== null && told("due")
+        ? dueMark(task.due_date, open?.overdue != null, props.timeZone)
+        : null;
+    const deferred =
+      open?.deferred && told("deferred")
+        ? { words: `Deferred until ${day(open.deferred.until)}` }
+        : null;
+    const leading =
+      props.first === "due_date" ? due : props.first === "defer_date" ? deferred : null;
+    const shown: Mark[] = leading ? [leading] : [];
+    const after = (mark: Mark | null) => {
+      if (mark && mark !== leading) shown.push(mark);
+    };
     if (unsentFinishOf(task.id)) shown.push({ words: "Finished, Unsent", tone: "unsent" });
     if (told("came-up")) for (const words of props.marks ?? []) shown.push({ words });
     if (task.state.is === "dropped" && told("dropped")) shown.push({ words: "Dropped" });
-    if (task.due_date !== null && told("due")) {
-      shown.push(dueMark(task.due_date, open?.overdue != null, props.timeZone));
-    }
+    after(due);
     if (task.recurrence) shown.push({ words: "Recurring" });
     if (open?.waiting) shown.push({ words: waitingWords(open.waiting) });
     if (open?.delegated) {
       const since = day(dayIn(Date.parse(open.delegated.since), props.timeZone));
       shown.push({ words: `Delegated to ${open.delegated.to.name} since ${since}` });
     }
-    if (open?.deferred && told("deferred")) {
-      shown.push({ words: `Deferred until ${day(open.deferred.until)}` });
-    }
+    after(deferred);
     return shown;
   };
   return <Marks marks={marks()} />;

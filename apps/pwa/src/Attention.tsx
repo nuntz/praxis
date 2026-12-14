@@ -108,6 +108,8 @@ export function Attention(props: {
   // them again while they are.
   const [aheadOpen, setAheadOpen] = createSignal(false);
   let readAhead: (() => Promise<void>) | null = null;
+  // The toggle that opens them, which their end's Hide gives the focus to as it shuts them.
+  let aheadToggle: HTMLButtonElement | undefined;
   /**
    * The person made a change from the column, sent from a row, accepted or kept Unsent: from its
    * line, a row of either list or a page over it. What a change from it was refused is said no more (section 8.3).
@@ -597,8 +599,9 @@ export function Attention(props: {
                     }
                     aside={
                       <button
+                        ref={aheadToggle}
                         type="button"
-                        class="quiet"
+                        class="quiet weeks-ahead-toggle"
                         aria-expanded={aheadOpen()}
                         aria-controls="weeks-ahead"
                         onClick={() => setAheadOpen((open) => !open)}
@@ -629,6 +632,12 @@ export function Attention(props: {
                           onOpenProject={(project, key) =>
                             open({ kind: "project", id: project.id, held: project }, key)
                           }
+                          onHide={() => {
+                            // Given before they go, so the focus is never left on nothing, and
+                            // scrolled to, since what was under them now starts at the toggle.
+                            aheadToggle?.focus({ preventScroll: false });
+                            setAheadOpen(false);
+                          }}
                         />
                       </Show>
                     }

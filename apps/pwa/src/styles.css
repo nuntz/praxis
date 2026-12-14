@@ -1986,6 +1986,33 @@ button.task-dates-toggle[aria-expanded="true"] {
   margin: 0;
 }
 
+/*
+ * Their toggle, a quiet button beside Due's heading, draws them open on inset, keeping its words.
+ * It is padded shut too, its words held where they were by a margin that takes the padding back,
+ * so opening it moves nothing.
+ */
+button.weeks-ahead-toggle {
+  margin-inline-end: calc(-1 * var(--space-3));
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-pill);
+}
+
+button.weeks-ahead-toggle[aria-expanded="true"] {
+  background: var(--inset);
+}
+
+/* Where they end, above Newly actionable: how far they reach, in meta, then Hide. */
+.weeks-ahead-end {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-meta);
+}
+
+.weeks-ahead-end button.quiet {
+  font: var(--type-meta);
+  font-weight: 600;
+}
+
 .task.future-occurrence {
   border: 1px dashed var(--rule);
   background: transparent;
@@ -5634,6 +5661,11 @@ a.entry-mark.held-mark {
    * surface, and step to inset while hovered. An Occurrence still to come keeps its open look.
    */
   .attention-list .task:not(.future-occurrence) {
+    background: var(--surface);
+  }
+
+  /* So does the weeks ahead's toggle while they are open, as its rows do. */
+  button.weeks-ahead-toggle[aria-expanded="true"] {
     background: var(--surface);
   }
 

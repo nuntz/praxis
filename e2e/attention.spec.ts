@@ -246,6 +246,74 @@ test("the person opens the weeks ahead from Due and sees what is coming, a Recur
   await expect(items).toHaveCount(4);
 });
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * A day as the Journal's caption dates it, in the Device's locale, which writes dates en-US on
+ * both Devices (`navigator.language`, playwright.config.ts): its whole weekday and short month,
+ * "Thursday, Dec 31", the year only for another year, "Saturday, Jan 2, 2027".
+ */
+function datedAs(day: string, today: string): string {
+  const at = new Date(`${day}T00:00:00Z`);
+  const [weekday, month, date] = [
+    WEEKDAYS[at.getUTCDay()],
+    MONTHS[at.getUTCMonth()],
+    at.getUTCDate(),
+  ];
+  const year = day.slice(0, 4) === today.slice(0, 4) ? "" : `, ${day.slice(0, 4)}`;
+  return `${weekday}, ${month} ${date}${year}`;
+}
+
+test("the weeks ahead head each day as the Journal dates one, and draw where they are open and where they end, Hide shutting them", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks } = await contextWith(page, testInfo, ["Renew", "Book the vet"]);
+  const [renew, vet] = tasks;
+  const today = await todayOf(page, id);
+  const [soon, later] = [dayAfter(today, 2), dayAfter(today, 20)];
+  await callContextTool(page, id, "set_task_dates", { id: renew?.id, due_date: later });
+  await callContextTool(page, id, "set_task_dates", { id: vet?.id, defer_date: soon });
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const due = attention.getByRole("region", { name: /^Due( \d+)?$/ });
+  const open = due.getByRole("button", { name: "The weeks ahead" });
+  await expect(open).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await open.click();
+
+  // Open, the toggle keeps its words and is drawn on inset, on surface where a phone's Attention
+  // sits on the ground itself, as its rows are.
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await expect(open).toHaveText("The weeks ahead");
+  await expect(open).toHaveCSS(
+    "background-color",
+    onPhone(testInfo) ? "rgb(255, 255, 255)" : "rgb(244, 245, 248)",
+  );
+
+  const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
+  await expect(ahead.getByRole("heading", { level: 4 })).toHaveText([
+    datedAs(soon, today),
+    datedAs(later, today),
+  ]);
+
+  // After the last day, how far they reach, and Hide, which shuts them, the focus on the toggle.
+  const end = ahead.locator("p").filter({ hasText: "That is the next 4 weeks." });
+  await expect(end).toHaveText("That is the next 4 weeks. Hide");
+  const last = await boxOf(ahead.locator(".weeks-ahead-day").last());
+  expect((await boxOf(end)).y, "the end, after the last day").toBeGreaterThanOrEqual(
+    last.y + last.height,
+  );
+  await ahead.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(ahead).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+
+  // Left open, so the accessibility check at the end sees it.
+  await open.press("Enter");
+  await expect(end).toBeVisible();
+});
+
 test("a Project in the weeks ahead opens its page over Attention, as its row in Attention does, and Back returns to it there", async ({
   page,
 }, testInfo) => {
