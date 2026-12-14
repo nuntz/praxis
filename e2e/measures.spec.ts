@@ -106,6 +106,10 @@ test("at the narrowest phone, a long current Context's name wraps in the switche
   // A space-2 at least, either side, a pixel given for rounding.
   expect(room.above).toBeGreaterThanOrEqual(7);
   expect(room.below).toBeGreaterThanOrEqual(7);
+  // As wide as the name asks, and still a gutter short of the screen's right edge.
+  const list = await bar.getByRole("menu", { name: "Contexts" }).boundingBox();
+  if (!list) throw new Error("The open list has a box");
+  expect(list.x + list.width).toBeLessThanOrEqual(320 - 16 + 1);
 });
 
 test("from 720px up, the top bar shows the mark and the word Praxis", async ({
@@ -200,7 +204,7 @@ test("on a phone, a tab's count is set in Caption, inside its 18px badge", async
   await page.goto("/");
 
   const badge = page
-    .getByRole("navigation", { name: "Columns" })
+    .getByRole("navigation", { name: "Tabs" })
     .getByRole("button", { name: /^Attention/ })
     .locator(".badge");
   await expect(badge).toBeVisible();
@@ -654,4 +658,45 @@ test("a Journal control focused flush with the column's top or bottom edge shows
     await task.focus();
     expect(await outlineCut(task), `flush with its ${edge}`).toBe(0);
   }
+});
+
+test.describe(() => {
+  // Its routes stand in for the server's answers, and a request from a page the service worker
+  // controls goes past them once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("the lines under the top bar start where the mark starts: the network gone, and a problem", async ({
+    page,
+  }, testInfo) => {
+    await contextOfOwn(page, testInfo, "Edges");
+    // The Context's settings refused, which the screen says on its problem line.
+    await page.route(/\/tools\/get_settings$/, (route) =>
+      route.fulfill({
+        json: { ok: false, error: { code: "refused", message: "Made up for the journey." } },
+      }),
+    );
+    await page.goto("/");
+    const banner = page.getByRole("banner");
+    const mark = await banner.getByRole("heading", { name: "Praxis", exact: true }).boundingBox();
+    if (!mark) throw new Error("The mark has a box");
+    const problem = page.getByRole("alert").filter({ hasText: "Made up for the journey." });
+    await expect(problem).toBeVisible();
+    await page.context().setOffline(true);
+    const status = page.getByRole("status").filter({ hasText: /^No network/ });
+    await expect(status).toBeVisible();
+    for (const [named, line] of [
+      ["the problem line", problem],
+      ["the status line", status],
+    ] as const) {
+      const words = await line.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const first = range.getClientRects()[0];
+        if (!first) throw new Error("A line under the bar has words");
+        return first.left;
+      });
+      expect(words, named).toBeCloseTo(mark.x, 0);
+    }
+    await page.context().setOffline(false);
+  });
 });

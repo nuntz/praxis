@@ -22,7 +22,7 @@ const MUTED = "rgb(89, 96, 112)";
 /** Today in UTC, the time zone of the Contexts these journeys make. */
 const today = () => new Date().toISOString().slice(0, 10);
 
-const tabs = (page: Page) => page.getByRole("navigation", { name: "Columns" });
+const tabs = (page: Page) => page.getByRole("navigation", { name: "Tabs" });
 
 test("on a phone each tab shows its icon beside its name, and the Attention tab's count is read out by name", async ({
   page,

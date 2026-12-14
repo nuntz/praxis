@@ -12,7 +12,7 @@ import ChangesIcon from "lucide-solid/icons/rotate-ccw-clock";
 import Smartphone from "lucide-solid/icons/smartphone";
 import Sunrise from "lucide-solid/icons/sunrise";
 import TrashIcon from "lucide-solid/icons/trash";
-import { createEffect, createUniqueId, For, type JSX, on, Show } from "solid-js";
+import { createEffect, createUniqueId, For, type JSX, on, onCleanup, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { BackupsAndExport, backupsListed } from "./Backups.tsx";
 import { Changes } from "./Changes.tsx";
@@ -85,6 +85,10 @@ function withSettings(from: ShownFrom, panel: (settings: () => ContextSettings) 
     </Show>
   );
 }
+
+/** The main screen's title, as `index.html` gives it, and Settings'. */
+const MAIN_PAGE_TITLE = "Praxis";
+const SETTINGS_PAGE_TITLE = `Settings – ${MAIN_PAGE_TITLE}`;
 
 /** Each section, in the order Settings lists them. */
 const SHOWN: Record<Section, SectionShown> = {
@@ -225,6 +229,17 @@ export function SettingsScreen(props: SettingsProps) {
   const listed = readListed(useCallTool());
   createEffect(() => {
     if (onPhone() && shown() === null) void listed.read();
+  });
+
+  // The page's title names the place, the section shown and Settings, never a record or a
+  // Context, and is the main screen's again once Settings is left (section 8.11).
+  createEffect(() => {
+    const section = shown();
+    document.title =
+      section === null ? SETTINGS_PAGE_TITLE : `${SHOWN[section].name} – ${SETTINGS_PAGE_TITLE}`;
+  });
+  onCleanup(() => {
+    document.title = MAIN_PAGE_TITLE;
   });
 
   // Opening a section puts the focus on its heading; on a phone, going back to the list puts it on

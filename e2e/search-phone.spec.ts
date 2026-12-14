@@ -88,7 +88,7 @@ test("on a phone, search is a screen of its own whose back arrow returns to the 
   test.skip(!onPhone(testInfo), "Only a phone gives search a screen of its own.");
   const { journal, composer, field, chips, found } = await longJournal(page, testInfo);
   const heading = journal.getByRole("heading", { name: "Journal", exact: true });
-  const tabs = page.getByRole("navigation", { name: "Columns" });
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
   const back = journal.getByRole("button", { name: "Back to the Journal" });
   const open = journal.getByRole("button", { name: "Open the search", exact: true });
   await expect(composer).toBeVisible();

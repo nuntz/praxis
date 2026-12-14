@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
@@ -117,7 +117,7 @@ test("a Release arrives: the button shows in the top bar, before Settings, or on
   await expect(releaseStatus(page)).toHaveText("A new Release of Praxis is ready");
 });
 
-test("Settings' top bar holds the button as the main screen's does: in its line before Done at 720px with a long name, on a line of its own on a phone", async ({
+test("below 1200px a Release ready takes a line of its own under the bar, the switcher keeping its width and the Attention button its place, on the main screen and in Settings", async ({
   page,
 }, testInfo) => {
   if (!onPhone(testInfo)) await page.setViewportSize({ width: 720, height: 800 });
@@ -126,34 +126,142 @@ test("Settings' top bar holds the button as the main screen's does: in its line 
   await lastShown(page, made.id);
   await page.goto("/");
   await controlled(page);
+  const banner = page.getByRole("banner");
+  const attention = banner.getByRole("button", { name: /^Attention/ });
   const onMain = await boxOf(switcher(page));
-  await openSettings(page, "Devices");
-  const bar = await boxOf(page.getByRole("banner"));
+  const before = {
+    switcher: onMain,
+    gear: await boxOf(gear(page)),
+    attention: onPhone(testInfo) ? null : await boxOf(attention),
+  };
 
-  await stageRelease(page, "in-settings");
+  await stageRelease(page, "below-1200");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+  // Nothing on the first line moves as its line appears: the switcher keeps its name's width.
+  expect({
+    switcher: await boxOf(switcher(page)),
+    gear: await boxOf(gear(page)),
+    attention: onPhone(testInfo) ? null : await boxOf(attention),
+  }).toEqual(before);
+  const shown = await boxOf(button);
+  expect(shown.y).toBeGreaterThanOrEqual(onMain.y + onMain.height);
+  // At its own width, from the bar's start, where the mark starts.
+  const mark = await boxOf(banner.getByRole("heading", { name: "Praxis", exact: true }));
+  expect(shown.x).toBeCloseTo(mark.x, 0);
+
+  // In Settings too, the switcher where the main screen has it, as wide as Settings' bar lets it
+  // be with no line under it: it has no Attention button there.
+  await openSettings(page, "Devices");
+  await expect(button).toBeVisible();
+  const inSettings = await boxOf(switcher(page));
+  expect([inSettings.x, inSettings.y]).toEqual([onMain.x, onMain.y]);
+  expect(inSettings.width).toBeGreaterThanOrEqual(onMain.width);
+  expect((await boxOf(button)).y).toBeGreaterThanOrEqual(onMain.y + onMain.height);
+  if (onPhone(testInfo)) {
+    // And back on the main screen, where its line would put the switcher under the mark.
+    await closeSettings(page);
+    await expect(button).toBeVisible();
+    expect(await boxOf(switcher(page))).toEqual(onMain);
+  }
+});
+
+test("from 1200px up the Release button stays in the bar's line, before Done in Settings", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The desktop is the desktop's Device.");
+  await openControlled(page, testInfo);
+  const bar = await boxOf(page.getByRole("banner"));
+  await openSettings(page, "Devices");
+  await stageRelease(page, "desktop-settings");
   const button = releaseButton(page);
   await expect(button).toBeVisible();
   const shown = await boxOf(button);
   const context = await boxOf(switcher(page));
-  // The switcher stays where the main screen has it, and the button appearing moves nothing.
-  expect([context.x, context.y]).toEqual([onMain.x, onMain.y]);
-
-  if (onPhone(testInfo)) {
-    expect(shown.y).toBeGreaterThanOrEqual(context.y + context.height);
-    // And on the main screen, where its line would put the switcher under the mark.
-    await closeSettings(page);
-    await expect(button).toBeVisible();
-    const back = await boxOf(switcher(page));
-    expect([back.x, back.y]).toEqual([onMain.x, onMain.y]);
-    return;
-  }
-  // In the bar's one line, after the switcher and before Done, with nothing past the bar's end.
   const done = await boxOf(page.getByRole("banner").getByRole("button", { name: "Done" }));
   expect(shown.y + shown.height / 2).toBeCloseTo(context.y + context.height / 2, 0);
   expect(shown.x).toBeGreaterThan(context.x + context.width);
   expect(shown.x + shown.width).toBeLessThanOrEqual(done.x);
   expect(await boxOf(page.getByRole("banner"))).toEqual(bar);
-  expect(done.x + done.width).toBeLessThanOrEqual(bar.x + bar.width);
+});
+
+test("the Release button's box, open, stays under its button as the window crosses 1200px either way", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only a desktop's window crosses 1200px.");
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await openControlled(page, testInfo);
+  const { composer } = await openJournal(page, testInfo);
+  await composer.fill("Half a thought about the gutters");
+  await stageRelease(page, "crossing");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+  await button.click();
+  const box = lossBox(page);
+  await expect(box).toBeVisible();
+  await expectUnder(box, button);
+
+  // Into the bar's line, at its end: the box goes with it.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(box).toBeVisible();
+  await expectUnder(box, button);
+  // Back on a line of its own: the box opens from the button's start again.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expectUnder(box, button);
+  expect((await boxOf(box)).x).toBeCloseTo((await boxOf(button)).x, 0);
+});
+
+test("in Settings below 1200px, a Call going takes a line of its own, the mark and the switcher where the main screen has them, and holds its place as a Release arrives, the box following its button up as the Call ends", async ({
+  page,
+}, testInfo) => {
+  const letGo = await holdTheCall(testInfo);
+  try {
+    await fakeVoice(page);
+    if (!onPhone(testInfo)) await page.setViewportSize({ width: 720, height: 800 });
+    const { name } = await openControlled(page, testInfo);
+    const banner = page.getByRole("banner");
+    const mark = banner.getByRole("heading", { name: "Praxis", exact: true });
+    await showTab(page, testInfo, "Agent");
+    const conversation = page.getByRole("region", { name: "Conversation" });
+    const callButton = conversation.getByRole("button", {
+      name: `Start a Call with the Agent in ${name}`,
+      exact: true,
+    });
+    await expect(callButton).toBeEnabled();
+    const started = page.waitForResponse(/\/tools\/start_call$/);
+    await callButton.click();
+    expect((await (await started).json()).ok).toBe(true);
+    const onMain = { mark: await boxOf(mark), switcher: await boxOf(switcher(page)) };
+    // Words kept, so the box stays open once the Call has gone.
+    const { composer } = await openJournal(page, testInfo);
+    await composer.fill("A line about the gutters");
+
+    await openSettings(page, "Devices");
+    const onACall = banner.getByRole("button", { name: "On a Call", exact: true });
+    await expect(onACall).toBeVisible();
+    expect({ mark: await boxOf(mark), switcher: await boxOf(switcher(page)) }).toEqual(onMain);
+    const call = await boxOf(onACall);
+    expect(call.y).toBeGreaterThanOrEqual(onMain.switcher.y + onMain.switcher.height);
+
+    await stageRelease(page, "call-in-settings");
+    const button = releaseButton(page);
+    await expect(button).toBeVisible();
+    expect(await boxOf(onACall)).toEqual(call);
+    expect({ mark: await boxOf(mark), switcher: await boxOf(switcher(page)) }).toEqual(onMain);
+    expect((await boxOf(button)).y).toBeGreaterThanOrEqual(call.y + call.height);
+
+    // The box open, the Call ending takes its line away: the box follows its button up a line.
+    await button.click();
+    const box = lossBox(page);
+    await expect(box).toBeVisible();
+    await expectUnder(box, button);
+    await page.evaluate(() => window.__voiceFake.end("The Agent ended it"));
+    await expect(onACall).toBeHidden();
+    await expect(box).toBeVisible();
+    await expectUnder(box, button);
+  } finally {
+    letGo();
+  }
 });
 
 test("a tap reloads into the new Release at once, saying so while it waits on the network, and the button is gone", async ({
@@ -262,7 +370,19 @@ function lossBox(page: Page) {
   });
 }
 
-test("words in the composers: the tap asks first, naming each; Not yet, Escape and a press outside keep them; Lose them and reload reloads", async ({
+/** The box opens just under its button, and stays there as the button moves, with no resize. */
+async function expectUnder(box: Locator, button: Locator) {
+  await expect(async () => {
+    const at = await boxOf(button);
+    const drawn = await boxOf(box);
+    expect(drawn.y).toBeGreaterThanOrEqual(at.y + at.height);
+    expect(drawn.y).toBeLessThanOrEqual(at.y + at.height + 16);
+    expect(drawn.x).toBeLessThanOrEqual(at.x + at.width);
+    expect(drawn.x + drawn.width).toBeGreaterThanOrEqual(at.x);
+  }).toPass({ timeout: 2000 });
+}
+
+test("words in the composers: the tap asks first, naming each; Not yet, Escape and a press outside keep them, and the letter keys do nothing in it; Lose them and reload reloads", async ({
   page,
 }, testInfo) => {
   const { name } = await openControlled(page, testInfo);
@@ -295,6 +415,13 @@ test("words in the composers: the tap asks first, naming each; Not yet, Escape a
   const under = await boxOf(box);
   expect(under.y).toBeGreaterThanOrEqual(at.y + at.height);
   expect(await box.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("1px");
+  if (onPhone(testInfo)) {
+    // On the phone's 16px gutter, either side, as its button is.
+    const screen = page.viewportSize();
+    if (!screen) throw new Error("The phone has a size");
+    expect(under.x).toBeGreaterThanOrEqual(16);
+    expect(under.x + under.width).toBeLessThanOrEqual(screen.width - 16);
+  }
 
   // Not yet keeps them, the focus back on the button.
   await notYet.click();
@@ -306,6 +433,30 @@ test("words in the composers: the tap asks first, naming each; Not yet, Escape a
   // Escape closes it too, and is spent there.
   await button.click();
   await expect(notYet).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  // The screen's letter keys do nothing in it, as in an open menu (section 8.11): none closes it
+  // or takes the focus out of it.
+  await button.click();
+  await expect(notYet).toBeFocused();
+  // Each key counted as it reaches the page, so what stays as it was is after a key pressed.
+  await page.evaluate(() => {
+    const pressed: string[] = [];
+    Object.assign(window, { lettersPressed: pressed });
+    document.addEventListener("keydown", (event) => pressed.push(event.key));
+  });
+  for (const key of ["r", "m", "a"]) {
+    await page.keyboard.press(key);
+    // A frame for what the key would do once handled.
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await expect(box, `after ${key}`).toBeVisible();
+    await expect(notYet, `after ${key}`).toBeFocused();
+  }
+  expect(
+    await page.evaluate(() => (window as unknown as { lettersPressed: string[] }).lettersPressed),
+  ).toEqual(["r", "m", "a"]);
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
   await expect(button).toBeFocused();

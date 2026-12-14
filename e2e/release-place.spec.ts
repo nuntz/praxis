@@ -37,7 +37,7 @@ const LAPSED = "praxis-stand-in-signed-out";
 /** The tab of a column, on a phone. */
 function tabOf(page: Page, tab: "Attention" | "Journal" | "Agent") {
   return page
-    .getByRole("navigation", { name: "Columns" })
+    .getByRole("navigation", { name: "Tabs" })
     .getByRole("button", { name: new RegExp(`^${tab}`) });
 }
 

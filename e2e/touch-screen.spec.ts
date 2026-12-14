@@ -111,7 +111,7 @@ function fieldSizes(page: Page): Promise<Record<string, number>> {
 async function fieldsOnTheWay(page: Page, task: string, narrow: boolean) {
   const tab = (name: string) =>
     page
-      .getByRole("navigation", { name: "Columns" })
+      .getByRole("navigation", { name: "Tabs" })
       .getByRole("button", { name: new RegExp(`^${name}`) });
   await page.goto("/");
   if (narrow) await tab("Journal").click();

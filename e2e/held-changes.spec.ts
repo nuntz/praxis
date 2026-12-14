@@ -20,7 +20,7 @@ const INK = { light: "rgb(26, 29, 35)", dark: "rgb(238, 240, 244)" } as const;
 /** Where the count of what is open to act on is shown: a phone's tab, or the column's heading. */
 function count(page: Page, testInfo: TestInfo) {
   return onPhone(testInfo)
-    ? page.getByRole("navigation", { name: "Columns" }).getByRole("button", { name: /^Attention/ })
+    ? page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: /^Attention/ })
     : page.getByRole("region", { name: "Attention", exact: true }).locator(".peer-header");
 }
 

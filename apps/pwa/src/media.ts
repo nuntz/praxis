@@ -31,3 +31,10 @@ export const onPhone = holds("(width < 720px)", false);
  * leaves them inert while it is open.
  */
 export const inBetween = holds("(720px <= width < 1200px)", false);
+
+/**
+ * Whether the screen is narrower than a desktop, the stylesheet's `(width < 1200px)`: a phone or
+ * in between, where a Release ready and a Call in Settings take lines of their own under the top
+ * bar (section 8.1).
+ */
+export const belowDesktop = holds("(width < 1200px)", false);

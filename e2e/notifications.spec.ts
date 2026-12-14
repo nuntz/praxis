@@ -60,7 +60,7 @@ test("the address a Notification's tap opens shows its Context's Conversation", 
   await expect(page.getByRole("region", { name: "Conversation" })).toBeVisible();
   if (onPhone(testInfo)) {
     await expect(
-      page.getByRole("navigation", { name: "Columns" }).getByRole("button", { name: "Agent" }),
+      page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: "Agent" }),
     ).toHaveAttribute("aria-current", "true");
   }
   // The address is put back, so a reload opens where the person last was.

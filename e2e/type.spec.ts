@@ -223,3 +223,27 @@ test("Attention with nothing open says so in the base, as the Journal and the Co
     expect(await typeOf(line), `the ${title}'s`).toMatchObject(body);
   }
 });
+
+test("the switcher's name is Body on a phone and Body wider, at 600, and a badge counts in tabular figures", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks } = await contextWith(page, testInfo, ["Post the parcel"]);
+  // Due today, so it is counted as to act on.
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    due_date: await todayOf(page, id),
+  });
+  // In between the Attention button carries the count; on a phone, the Attention tab.
+  if (!onPhone(testInfo)) await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto("/");
+  const banner = page.getByRole("banner");
+  const name = banner.getByRole("button", { name: /^Context: / }).locator(".context-name");
+  const body = bodyOn(testInfo);
+  expect(await typeOf(name)).toMatchObject({ size: body.size, line: body.line, weight: "600" });
+
+  const badge = onPhone(testInfo)
+    ? page.getByRole("navigation", { name: "Tabs" }).locator(".badge")
+    : banner.getByRole("button", { name: /^Attention/ }).locator(".badge");
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveCSS("font-variant-numeric", "tabular-nums");
+});

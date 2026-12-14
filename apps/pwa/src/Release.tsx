@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import { placeMenu } from "./design/Menu.tsx";
 import { sendMarksBeforeReload } from "./leaving.tsx";
+import { belowDesktop } from "./media.ts";
 import { afterPress } from "./press.ts";
 import { watchRelease } from "./release-watch.ts";
 import { type Loss, whatReloadLoses } from "./reload-loses.ts";
@@ -72,16 +73,16 @@ export async function reloadIntoRelease(goOn: () => boolean = () => true): Promi
 }
 
 /**
- * "New Release · Reload" (section 8.6): in the top bar, just before Settings, from 720px up; on a
- * line of its own under the top bar on a phone and in Settings below about 900px, as the
- * stylesheet places it. Drawn from the Call button's own style. It stays until the reload: there
- * is no dismissing it, and a second Release while it shows changes nothing. A tap reloads at once,
- * the button reading "Reloading…", at full strength and busy, and saying after a few seconds still
- * on the page that the reload waits on the network. Its status says the Release is ready once,
- * politely, and only while the top bar is shown: a phone's search hides the bar, and the button in
- * it, so it is said once the search is left. With something only this screen holds, which a reload
- * would lose or end, the tap asks first instead, in a box under it (`LossBox`), and the button says
- * with `aria-expanded` whether its box is open. A fault on the way to the reload is said, with
+ * "New Release · Reload" (section 8.1): in the top bar, just before Settings or Done, from 1200px
+ * up; below 1200px on a line of its own under the top bar, as the stylesheet places it. Drawn
+ * from the Call button's own style. It stays until the reload: there is no dismissing it, and a
+ * second Release while it shows changes nothing. A tap reloads at once, the button reading
+ * "Reloading…", at full strength and busy, and saying after a few seconds still on the page that
+ * the reload waits on the network. Its status says the Release is ready once, politely, and only
+ * while the top bar is shown: a phone's search hides the bar, and the button in it, so it is said
+ * once the search is left. With something only this screen holds, which a reload would lose or
+ * end, the tap asks first instead, in a box under it (`LossBox`), and the button says with
+ * `aria-expanded` whether its box is open. A fault on the way to the reload is said, with
  * `onProblem`, and the button is as it was, for another tap.
  */
 export function ReleaseButton(props: { onProblem: (message: string) => void }) {
@@ -241,17 +242,20 @@ function LossBox(props: {
   let notYet!: HTMLButtonElement;
 
   function place() {
-    const placed = placeMenu(
-      props.under.getBoundingClientRect(),
-      box.getBoundingClientRect(),
-      {
-        width: document.documentElement.clientWidth,
-        height: document.documentElement.clientHeight,
-      },
-      "under",
-    );
+    const under = props.under.getBoundingClientRect();
+    const drawn = box.getBoundingClientRect();
+    const view = {
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+    };
+    const placed = placeMenu(under, drawn, view, "under");
+    // Below 1200px the button starts a line of its own on the screen's gutter (section 8.1): the
+    // box opens from its start, that gutter kept on either side.
+    const left = belowDesktop()
+      ? Math.max(0, Math.min(under.left, view.width - under.left - drawn.width))
+      : placed.left;
     box.style.top = `${placed.top}px`;
-    box.style.left = `${placed.left}px`;
+    box.style.left = `${left}px`;
     box.style.maxHeight = `${placed.maxHeight}px`;
   }
 
@@ -261,6 +265,14 @@ function LossBox(props: {
     notYet.focus();
     window.addEventListener("resize", place);
     onCleanup(() => window.removeEventListener("resize", place));
+    // A Call's line going moves the button with no resize, and a resize across 1200px is heard
+    // before the media queries say so: the bar's size changing places the box again, once both
+    // are settled.
+    const bar = props.under.parentElement;
+    if (bar === null) throw new Error("The Release button sits in the top bar");
+    const barSized = new ResizeObserver(place);
+    barSized.observe(bar);
+    onCleanup(() => barSized.disconnect());
     // A press outside takes it away, and gives the focus back to the button unless the press gave
     // it to something else.
     const outside = (event: PointerEvent) => {

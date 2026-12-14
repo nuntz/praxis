@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), and for Search in its second review (#292). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), for Search in its second review (#292), and for the main screen's shell in its third (#440). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
 
 ## Attention in between, and the keys
 
@@ -9,6 +9,7 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - No key opens the Context switcher or Settings: SPEC 8.11's table of keys is the whole set.
 - The letter keys cannot be turned off or remapped (WCAG 2.1.4): SPEC 8.11 sets that criterion aside.
 - The open layer covers the Journal's words without dimming them: DESIGN.md, the Flat Rule.
+- Below 1200px, Tab reaches the Release button, and "On a Call" in Settings, before the gear or Done on the line above: SPEC 8.1 puts the button "just before Settings" in the bar from 1200px up and on a line of its own under it below, one order of the page serving both.
 
 ## Layout
 
@@ -28,6 +29,8 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - A Notice in the Conversation in its bordered box inside the panel (`nested-cards` on `p.notice`): DESIGN.md, A Notice in the Conversation.
 - The app icon's tile with a 9px corner (`design-system-radius` on `.mark`): DESIGN.md, the app icon's tile.
 - Text covered by Attention's layer in between, by a Task's or a Project's page in Attention, or by an Entry's page in the Journal (`text-occlusion`): what lies under them is inert (SPEC 8.1; an Entry's page opens "over the whole Journal column … as a Task's page opens over Attention", SPEC 8.4).
+- Text covered by the open Context list (`text-occlusion` under `div.context-list`): SPEC 8.1, "Its list is a menu", which stands over the screen as DESIGN.md, Elevation & Depth, has "a menu, a picker, the context list" do.
+- A focused skip link covers the wordmark and the switcher (`text-occlusion` under `.skip-links a`): SPEC 8.11, "shown at the top left on `surface` … over the whole top bar".
 - Search's field set off from its panel by its fill alone, about 1.1:1: its icon and placeholder show where it is (DESIGN.md, Search field).
 
 ## The Journal and its composer
@@ -88,4 +91,5 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 ## Elsewhere
 
 - On Android the tabs stay above the keyboard: the person's phone is an iPhone.
+- In forced colours the switcher, the gear and the Attention button lose their pill, and the current tab, the open Attention button and the chosen Context differ by weight alone: DESIGN.md takes every colour from `tokens.ts`, and the person does not use forced colours.
 - The PWA is one script of about 178 KB gzipped: the service worker keeps every file of a release, so it is fetched once per release, for one person.

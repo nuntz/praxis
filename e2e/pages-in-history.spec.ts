@@ -119,7 +119,7 @@ test("a page closed any other way takes its entry with it: Back after its own Ba
     await projectRow.click();
     await heldRow.click();
     await page
-      .getByRole("navigation", { name: "Columns" })
+      .getByRole("navigation", { name: "Tabs" })
       .getByRole("button", { name: /^Attention/ })
       .click();
     await expect(attention.getByRole("dialog")).toHaveCount(0);

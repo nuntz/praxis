@@ -39,10 +39,7 @@ async function spills(page: Page, column: Locator) {
 
 /** Choose a tab of the phone's three, and wait until its column shows. */
 async function openTab(page: Page, tab: string, column: string) {
-  await page
-    .getByRole("navigation", { name: "Columns" })
-    .getByRole("button", { name: tab })
-    .click();
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: tab }).click();
   const shown = page.getByRole("region", { name: column, exact: true });
   await expect(shown).toBeVisible();
   return shown;
@@ -90,6 +87,38 @@ test("on a phone, each tab fits the screen's width, the Conversation's long Mess
   await expect(messages).toHaveCount(2);
   await expect(messages.last().getByText(tag, { exact: false })).toBeVisible();
   expect(await spills(page, conversation)).toEqual([]);
+});
+
+test.describe(() => {
+  // Its routes stand in for the server's answers, and a request from a page the service worker
+  // controls goes past them once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("with no Context yet, making the first and restoring an Export fit a 320px phone", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!onPhone(testInfo), "The narrowest phone is a phone's width.");
+    await page.setViewportSize({ width: 320, height: 640 });
+    // The Deployment as it is before its first Context, which only the setup's first run sees.
+    await page.route(/\/tools\/list_contexts$/, (route) =>
+      route.fulfill({ json: { ok: true, value: { items: [] } } }),
+    );
+    await page.goto("/");
+    const made = page.getByRole("form", { name: "Make your first Context" });
+    await expect(made).toBeVisible();
+    const panel = page.locator("main.first-context");
+    expect(await spills(page, panel)).toEqual([]);
+    // Nor past the left edge, where a panel wider than the screen and centred on it starts: all of
+    // it inside the phone's 16px gutters.
+    const boxes = await panel.evaluate((main) =>
+      [main, ...main.querySelectorAll("*")]
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 1 || box.height > 1)
+        .map((box) => ({ left: box.left, right: box.right })),
+    );
+    expect(Math.min(...boxes.map((box) => box.left))).toBeGreaterThanOrEqual(16);
+    expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(320 - 16);
+  });
 });
 
 /** The column spans the screen, and each row spans the column, its gutters even on either side. */
