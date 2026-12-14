@@ -28,6 +28,7 @@ import {
   type MarkTone,
   type OnFinished,
   projectMarks,
+  type SendAgain,
   TaskMarks,
   TitleShown,
 } from "./TaskItem.tsx";
@@ -153,7 +154,8 @@ export function TaskRow(props: {
   onOpen?: (() => void) | undefined;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
-  onProblem: (message: string) => void;
+  /** A change from its round control refused, with how to send it again. */
+  onProblem: (message: string, again?: SendAgain) => void;
 }) {
   const marks = createUniqueId();
   const finishing = createFinishing({

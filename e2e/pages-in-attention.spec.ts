@@ -490,7 +490,7 @@ test.describe(() => {
     );
     await round.focus();
     await page.keyboard.press("x");
-    await expect(attention.getByRole("alert")).toHaveText(refused);
+    await expect(attention.getByRole("status").first()).toHaveText(`${refused} Try again`);
     await expect(round).not.toBeChecked();
     await expect(round).toBeFocused();
   });

@@ -203,19 +203,22 @@ test("a Task made but not put in its Project is said at the top of Attention, wi
   const said = attention.getByRole("status").filter({ hasText: "made but not put in" });
   await expect(said).toHaveText(/^“Plane the shed door” was made but not put in Shed\. Try again$/);
 
-  // Tried again while the Project is still in the Trash, it is refused, and still said.
+  // Tried again while the Project is still in the Trash, it is refused, said on the line in its
+  // place, with Try again, and the focus on the line's Try again.
+  const line = attention.getByRole("status").first();
   const refused = page.waitForResponse(/\/tools\/move_task$/);
   await said.getByRole("button", { name: "Try again" }).click();
-  expect((await (await refused).json()).ok).toBe(false);
-  await expect(attention.getByRole("alert")).toBeVisible();
-  await expect(said).toBeVisible();
+  const refusal = (await (await refused).json()).error.message;
+  await expect(line).toHaveText(`${refusal} Try again`);
+  await expect(line.getByRole("button", { name: "Try again" })).toBeFocused();
+  await expect(attention.getByRole("alert")).toHaveCount(0);
 
   // Back from the Trash, Try again puts it there, and the line goes.
   await callContextTool(page, id, "restore", { id: project.id });
   const joined = page.waitForResponse(/\/tools\/move_task$/);
-  await said.getByRole("button", { name: "Try again" }).click();
+  await line.getByRole("button", { name: "Try again" }).click();
   expect((await (await joined).json()).ok).toBe(true);
-  await expect(said).toHaveCount(0);
+  await expect(line).toHaveText("");
   await expect(
     attention
       .getByRole("region", { name: "Projects", exact: true })

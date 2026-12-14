@@ -806,17 +806,16 @@ test.describe(() => {
     await page.context().setOffline(false);
   });
 
-  test("a refusal said in Attention starts where its standing Notice and its rows start", async ({
+  test("a read of Attention that failed, said in its list, starts where its standing Notice and its rows start", async ({
     page,
   }, testInfo) => {
     const { id } = await contextOfOwn(page, testInfo, "Gutters");
-    const [refusedOne, other] = ["Sweep the porch", "Oil the hinge"];
-    await callContextTool(page, id, "record_entry", {
+    const [renamed, other] = ["Sweep the porch", "Oil the hinge"];
+    const { record } = await callContextTool(page, id, "record_entry", {
       words: "Errands",
-      tasks: [{ title: refusedOne }, { title: other }],
+      tasks: [{ title: renamed }, { title: other }],
     });
-    // The shared Deployment has no such Notice for real, and refuses no finish, so the screen is
-    // told of both.
+    // The shared Deployment has no such Notice for real, so the screen is told of one.
     await page.route(/\/list_notices$/, async (route) => {
       const answer = await route.fetch();
       await route.fulfill({
@@ -824,26 +823,30 @@ test.describe(() => {
         json: { ok: true, value: { items: [{ kind: "no_backup", last_made: null }] } },
       });
     });
-    const refused = "Not finished, for this journey.";
-    await page.route(/\/tools\/finish_task$/, (route) =>
-      route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-    );
     await page.goto("/");
     const attention = page.getByRole("region", { name: "Attention", exact: true });
-    await attention.getByRole("checkbox", { name: refusedOne, exact: true }).click();
-    const problem = attention.getByRole("alert").filter({ hasText: refused });
+    const row = attention.getByRole("listitem").filter({ hasText: other });
+    await expect(row).toBeVisible();
+    // Read again on a change made elsewhere, Attention's read fails, its rows staying.
+    const reads = /\/tools\/view_attention$/;
+    await page.route(reads, (route) => route.fulfill({ status: 500, body: "" }));
+    const failed = page.waitForResponse(reads);
+    await callContextTool(page, id, "rename_task", { id: record.tasks[0].id, title: "Sweep it" });
+    await failed;
+    const problem = attention
+      .getByRole("alert")
+      .filter({ hasText: "Attention could not be read." });
     await expect(problem).toBeVisible();
 
     const notice = await boxOf(page.getByTestId("standing-notice"));
-    const row = await boxOf(attention.getByRole("listitem").filter({ hasText: other }));
     const words = await problem.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
       const first = range.getClientRects()[0];
-      if (!first) throw new Error("The refusal has words");
+      if (!first) throw new Error("The failure has words");
       return first.left;
     });
-    expect(row.x).toBeCloseTo(notice.x, 0);
+    expect((await boxOf(row)).x).toBeCloseTo(notice.x, 0);
     expect(words).toBeCloseTo(notice.x, 0);
     // On a phone it keeps the 12px under it every problem line has there.
     if (onPhone(testInfo)) await expect(problem).toHaveCSS("margin-bottom", "12px");

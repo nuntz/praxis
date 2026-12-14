@@ -4,8 +4,9 @@ import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
 import { AHEAD, openKey } from "./open-key.ts";
+import { ReadFailed } from "./ReadFailed.tsx";
 import { shortDay } from "./short-day.ts";
-import { dueMark, type OnFinished } from "./TaskItem.tsx";
+import { dueMark, type OnFinished, type SendAgain } from "./TaskItem.tsx";
 
 /** A day as the weeks ahead head it, with its weekday, in the Device's locale. */
 const dayHeading = new Intl.DateTimeFormat(undefined, {
@@ -30,28 +31,35 @@ export function WeeksAhead(props: {
   onFinished: OnFinished;
   /**
    * Given, as they are shown, the signal set once each of their reads is drawn and the count of
-   * their reads that failed and writes from them refused, followed while they are shown, so a row
-   * a read takes away hands the focus on as Attention's rows do, and a wait on their read is
-   * settled by it; how to read them again, as a page shut asks; and how to end what a write from
-   * them was refused, as a change made anywhere in the column does (section 8.3).
+   * their reads that failed, followed while they are shown, so a row a read takes away hands the
+   * focus on as Attention's rows do, and a wait on their read is settled by it; and how to read
+   * them again, as a page shut asks (section 8.3).
    */
   followRead: (
     answered: Accessor<unknown>,
     failures: Accessor<number>,
     read: () => Promise<void>,
-    endRefusal: () => void,
   ) => void;
-  /** A change made from them is in: the column ends what each of its lists was refused. */
+  /** A change made from them is in: the column ends what a change from it was refused. */
   onChange: () => void;
+  /**
+   * A change from a row refused, said on Attention's line, with how to send it again and the row's
+   * key (section 8.3).
+   */
+  onRefused: (message: string, again: SendAgain | undefined, key: string) => void;
+  /** The list they are drawn in, which takes the focus their read's Try again had once one is shown. */
+  list: () => HTMLElement | undefined;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
   onOpenProject: (project: Project, key: string) => void;
   /** Whether an open Project has no open Task, as Attention flags it: `view_ahead` does not. */
   flagged: (projectId: string) => boolean;
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
-  // It is not in the Offline Copy: with no network it says so.
-  const { view, answered, problem, failures, setProblem, read, endRefusal } = followAttentionView({
+  // It is not in the Offline Copy: with no network it says so, and a read that fails otherwise, in
+  // their words.
+  const { view, answered, problem, failures, read } = followAttentionView({
     tool: "view_ahead",
+    failedSaid: "The weeks ahead could not be read.",
     without: (shown, finishedUnsent) => ({
       ...shown,
       items: shown.items.filter((item) => item.kind !== "task" || !finishedUnsent(item.task)),
@@ -72,7 +80,7 @@ export function WeeksAhead(props: {
     }),
   });
 
-  props.followRead(answered, failures, read, endRefusal);
+  props.followRead(answered, failures, read);
 
   // The days by themselves, so a day's heading, and its list, stays as its items change.
   const items = () => view()?.items ?? [];
@@ -81,11 +89,7 @@ export function WeeksAhead(props: {
   return (
     <section id={props.id} class="weeks-ahead" aria-label="The weeks ahead">
       <Show when={problem()}>
-        {(message) => (
-          <p class="problem" role="alert">
-            {message()}
-          </p>
-        )}
+        {(message) => <ReadFailed message={message()} read={read} focusAfter={props.list} />}
       </Show>
       <Show when={view()}>
         {(shown) => (
@@ -107,7 +111,7 @@ export function WeeksAhead(props: {
                           onFinished={props.onFinished}
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
-                          onProblem={setProblem}
+                          onRefused={props.onRefused}
                         />
                       )}
                     </For>
@@ -135,19 +139,20 @@ function AheadEntry(props: {
   onFinished: OnFinished;
   onOpenProject: (project: Project, key: string) => void;
   flagged: (projectId: string) => boolean;
-  onProblem: (message: string) => void;
+  onRefused: (message: string, again: SendAgain | undefined, key: string) => void;
 }) {
   const item = props.item;
   if (item.kind === "task") {
     // Attention's own row, finished from its round control, with no chevron and no page.
+    const key = openKey({ kind: "task", id: item.task.id }, `${AHEAD}-${item.which}`);
     return (
       <TaskRow
         task={item.task}
         timeZone={props.timeZone}
-        openKey={openKey({ kind: "task", id: item.task.id }, `${AHEAD}-${item.which}`)}
+        openKey={key}
         onTask={props.onTask}
         onFinished={props.onFinished}
-        onProblem={props.onProblem}
+        onProblem={(message, again) => props.onRefused(message, again, key)}
       />
     );
   }

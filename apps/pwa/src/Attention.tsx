@@ -30,9 +30,16 @@ import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
 import { keepInStep } from "./place.ts";
+import { ReadFailed } from "./ReadFailed.tsx";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { shortDay } from "./short-day.ts";
-import { type Finish, finishedSaid, madeNextOccurrence, reopenedSaid } from "./TaskItem.tsx";
+import {
+  type Finish,
+  finishedSaid,
+  madeNextOccurrence,
+  reopenedSaid,
+  type SendAgain,
+} from "./TaskItem.tsx";
 import { Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { RefusedWrites, refusedIn } from "./Unsent.tsx";
 import { beingSent, discardUnsent, onSent, unsentFinishOf } from "./unsent.ts";
@@ -73,8 +80,9 @@ export function Attention(props: {
   const callTool = useCallTool();
   const heldChanges = useHeldChanges();
   // A Task finished Unsent leaves Attention at once, before the server has heard (section 8.8).
-  const { view, answered, problem, failures, setProblem, read, endRefusal } = followAttentionView({
+  const { view, answered, problem, failures, read } = followAttentionView({
     tool: "view_attention",
+    failedSaid: "Attention could not be read.",
     without: withoutUnsentFinishes,
     keyed: (shown) => ({
       ...shown,
@@ -100,14 +108,13 @@ export function Attention(props: {
   // them again while they are.
   const [aheadOpen, setAheadOpen] = createSignal(false);
   let readAhead: (() => Promise<void>) | null = null;
-  let endAheadRefusal: (() => void) | null = null;
   /**
    * The person made a change from the column, accepted or kept Unsent: from its line, a row of
-   * either list or a page over it. What either list was refused is said no more (section 8.3).
+   * either list or a page over it. What a change from it was refused is said no more (section 8.3).
    */
   function changedHere() {
-    endRefusal();
-    endAheadRefusal?.();
+    if (refusalSaid !== null && said() === refusalSaid) setSaid(null);
+    refusalSaid = null;
   }
   /** A finish from a row of either list is a change made here, sent or kept Unsent. */
   function finishedHere(finish: Finish, control: HTMLElement) {
@@ -118,6 +125,35 @@ export function Attention(props: {
   // to undo it where it can be: a Project moved (section 3.9), a Task or Project at an end or in
   // the Trash, a Task left waiting.
   const [said, setSaid] = createSignal<Said | null>(null);
+  // What a change from the column was refused, while the line says it: until the person's next
+  // change from the column, or another said in its place (section 8.3).
+  let refusalSaid: Said | null = null;
+
+  /**
+   * A change from the column refused: said on the line in place of what it said, with Try again,
+   * which sends it again. Once that is in, the line says what it undid (`after.undone`), or nothing,
+   * and the focus goes to the row it was made on (`after.returnsTo`), as an undo's does.
+   */
+  function sayRefused(
+    message: string,
+    again: Run | undefined,
+    after: { returnsTo?: string | undefined; undone?: string | undefined },
+  ) {
+    const shown: Said = { text: message };
+    if (again !== undefined) shown.undo = { label: "Try again", run: again };
+    if (after.returnsTo !== undefined) shown.returnsTo = after.returnsTo;
+    if (after.undone !== undefined) shown.undone = after.undone;
+    refusalSaid = shown;
+    setSaid(shown);
+  }
+
+  /**
+   * A change from a row of either list refused: said on the line, the focus left on the row's
+   * control, or on the line where it had it.
+   */
+  function rowRefused(message: string, again: SendAgain | undefined, key: string) {
+    focusKeeper.replaceLine(() => sayRefused(message, again, { returnsTo: key }));
+  }
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
   let list: HTMLDivElement | undefined;
@@ -352,7 +388,7 @@ export function Attention(props: {
 
   /**
    * What Tasks made but not put in their Project say, and how to try again to put them there. A
-   * try that puts some leaves the line naming the rest, unless another change is said meanwhile.
+   * try refused is said in its place, and its Try again tries those still not put in.
    */
   function notPutInSaid(left: NotPutIn): Said {
     const titles = left.tasks.map((task) => `“${task.title}”`);
@@ -360,30 +396,27 @@ export function Attention(props: {
       titles.length === 1
         ? titles[0]
         : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
-    const shown: Said = {
+    // Those still not put in, as each try leaves them.
+    let tasks = left.tasks;
+    return {
       text: `${named} ${titles.length === 1 ? "was" : "were"} made but not put in ${left.project.name}.`,
       undo: {
         label: "Try again",
         run: async (call) => {
-          const still = await putTasksIn(call, left.project.id, left.tasks);
-          if (still.tasks.length === 0) return null;
-          if (still.tasks.length < left.tasks.length && said() === shown) {
-            setSaid(notPutInSaid({ ...left, tasks: still.tasks }));
-          }
-          return still.problem;
+          const still = await putTasksIn(call, left.project.id, tasks);
+          tasks = still.tasks;
+          return still.tasks.length === 0 ? null : still.problem;
         },
       },
     };
-    return shown;
   }
 
   async function undo(shown: Said) {
-    if (!shown.undo) return;
+    if (!hasUndo(shown)) return;
     try {
       const refused = await shown.undo.run(callTool);
       if (refused !== null) {
-        setProblem(refused);
-        focusKeeper.refused();
+        undoRefused(refused, shown);
         return;
       }
       // Its change is in: each view shown reads it, counted from here, since a read of it can land
@@ -400,8 +433,17 @@ export function Attention(props: {
       // The row it brought back takes the focus the line had, or the list until a read draws it.
       focusKeeper.undone(shown.returnsTo ?? null);
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      undoRefused(unreachableMessage(error), shown);
     }
+  }
+
+  /**
+   * An undo, or a try again, refused: said on the line in place of it, its Try again sending the
+   * same again, and the line takes the focus its pressed button had.
+   */
+  function undoRefused(message: string, shown: Said & { undo: { run: Run } }) {
+    sayRefused(message, shown.undo.run, shown);
+    focusKeeper.refused();
   }
 
   const taskRow = (task: Task, place?: CameUpSaid) => (
@@ -422,7 +464,9 @@ export function Attention(props: {
         void read();
       }}
       onFinished={finishedHere}
-      onProblem={setProblem}
+      onProblem={(message, again) =>
+        rowRefused(message, again, openKey({ kind: "task", id: task.id }))
+      }
     />
   );
 
@@ -480,12 +524,9 @@ export function Attention(props: {
           <RefusedWrites context={contextId} />
           {/* Standing Notices sit above the sections of the view, and are not counted (section 8.3). */}
           <StandingNotices />
+          {/* A read that failed, which is not the person's change, so leaves the line as it is. */}
           <Show when={problem()}>
-            {(message) => (
-              <p class="problem" role="alert">
-                {message()}
-              </p>
-            )}
+            {(message) => <ReadFailed message={message()} read={read} focusAfter={() => list} />}
           </Show>
           <Section id="held-changes" title="Held Changes" icon={Hand} items={heldChanges.shown()}>
             {(held) => (
@@ -538,14 +579,14 @@ export function Attention(props: {
                           timeZone={props.timeZone}
                           onFinished={finishedHere}
                           onChange={changedHere}
-                          followRead={(answered, failures, readAgain, endRefusalAhead) => {
+                          onRefused={rowRefused}
+                          list={() => list}
+                          followRead={(answered, failures, readAgain) => {
                             focusKeeper.followAhead(answered, failures);
                             readAhead = readAgain;
-                            endAheadRefusal = endRefusalAhead;
                             // Called in their setup, so this runs as they are no longer shown.
                             onCleanup(() => {
                               readAhead = null;
-                              endAheadRefusal = null;
                             });
                           }}
                           flagged={flagged}
@@ -644,6 +685,14 @@ export function Attention(props: {
       </PeerBody>
     </>
   );
+}
+
+/** How the line's button undoes a change, or sends again one refused. */
+type Run = NonNullable<Said["undo"]>["run"];
+
+/** A line said with a way back, or a way to try again. */
+function hasUndo(shown: Said): shown is Said & { undo: NonNullable<Said["undo"]> } {
+  return shown.undo !== undefined;
 }
 
 /** The ways into Attention's rows from outside the column, as its heading is. */

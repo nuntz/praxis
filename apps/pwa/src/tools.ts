@@ -24,6 +24,12 @@ import { thisDevice } from "./device.ts";
 export class Unreachable extends Error {}
 
 /**
+ * A call that reached Praxis and had no tool's answer, as a server error: unreachable all the same,
+ * though the network is there, so a view can say what failed in its own words.
+ */
+export class Unanswered extends Unreachable {}
+
+/**
  * A call that never reached a tool because the person's Access sign-in has lapsed. Unlike a
  * network failure, signing in again mends it, so the screen asks the person to (section 7.1).
  */
@@ -119,7 +125,7 @@ async function post<T>(
     location.reload();
     throw new Unreachable("Praxis could not upgrade.");
   }
-  if (!response.ok) throw new Unreachable(`Praxis answered ${response.status}.`);
+  if (!response.ok) throw new Unanswered(`Praxis answered ${response.status}.`);
   return (await response.json()) as ToolResult<T>;
 }
 

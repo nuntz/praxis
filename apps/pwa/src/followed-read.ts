@@ -2,7 +2,7 @@ import type { Change, ToolResult } from "@praxis/domain";
 import { type Accessor, batch, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { type Current, latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
-import { needsNetwork, Unreachable, unreachableMessage } from "./tools.ts";
+import { needsNetwork, Unanswered, Unreachable, unreachableMessage } from "./tools.ts";
 
 /** A view read through `followedRead()`: as it is shown, what went wrong, and how to read it again. */
 export type FollowedRead<V> = {
@@ -107,6 +107,12 @@ type ViewOptions<V> = {
    * shown offline, as the Trash says it needs the network: Praxis's own unless the view says.
    */
   unreachedSaid?: string;
+  /**
+   * The words said when a read fails but for want of the network, as the tool refused it or Praxis
+   * answered with no tool's answer, as Attention says it could not be read: what the tool or
+   * Praxis said, unless the view says.
+   */
+  failedSaid?: string;
   /**
    * Where a failure the tool answered a read with is said, when not as the view's `problem`: an
    * Entry's Versions hand it to the Entry's page. Counted among the failures all the same.
@@ -267,7 +273,7 @@ function followPages<T, C, W>(options: Paged<T, C, W>): FollowedPages<T, C, W> {
           if (!current()) throw error;
           earlierOwed = false;
           if (afresh) throw error;
-          failed(unreached(options.unreachedSaid, error));
+          failed(unreached(options, error));
           return false;
         }
         if (!current()) return false;
@@ -382,14 +388,16 @@ function follow<V>(
       await readWith(
         current,
         (result) =>
-          result.ok ? show(result.value, false) : readFailed(result.error.message, true),
+          result.ok
+            ? show(result.value, false)
+            : readFailed(options.failedSaid ?? result.error.message, true),
         (message) => readFailed(message, false),
         earlier,
       );
     } catch (error) {
       if (!current()) return;
       const held = error instanceof Unreachable ? (options.offline?.() ?? null) : null;
-      if (held === null) return readFailed(unreached(options.unreachedSaid, error), false);
+      if (held === null) return readFailed(unreached(options, error), false);
       show(held, true);
     }
   });
@@ -433,7 +441,12 @@ function follow<V>(
   };
 }
 
-/** What a view says of a read that never reached the tool: in its own words for want of the network. */
-function unreached(said: string | undefined, error: unknown): string {
+/**
+ * What a view says of a read that never reached the tool: in its own words for want of the network,
+ * and in its words for a read that failed (`failedSaid`) where Praxis answered with no tool's answer.
+ */
+function unreached(options: ViewOptions<unknown>, error: unknown): string {
+  if (error instanceof Unanswered && options.failedSaid !== undefined) return options.failedSaid;
+  const said = options.unreachedSaid;
   return said === undefined ? unreachableMessage(error) : needsNetwork(error, said);
 }
