@@ -110,7 +110,8 @@ type ViewOptions<V> = {
   /**
    * The words said when a read fails but for want of the network, as the tool refused it or Praxis
    * answered with no tool's answer, as Attention says it could not be read: what the tool or
-   * Praxis said, unless the view says.
+   * Praxis said, unless the view says. A view that says shows what it keeps offline only for want
+   * of the network, never for an answer with no tool's.
    */
   failedSaid?: string;
   /**
@@ -396,9 +397,11 @@ function follow<V>(
       );
     } catch (error) {
       if (!current()) return;
-      // What the view keeps offline stands in for a read only for want of the network: Praxis
-      // answering with no tool's answer is a read that failed.
-      const offline = error instanceof Unreachable && !(error instanceof Unanswered);
+      // In a view that says its failures in its own words (`failedSaid`), what it keeps offline
+      // stands in for a read only for want of the network: Praxis answering with no tool's answer
+      // is a read that failed.
+      const failed = error instanceof Unanswered && options.failedSaid !== undefined;
+      const offline = error instanceof Unreachable && !failed;
       const held = offline ? (options.offline?.() ?? null) : null;
       if (held === null) return readFailed(unreached(options, error), false);
       show(held, true);
