@@ -126,6 +126,60 @@ export async function atTextSize(scope: Locator, px: number) {
 }
 
 /**
+ * A field drawn as tall as its words: nothing cut, nothing scrolled inside it, and no more room
+ * than they take, read with the field at the height its words alone give it for a moment. Retried
+ * a while, since a field may be sized again only after the layout that changed it.
+ */
+export async function asTallAsItsWords(field: Locator, named: string) {
+  await expect(async () => {
+    const drawn = await field.evaluate((area: HTMLTextAreaElement) => {
+      const { clientHeight, scrollTop } = area;
+      const height = area.style.height;
+      area.style.height = "auto";
+      const needed = area.scrollHeight;
+      area.style.height = height;
+      return { clientHeight, scrollTop, needed };
+    });
+    expect(drawn.scrollTop, `${named}, scrolled inside it`).toBe(0);
+    expect(drawn.clientHeight, `${named}, as tall as its words`).toBe(drawn.needed);
+  }).toPass({ timeout: 2_000 });
+}
+
+/** The phone's own width a page is opened at, the narrowest it is drawn at, and a wider one. */
+const RESIZED = {
+  own: { width: 390, height: 800 },
+  narrowest: { width: 320, height: 800 },
+  wider: { width: 600, height: 800 },
+};
+
+/** Open a page at the phone's own width before `keepsWholeAsResized` draws it at others. */
+export function atThePhonesOwnWidth(page: Page) {
+  return page.setViewportSize(RESIZED.own);
+}
+
+/**
+ * A field on a page opened at the phone's own width stays as tall as its words while the page is
+ * open: as opened, then drawn at 320px with twice its text size, on more lines, then widened to
+ * 600px, on fewer, giving the room back (DESIGN.md, the One Line Rule).
+ */
+export async function keepsWholeAsResized(scope: Locator, field: Locator) {
+  const page = scope.page();
+  await asTallAsItsWords(field, "The field, as opened");
+  const opened = await boxOf(field);
+
+  const size = await field.evaluate((area) => Number.parseFloat(getComputedStyle(area).fontSize));
+  await atTextSize(scope, size * 2);
+  await page.setViewportSize(RESIZED.narrowest);
+  await asTallAsItsWords(field, "The field, at 320px and twice its size");
+  const large = await boxOf(field);
+  expect(large.height, "the field, on more lines").toBeGreaterThan(opened.height);
+
+  await page.setViewportSize(RESIZED.wider);
+  await asTallAsItsWords(field, "The field, widened");
+  expect((await boxOf(field)).height, "the field, on fewer lines").toBeLessThan(large.height);
+}
+
+/**
  * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
  * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
  * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's

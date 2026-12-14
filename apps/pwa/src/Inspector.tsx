@@ -893,17 +893,12 @@ function TitleField(props: {
   // The field, and whether it was typed in since its words were put in it.
   let field!: HTMLTextAreaElement;
   let typed = false;
-  const size = () => {
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
-  };
-  // Words put in the field, not typed: the focus stays where it is.
+  // Words put in the field, not typed: the focus stays where it is. The field is as tall as its
+  // words by its style, at any width and text size.
   const show = (words: string) => {
     if (field.value === words) return;
     field.value = words;
-    size();
   };
-  onMount(size);
   createEffect(
     on(
       () => props.value,
@@ -931,7 +926,6 @@ function TitleField(props: {
       aria-label={props.label}
       onInput={() => {
         typed = true;
-        size();
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {

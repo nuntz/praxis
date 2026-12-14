@@ -1,10 +1,13 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  asTallAsItsWords,
+  atThePhonesOwnWidth,
   boxOf,
   callContextTool,
   contextOfOwn,
   entryAction,
   expect,
+  keepsWholeAsResized,
   markDay,
   onPhone,
   openJournal,
@@ -231,6 +234,43 @@ test("a key typed in a long Entry's words leaves the page where it is, the caret
   const shown = await boxOf(opened);
   expect(after.y + after.height).toBeGreaterThan(shown.y);
   expect(after.y + after.height - 40).toBeLessThan(shown.y + shown.height);
+});
+
+test("an Entry's page keeps its words whole in their field as the width or the text size changes while open", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await atThePhonesOwnWidth(page);
+  // Inside the field's least height of eight lines at the phone's own size, past it at twice it.
+  const words = "The light came in low over the field and the hedges were still wet. ".repeat(3);
+  const { opened, field } = await pageOpened(page, testInfo, "Resized page", words.trimEnd());
+  await keepsWholeAsResized(opened, field);
+});
+
+test("an Entry's words a line past what the field's least height holds grow it by that line, and give it back once gone", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await atThePhonesOwnWidth(page);
+  const { field } = await pageOpened(page, testInfo, "A line past", "The first line");
+  const least = (await boxOf(field)).height;
+  const line = await field.evaluate((area) => Number.parseFloat(getComputedStyle(area).lineHeight));
+
+  // A line at a time, as typed, until the field first grows: by that one line, its words whole.
+  await field.press("End");
+  let lines = 1;
+  while ((await boxOf(field)).height === least) {
+    expect(lines, "lines the field holds at its least").toBeLessThan(20);
+    await field.press("Enter");
+    lines += 1;
+  }
+  await asTallAsItsWords(field, "The words, a line past");
+  expect((await boxOf(field)).height, "the field, a line past").toBeCloseTo(least + line, 0);
+
+  // That line gone, the field is at its least again.
+  await field.press("Backspace");
+  await asTallAsItsWords(field, "The words, back inside");
+  expect((await boxOf(field)).height, "the field, back inside").toBe(least);
 });
 
 test("on an Entry's page a tap on a Task's title finishes nothing, and its round control alone finishes it", async ({

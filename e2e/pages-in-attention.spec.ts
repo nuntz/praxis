@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   accepted,
+  atThePhonesOwnWidth,
   boxOf,
   callContextTool,
   callDeploymentTool,
@@ -9,6 +10,7 @@ import {
   dayAfter,
   expect,
   holdAnswers,
+  keepsWholeAsResized,
   makeContext,
   markDay,
   onPhone,
@@ -572,6 +574,28 @@ test("on a 320px phone a Task's page keeps its date fields inside their group", 
     expect(box.x + box.width).toBeLessThanOrEqual(group.x + group.width);
   }
 });
+
+for (const [kind, named, label] of [
+  ["Task", "its title", "Title"],
+  ["Project", "its name", "Name"],
+] as const) {
+  test(`a ${kind}'s page keeps ${named} whole in its field as the width or the text size changes while open`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+    const title = "Send the countersigned agreement to procurement before the quarter closes";
+    const name = "Regional data residency for the EU, UK and Switzerland contract templates";
+    const opens = kind === "Task" ? title : name;
+    await atThePhonesOwnWidth(page);
+    await contextWith(page, testInfo, [title], { name, holds: [] });
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await attention.getByRole("button", { name: opensPage(opens) }).click();
+    const shown = attention.getByRole("dialog", { name: opens });
+    await settled(shown);
+    await keepsWholeAsResized(shown, shown.getByRole("textbox", { name: label, exact: true }));
+  });
+}
 
 /**
  * The circle of a Task's round control, as drawn: by the control itself, or where the control is a

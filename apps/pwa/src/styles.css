@@ -2362,6 +2362,8 @@ button.inspector-back > span {
   font: var(--type-column-title);
   letter-spacing: var(--tracking-column-title);
   resize: none;
+  /* As tall as its words at any width and text size, however they change while it is open. */
+  field-sizing: content;
 }
 
 /* A mark wraps inside itself where one of its words is longer than the page is wide. */
@@ -4471,6 +4473,8 @@ button.release-box-go {
   color: var(--ink);
   font: var(--type-words);
   resize: none;
+  /* Grows with the words, never under its eight lines, at any width and text size. */
+  field-sizing: content;
 }
 
 .entry-page-hint {
