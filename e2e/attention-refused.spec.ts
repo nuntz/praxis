@@ -42,7 +42,10 @@ test("a finish refused from a row is said on the said line in place of what it s
   const loose = attention.getByRole("region", { name: "Loose", exact: true });
   const said = attention.getByRole("status").first();
   const round = (title: string) => loose.getByRole("checkbox", { name: title, exact: true });
-  const row = (title: string) => loose.getByRole("listitem").filter({ has: round(title) });
+  const row = (title: string) =>
+    loose
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("checkbox", { name: title, exact: true }) });
 
   // A finish said first, with its Reopen.
   await accepted(page, "finish_task", () => round(sweep).click());
@@ -54,11 +57,12 @@ test("a finish refused from a row is said on the said line in place of what it s
   const before = await rowsAt(under);
   await refuseNextFinish(page);
   await round(shelf).click();
+  await expect(attention.getByText(refused)).toBeVisible();
+  expect(await rowsAt(under)).toEqual(before);
   await expect(said).toHaveText(`${refused} Try again`);
   await expect(attention.getByRole("alert")).toHaveCount(0);
   await expect(round(shelf)).not.toBeChecked();
   await expect(round(shelf)).toBeFocused();
-  expect(await rowsAt(under)).toEqual(before);
 
   // A read landing, as a change made elsewhere brings, leaves it said.
   await callContextTool(page, id, "rename_task", { id: tasks[1]?.id, title: `${hinge}, again` });
@@ -104,17 +108,21 @@ test("a finish refused from the weeks ahead is said on the said line, with Try a
   const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
   const said = attention.getByRole("status").first();
   const round = (title: string) => ahead.getByRole("checkbox", { name: title, exact: true });
-  const row = (title: string) => ahead.getByRole("listitem").filter({ has: round(title) });
+  const row = (title: string) =>
+    ahead
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("checkbox", { name: title, exact: true }) });
   await expect(ahead.getByRole("listitem")).toHaveCount(titles.length);
 
   const under = ["Errand 2", "Errand 3", "Errand 4"].map(row);
   const before = await rowsAt(under);
   await refuseNextFinish(page);
   await round("Errand 2").click();
+  await expect(attention.getByText(refused)).toBeVisible();
+  expect(await rowsAt(under)).toEqual(before);
   await expect(said).toHaveText(`${refused} Try again`);
   await expect(attention.getByRole("alert")).toHaveCount(0);
   await expect(round("Errand 2")).toBeFocused();
-  expect(await rowsAt(under)).toEqual(before);
 
   // A read of the weeks ahead landing leaves it said.
   const aheadRead = page.waitForResponse(/\/tools\/view_ahead$/);
