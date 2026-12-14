@@ -3,6 +3,7 @@ import {
   boxOf,
   callContextTool,
   contextOfOwn,
+  contextWith,
   enterSearch,
   entryAction,
   expect,
@@ -658,6 +659,61 @@ test("a Journal control focused flush with the column's top or bottom edge shows
     await task.focus();
     expect(await outlineCut(task), `flush with its ${edge}`).toBe(0);
   }
+});
+
+test("on a Project's page and a Task's, a control focused in one of the page's groups shows its whole outline, a Task row's too", async ({
+  page,
+}, testInfo) => {
+  const dishes = "Wash the dishes";
+  await contextWith(page, testInfo, [dishes], { name: "Kitchen" });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  /** Each control focused as from the keyboard, its outline measured, each cut one named. */
+  const whole = async (controls: [string, Locator][]) => {
+    for (const [named, control] of controls) {
+      // A key pressed first, so the focus is drawn as it is from the keyboard.
+      await page.keyboard.press("Shift");
+      await control.focus();
+      expect.soft(await outlineCut(control), named).toBe(0);
+    }
+  };
+
+  await attention.getByRole("button", { name: opensPage("Kitchen") }).click();
+  const kitchen = attention.getByRole("dialog", { name: "Kitchen" });
+  const itsTasks = kitchen.getByRole("list", { name: "Tasks in Kitchen" });
+  await whole([
+    ["the Due Date, its first line", kitchen.getByLabel("Due Date", { exact: true })],
+    ["Move to another Context", kitchen.getByRole("button", { name: /^Move to another Context/ })],
+    ["a Task row's round control", itsTasks.getByRole("checkbox", { name: dishes, exact: true })],
+    ["a Task row's open button", itsTasks.getByRole("button", { name: opensPage(dishes) })],
+    ["Finish, the first line of its ends", kitchen.getByRole("button", { name: /^Finish/ })],
+    ["Drop", kitchen.getByRole("button", { name: /^Drop/ })],
+    ["Delete, its last line", kitchen.getByRole("button", { name: /^Delete/ })],
+  ]);
+  // The groups keep their radius-md corners, and the lines at their ends take them, so a line's
+  // hover tone stays inside them.
+  const corners = (shown: Locator) =>
+    shown.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return `${style.borderTopLeftRadius} ${style.borderTopRightRadius} ${style.borderBottomRightRadius} ${style.borderBottomLeftRadius}`;
+    });
+  expect(await corners(itsTasks)).toBe("14px 14px 14px 14px");
+  expect(await corners(itsTasks.getByRole("listitem"))).toBe("14px 14px 14px 14px");
+  expect(await corners(kitchen.getByRole("button", { name: /^Finish/ }))).toBe("14px 14px 0px 0px");
+  expect(await corners(kitchen.getByRole("button", { name: /^Delete/ }))).toBe("0px 0px 14px 14px");
+
+  await itsTasks.getByRole("button", { name: opensPage(dishes) }).click();
+  const washing = attention.getByRole("dialog", { name: dishes });
+  await whole([
+    ["the Due Date, its first line", washing.getByLabel("Due Date", { exact: true })],
+    ["Recurrence", washing.getByRole("button", { name: /^Recurrence/ })],
+    ["Delegated to", washing.getByRole("button", { name: /^Delegated to/ })],
+    ["Waits on", washing.getByRole("button", { name: /^Waits on/ })],
+    ["Project", washing.getByRole("button", { name: /^Project/ })],
+    ["Turn into a Project", washing.getByRole("button", { name: /^Turn into a Project/ })],
+    ["Drop", washing.getByRole("button", { name: /^Drop/ })],
+    ["Delete, its last line", washing.getByRole("button", { name: /^Delete/ })],
+  ]);
 });
 
 test.describe(() => {
