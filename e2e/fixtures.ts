@@ -126,6 +126,26 @@ export async function atTextSize(scope: Locator, px: number) {
 }
 
 /**
+ * A field drawn as tall as its words: nothing cut, nothing scrolled inside it, and no more room
+ * than they take, read with the field at the height its words alone give it for a moment. Retried
+ * a while, since a field may be sized again only after the layout that changed it.
+ */
+export async function asTallAsItsWords(field: Locator, named: string) {
+  await expect(async () => {
+    const drawn = await field.evaluate((area: HTMLTextAreaElement) => {
+      const { clientHeight, scrollTop } = area;
+      const height = area.style.height;
+      area.style.height = "auto";
+      const needed = area.scrollHeight;
+      area.style.height = height;
+      return { clientHeight, scrollTop, needed };
+    });
+    expect(drawn.scrollTop, `${named}, scrolled inside it`).toBe(0);
+    expect(drawn.clientHeight, `${named}, as tall as its words`).toBe(drawn.needed);
+  }).toPass({ timeout: 2_000 });
+}
+
+/**
  * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
  * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
  * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's

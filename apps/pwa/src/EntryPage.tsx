@@ -76,7 +76,6 @@ export function EntryPage(props: {
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
   let page!: HTMLElement;
-  let body!: HTMLDivElement;
 
   // iOS does not shrink the page for its keyboard: the page ends where the keyboard begins, so its
   // last rows, the field that adds a Task among them, scroll above it rather than under it. The
@@ -92,16 +91,6 @@ export function EntryPage(props: {
     if (document.activeElement === taskField) taskField.scrollIntoView({ block: "nearest" });
   };
 
-  // The field grows with the words. Measured at `auto`, it is as short as it can be for a moment,
-  // which clamps the page's scroll: the page is given back where it was, so a key typed in long
-  // words never moves it.
-  const grow = () => {
-    const scrolled = body.scrollTop;
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
-    body.scrollTop = scrolled;
-  };
-
   // The column under the page is out of reach while it is open: the page is all there is.
   const under = [...props.column.children].filter(
     (child): child is HTMLElement => child instanceof HTMLElement,
@@ -109,7 +98,6 @@ export function EntryPage(props: {
   onMount(() => {
     for (const child of under) child.inert = true;
     onCleanup(followKeyboard(fit));
-    grow();
     if (props.start === "task") taskField.focus();
     else {
       field.focus();
@@ -135,7 +123,6 @@ export function EntryPage(props: {
     if (changed()) return setStale(true);
     setOpened({ words: now, version });
     setWords(now);
-    grow();
   }
   createEffect(on(() => props.entry.version, takeNewer, { defer: true }));
   // A stale page whose words are put back as they were opened has nothing of its own left to
@@ -295,7 +282,7 @@ export function EntryPage(props: {
             </button>
           </div>
         </Show>
-        <div ref={body} class="entry-page-body">
+        <div class="entry-page-body">
           <Show when={problem()}>
             {(message) => (
               <p class="problem" role="alert">
@@ -345,7 +332,6 @@ export function EntryPage(props: {
             onInput={(event) => {
               setWords(event.currentTarget.value);
               setAsking(false);
-              grow();
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {

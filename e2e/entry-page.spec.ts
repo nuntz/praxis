@@ -1,5 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  asTallAsItsWords,
+  atTextSize,
   boxOf,
   callContextTool,
   contextOfOwn,
@@ -231,6 +233,33 @@ test("a key typed in a long Entry's words leaves the page where it is, the caret
   const shown = await boxOf(opened);
   expect(after.y + after.height).toBeGreaterThan(shown.y);
   expect(after.y + after.height - 40).toBeLessThan(shown.y + shown.height);
+});
+
+test("an Entry's page keeps its words whole in their field as the width or the text size changes while open", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize({ width: 390, height: 800 });
+  // Inside the field's least height of eight lines at the phone's own size, past it at twice it.
+  const words = "The light came in low over the field and the hedges were still wet. ".repeat(3);
+  const { opened, field } = await pageOpened(page, testInfo, "Resized page", words.trimEnd());
+
+  // At the phone's own size and width, as it always was.
+  await asTallAsItsWords(field, "The words, as opened");
+  const own = await boxOf(field);
+
+  // Drawn at 320px with twice its text size, they take more lines and the field is as tall as them.
+  const size = await field.evaluate((area) => Number.parseFloat(getComputedStyle(area).fontSize));
+  await atTextSize(opened, size * 2);
+  await page.setViewportSize(NARROW);
+  await asTallAsItsWords(field, "The words, at 320px and twice their size");
+  const large = await boxOf(field);
+  expect(large.height, "the words, on more lines").toBeGreaterThan(own.height);
+
+  // Widened again, they take fewer lines, and the field gives the room back.
+  await page.setViewportSize({ width: 600, height: 800 });
+  await asTallAsItsWords(field, "The words, widened");
+  expect((await boxOf(field)).height, "the words, on fewer lines").toBeLessThan(large.height);
 });
 
 test("on an Entry's page a tap on a Task's title finishes nothing, and its round control alone finishes it", async ({
