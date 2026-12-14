@@ -4,6 +4,7 @@ import {
   boxOf,
   callContextTool,
   clearOfSaidLine,
+  contextOfOwn,
   contextWith,
   dayAfter,
   drawnAt,
@@ -425,6 +426,53 @@ test("“From its Entry” on a Task's page opens the Entry in the Journal: on a
     await expect(button).toHaveAttribute("aria-expanded", "false");
   }
   await expect(journal.getByTestId("entry").filter({ hasText: "Errands" })).toBeFocused();
+});
+
+test("a quote in a Task's Origin Entry is drawn whole on its page, as the Journal draws it", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Quoted");
+  const lines = ["one", "two", "three", "four", "five", "six", "seven", "eight"].map(
+    (count) => `Line ${count} of what the landlord wrote`,
+  );
+  const title = "Answer the landlord";
+  await callContextTool(page, id, "record_entry", {
+    words: `The landlord wrote:\n\n${lines.map((line) => `> ${line}`).join("\n>\n")}`,
+    tasks: [{ title }],
+  });
+
+  /** How a quote is drawn, and whether all of it shows: none of it cut off below. */
+  const drawn = (quote: Locator) =>
+    quote.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const last = element.lastElementChild?.getBoundingClientRect();
+      return {
+        drawn: [
+          style.display,
+          style.paddingInlineStart,
+          style.borderInlineStart,
+          style.color,
+          style.whiteSpace,
+        ],
+        whole:
+          element.scrollHeight <= element.clientHeight &&
+          (last?.bottom ?? Infinity) <= element.getBoundingClientRect().bottom,
+      };
+    });
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: opensPage(title) }).click();
+  const quote = attention.getByRole("dialog", { name: title }).getByRole("blockquote");
+  await expect(quote).toContainText(lines.at(-1) as string);
+  const onItsPage = await drawn(quote);
+
+  const { journal } = await openJournal(page, testInfo);
+  const inTheJournal = journal.getByTestId("entry").getByRole("blockquote");
+  await expect(inTheJournal).toBeVisible();
+  const asTheJournal = await drawn(inTheJournal);
+  expect(asTheJournal.whole).toBe(true);
+  expect(onItsPage).toEqual(asTheJournal);
 });
 
 test("from a Task's page the person renames it, gives it a Recurrence from its Due Date and removes it, delegates it and takes it back", async ({

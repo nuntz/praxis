@@ -389,6 +389,28 @@ test("on a phone, Attention's rows sit on surface, a step off the ground", async
   await expect(row).toHaveCSS("background-color", SURFACE);
 });
 
+test("Attention's rows in a section are space-1 apart, as the weeks ahead's are", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Rows apart");
+  const titles = ["Sweep the porch", "Oil the hinge", "Mend the gate"];
+  await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: titles.map((title) => ({ title })),
+  });
+  await page.goto("/");
+  const rows = page
+    .getByRole("region", { name: "Attention", exact: true })
+    .getByRole("region", { name: "Loose", exact: true })
+    .getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  const boxes = await rows.evaluateAll((items) =>
+    items.map((item) => item.getBoundingClientRect()),
+  );
+  const gaps = boxes.slice(1).map((box, at) => box.top - (boxes[at]?.bottom ?? 0));
+  expect(gaps).toEqual([4, 4]);
+});
+
 test("a row that opens a page takes a tone step while hovered, and its chevron turns ink", async ({
   page,
 }, testInfo) => {
@@ -754,5 +776,46 @@ test.describe(() => {
       expect(words, named).toBeCloseTo(mark.x, 0);
     }
     await page.context().setOffline(false);
+  });
+
+  test("a refusal said in Attention starts where its standing Notice and its rows start", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Gutters");
+    const [refusedOne, other] = ["Sweep the porch", "Oil the hinge"];
+    await callContextTool(page, id, "record_entry", {
+      words: "Errands",
+      tasks: [{ title: refusedOne }, { title: other }],
+    });
+    // The shared Deployment has no such Notice for real, and refuses no finish, so the screen is
+    // told of both.
+    await page.route(/\/list_notices$/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({
+        response: answer,
+        json: { ok: true, value: { items: [{ kind: "no_backup", last_made: null }] } },
+      });
+    });
+    const refused = "Not finished, for this journey.";
+    await page.route(/\/tools\/finish_task$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+    );
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await attention.getByRole("checkbox", { name: refusedOne, exact: true }).click();
+    const problem = attention.getByRole("alert").filter({ hasText: refused });
+    await expect(problem).toBeVisible();
+
+    const notice = await boxOf(page.getByTestId("standing-notice"));
+    const row = await boxOf(attention.getByRole("listitem").filter({ hasText: other }));
+    const words = await problem.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const first = range.getClientRects()[0];
+      if (!first) throw new Error("The refusal has words");
+      return first.left;
+    });
+    expect(row.x).toBeCloseTo(notice.x, 0);
+    expect(words).toBeCloseTo(notice.x, 0);
   });
 });
