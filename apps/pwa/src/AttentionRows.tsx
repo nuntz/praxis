@@ -297,12 +297,14 @@ export function OccurrenceRow(props: { title: string; marks: Mark[] }) {
   return (
     <li class="task attention-row future-occurrence">
       <span class="attention-row-control" />
-      <span ref={body} class="attention-row-open">
+      {/* What is drawn, its title and one mark, is heard from the line under it whole. */}
+      <span ref={body} class="attention-row-open" aria-hidden="true">
         <TitleShown title={props.title} />{" "}
         <LeadMark lead={{ parts: ["Not made yet"] }} kept={undefined} />
       </span>
+      {/* Its title, then every mark apart: "Water the plants, Not made yet, Due 14 Dec". */}
       <span class="visually-hidden">
-        <Marks marks={[{ words: "Not made yet" }, ...props.marks]} />
+        {props.title}, <Marks marks={[{ words: "Not made yet" }, ...props.marks]} />
       </span>
     </li>
   );

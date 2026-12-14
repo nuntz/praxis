@@ -192,6 +192,13 @@ test("the person opens the weeks ahead from Due and sees what is coming, a Recur
     new RegExp(`^${weekly}.*Not made yet`),
   ]);
   await expect(ahead.getByText("Hedge")).toHaveCount(0);
+  // An Occurrence is heard as its title, then its marks apart, with nothing trailing (SPEC 8.3),
+  // while it draws its title and its one mark, with no comma.
+  const occurrence = items.nth(2);
+  await expect(occurrence).toMatchAriaSnapshot(
+    `- listitem: ${weekly}, Not made yet, Due ${markDay(dayAfter(today, 9), today)}`,
+  );
+  await expect(occurrence.locator(".attention-row-open")).toHaveText(`${weekly} Not made yet`);
   // Only what exists is finished from here: an Occurrence to come has no checkbox.
   await expect(ahead.getByRole("checkbox", { name: weekly, exact: true })).toHaveCount(1);
 

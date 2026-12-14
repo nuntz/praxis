@@ -6,12 +6,15 @@ import {
   callDeploymentTool,
   contextOfOwn,
   contextWith,
+  dayAfter,
   expect,
   holdAnswers,
   makeContext,
+  markDay,
   onPhone,
   opensPage,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 // A Task's or a Project's page pushed inside Attention keeps the frame of the column it covers: its
@@ -149,6 +152,34 @@ test("each page over Attention has a heading under Attention's, a row's open but
   const fixing = attention.getByRole("dialog", { name: shelf });
   await expect(fixing.getByRole("checkbox", { name: shelf, exact: true })).toBeChecked();
   await expect(fixing.getByText("Finished", { exact: true })).toBeVisible();
+});
+
+test("a Project's page's marks are heard apart, as a Task's are, while drawn apart by their gap alone", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Porch");
+  const today = await todayOf(page, id);
+  const due = dayAfter(today, 3);
+  // Due, and with no open Task, so its page shows three marks.
+  await callContextTool(page, id, "create_project", { name: "Porch", due_date: due });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage("Porch") })
+    .click();
+  const marks = attention.getByRole("dialog", { name: "Porch" }).locator(".inspector-marks");
+  const dueMark = `Due ${markDay(due, today)}`;
+  // A comma between each, heard and not drawn, and none after the last (SPEC 8.3).
+  await expect(marks).toMatchAriaSnapshot(
+    `- paragraph: Project, ${dueMark}, Needs a next Task or finishing`,
+  );
+  // What is drawn is each mark alone, with no comma of its own.
+  await expect(marks.locator(".task-mark")).toHaveText([
+    "Project",
+    dueMark,
+    "Needs a next Task or finishing",
+  ]);
 });
 
 test("a page opened from a Newly actionable row says why it came up, as its row does, and one opened from its Project's page does not", async ({

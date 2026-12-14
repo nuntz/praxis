@@ -65,7 +65,7 @@ import {
 import { followPages } from "./place.ts";
 import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
-import { createFinishing, DueMark, TaskMarks } from "./TaskItem.tsx";
+import { createFinishing, dueMark, type Mark, Marks, TaskMarks } from "./TaskItem.tsx";
 import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { Words } from "./Words.tsx";
 
@@ -1283,6 +1283,17 @@ function ProjectPage(props: {
   const open = () => openTasks(props.project);
   const drops = () =>
     open() === 0 ? undefined : `Drops its ${open()} open ${open() === 1 ? "Task" : "Tasks"}`;
+  const marks = (): Mark[] => {
+    const { state, due_date } = props.project;
+    return [
+      { words: "Project" },
+      ...(state.is === "open" ? [] : [{ words: state.is === "finished" ? "Finished" : "Dropped" }]),
+      ...(due_date === null ? [] : [dueMark(due_date, overdue(), props.timeZone)]),
+      ...(state.is === "open" && open() === 0
+        ? [{ words: "Needs a next Task or finishing", tone: "flag" as const }]
+        : []),
+    ];
+  };
   return (
     <>
       {/* Under Attention's h2 and over "Its Tasks": the name is drawn as the field it changes in. */}
@@ -1293,19 +1304,9 @@ function ProjectPage(props: {
         </span>
         <TitleField value={props.project.name} label="Name" onCommit={props.onRename} />
       </div>
+      {/* Drawn apart by their gap and heard apart by a comma, as a Task's page's marks are. */}
       <p class="inspector-marks">
-        <span class="task-mark">Project</span>
-        <Show when={props.project.state.is !== "open"}>
-          <span class="task-mark">
-            {props.project.state.is === "finished" ? "Finished" : "Dropped"}
-          </span>
-        </Show>
-        <Show when={props.project.due_date}>
-          {(due) => <DueMark due={due()} overdue={overdue()} timeZone={props.timeZone} />}
-        </Show>
-        <Show when={props.project.state.is === "open" && open() === 0}>
-          <span class="task-mark flag">Needs a next Task or finishing</span>
-        </Show>
+        <Marks marks={marks()} />
       </p>
       <div class="inspector-group">
         <DateLine
