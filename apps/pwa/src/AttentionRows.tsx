@@ -288,7 +288,7 @@ export function TaskRow(props: {
           task={props.task}
           timeZone={props.timeZone}
           marks={props.place ? [cameUpWords(props.place)] : []}
-          first={props.listedOn}
+          listedOn={props.listedOn}
           // A Person's name cut in the row is said whole here, the mark with it.
           named={props.onOpen ? namedMark(lead()) : undefined}
         />

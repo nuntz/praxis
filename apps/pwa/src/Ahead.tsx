@@ -10,13 +10,12 @@ import { shortDay } from "./short-day.ts";
 import { dueMark, type OnFinished, type SendAgain } from "./TaskItem.tsx";
 
 /**
- * How far the weeks ahead reach, from the days they cover, both ends included: "the next 4 weeks",
- * in weeks where the days make whole weeks, else in days.
+ * How far the weeks ahead reach, from the days they cover, both ends included: "the next 4 weeks"
+ * for the 28 days they cover unless asked, in days were they asked for days that make no weeks.
  */
-export function reachSaid(from: Day, to: Day): string {
+function reachSaid(from: Day, to: Day): string {
   const days = daysBetween(from, to) + 1;
-  if (days % 7 === 0) return days === 7 ? "the next week" : `the next ${days / 7} weeks`;
-  return days === 1 ? "tomorrow" : `the next ${days} days`;
+  return days % 7 === 0 ? `the next ${days / 7} weeks` : `the next ${days} days`;
 }
 
 /**

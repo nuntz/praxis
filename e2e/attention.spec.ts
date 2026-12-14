@@ -12,6 +12,7 @@ import {
   firstSectionAt,
   holdAnswers,
   holdLiveChanges,
+  MONTHS,
   markDay,
   onPhone,
   openJournal,
@@ -247,7 +248,6 @@ test("the person opens the weeks ahead from Due and sees what is coming, a Recur
 });
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
  * A day as the Journal's caption dates it, in the Device's locale, which writes dates en-US on
@@ -271,15 +271,28 @@ test("the weeks ahead head each day as the Journal dates one, and draw where the
   const { id, tasks } = await contextWith(page, testInfo, ["Renew", "Book the vet"]);
   const [renew, vet] = tasks;
   const today = await todayOf(page, id);
-  const [soon, later] = [dayAfter(today, 2), dayAfter(today, 20)];
-  await callContextTool(page, id, "set_task_dates", { id: renew?.id, due_date: later });
-  await callContextTool(page, id, "set_task_dates", { id: vet?.id, defer_date: soon });
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const due = attention.getByRole("region", { name: /^Due( \d+)?$/ });
   const open = due.getByRole("button", { name: "The weeks ahead" });
   await expect(open).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
+  const end = ahead.locator("p").filter({ hasText: "That is the next 4 weeks." });
+
+  // With nothing ahead, their end follows what they say in its place.
+  await open.click();
+  await expect(ahead.locator("p")).toHaveText([
+    `Nothing is due or Deferred until ${markDay(dayAfter(today, 28), today)}.`,
+    "That is the next 4 weeks. Hide",
+  ]);
+  await ahead.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(ahead).toHaveCount(0);
+
+  // Opened again, they are read again, with what is now ahead.
+  const [soon, later] = [dayAfter(today, 2), dayAfter(today, 20)];
+  await callContextTool(page, id, "set_task_dates", { id: renew?.id, due_date: later });
+  await callContextTool(page, id, "set_task_dates", { id: vet?.id, defer_date: soon });
   await open.click();
 
   // Open, the toggle keeps its words and is drawn on inset, on surface where a phone's Attention
@@ -291,14 +304,12 @@ test("the weeks ahead head each day as the Journal dates one, and draw where the
     onPhone(testInfo) ? "rgb(255, 255, 255)" : "rgb(244, 245, 248)",
   );
 
-  const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
   await expect(ahead.getByRole("heading", { level: 4 })).toHaveText([
     datedAs(soon, today),
     datedAs(later, today),
   ]);
 
   // After the last day, how far they reach, and Hide, which shuts them, the focus on the toggle.
-  const end = ahead.locator("p").filter({ hasText: "That is the next 4 weeks." });
   await expect(end).toHaveText("That is the next 4 weeks. Hide");
   const last = await boxOf(ahead.locator(".weeks-ahead-day").last());
   expect((await boxOf(end)).y, "the end, after the last day").toBeGreaterThanOrEqual(

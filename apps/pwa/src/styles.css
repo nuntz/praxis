@@ -1988,11 +1988,11 @@ button.task-dates-toggle[aria-expanded="true"] {
 
 /*
  * Their toggle, a quiet button beside Due's heading, draws them open on inset, keeping its words.
- * It is padded shut too, its words held where they were by a margin that takes the padding back,
- * so opening it moves nothing.
+ * It is padded shut too, its words held where they were by margins that take the padding back, at
+ * the line's end or, where Due's heading wraps, its start, so opening it moves nothing.
  */
 button.weeks-ahead-toggle {
-  margin-inline-end: calc(-1 * var(--space-3));
+  margin-inline: calc(-1 * var(--space-3));
   padding-inline: var(--space-3);
   border-radius: var(--radius-pill);
 }
