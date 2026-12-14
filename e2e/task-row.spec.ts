@@ -153,9 +153,8 @@ test("the weeks ahead draws a Task as Attention's one-line row, finished from it
   const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
   const row = ahead.locator("li.attention-row").filter({ hasText: vet });
   // One line, as Attention's rows: its title, its mark at its end, no chevron, no calendar, no page.
-  await expect(row.locator(".attention-row-lead")).toHaveText(
-    `Due ${markDay(dayAfter(today, 3), today)}`,
-  );
+  // The mark says why it is on its day, with no day, since the day's heading gives it.
+  await expect(row.locator(".attention-row-lead")).toHaveText("Due");
   await expect(row.getByRole("button")).toHaveCount(0);
   await expect(row.locator(".attention-row-chevron")).toHaveCount(0);
   const control = row.getByRole("checkbox", { name: vet, exact: true });
