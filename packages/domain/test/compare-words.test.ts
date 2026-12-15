@@ -39,11 +39,19 @@ describe("the words now compared with the words a tap brings", () => {
     ]);
   });
 
-  test("a line break is kept as typed", () => {
+  test("a line break is kept as typed, and one at a change's edge is marked with it", () => {
     expect(compareWords("Lease\n[] Sign it", "Lease\n[] Sign it\n[] Send it")).toEqual([
       { kind: "kept", text: "Lease\n[] Sign it" },
-      { kind: "come", text: "\n", unmarked: true },
-      { kind: "come", text: "[] Send it" },
+      { kind: "come", text: "\n[] Send it" },
+    ]);
+  });
+
+  test("a line split as a word changes is marked gone and come, the break with what comes", () => {
+    expect(compareWords("a b", "a\nB")).toEqual([
+      { kind: "kept", text: "a" },
+      { kind: "gone", text: " ", unmarked: true },
+      { kind: "gone", text: "b" },
+      { kind: "come", text: "\nB" },
     ]);
   });
 
@@ -106,13 +114,13 @@ describe("the words now compared with the words a tap brings", () => {
     ["a  b\tc", "a b c d"],
     ["  spaced  out\r\n", "spaced out"],
   ])(
-    "comparing %p with %p, no words marked as gone or come begin or end with a space",
+    "comparing %p with %p, no words marked as gone or come begin or end with a space, though a line break may",
     (now, brought) => {
       const marked = compareWords(now, brought).filter(
         (part) => part.kind !== "kept" && !("unmarked" in part) && /\S/.test(part.text),
       );
 
-      expect(marked.filter((part) => /^\s|\s$/.test(part.text))).toEqual([]);
+      expect(marked.filter((part) => /^[^\S\r\n]|[^\S\r\n]$/.test(part.text))).toEqual([]);
     },
   );
 
