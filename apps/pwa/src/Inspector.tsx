@@ -45,6 +45,7 @@ import {
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { type CameUpSaid, cameUpWords, TaskRow } from "./AttentionRows.tsx";
+import { showCut } from "./cut.ts";
 import { todayIn } from "./days.tsx";
 import { createScrolledAway } from "./design/Peer.tsx";
 import { type FollowedAnswer, followedRead } from "./followed-read.ts";
@@ -1248,7 +1249,17 @@ function TaskPage(props: {
                 From its Entry
               </a>
             </figcaption>
-            <Words words={entry().words} images={imageLoadingIn(entry())} />
+            {/*
+             * Its first lines, about eight, cut where more lies beyond with a line saying so; a
+             * screen reader reads them whole, as it reads a cut table's cells (section 8.3).
+             */}
+            <div
+              class="inspector-origin-words"
+              data-testid="origin-words"
+              ref={(box) => showCut(box, { axis: "block" })}
+            >
+              <Words words={entry().words} images={imageLoadingIn(entry())} />
+            </div>
           </figure>
         )}
       </Show>

@@ -2630,6 +2630,38 @@ button.inspector-choice > .inspector-choice-check {
   font-weight: 600;
 }
 
+/*
+ * A Task's page shows its Origin Entry's first lines, about eight of the words' own line height at
+ * any text size (section 8.3). Where more lies beyond they are cut, with the line in `edge` there,
+ * as a cut table or code block has (Inspector.tsx), so a cut is never read as the whole. The line
+ * is drawn whether it shows or not, so nothing moves. A link focused past the cut scrolls it into
+ * view, and the cut above it then has its line too.
+ */
+.inspector-origin-words {
+  /* The borders outside the eight lines, so an Entry of exactly eight is never cut. */
+  box-sizing: content-box;
+  max-height: 8lh;
+  overflow: hidden;
+  font: var(--type-words);
+  border-block: 1px solid transparent;
+  /*
+   * Room inside the cut for the focus ring, 2px wide and 2px off, round a code block, a table or a
+   * link at a line's start, as the search's chips keep room for theirs; the margins take it back,
+   * so the words sit where they would. Under the eighth line the 2px is the next line's leading,
+   * where none of its words shows.
+   */
+  padding: 4px 4px 2px;
+  margin: -4px -4px -2px;
+}
+
+.inspector-origin-words[data-cut~="start"] {
+  border-block-start-color: var(--edge);
+}
+
+.inspector-origin-words[data-cut~="end"] {
+  border-block-end-color: var(--edge);
+}
+
 /* "From its Entry" opens the Entry in the Journal: a link, in ink and underlined. */
 .inspector-origin-link {
   color: var(--ink);

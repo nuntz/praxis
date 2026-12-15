@@ -356,7 +356,8 @@ test.describe(() => {
       const opened = await pageOf(attention, "Sweep the yard");
       const origin = opened.getByRole("link", { name: "From its Entry", exact: true });
       expect((await boxOf(origin)).height, `From its Entry ${at}`).toBeCloseTo(40, 0);
-      // Its words 1px into its 18px line, and the figure round it 44px high, as they were.
+      // Its words 1px into its 18px line, and the figure round it 46px high: as they were, with
+      // the 1px line above and below the Entry's words where they would be cut, drawn unseen.
       const line = await origin.evaluate((shown) => {
         const figure = shown.closest("figure");
         if (!figure) throw new Error("From its Entry heads its figure");
@@ -366,7 +367,7 @@ test.describe(() => {
         const whole = figure.getBoundingClientRect();
         return { top: Math.round(words.top - whole.top), figure: Math.round(whole.height) };
       });
-      expect(line, `From its Entry's words ${at}`).toEqual({ top: 1, figure: 44 });
+      expect(line, `From its Entry's words ${at}`).toEqual({ top: 1, figure: 46 });
       await opened.getByRole("button", { name: /^Back/ }).click();
       await expect(opened).toBeHidden();
     }

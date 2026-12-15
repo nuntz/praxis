@@ -49,6 +49,11 @@ export function standingNotice<K extends StandingNotice["kind"]>(
   );
 }
 
+/** Whether any standing Notice shows, as last read: Attention then has something to say. */
+export function anyStandingNotice(): boolean {
+  return notices.items.length > 0;
+}
+
 /** The current Context's tools, while a screen of it follows the Notices. */
 let calling: CallTool | null = null;
 

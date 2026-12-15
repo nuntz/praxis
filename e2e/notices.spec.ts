@@ -1,10 +1,14 @@
 import type { Page, TestInfo } from "@playwright/test";
 import { mendedByWaiting, RUN_FAILURES, type StandingNotice } from "@praxis/domain";
-import { expect, showTab, test } from "./fixtures.ts";
+import { contextOfOwn, expect, showTab, test } from "./fixtures.ts";
 
 // A standing Notice shows in Attention only, and leads to the section of Settings that deals with
 // it, where there is one (section 8.6): no good Backup to Backups and Export. The cap's leads to
 // Spend, as the spend journey holds.
+
+// Each journey's route stands in for the server's answer, and a request from a page the service
+// worker controls goes past it once it has claimed the page, as it may by then under load.
+test.use({ serviceWorkers: "block" });
 
 /**
  * The screen is told these are the standing Notices: the shared Deployment has none of them for
@@ -235,4 +239,29 @@ test("the standing Notices read again as the tab comes into view keep their card
   await expect(notices.nth(1)).toContainText("$18.00");
   await expect(notices).toHaveCount(2);
   for (const at of [0, 1]) await expect(notices.nth(at)).toHaveAttribute("data-drawn", "first");
+});
+
+test("with a standing Notice and no row, Due says nothing is due and Attention does not say nothing is open, which it says once the Notice is gone", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Quiet");
+  await noticesAre(page, [{ kind: "no_backup", last_made: null }]);
+  await page.goto("/");
+  const shown = await attention(page, testInfo);
+  const notices = shown.getByTestId("standing-notice");
+  const due = shown.getByRole("region", { name: /^Due( \d+)?$/ });
+  await expect(notices).toHaveCount(1);
+  // Due's line is said only while the column's line is not, so the one shown rules out the other.
+  await expect(due.getByText("Nothing due today.", { exact: true })).toBeVisible();
+  await expect(shown.getByText("Nothing is open to act on.")).toHaveCount(0);
+
+  // With nothing from any source, the line is said, and Due says nothing.
+  await page.unroute(/\/list_notices$/);
+  await noticesAre(page, []);
+  const read = page.waitForResponse(/\/list_notices$/);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await read;
+  await expect(notices).toHaveCount(0);
+  await expect(shown.getByText("Nothing is open to act on.", { exact: true })).toBeVisible();
+  await expect(due.getByText("Nothing due today.")).toHaveCount(0);
 });
