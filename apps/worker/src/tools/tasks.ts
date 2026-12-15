@@ -14,7 +14,7 @@ import {
   written,
 } from "@praxis/domain";
 import { authorColumns } from "../author.ts";
-import { byName } from "../newest-first.ts";
+import { byName, type NameRow } from "../newest-first.ts";
 import { makeNextOccurrence } from "../occurrence-rows.ts";
 import { readPerson } from "../person-rows.ts";
 import { type Handlers, madeAt, type ToolCall } from "../registry.ts";
@@ -136,26 +136,24 @@ export const taskTools: Pick<
   list_tasks({ input, today, sql }) {
     const { named } = input;
     // Newest first, or ranked by name, narrowed by the end it last reached, if not reopened since.
-    const page = byName(
-      "tasks",
-      input.cursor,
-      (before) =>
+    const kept = `FROM untrashed_tasks t
+      WHERE (? IS NULL OR ? = coalesce(
+        nullif((SELECT what FROM task_events e
+                WHERE e.task = t.id AND e.what IN ('finished', 'dropped', 'reopened')
+                ORDER BY e.seq DESC LIMIT 1), 'reopened'),
+        'open'))`;
+    const state = [input.state ?? null, input.state ?? null];
+    const page = byName("tasks", input.cursor, named, {
+      before: (seq) =>
+        sql.exec<TaskRow>(`SELECT t.* ${kept} AND t.seq < ? ORDER BY t.seq DESC`, ...state, seq),
+      names: () =>
+        sql.exec<NameRow>(`SELECT t.seq, t.title AS name ${kept} ORDER BY t.seq DESC`, ...state),
+      at: (seqs) =>
         sql.exec<TaskRow>(
-          `SELECT t.* FROM untrashed_tasks t
-           WHERE t.seq < ?
-             AND (? IS NULL OR ? = coalesce(
-               nullif((SELECT what FROM task_events e
-                       WHERE e.task = t.id AND e.what IN ('finished', 'dropped', 'reopened')
-                       ORDER BY e.seq DESC LIMIT 1), 'reopened'),
-               'open'))
-           ORDER BY t.seq DESC`,
-          before,
-          input.state ?? null,
-          input.state ?? null,
+          `SELECT * FROM untrashed_tasks WHERE seq IN (SELECT value FROM json_each(?))`,
+          JSON.stringify(seqs),
         ),
-      named,
-      (row) => row.title,
-    );
+    });
     if (!page.ok) return page;
     return success({
       items: tasksFrom(sql, page.value.rows, today),

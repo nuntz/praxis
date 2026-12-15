@@ -436,16 +436,17 @@ test("the # picker offering eight long records and New scrolls within itself abo
   await composer.pressSequentially("#Re");
   const picker = journal.getByRole("listbox", { name: "Tasks and Projects", exact: true });
   const choices = picker.getByRole("option");
-  // Projects before Tasks, each offered by how its name holds "Re": from its start, from a word's,
-  // then within one, each newest first (SPEC 3.2).
+  // Projects and Tasks together, offered by how each name holds "Re": from its start, from a
+  // word's, then within one, a Project before a Task within a rank (SPEC 3.2). The Project that only
+  // holds the letters goes after the Tasks whose words start with them.
   await expect(choices).toHaveText([
     /^Regional data residency/,
-    /^Supplier onboarding/,
     /^Read the new guidance/,
     /^Renew/,
     /^Everything at once/,
     /^Draft the reply/,
     /^Pay the annual licence/,
+    /^Supplier onboarding/,
     /^Send the countersigned/,
     "New Project “Re”",
   ]);

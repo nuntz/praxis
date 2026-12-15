@@ -1,4 +1,11 @@
-import type { End, NewLink, Person, Project, Task } from "@praxis/domain";
+import {
+  type End,
+  type NewLink,
+  type Person,
+  type Project,
+  rankedByName,
+  type Task,
+} from "@praxis/domain";
 import { createEffect, createSignal, createUniqueId, For, onMount, Show } from "solid-js";
 import { type Current, latestRead } from "./latest-read.ts";
 import { personsHeld, referencesHeld } from "./offline-copy.ts";
@@ -66,11 +73,11 @@ export async function referencesOffered(
   which: "projects" | "tasks and projects",
 ): Promise<Offered> {
   const withTasks = which === "tasks and projects";
-  const choices = (projects: Project[], tasks: Task[]) =>
-    [
-      ...projects.map((project) => projectChoice(project, withTasks)),
-      ...tasks.map(taskChoice),
-    ].slice(0, OFFERED);
+  const choices = (projects: Project[], tasks: Task[], typed: string) =>
+    offeredByName(
+      [...projects.map((project) => projectChoice(project, withTasks)), ...tasks.map(taskChoice)],
+      typed,
+    );
   try {
     const [projects, tasks] = await Promise.all([
       callTool("list_projects", named(typed)),
@@ -79,11 +86,14 @@ export async function referencesOffered(
     if (!current()) return OVERTAKEN;
     if (!projects.ok) return { problem: projects.error.message };
     if (tasks && !tasks.ok) return { problem: tasks.error.message };
-    return { choices: choices(projects.value.items, tasks?.value.items ?? []), held: false };
+    return {
+      choices: choices(projects.value.items, tasks?.value.items ?? [], typed),
+      held: false,
+    };
   } catch (error) {
     if (!(error instanceof Unreachable)) return { problem: unreachableMessage(error) };
     const held = referencesHeld(context, typed);
-    return { choices: choices(held.projects, withTasks ? held.tasks : []), held: true };
+    return { choices: choices(held.projects, withTasks ? held.tasks : [], typed), held: true };
   }
 }
 
@@ -107,17 +117,31 @@ export async function waitTargetsOffered(
     if (!projects.ok) return { problem: projects.error.message };
     if (!tasks.ok) return { problem: tasks.error.message };
     return {
-      choices: [
-        ...projects.value.items
-          .filter((project) => project.id !== waiting.project)
-          .map((project) => projectChoice(project, true)),
-        ...tasks.value.items.filter((task) => task.id !== waiting.id).map(taskChoice),
-      ].slice(0, OFFERED),
+      choices: offeredByName(
+        [
+          ...projects.value.items
+            .filter((project) => project.id !== waiting.project)
+            .map((project) => projectChoice(project, true)),
+          ...tasks.value.items.filter((task) => task.id !== waiting.id).map(taskChoice),
+        ],
+        typed,
+      ),
       held: false,
     };
   } catch (error) {
     return { problem: unreachableMessage(error) };
   }
+}
+
+/**
+ * The first choices a picker offers of two kinds, each list as its tool ranked it, ranked again
+ * together by how their names hold what was typed (section 3.2): a Task whose title starts with it
+ * comes before a Project whose name only holds it, each rank keeping the order it was given in.
+ */
+function offeredByName(choices: Choice[], typed: string): Choice[] {
+  return rankedByName(choices, typed, (choice) => choice.name)
+    .flat()
+    .slice(0, OFFERED);
 }
 
 function named(typed: string): { named?: string } {
