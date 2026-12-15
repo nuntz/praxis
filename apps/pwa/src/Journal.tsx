@@ -38,13 +38,7 @@ import { holdPlace, takeLanded } from "./reload-place.ts";
 import { createSearch } from "./Search.tsx";
 import type { UnsentEntry } from "./stored.ts";
 import { TaskItem } from "./TaskItem.tsx";
-import {
-  needsNetwork,
-  Unreachable,
-  unreachableMessage,
-  useCallTool,
-  useContextId,
-} from "./tools.ts";
+import { Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { UnsentEntryItem, unsentEntriesIn } from "./Unsent.tsx";
 import { onSent } from "./unsent.ts";
 import { Versions } from "./Versions.tsx";
@@ -112,6 +106,11 @@ export function Journal(props: {
   const [followingUp, setFollowingUp] = createSignal<EntryNamed | null>(null);
   // Whether the Entries shown are the Offline Copy's, as no network let them be read.
   const [fromCopy, setFromCopy] = createSignal(false);
+  // Whether an earlier page was last asked with no network, so the note says older Entries need it
+  // while that holds, as the Offline Copy's does (section 8.8).
+  const [earlierUnreached, setEarlierUnreached] = createSignal(false);
+  // What an earlier page's refusal or failure put on the problem line, gone once one is read.
+  let earlierProblem: string | null = null;
   // Whether the newest page has been read from Praxis, so a Journal with nothing in it can say so,
   // and one not yet read does not.
   const [newestRead, setNewestRead] = createSignal(false);
@@ -188,7 +187,8 @@ export function Journal(props: {
     try {
       const result = await callTool("list_entries", cursor === undefined ? {} : { cursor });
       if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
+      if (cursor !== undefined) earlierAnswered();
+      if (!result.ok) return pageFailed(cursor, result.error.message);
       // An Entry already shown is shown once. An earlier page goes above, keeping what is in view
       // where it was.
       const show = () => {
@@ -206,16 +206,18 @@ export function Journal(props: {
       void readReferringIn(new Set(result.value.items.map((entry) => entry.id)), out.heard);
     } catch (error) {
       if (!current()) return;
+      if (cursor !== undefined) {
+        earlierAnswered();
+        if (!(error instanceof Unreachable)) return pageFailed(cursor, unreachableMessage(error));
+        // Older Entries need the network: said in the note, never as a problem (section 8.8;
+        // DESIGN.md, Warn), and to a screen reader as what the press came to.
+        setEarlierUnreached(true);
+        return setHeard({ text: OLDER_NEED_NETWORK });
+      }
       // With no network the Journal is the Offline Copy's, as last fetched (section 8.8): the
       // last 30 days and the older Entries this Device opened. Older ones need the network.
-      const held = error instanceof Unreachable && cursor === undefined && contextCopy(contextId);
-      if (!held) {
-        return setProblem(
-          cursor === undefined
-            ? unreachableMessage(error)
-            : needsNetwork(error, "Older Entries need the network."),
-        );
-      }
+      const held = error instanceof Unreachable && contextCopy(contextId);
+      if (!held) return setProblem(unreachableMessage(error));
       changeEntries(() => held.entries.toReversed());
       setEarlierCursor(null);
       setFromCopy(true);
@@ -225,6 +227,22 @@ export function Journal(props: {
       pageLanded(out);
     }
   });
+
+  /**
+   * An earlier page asked has its answer, or none: what the last one asked said, that older Entries
+   * need the network or its problem, is no longer so, unless something since replaced that problem.
+   */
+  function earlierAnswered() {
+    setEarlierUnreached(false);
+    if (earlierProblem !== null && problem() === earlierProblem) setProblem(null);
+    earlierProblem = null;
+  }
+
+  /** A page refused or failed, said on the problem line; an earlier page's, until one is read. */
+  function pageFailed(cursor: string | undefined, message: string) {
+    if (cursor !== undefined) earlierProblem = message;
+    setProblem(message);
+  }
 
   // Shown from the copy, the Journal is read again once the network is back.
   onMount(() => {
@@ -338,6 +356,7 @@ export function Journal(props: {
     changeEntries(() => []);
     setEarlierCursor(null);
     setFromCopy(false);
+    setEarlierUnreached(false);
     setNewestRead(false);
     await pages.read();
     // Read from Praxis again, the Journal is no longer the copy's.
@@ -738,8 +757,8 @@ export function Journal(props: {
             </button>
           )}
         </Show>
-        <Show when={!searching() && fromCopy()}>
-          <p class="peer-note">Older Entries need the network.</p>
+        <Show when={!searching() && (fromCopy() || earlierUnreached())}>
+          <p class="peer-note">{OLDER_NEED_NETWORK}</p>
         </Show>
         {/*
          * Read from Praxis and holding nothing, it says so, and what words can hold beyond words,
@@ -944,6 +963,12 @@ const everyEntry: Among = () => true;
 /** Said when the composer's draft comes from another Context, whose records its links were to. */
 const LINKS_LEFT_OFF =
   "The draft came from another Context, and its links were left off: each was to a record there, so pick them again here.";
+
+/**
+ * The Journal's note while what it shows reaches back no further for want of the network, from the
+ * Offline Copy or from an earlier page asked with none (section 8.8).
+ */
+const OLDER_NEED_NETWORK = "Older Entries need the network.";
 
 /** Said when an Entry kept Unsent leaves off what it cannot take with no Offline Copy. */
 const LEFT_OFF =
