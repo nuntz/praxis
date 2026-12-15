@@ -284,6 +284,56 @@ describe("add_link", () => {
     }
   });
 
+  test("given no anchor, `null`, links the record with none beside a link at a span, once", async () => {
+    const context = newContext();
+    const { task } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words: marked("Signed it"),
+        links: [{ to: { kind: "task", id: task.id }, anchor: { start: 0, end: 6 } }],
+      }),
+    ).record;
+    const input = { entry_id: entry.id, to: { kind: "task", id: task.id }, anchor: null };
+
+    const { record } = value(await context.call(hand, "add_link", input));
+
+    expect(record.links.map((link) => link.anchor)).toEqual([{ start: 0, end: 6 }, null]);
+    expect(value(await context.call(hand, "add_link", input))).toEqual({
+      record,
+      effects: [],
+      changed: false,
+    });
+  });
+
+  test("links a record in the Trash dormant: shown as deleted, and back with it on restore", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const words = marked("Ali called");
+    const entry = value(await context.call(hand, "record_entry", { words })).record;
+    value(await context.call(hand, "delete_person", { id: person.id }));
+
+    const { record, effects } = value(
+      await context.call(connection, "add_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+        anchor: { start: 0, end: 3 },
+      }),
+    );
+
+    const dormant = {
+      kind: "mention",
+      to: { kind: "person", id: person.id, summary: person.name },
+      anchor: { start: 0, end: 3 },
+    };
+    expect(record.links).toEqual([{ ...dormant, to: { ...dormant.to, deleted: true } }]);
+    // The Entry changed: a dormant link is no Effect on the record it names (section 3.8).
+    expect(effects).toEqual([
+      { kind: "entry", id: entry.id, what: "changed", summary: words, by: "call" },
+    ]);
+    value(await context.call(hand, "restore", { id: person.id }));
+    expect(value(await context.call(hand, "get_entry", { id: entry.id })).links).toEqual([dormant]);
+  });
+
   test("the same record can be linked again at another span", async () => {
     const context = newContext();
     const { person } = await someRecords(context);
@@ -393,6 +443,41 @@ describe("remove_link", () => {
     );
 
     expect(record.links).toEqual([entry.links[0]]);
+  });
+
+  test("given no anchor, `null`, removes only the link with none, and those at a span stay", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words: marked("Ali and Ali"),
+        links: [
+          { to: { kind: "person", id: person.id }, anchor: { start: 0, end: 3 } },
+          { to: { kind: "person", id: person.id } },
+          { to: { kind: "person", id: person.id }, anchor: { start: 8, end: 11 } },
+        ],
+      }),
+    ).record;
+
+    const { record } = value(
+      await context.call(hand, "remove_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+        anchor: null,
+      }),
+    );
+
+    expect(record.links).toEqual([entry.links[0], entry.links[2]]);
+    // Asked again, there is none with no anchor left to remove.
+    expect(
+      value(
+        await context.call(hand, "remove_link", {
+          entry_id: entry.id,
+          to: { kind: "person", id: person.id },
+          anchor: null,
+        }),
+      ),
+    ).toEqual({ record, effects: [], changed: false });
   });
 
   test("removes a link to a record in the Trash, which no restore brings back to the Entry", async () => {

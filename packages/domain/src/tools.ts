@@ -246,16 +246,16 @@ export const tools = {
     kind: "write",
     destructive: false,
     description:
-      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make. Linking what the Entry already links, at that span or with none, changes nothing.",
-    input: writeInput({ entry_id: id, to: newLinkTarget, anchor: anchor.optional() }),
+      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make, and may name one in the Trash, which is linked dormant: shown as deleted, and back with it on restore. Linking what the Entry already links changes nothing: with no anchor given, any link to that record; given an anchor, a link at that span; given `anchor: null`, a link with no anchor.",
+    input: writeInput({ entry_id: id, to: newLinkTarget, anchor: anchor.nullable().optional() }),
     offered: toEveryWriter,
   },
   remove_link: {
     kind: "write",
     destructive: true,
     description:
-      "Remove the links from an Entry to a Task, Project or Person: every one, or given an anchor only the one at that span. The words never change, so this is never held, and the record itself stays.",
-    input: writeInput({ entry_id: id, to: linkTarget, anchor: anchor.optional() }),
+      "Remove the links from an Entry to a Task, Project or Person: every one with no anchor given, the one at that span given an anchor, and only the one with no anchor given `anchor: null`. The words never change, so this is never held, and the record itself stays.",
+    input: writeInput({ entry_id: id, to: linkTarget, anchor: anchor.nullable().optional() }),
     offered: toEveryWriter,
   },
   mark_standing: {

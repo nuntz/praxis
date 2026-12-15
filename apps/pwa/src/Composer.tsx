@@ -96,7 +96,7 @@ export function Composer(props: {
   const picks = () => written().picks;
   // What the draft will link, named as picked: each pick's name as its words hold it, in pick
   // order, so an edit that drops a pick takes its name off. Empty with no pick.
-  const linked = createMemo(() => {
+  const linkedNames = createMemo(() => {
     const { words, picks } = written();
     return picks.map(({ anchor }) => words.slice(anchor.start, anchor.end)).join(", ");
   });
@@ -127,7 +127,7 @@ export function Composer(props: {
   // What the field is heard with: the Entry it follows up, the Project it is for and what it will
   // link, as shown.
   const described = () =>
-    [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null, linked() ? LINKS : null]
+    [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null, linkedNames() ? LINKS : null]
       .filter((id) => id !== null)
       .join(" ") || undefined;
   // The field's name, which its label shortens to "In <Context>" on the screen.
@@ -424,7 +424,7 @@ export function Composer(props: {
           <textarea
             ref={(element) => {
               field = element;
-              growWithWords(element, () => [words(), props.followingUp, aim(), linked()]);
+              growWithWords(element, () => [words(), props.followingUp, aim(), linkedNames()]);
             }}
             id={JOURNAL_COMPOSER}
             class="entry-draft"
@@ -461,7 +461,7 @@ export function Composer(props: {
            * Under the words, what the draft will link, as the pills under its Entry will: a name
            * picked looks as one typed, which links nothing (section 3.2).
            */}
-          <Show when={linked()}>
+          <Show when={linkedNames()}>
             {(names) => (
               <p id={LINKS} class="composer-links">
                 Links {names()}

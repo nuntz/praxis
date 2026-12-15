@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
@@ -117,6 +118,11 @@ test("the composer names what its draft will link on a line under the words, in 
   const persons = journal.getByRole("listbox", { name: "Persons", exact: true });
   const tasksAndProjects = journal.getByRole("listbox", { name: "Tasks and Projects" });
 
+  // At rest the composer is one line, as tall as its field's line and its own padding and border,
+  // with Record on that line, as before it named any link.
+  await expect(record).toBeVisible();
+  const rest = await atRest(form, composer, record);
+
   // With no pick the line is not drawn and takes no room.
   await composer.pressSequentially("Called ");
   await expect(links).toHaveCount(0);
@@ -168,5 +174,52 @@ test("the composer names what its draft will link on a line under the words, in 
   const sent = journal.getByTestId("entry").filter({ hasText: "Called @Prixya Raman" });
   await expect(sent.getByRole("listitem")).toHaveText(["#Supplier onboarding"]);
   await expect(composer).toBeFocused();
-  expect((await boxOf(form)).height, "the composer, as with no pick").toBe(bare);
+  await expect
+    .poll(async () => (await boxOf(form)).height, "the composer, as with no pick")
+    .toBe(bare);
+
+  // Left, it is at rest as it was before any pick.
+  await composer.blur();
+  await expect.poll(async () => (await boxOf(form)).height, "the composer, at rest").toBe(rest);
+  expect(await atRest(form, composer, record)).toBe(rest);
 });
+
+test("the line naming what the draft will link is left drawn, for the accessibility check to read at every width", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Links line left");
+  await callContextTool(page, id, "create_person", { name: "Priya Raman" });
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  const links = journal.getByTestId("composer").getByText(/^Links /);
+
+  await composer.pressSequentially("Called @Pri");
+  await expect(
+    journal
+      .getByRole("listbox", { name: "Persons", exact: true })
+      .getByRole("option", { name: "Priya Raman", exact: true }),
+  ).toBeVisible();
+  await composer.press("Enter");
+  await expect(links).toHaveText("Links @Priya Raman");
+  await expect(composer).toHaveAccessibleDescription("Links @Priya Raman");
+});
+
+/**
+ * The composer's height at rest, its focus elsewhere, once it is one line: as tall as its field
+ * and its own padding and border, with Record on the field's line. Fails otherwise.
+ */
+async function atRest(form: Locator, field: Locator, record: Locator): Promise<number> {
+  await expect(field).not.toBeFocused();
+  const drawn = await form.evaluate((shown) => {
+    const style = getComputedStyle(shown);
+    const edges = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"] as const;
+    return {
+      height: shown.getBoundingClientRect().height,
+      edges: edges.reduce((sum, edge) => sum + Number.parseFloat(style[edge]), 0),
+    };
+  });
+  const [line, send] = [await boxOf(field), await boxOf(record)];
+  expect(drawn.height, "the composer at rest, one line").toBeCloseTo(line.height + drawn.edges, 0);
+  expect(send.y, "Record, on the field's line").toBeCloseTo(line.y, 0);
+  return drawn.height;
+}
