@@ -25,7 +25,7 @@ import { createFocusKeeper } from "./focus-keeper.ts";
 import { HeldChangeItem, heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { Inspector, type Page, refusal, type Said } from "./Inspector.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
-import { StandingNotices } from "./Notices.tsx";
+import { anyStandingNotice, StandingNotices } from "./Notices.tsx";
 import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
@@ -578,10 +578,12 @@ export function Attention(props: {
           </Section>
           <Show when={view()}>
             {(shown) => {
-              // Nothing at all to act on is said once, for the whole column, and Due says nothing.
+              // Nothing from any of Attention's four sources, no standing Notice among them, is
+              // said once for the whole column, and Due then says nothing (section 8.3).
               const nothingOpen = () =>
                 heldChanges.all().length === 0 &&
                 refusedIn(contextId).length === 0 &&
+                !anyStandingNotice() &&
                 Object.values(shown()).every((items) => items.length === 0);
               return (
                 <>
