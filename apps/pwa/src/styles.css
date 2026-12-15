@@ -4456,6 +4456,21 @@ button.quiet.entry-mark {
   text-align: start;
 }
 
+/*
+ * What the draft will link, under the field and above the send's row: one line in ink, as legible
+ * on the composer's tint as a Follow-up's, cut short with an ellipsis so a long name never takes
+ * the room the field grows into. Heard whole with the field.
+ */
+.composer-links {
+  align-self: stretch;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font: var(--type-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .entry-editor {
   display: flex;
   flex-direction: column;

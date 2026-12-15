@@ -94,6 +94,12 @@ export function Composer(props: {
   // Read apart, so what shows the words is not run again for a change to the picks alone.
   const words = createMemo(() => written().words);
   const picks = () => written().picks;
+  // What the draft will link, named as picked: each pick's name as its words hold it, in pick
+  // order, so an edit that drops a pick takes its name off. Empty with no pick.
+  const linked = createMemo(() => {
+    const { words, picks } = written();
+    return picks.map(({ anchor }) => words.slice(anchor.start, anchor.end)).join(", ");
+  });
   // The Project the next Entry is written for, from its page: it lasts one Entry (section 8.4).
   const [aim, setAim] = createSignal<Aim | null>(draft.aim);
   const [query, setQuery] = createSignal<LinkQuery | null>(null);
@@ -118,9 +124,10 @@ export function Composer(props: {
   // The query the last answer was to, so a line saying it offered nothing is not left up while the
   // next query is asked.
   const [answered, setAnswered] = createSignal<LinkQuery | null>(null);
-  // What the field is heard with: the Entry it follows up and the Project it is for, as shown.
+  // What the field is heard with: the Entry it follows up, the Project it is for and what it will
+  // link, as shown.
   const described = () =>
-    [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null]
+    [props.followingUp ? FOLLOWING_UP : null, aim() ? AIMED_AT : null, linked() ? LINKS : null]
       .filter((id) => id !== null)
       .join(" ") || undefined;
   // The field's name, which its label shortens to "In <Context>" on the screen.
@@ -417,7 +424,7 @@ export function Composer(props: {
           <textarea
             ref={(element) => {
               field = element;
-              growWithWords(element, () => [words(), props.followingUp, aim()]);
+              growWithWords(element, () => [words(), props.followingUp, aim(), linked()]);
             }}
             id={JOURNAL_COMPOSER}
             class="entry-draft"
@@ -450,6 +457,17 @@ export function Composer(props: {
             onClick={look}
             onBlur={shutPicker}
           />
+          {/*
+           * Under the words, what the draft will link, as the pills under its Entry will: a name
+           * picked looks as one typed, which links nothing (section 3.2).
+           */}
+          <Show when={linked()}>
+            {(names) => (
+              <p id={LINKS} class="composer-links">
+                Links {names()}
+              </p>
+            )}
+          </Show>
           <button
             type="submit"
             class="record-button"
@@ -468,6 +486,7 @@ export function Composer(props: {
 /** The ids of what the composer's field is heard with, beside it. */
 const FOLLOWING_UP = `${JOURNAL_COMPOSER}-following-up`;
 const AIMED_AT = `${JOURNAL_COMPOSER}-aimed-at`;
+const LINKS = `${JOURNAL_COMPOSER}-links`;
 
 /** What each picker offers, as its count names it. */
 const PICKED: Record<LinkQuery["kind"], Picked> = {

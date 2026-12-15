@@ -578,6 +578,7 @@ test("on a short screen, as a 1280×800 window at 200% zoom, a Follow-up and an 
   const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
   const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
   await call("create_project", { name: residency });
+  await call("create_person", { name: "Priya Raman" });
   const { record: earlier } = await call("record_entry", {
     words:
       "Called Northwind Industries about the data residency clauses for the EU, UK and Switzerland templates",
@@ -633,6 +634,19 @@ test("on a short screen, as a 1280×800 window at 200% zoom, a Follow-up and an 
 
     await drawnAboveTheTabs(named);
     expect(await scrollsAsAPage(page), `${named}: the screen, scrolling as a page`).toBe(true);
+
+    // A pick adds the line naming what the draft will link: the composer is still drawn whole.
+    await composer.pressSequentially("@Pri");
+    await expect(
+      journal
+        .getByRole("listbox", { name: "Persons", exact: true })
+        .getByRole("option", { name: "Priya Raman", exact: true }),
+    ).toBeVisible();
+    await composer.press("Enter");
+    await expect(form.getByText(/^Links /)).toHaveText("Links @Priya Raman");
+    await drawnAboveTheTabs(`${named}, a pick`);
+    await composer.fill("");
+    await expect(form.getByText(/^Links /)).toHaveCount(0);
 
     // Measured again as the composer's lines go: with neither, the column holds it.
     await notFor.click();
@@ -967,6 +981,56 @@ test("at twice its text size on the narrowest phone, the composer's Follow-up an
       await firstCharacters(words),
     );
   }
+  await asWideAsThePhone(page);
+});
+
+test("at twice its text size on the narrowest phone, the composer's line naming what its draft will link is one line, a long name cut short inside the composer", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case links line");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const longPerson = "Maximiliana Alexandra Wolfeschlegelsteinhausen-Bergerdorff";
+  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  await call("create_person", { name: longPerson });
+  await call("create_project", { name: residency });
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  const form = journal.getByTestId("composer");
+  const links = form.getByText(/^Links /);
+
+  await composer.pressSequentially("Called @Maxi");
+  await expect(
+    journal
+      .getByRole("listbox", { name: "Persons", exact: true })
+      .getByRole("option", { name: longPerson, exact: true }),
+  ).toBeVisible();
+  await composer.press("Enter");
+  await composer.pressSequentially("about #Regional");
+  await expect(
+    journal
+      .getByRole("listbox", { name: "Tasks and Projects", exact: true })
+      .getByRole("option", { name: `${residency} · Project`, exact: true }),
+  ).toBeVisible();
+  await composer.press("Enter");
+  await expect(links).toHaveText(`Links @${longPerson}, #${residency}`);
+  await atTwiceItsSize(form, links);
+
+  // One line, cut short, inside the composer's box; heard whole with the field.
+  const drawn = await links.evaluate((shown) => ({
+    height: shown.getBoundingClientRect().height,
+    line: Number.parseFloat(getComputedStyle(shown).lineHeight),
+    cut: shown.scrollWidth > shown.clientWidth,
+  }));
+  expect(drawn.height, "the line, one line").toBeLessThanOrEqual(drawn.line + 1);
+  expect(drawn.cut, "the line, cut short").toBe(true);
+  const [held, line] = [await boxOf(form), await boxOf(links)];
+  expect(line.x, "the line, inside the composer").toBeGreaterThanOrEqual(held.x);
+  expect(line.x + line.width, "the line, inside the composer").toBeLessThanOrEqual(
+    held.x + held.width,
+  );
+  await expect(composer).toHaveAccessibleDescription(`Links @${longPerson}, #${residency}`);
   await asWideAsThePhone(page);
 });
 

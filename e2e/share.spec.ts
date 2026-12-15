@@ -188,12 +188,15 @@ test("the Context the composer opens in can be changed before sending, and the d
     .getByRole("listbox", { name: "Persons" })
     .getByRole("option", { name: `New Person “${bea}”` })
     .click();
+  await expect(journal.getByText(/^Links /)).toHaveText(`Links @${bea}`);
 
   await switchTo(page, work.name);
 
   ({ journal, composer } = await openJournal(page, testInfo));
   await expect(composer).toHaveAccessibleName(`Record an Entry in ${work.name}`);
   await expect(composer).toHaveValue(`Contract draft ${tag} for @${bea} `);
+  // The words still read as they did, but the line names no link, and the note says why.
+  await expect(journal.getByText(/^Links /)).toHaveCount(0);
   await expect(journal.getByRole("status")).toContainText("links were left off");
   await journal.getByRole("button", { name: "Record" }).click();
 

@@ -3,8 +3,8 @@ import { onPhone } from "./media.ts";
 
 /**
  * How tall the column must be to hold its header and its foot with the composer open, as drawn:
- * a Follow-up's and an aim's lines, the field at its least, two lines, and the send's row under
- * it, with whatever else stands under the column's Entries. A composer at rest is opened for the
+ * a Follow-up's and an aim's lines, the field at its least, two lines, the line of what its draft
+ * will link, and the send's row under it, with whatever else stands under the column's Entries. A composer at rest is opened for the
  * reading and folded again before anything is drawn, so the screen does not change as it is
  * focused; a field grown with its words is read at its least, its growth held by its own ceiling;
  * a picker open over the composer is left out, as it scrolls within the room above it

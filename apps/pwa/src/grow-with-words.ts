@@ -9,15 +9,15 @@ const CEILING = 0.4;
  * is 40% of its column's height, and then scrolls within itself. With fewer words it shrinks again,
  * never below the height its styles give it: two lines focused, one at rest (section 8.2). Both
  * composers call it from their field's `ref`, given what changes their size: the words, and in the
- * Journal what is said above them, a Follow-up or an aim.
+ * Journal what is said round them, a Follow-up, an aim, or what the draft will link.
  */
 export function growWithWords(field: HTMLTextAreaElement, sizedBy: () => unknown) {
   function fit() {
     const composer = field.closest<HTMLElement>(".composer");
     const column = field.closest(".peer");
     if (!composer || !column) return;
-    // What the composer holds besides the field: its label, a Follow-up or an aim, the send's row
-    // under the field once open, its padding.
+    // What the composer holds besides the field: its label, a Follow-up or an aim, what the
+    // draft will link, the send's row under the field once open, its padding.
     const around = composer.offsetHeight - field.offsetHeight;
     // Held at its height while the field is measured at its least, so the column over it keeps its
     // size and where it is scrolled to, as at its newest.
