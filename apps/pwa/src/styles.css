@@ -3088,6 +3088,20 @@ button.call-control {
 }
 
 /*
+ * A few Entries that do not fill the column stand at its bottom, the newest just above the composer
+ * (DESIGN.md, the Newest Beside the Composer Rule): the first of what leads to them takes the room
+ * above, so Show earlier Entries and the note on older Entries stay above the first. An auto margin
+ * gives up its room once the Entries fill the column, so they scroll as before. The empty Journal's
+ * line keeps its room either side, centred, and what a search found, which hides the Entries,
+ * starts at the top.
+ */
+.journal-earlier,
+.peer.journal .peer-body > .peer-note:not(.journal-earlier ~ *),
+.entry-days:not(:is(.journal-earlier, .peer-note, .peer-empty) ~ *) {
+  margin-top: auto;
+}
+
+/*
  * Beyond a phone, where no gap parts the Entries, the caption lines up with their words, and its
  * hairline ends where theirs do, at the column's edge.
  */

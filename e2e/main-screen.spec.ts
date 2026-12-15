@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
+  boxOf,
   closeSettings,
   contextOfOwn,
   enterSearch,
@@ -504,6 +505,15 @@ test("in a Context with nothing in it, the Journal and the Conversation each say
   await expect(nothingRecorded(page, context.name)).toBeVisible();
   // It says what the words can hold, so the first Entry can hold it.
   await expect(whatWordsHold(page)).toBeVisible();
+  // Both are centred in the column, not stood at its bottom as a few Entries are: the room above
+  // and below them differs by no more than the column's own padding and gap do, under twice
+  // `space-5` (20px), where standing at the bottom it differs by hundreds.
+  const scroller = await boxOf(journal.locator(".peer-body"));
+  const line = await boxOf(nothingRecorded(page, context.name));
+  const hint = await boxOf(whatWordsHold(page));
+  const above = line.y - scroller.y;
+  const below = scroller.y + scroller.height - (hint.y + hint.height);
+  expect(Math.abs(above - below), "between the room above and below").toBeLessThan(2 * 20);
 
   await showTab(page, testInfo, "Agent");
   await expect(

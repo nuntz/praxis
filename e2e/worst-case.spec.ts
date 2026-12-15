@@ -9,6 +9,7 @@ import {
   dayAfter,
   drawnAt,
   drawnOn,
+  enterSearch,
   entryAction,
   expect,
   markDay,
@@ -24,6 +25,9 @@ import { controlled, releaseButton, stageRelease } from "./release-staging.ts";
 
 // The Journal and its composer hold up under worst-case data (`scripts/worst-case.ts`): the values
 // here are those that showed each break, kept so it stays mended.
+
+/** `space-5`, in px (design/tokens.ts). */
+const SPACE_5 = 20;
 
 test("an Entry's words keep a gap between their blocks", async ({ page }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Worst-case words");
@@ -63,6 +67,43 @@ test("a Version's struck words neither begin nor end with a space", async ({ pag
   const struck = await comparison.locator("del").allTextContents();
   expect(struck, "the words struck, as typed").toEqual(["removed: Industries, edited"]);
   await expect(comparison).toHaveText(`${words} removed: Industries, edited`);
+});
+
+test("a single Entry stands just above the composer, and what a search finds still starts at the column's top", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case one");
+  // The one Entry of `?data=one`, which stood about 290px above the composer.
+  await callContextTool(page, id, "record_entry", {
+    words: "Planted the tulips with Priya.\n[] Water the bulbs",
+    tasks: [{ title: "Water the bulbs" }],
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.getByTestId("entry");
+  await expect(entry).toHaveCount(1);
+  const column = journal.locator(".peer-body");
+
+  // The newest is just above where the person types, as it is in a full column: the column ends
+  // where the composer's area begins.
+  await expect
+    .poll(async () => {
+      const shown = await boxOf(entry);
+      const scroller = await boxOf(column);
+      return scroller.y + scroller.height - (shown.y + shown.height);
+    }, "from the Entry's bottom to the composer's area")
+    .toBeLessThanOrEqual(SPACE_5);
+
+  // A search shown in the same column lists what it found from the column's top.
+  const field = await enterSearch(page);
+  await field.fill("tulips");
+  const found = journal.getByRole("region", { name: "Found" });
+  await expect(found.getByText("Planted the tulips with Priya.")).toBeVisible();
+  const scroller = await boxOf(column);
+  expect(
+    (await boxOf(found)).y - scroller.y,
+    "from the column's top to what was found",
+  ).toBeLessThan(SPACE_5);
 });
 
 /** An outside agent with a Connection's address pasted into it, signed in as the person. */

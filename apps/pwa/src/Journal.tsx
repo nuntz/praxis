@@ -750,7 +750,7 @@ export function Journal(props: {
           {(cursor) => (
             <button
               type="button"
-              class="quiet"
+              class="quiet journal-earlier"
               onClick={(event) => void showEarlier(event.currentTarget, cursor())}
             >
               Show earlier Entries
