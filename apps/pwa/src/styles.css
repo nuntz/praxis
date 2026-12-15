@@ -2984,6 +2984,22 @@ button.call-control {
   background: var(--surface);
 }
 
+/*
+ * The composer's `@` and `#` picker, over it in the column's foot, never takes the composer out of
+ * the column: the foot gives up the room the column's Entries had first, and past that the picker
+ * alone is the shorter, its choices scrolling within it (section 8.2). `pickerRoom()` keeps it
+ * within what a phone's keyboard leaves shown too.
+ */
+.peer-foot:has(> .composer-area > [role="listbox"]),
+.composer-area:has(> [role="listbox"]) {
+  min-height: 0;
+}
+
+.composer-area > [role="listbox"] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .link-picker [role="option"] {
   padding: 6px 10px;
   border-radius: var(--radius-sm);

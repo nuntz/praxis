@@ -1,5 +1,5 @@
 import type { End, NewLink, Person, Project, Task } from "@praxis/domain";
-import { createSignal, createUniqueId, For, onMount, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, onMount, Show } from "solid-js";
 import { type Current, latestRead } from "./latest-read.ts";
 import { personsHeld, referencesHeld } from "./offline-copy.ts";
 import { type CallTool, Unreachable, unreachableMessage } from "./tools.ts";
@@ -151,7 +151,8 @@ export function choiceKeys<Picked>(
 
 /**
  * A picker's list of choices. The focus stays in the field typed into, and the highlighted choice
- * is told by its `aria-activedescendant`, each choice's id being `optionId` of its place.
+ * is told by its `aria-activedescendant`, each choice's id being `optionId` of its place. A list
+ * shorter than its choices scrolls within itself, the highlighted one kept in view in it.
  */
 export function ChoiceList(props: {
   id: string;
@@ -161,9 +162,25 @@ export function ChoiceList(props: {
   highlight: number;
   optionId: (index: number) => string;
   onChoose: (choice: Choice) => void;
+  /** Given the list as it is drawn, as the composer's picker is fitted to the room above it. */
+  ref?: (list: HTMLElement) => void;
 }) {
+  let list!: HTMLDivElement;
+  createEffect(() => {
+    const shown = props.choices.length > 0 ? list.children[props.highlight] : undefined;
+    if (shown) keepInView(list, shown);
+  });
   return (
-    <div id={props.id} class="link-picker" role="listbox" aria-label={props.label}>
+    <div
+      ref={(element) => {
+        list = element;
+        props.ref?.(element);
+      }}
+      id={props.id}
+      class="link-picker"
+      role="listbox"
+      aria-label={props.label}
+    >
       <For each={props.choices}>
         {(choice, index) => (
           <div
@@ -186,6 +203,19 @@ export function ChoiceList(props: {
       </For>
     </div>
   );
+}
+
+/**
+ * A choice scrolled into view within its list, the least way, and nothing round the list moved:
+ * `scrollIntoView` would scroll the column or the page too, as the arrows never do.
+ */
+function keepInView(list: HTMLElement, choice: Element) {
+  const within = list.getBoundingClientRect();
+  const top = within.top + list.clientTop;
+  const bottom = top + list.clientHeight;
+  const shown = choice.getBoundingClientRect();
+  if (shown.top < top) list.scrollTop -= top - shown.top;
+  else if (shown.bottom > bottom) list.scrollTop += shown.bottom - bottom;
 }
 
 /**

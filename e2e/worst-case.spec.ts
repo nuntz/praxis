@@ -7,6 +7,8 @@ import {
   callDeploymentTool,
   contextOfOwn,
   dayAfter,
+  drawnAt,
+  drawnOn,
   entryAction,
   expect,
   markDay,
@@ -326,6 +328,136 @@ test("the composer's Follow-up and aim are each one line, cut short with their b
   await notFor.click();
   await expect(aimed).toHaveCount(0);
   await expect(composer).toBeFocused();
+});
+
+test("the # picker offering eight long records and New scrolls within itself above the composer, its highlight in view, the field and Record whole in the column", async ({
+  page,
+}, testInfo) => {
+  // A 390×844 phone; a short desktop window, 1280×640.
+  await page.setViewportSize(
+    onPhone(testInfo) ? { width: 390, height: 844 } : { width: 1280, height: 640 },
+  );
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case picker");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  // The worst-case data's eight records that hold "Re": two Projects and six Tasks.
+  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  await call("create_project", { name: residency });
+  await call("create_project", {
+    name: "Supplier onboarding and due diligence questionnaire for Northwind Industries",
+  });
+  const titles = [
+    "Renew",
+    "Send the countersigned agreement to procurement",
+    "Pay the annual licence, Overdue and Recurring",
+    "Draft the reply, Delegated",
+    "Read the new guidance, Deferred",
+    "Everything at once: Overdue, Recurring, Waiting, Delegated and Deferred",
+  ];
+  const { record: contracts } = await call("record_entry", {
+    words: `Contracts\n${titles.map((title) => `[] ${title}`).join("\n")}`,
+    tasks: titles.map((title) => ({ title })),
+  });
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+
+  // A Follow-up and an aim set as well, so the composer is at its tallest.
+  await (
+    await entryAction(journal.locator(`#entry-${contracts.id}`), "Follow up", testInfo)
+  ).click();
+  await expect(composer).toBeFocused();
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage(residency) })
+    .click();
+  await attention
+    .getByRole("dialog", { name: residency })
+    .getByRole("button", { name: /^Write its next Task/ })
+    .click();
+  await expect(composer).toBeFocused();
+
+  await composer.pressSequentially("#Re");
+  const picker = journal.getByRole("listbox", { name: "Tasks and Projects", exact: true });
+  const choices = picker.getByRole("option");
+  await expect(choices).toHaveCount(9);
+  await expect(choices.last()).toHaveText("New Project “Re”");
+
+  const record = journal.getByRole("button", { name: "Record", exact: true });
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
+  /** The field and Record whole in the column, above the tabs, nothing drawn over them. */
+  const composerWhole = async () => {
+    const column = await boxOf(journal);
+    const end = onPhone(testInfo)
+      ? Math.min(column.y + column.height, (await boxOf(tabs)).y)
+      : column.y + column.height;
+    for (const [part, named] of [
+      [composer, "the field"],
+      [record, "Record"],
+    ] as const) {
+      const box = await boxOf(part);
+      expect(box.y, `${named}, under the column's top`).toBeGreaterThanOrEqual(column.y);
+      expect(box.y + box.height, `${named}, above the column's end`).toBeLessThanOrEqual(end);
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+    expect(await drawnOn(composer), "the field, drawn on top where it is").toBe(true);
+    const sent = await boxOf(record);
+    expect(await drawnAt(page, sent.x + sent.width / 2, sent.y + sent.height / 2)).toBe("Record");
+  };
+  await composerWhole();
+
+  // The picker takes no more than the room above the composer, and its choices scroll within it.
+  const [list, form, column] = [
+    await boxOf(picker),
+    await boxOf(journal.getByTestId("composer")),
+    await boxOf(journal),
+  ];
+  expect(list.y, "the picker, under the column's top").toBeGreaterThanOrEqual(column.y);
+  expect(list.y + list.height, "the picker, above the composer").toBeLessThanOrEqual(form.y);
+  const scrolls = await picker.evaluate((shown) => shown.scrollHeight > shown.clientHeight);
+  expect(scrolls, "the picker's choices, scrolling within it").toBe(true);
+
+  // Down past the cap keeps the highlighted choice in view in the list, and moves nothing else.
+  const downPastTheCap = async () => {
+    for (let at = 1; at < 9; at++) {
+      await composer.press("ArrowDown");
+      const highlighted = picker.locator('[aria-selected="true"]');
+      await expect(highlighted).toHaveText(at === 8 ? "New Project “Re”" : /\S/);
+      const [shown, within] = [await boxOf(highlighted), await boxOf(picker)];
+      expect(shown.y, `choice ${at + 1}, in view in the picker`).toBeGreaterThanOrEqual(within.y);
+      expect(shown.y + shown.height, `choice ${at + 1}, in view`).toBeLessThanOrEqual(
+        within.y + within.height,
+      );
+      expect(await boxOf(journal), "the column, as it was").toEqual(column);
+    }
+    await composerWhole();
+  };
+  await downPastTheCap();
+
+  // Enter picks the highlighted choice, the last; Tab does as well; Escape shuts only the picker.
+  await composer.press("Enter");
+  await expect(picker).toHaveCount(0);
+  await expect(composer).toHaveValue("#Re ");
+  await composer.pressSequentially("#Re");
+  await expect(choices).toHaveCount(9);
+  for (let at = 1; at < 9; at++) await composer.press("ArrowDown");
+  await expect(choices.last()).toHaveAttribute("aria-selected", "true");
+  await composer.press("Tab");
+  await expect(picker).toHaveCount(0);
+  await expect(composer).toHaveValue("#Re #Re ");
+  await expect(composer).toBeFocused();
+  await composer.pressSequentially("#Re");
+  await expect(choices).toHaveCount(9);
+  await composer.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue("#Re #Re #Re");
+  await expect(journal.getByText(/^Following up “/)).toBeVisible();
+
+  // Ending on the picker scrolled to its last, so the accessibility check reads it so.
+  await composer.pressSequentially(" #Re");
+  await expect(choices).toHaveCount(9);
+  await downPastTheCap();
 });
 
 // Text kept on one line, at twice its size on the narrowest phone (DESIGN.md, the One Line Rule): each place

@@ -31,6 +31,7 @@ import {
   personsOffered,
   referencesOffered,
 } from "./Pickers.tsx";
+import { pickerRoom } from "./picker-room.ts";
 import { afterPress } from "./press.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -320,6 +321,7 @@ export function Composer(props: {
             highlight={highlight()}
             optionId={optionId}
             onChoose={choose}
+            ref={pickerRoom}
           />
         )}
       </Show>
