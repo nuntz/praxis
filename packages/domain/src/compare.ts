@@ -1,8 +1,12 @@
 /**
  * One stretch of a comparison of words, read toward what a tap does (sections 3.2 and 4.7): kept
- * in both, gone from the words now, or come in the words the tap brings.
+ * in both, gone from the words now, or come in the words the tap brings. A stretch gone or come
+ * that is only the space at the edge of a change is `unmarked`, shown as kept words are, so that
+ * neither what goes nor what comes begins or ends with a space (DESIGN.md, Comparison).
  */
-export type Compared = { kind: "kept" | "gone" | "come"; text: string };
+export type Compared =
+  | { kind: "kept"; text: string }
+  | { kind: "gone" | "come"; text: string; unmarked?: true };
 
 /**
  * A comparison as it is shown: each stretch, with the whole lines of an unchanged stretch longer
@@ -50,7 +54,18 @@ export function compareWords(now: string, brought: string): Compared[] {
     add(part.kind, part.text);
   }
   add("kept", was.slice(was.length - end).join(""));
-  return parts;
+  return parts.flatMap(spacesApart);
+}
+
+/** A stretch gone or come, with the space at each of its ends set apart from it, unmarked. */
+function spacesApart(part: Compared): Compared[] {
+  if (part.kind === "kept") return [part];
+  const [, before = "", words = "", after = ""] = /^(\s*)(.*?)(\s*)$/su.exec(part.text) ?? [];
+  return [
+    { kind: part.kind, text: before, unmarked: true as const },
+    { kind: part.kind, text: words },
+    { kind: part.kind, text: after, unmarked: true as const },
+  ].filter((stretch) => stretch.text !== "");
 }
 
 /**

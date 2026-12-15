@@ -5,7 +5,8 @@ import { createMemo, createSignal, For, Match, Switch } from "solid-js";
  * The words now compared with the words a tap brings, as a Version's and a Held Change's are
  * shown (sections 3.2 and 4.7), as typed and never rendered (section 8.4). What goes is struck
  * and muted, what comes is marked by weight and the accent's tint, and each says so to a screen
- * reader, which announces neither element. An unchanged stretch of more than three lines is
+ * reader, which announces neither element. The space at either end of what goes or comes stays
+ * outside its mark, so a strike never begins on a space. An unchanged stretch of more than three lines is
  * folded, and opens in place.
  */
 export function Comparison(props: { now: string; brought: string }) {
@@ -15,13 +16,13 @@ export function Comparison(props: { now: string; brought: string }) {
       <For each={parts()}>
         {(part) => (
           <Switch>
-            <Match when={part.kind === "gone"}>
+            <Match when={part.kind === "gone" && !part.unmarked}>
               <del>
                 <span class="visually-hidden">removed: </span>
                 {part.text}
               </del>
             </Match>
-            <Match when={part.kind === "come"}>
+            <Match when={part.kind === "come" && !part.unmarked}>
               <ins>
                 <span class="visually-hidden">added: </span>
                 {part.text}
@@ -30,7 +31,8 @@ export function Comparison(props: { now: string; brought: string }) {
             <Match when={part.kind === "folded" && part}>
               {(folded) => <Folded text={folded().text} lines={folded().lines} />}
             </Match>
-            <Match when={part.kind === "kept"}>
+            {/* The space at a change's edge is shown as kept words are, outside its marks. */}
+            <Match when={part.kind !== "folded"}>
               <span>{part.text}</span>
             </Match>
           </Switch>

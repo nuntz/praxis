@@ -24,7 +24,8 @@ describe("the words now compared with the words a tap brings", () => {
   test("words added and taken away in several places are each told apart", () => {
     expect(compareWords("Met Ali at noon", "Met Ali and Bea at one")).toEqual([
       { kind: "kept", text: "Met Ali " },
-      { kind: "come", text: "and Bea " },
+      { kind: "come", text: "and Bea" },
+      { kind: "come", text: " ", unmarked: true },
       { kind: "kept", text: "at " },
       { kind: "gone", text: "noon" },
       { kind: "come", text: "one" },
@@ -41,9 +42,64 @@ describe("the words now compared with the words a tap brings", () => {
   test("a line break is kept as typed", () => {
     expect(compareWords("Lease\n[] Sign it", "Lease\n[] Sign it\n[] Send it")).toEqual([
       { kind: "kept", text: "Lease\n[] Sign it" },
-      { kind: "come", text: "\n[] Send it" },
+      { kind: "come", text: "\n", unmarked: true },
+      { kind: "come", text: "[] Send it" },
     ]);
   });
+
+  test("a word taken away mid-sentence goes alone, the space it leaves shown unmarked", () => {
+    expect(compareWords("Called the landlord today", "Called the today")).toEqual([
+      { kind: "kept", text: "Called the " },
+      { kind: "gone", text: "landlord" },
+      { kind: "gone", text: " ", unmarked: true },
+      { kind: "kept", text: "today" },
+    ]);
+  });
+
+  test("words taken away at the end go without the space before them", () => {
+    expect(
+      compareWords(
+        "Notes from the call with Northwind Industries, edited",
+        "Notes from the call with Northwind",
+      ),
+    ).toEqual([
+      { kind: "kept", text: "Notes from the call with Northwind" },
+      { kind: "gone", text: " ", unmarked: true },
+      { kind: "gone", text: "Industries, edited" },
+    ]);
+  });
+
+  test("words added mid-sentence come without the space after them", () => {
+    expect(compareWords("Met Ali at noon", "Met Ali and Bea at one")).toEqual([
+      { kind: "kept", text: "Met Ali " },
+      { kind: "come", text: "and Bea" },
+      { kind: "come", text: " ", unmarked: true },
+      { kind: "kept", text: "at " },
+      { kind: "gone", text: "noon" },
+      { kind: "come", text: "one" },
+    ]);
+  });
+
+  test.each([
+    ["Called the landlord today", "Called the agent today"],
+    ["Called the landlord today", "Called the today"],
+    ["Called the today", "Called the landlord today"],
+    ["Called the landlord today", "Called the new agent at last today"],
+    ["Lease signed and sent", "Lease signed"],
+    ["Lease signed", "Lease signed and sent"],
+    ["Lease\n[] Sign it", "Lease\n[] Sign it\n[] Send it"],
+    ["a  b\tc", "a b c d"],
+    ["  spaced  out\r\n", "spaced out"],
+  ])(
+    "comparing %p with %p, nothing marked as gone or come begins or ends with a space",
+    (now, brought) => {
+      const marked = compareWords(now, brought).filter(
+        (part) => part.kind !== "kept" && !("unmarked" in part),
+      );
+
+      expect(marked.filter((part) => /^\s|\s$/.test(part.text))).toEqual([]);
+    },
+  );
 
   test.each([
     ["nothing", "Something"],
@@ -51,6 +107,9 @@ describe("the words now compared with the words a tap brings", () => {
     ["  spaced  out\r\n", "spaced out"],
     ["🙃 café [] x", "café 🙃 x []"],
     ["a b a b a b", "b a b a"],
+    ["Called the landlord today", "Called the today"],
+    ["Met Ali at noon", "Met Ali and Bea at one"],
+    ["a b", "a\nb"],
   ])(
     "the words now %p and the words brought %p are both read back from the comparison",
     (now, brought) => {

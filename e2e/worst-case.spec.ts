@@ -38,6 +38,31 @@ test("an Entry's words keep a gap between their blocks", async ({ page }, testIn
   expect(second.y - (first.y + first.height), "the gap between two paragraphs").toBeGreaterThan(4);
 });
 
+test("a Version's struck words neither begin nor end with a space", async ({ page }, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case comparison");
+  const words = "Notes from the call with Northwind";
+  const { record } = await callContextTool(page, id, "record_entry", { words });
+  await callContextTool(page, id, "edit_entry", {
+    id: record.id,
+    version: record.version,
+    words: `${words} Industries, edited`,
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`#entry-${record.id}`);
+  await expect(entry.getByTestId("words")).toHaveText(`${words} Industries, edited`);
+
+  // Struck at a line's end, a space before the words gone read as "Northwind-": it stays outside
+  // the strike, shown as the words kept are.
+  await entry.getByRole("button", { name: "Edited", exact: true }).click();
+  const comparison = entry.getByRole("region", { name: "Versions" }).getByTestId("comparison");
+  await expect(comparison.locator("del")).toHaveText(["removed: Industries, edited"]);
+  // Read as typed, since toHaveText folds a run of spaces into one.
+  const struck = await comparison.locator("del").allTextContents();
+  expect(struck, "the words struck, as typed").toEqual(["removed: Industries, edited"]);
+  await expect(comparison).toHaveText(`${words} removed: Industries, edited`);
+});
+
 /** An outside agent with a Connection's address pasted into it, signed in as the person. */
 async function connectTo(address: string): Promise<Client> {
   const client = new Client(
