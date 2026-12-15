@@ -313,7 +313,7 @@ ADR 0005. Glossary: Held Change.
 - `add_task` attaches a Task to an Entry that exists. There is no bare `create_task`.
 - A link in `record_entry` or `add_link` may name a new Person or Project to make in the same call.
 - A link that names a record now in the Trash is recorded dormant. An Entry's words are never refused for a link.
-- `remove_link` removes an Entry's links to a record: every one with no anchor given, the one at that span given an anchor, and only the one with no anchor given `anchor: null`. `add_link` given `anchor: null` adds a link with no anchor beside one at a span, and given no anchor adds nothing where the Entry links the record already.
+- `remove_link` removes an Entry's links to a record: every one with no anchor given, one at that span given an anchor, and one with no anchor given `anchor: null`, the first added where two are alike. `add_link` given `anchor: null` adds a link with no anchor beside one at a span, and given no anchor adds nothing where the Entry links the record already.
 - Only a change to an Entry's words states the Version it was made against.
 
 ### 4.9 Reads

@@ -102,9 +102,9 @@ export function insertLinks(
 }
 
 /**
- * Remove the links from an Entry to a record: every one, given an anchor only the one at that
- * span of its words now, and given `null` only the one with no anchor, each as a read shows it.
- * Returns whether there was one.
+ * Remove the links from an Entry to a record: every one, or given an anchor the one at that span
+ * of its words now, and given `null` the one with no anchor, each as a read shows it. Of two such,
+ * the one added first goes, which a read shows first. Returns whether there was one.
  */
 export function deleteLinks(
   sql: SqlStorage,
@@ -112,18 +112,28 @@ export function deleteLinks(
   to: LinkTarget,
   anchor: Anchor | null | undefined,
 ): boolean {
-  const rows = sql
+  if (anchor === undefined) {
+    return (
+      sql.exec(
+        `DELETE FROM entry_links WHERE entry = ? AND to_kind = ? AND to_id = ?`,
+        entry.id,
+        to.kind,
+        to.id,
+      ).rowsWritten > 0
+    );
+  }
+  const one = sql
     .exec<Pick<LinkRow, "anchor_start" | "anchor_end" | "anchor_text"> & { seq: number }>(
       `SELECT seq, anchor_start, anchor_end, anchor_text FROM entry_links
-       WHERE entry = ? AND to_kind = ? AND to_id = ?`,
+       WHERE entry = ? AND to_kind = ? AND to_id = ? ORDER BY seq`,
       entry.id,
       to.kind,
       to.id,
     )
     .toArray()
-    .filter((row) => anchor === undefined || sameSpan(anchorAsRead(row, entry.words), anchor));
-  for (const { seq } of rows) sql.exec(`DELETE FROM entry_links WHERE seq = ?`, seq);
-  return rows.length > 0;
+    .find((row) => sameSpan(anchorAsRead(row, entry.words), anchor));
+  if (one) sql.exec(`DELETE FROM entry_links WHERE seq = ?`, one.seq);
+  return one !== undefined;
 }
 
 /** Whether two anchors are the same span, or both none. */

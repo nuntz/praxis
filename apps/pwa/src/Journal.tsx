@@ -6,6 +6,8 @@ import {
   type Link,
   summarizeWords,
   type Task,
+  type ToolResult,
+  type Written,
 } from "@praxis/domain";
 import { imageLoadingIn } from "@praxis/domain/markdown";
 import ArrowRightLeft from "lucide-solid/icons/arrow-right-left";
@@ -31,7 +33,7 @@ import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { type Current, latestRead, latestReadEach } from "./latest-read.ts";
-import { copyLink, focusLinkRemove, inTheirPlace, linkName, oneLink, sameLink } from "./links.ts";
+import { copyLink, inTheirPlace, linkName, linkToolInput, sameLink } from "./links.ts";
 import { useLive } from "./live-context.ts";
 import { MoveRecord } from "./Move.tsx";
 import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-copy.ts";
@@ -635,55 +637,80 @@ export function Journal(props: {
    * and not a question (PRODUCT.md, principle 3). It puts back a link to a record in the Trash too,
    * dormant as it was.
    */
-  function linkRemoved(entry: Entry, gone: Link) {
-    setProblem(null);
+  function linkRemoved(gone: Link, from: Entry) {
     setTold({
       text: `Removed ${linkName(gone)} from the Entry.`,
-      putsBack: { entry: entry.id, link: gone, words: entry.words },
+      putsBack: { entry: from.id, link: gone, words: from.words },
     });
   }
 
   /**
-   * What the status line's Put back puts back, while the Entry's words are still those its link was
-   * removed from: once they change, on its page or by the Agent, the link's span may hold other
-   * words, so Put back goes and the line only says what was removed.
+   * What the status line's Put back puts back, unless the Entry's words are known to have changed
+   * from those its link was removed from: on its page or by the Agent, the link's span may then
+   * hold other words, so Put back goes and the line only says what was removed. An Entry no longer
+   * shown, as one an earlier page took away, keeps it.
    */
   const putsBack = (shown: Told) => {
     const back = shown.putsBack;
     const entry = back && entries.find((each) => each.id === back.entry);
-    return back && entry?.words === back.words ? back : undefined;
+    return back && (!entry || entry.words === back.words) ? back : undefined;
   };
 
-  const [puttingBack, setPuttingBack] = createSignal(false);
+  // The Entries with a write to their links on its way, a remove or a Put back.
+  const [writingLinks, setWritingLinks] = createSignal<ReadonlySet<string>>(new Set());
+  /**
+   * Send a write to an Entry's links, one at a time on each Entry: while it is out the Entry's
+   * removes and a Put back for it are disabled, since nothing orders two answers about one Entry's
+   * links, which make no Version, and an answer read before the other's could show a link the
+   * server no longer has. Accepted, the Entry is shown as answered and the problem line cleared,
+   * unless another change said a problem meanwhile; refused or unreached, the problem line says
+   * why, and it gives nothing.
+   */
+  async function writeLinks(
+    entry: string,
+    write: () => Promise<ToolResult<Written<Entry>>>,
+  ): Promise<Written<Entry> | null> {
+    const problemBefore = problem();
+    setWritingLinks((out) => new Set(out).add(entry));
+    try {
+      const result = await write();
+      if (!result.ok) {
+        setProblem(result.error.message);
+        return null;
+      }
+      if (problem() === problemBefore) setProblem(null);
+      showEntry(result.value.record);
+      return result.value;
+    } catch (error) {
+      setProblem(unreachableMessage(error));
+      return null;
+    } finally {
+      setWritingLinks((out) => new Set([...out].filter((each) => each !== entry)));
+    }
+  }
+
   /**
    * Put back the link a remove took off, at its anchor, so the Entry reads as before. Once it is
-   * back the line that said it went empties, and the problem line too, unless another change is
-   * said on either meanwhile, and the focus Put back held goes to the remove of the link it brought
-   * back. While it is on its way Put back is disabled.
+   * back the line that said it went empties, unless another change is said meanwhile, and the
+   * focus Put back held goes to the remove of the link it brought back; refused, the focus stays
+   * on Put back.
    */
   async function putBack(button: HTMLButtonElement, shown: Told, back: PutBack) {
     const hadFocus = focusIn(button);
-    const problemBefore = problem();
-    setPuttingBack(true);
-    try {
-      const result = await callTool("add_link", oneLink(back.entry, back.link));
-      setPuttingBack(false);
-      if (!result.ok) return void setProblem(result.error.message);
-      const entry = result.value.record;
-      if (problem() === problemBefore) setProblem(null);
-      showEntry(entry);
-      if (told() === shown) setTold(null);
-      const row = document.getElementById(recordAnchor("entry", back.entry));
-      if (!row || !hadFocus || !focusInOrLost(button)) return;
-      focusLinkRemove(
-        row,
-        inTheirPlace(entry.links).findIndex((each) => sameLink(each, back.link)),
-      );
-    } catch (error) {
-      setProblem(unreachableMessage(error));
-    } finally {
-      setPuttingBack(false);
+    const answer = await writeLinks(back.entry, () =>
+      callTool("add_link", linkToolInput(back.entry, back.link)),
+    );
+    if (!answer) {
+      if (hadFocus && focusInOrLost(button)) button.focus({ preventScroll: true });
+      return;
     }
+    if (told() === shown) setTold(null);
+    const row = document.getElementById(recordAnchor("entry", back.entry));
+    if (!row || !hadFocus || !focusInOrLost(button)) return;
+    focusLinkRemove(
+      row,
+      inTheirPlace(answer.record.links).findIndex((each) => sameLink(each, back.link)),
+    );
   }
 
   /**
@@ -892,7 +919,9 @@ export function Journal(props: {
                           onShowHeldChange={props.onShowHeldChange}
                           onDeleted={(effects) => deleted(entry, effects)}
                           onMoved={(said) => moved(entry, said)}
-                          onLinkRemoved={(gone, from) => linkRemoved(from, gone)}
+                          writingLinks={writingLinks().has(entry.id)}
+                          onWriteLinks={(write) => writeLinks(entry.id, write)}
+                          onLinkRemoved={linkRemoved}
                           onProblem={setProblem}
                         />
                       )
@@ -959,7 +988,7 @@ export function Journal(props: {
                       <button
                         type="button"
                         class="quiet"
-                        disabled={puttingBack()}
+                        disabled={writingLinks().has(back().entry)}
                         onClick={(event) => void putBack(event.currentTarget, said(), back())}
                       >
                         Put back
@@ -1115,6 +1144,12 @@ function EntryItem(props: {
   onDeleted: (effects: Effect[]) => void;
   /** The Entry moved to another Context, with its unit, as said. */
   onMoved: (said: string) => void;
+  /** A write to its links is on its way, so its removes are disabled. */
+  writingLinks: boolean;
+  /** Send a write to its links, one at a time: its answer, or nothing if it failed, as said. */
+  onWriteLinks: (
+    write: () => Promise<ToolResult<Written<Entry>>>,
+  ) => Promise<Written<Entry> | null>;
   /** A link was removed from under it, as it was before it went, and the Entry as it is after. */
   onLinkRemoved: (gone: Link, from: Entry) => void;
   onProblem: (message: string) => void;
@@ -1156,32 +1191,28 @@ function EntryItem(props: {
 
   // Its links in their place in the words, so one put back is where it was.
   const links = createMemo(() => inTheirPlace(props.entry.links));
-  const [removingLink, setRemovingLink] = createSignal(false);
   /**
    * Remove one link from under the Entry, at its anchor or as the one with none, so only that one
    * goes and the words stay as they are. No asking first: the line says what went, with Put back.
    * The focus the press held goes to the next link's remove, else the one before's, else the
-   * Entry. While one is on its way the Entry's removes are disabled.
+   * Entry; refused, it stays on the remove.
    */
   async function removeLink(link: Link, button: HTMLButtonElement) {
     const hadFocus = focusIn(button);
     const at = links().indexOf(link);
     // As it is now, since the store patches each link in place as the Entry changes.
     const going = copyLink(link);
-    setRemovingLink(true);
-    try {
-      const result = await callTool("remove_link", oneLink(props.entry.id, going));
-      // Turned on again first, so the remove the focus goes to can take it.
-      setRemovingLink(false);
-      if (!result.ok) return props.onProblem(result.error.message);
-      props.onEntry(result.value.record);
-      if (result.value.effects.length > 0) props.onLinkRemoved(going, result.value.record);
-      if (hadFocus && focusInOrLost(button)) focusLinkRemove(row, at);
-    } catch (error) {
-      props.onProblem(unreachableMessage(error));
-    } finally {
-      setRemovingLink(false);
+    const entry = props.entry.id;
+    const answer = await props.onWriteLinks(() =>
+      callTool("remove_link", linkToolInput(entry, going)),
+    );
+    // Disabled while it was out, the remove lost the focus it held: it has it back.
+    if (!answer) {
+      if (hadFocus && focusInOrLost(button)) button.focus({ preventScroll: true });
+      return;
     }
+    if (answer.effects.length > 0) props.onLinkRemoved(going, answer.record);
+    if (hadFocus && focusInOrLost(button)) focusLinkRemove(row, at);
   }
 
   // No asking first: what is deleted is put back from the Trash.
@@ -1340,7 +1371,7 @@ function EntryItem(props: {
             {(link) => (
               <LinkItem
                 link={link}
-                removing={removingLink()}
+                removing={props.writingLinks}
                 onRemove={(button) => void removeLink(link, button)}
               />
             )}
@@ -1389,7 +1420,7 @@ function EntryItem(props: {
  */
 function LinkItem(props: {
   link: Link;
-  /** A remove of the Entry's is on its way, so this one is disabled. */
+  /** A write to the Entry's links is on its way, so this remove is disabled. */
   removing: boolean;
   onRemove: (button: HTMLButtonElement) => void;
 }) {
@@ -1416,4 +1447,14 @@ function LinkItem(props: {
       </button>
     </li>
   );
+}
+
+/**
+ * Hand the focus to the remove of an Entry's link at this place under it, else the last one before
+ * it, else the Entry, keeping the scroll: it takes the place of what is in view, and the Journal's
+ * scroller counts its foot as covered (CODING_STANDARDS.md, The screen).
+ */
+function focusLinkRemove(row: HTMLElement, at: number) {
+  const removes = row.querySelectorAll<HTMLElement>(".link-list button.link-remove");
+  (removes[Math.min(at, removes.length - 1)] ?? row).focus({ preventScroll: true });
 }

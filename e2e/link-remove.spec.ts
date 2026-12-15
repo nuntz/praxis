@@ -300,26 +300,164 @@ test("a remove hands the focus it held to the next link, else the one before, el
   await expect(shown).toBeFocused();
 });
 
-test("with no network a remove is refused as the Entry's other writes are, and the link stays", async ({
+test("with no network a remove and a Put back are refused as the Entry's other writes are, the link as it was and the focus kept", async ({
   page,
 }, testInfo) => {
   const tag = crypto.randomUUID().slice(0, 8);
-  const eve = `Eve ${tag}`;
+  const [eve, fay] = [`Eve ${tag}`, `Fay ${tag}`];
   const { journal, pills, remove, line } = await entryLinking(
     page,
     testInfo,
     "Offline remove",
-    `Saw @${eve}`,
-    [{ name: eve, kind: "person", at: 0 }],
+    `Saw @${eve} and @${fay}`,
+    [
+      { name: eve, kind: "person", at: 0 },
+      { name: fay, kind: "person", at: 0 },
+    ],
   );
+  const problem = journal.getByRole("alert");
+  const putBack = line.getByRole("button", { name: "Put back", exact: true });
   await page.context().setOffline(true);
-  await remove(`@${eve}`).click();
-  await expect(journal.getByRole("alert")).toHaveText(
-    "Praxis could not be reached: this needs the network.",
-  );
-  await expect(pills).toHaveText([`@${eve}`]);
+  // Pressed from the keyboard, the remove keeps the focus it held, though it was disabled while
+  // its call was out.
+  await remove(`@${eve}`).focus();
+  await page.keyboard.press("Enter");
+  await expect(problem).toHaveText("Praxis could not be reached: this needs the network.");
+  await expect(pills).toHaveText([`@${eve}`, `@${fay}`]);
   await expect(line).toHaveText("");
+  await expect(remove(`@${eve}`)).toBeFocused();
   await page.context().setOffline(false);
+
+  await accepted(page, "remove_link", () => remove(`@${fay}`).click());
+  await expect(pills).toHaveText([`@${eve}`]);
+  await page.context().setOffline(true);
+  await putBack.focus();
+  await page.keyboard.press("Enter");
+  await expect(problem).toHaveText("Praxis could not be reached: this needs the network.");
+  await expect(pills).toHaveText([`@${eve}`]);
+  await expect(putBack).toBeFocused();
+  await page.context().setOffline(false);
+});
+
+test.describe("with its answers stood in for", () => {
+  // The routes stand in for the server's answers, which a service worker claiming the page
+  // mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+  test.use({ serviceWorkers: "block" });
+
+  test("refused, a remove and Put back pressed from the keyboard keep the focus, though disabled while out it may be dropped", async ({
+    page,
+  }, testInfo) => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [gil, hana] = [`Gil ${tag}`, `Hana ${tag}`];
+    const { journal, pills, remove, line } = await entryLinking(
+      page,
+      testInfo,
+      "Refused link writes",
+      `@${gil} and @${hana}`,
+      [
+        { name: gil, kind: "person", at: 0 },
+        { name: hana, kind: "person", at: 0 },
+      ],
+    );
+    const problem = journal.getByRole("alert");
+    const putBack = line.getByRole("button", { name: "Put back", exact: true });
+    /**
+     * Refuse the next call to a tool, dropping the focus while it is out, as a browser may drop it
+     * from a control disabled while it has it: Chromium keeps it there, WebKit does not.
+     */
+    const refuseNext = (tool: string, message: string) =>
+      page.route(
+        new RegExp(`/tools/${tool}$`),
+        async (route) => {
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await route.fulfill({ json: { ok: false, error: { code: "refused", message } } });
+        },
+        { times: 1 },
+      );
+
+    await refuseNext("remove_link", "Not removed, for this journey.");
+    await remove(`@${gil}`).focus();
+    await page.keyboard.press("Enter");
+    await expect(problem).toHaveText("Not removed, for this journey.");
+    await expect(pills).toHaveText([`@${gil}`, `@${hana}`]);
+    await expect(remove(`@${gil}`)).toBeFocused();
+
+    await accepted(page, "remove_link", () => remove(`@${hana}`).click());
+    await expect(line).toHaveText(`Removed @${hana} from the Entry. Put back`);
+    await refuseNext("add_link", "Not put back, for this journey.");
+    await putBack.focus();
+    await page.keyboard.press("Enter");
+    await expect(problem).toHaveText("Not put back, for this journey.");
+    await expect(pills).toHaveText([`@${gil}`]);
+    await expect(putBack).toBeFocused();
+  });
+
+  test("one write to an Entry's links is out at a time, a remove and Put back each disabling the other, and a problem said meanwhile stays once it is in", async ({
+    page,
+  }, testInfo) => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [ali, bea, dee, cy] = [`Ali ${tag}`, `Bea ${tag}`, `Dee ${tag}`, `Cy ${tag}`];
+    const { context, journal, pills, remove, line } = await entryLinking(
+      page,
+      testInfo,
+      "Link writes",
+      `@${ali}, @${bea} and @${dee}`,
+      [ali, bea, dee].map((name) => ({ name, kind: "person" as const, at: 0 })),
+    );
+    // Another Entry, whose remove is refused in words of its own each time, so a problem is said
+    // while a write is out, and each problem told from the one before.
+    const { record: other } = await callContextTool(page, context.id, "record_entry", {
+      words: `Met @${cy}`,
+      links: [{ to: { kind: "new_person", name: cy }, anchor: { start: 4, end: cy.length + 5 } }],
+    });
+    const otherRemove = journal
+      .locator(`[id="entry-${other.id}"]`)
+      .getByRole("button", { name: `Remove @${cy}`, exact: true });
+    const problem = journal.getByRole("alert");
+    const putBack = line.getByRole("button", { name: "Put back", exact: true });
+    let refusals = 0;
+    await page.route(/\/tools\/remove_link$/, (route) => {
+      if (route.request().postDataJSON().entry_id !== other.id) return route.fallback();
+      refusals++;
+      const message = `Refused meanwhile, ${refusals}.`;
+      return route.fulfill({ json: { ok: false, error: { code: "refused", message } } });
+    });
+    const refusedMeanwhile = async () => {
+      await otherRemove.click();
+      await expect(problem).toHaveText(`Refused meanwhile, ${refusals}.`);
+    };
+
+    await accepted(page, "remove_link", () => remove(`@${ali}`).click());
+    await expect(line).toHaveText(`Removed @${ali} from the Entry. Put back`);
+
+    // A remove out: Put back for the same Entry waits for it.
+    const removing = await holdNext(page, /\/tools\/remove_link$/);
+    await remove(`@${bea}`).click();
+    await removing.asked();
+    await expect(putBack).toBeDisabled();
+    await refusedMeanwhile();
+    await removing.release();
+    await expect(pills).toHaveText([`@${dee}`]);
+    await expect(line).toHaveText(`Removed @${bea} from the Entry. Put back`);
+    await expect(problem, "the problem said while the remove was out").toHaveText(
+      "Refused meanwhile, 1.",
+    );
+
+    // Put back out: it and the Entry's removes wait for it.
+    const puttingBack = await holdNext(page, /\/tools\/add_link$/);
+    await putBack.click();
+    await puttingBack.asked();
+    await expect(putBack).toBeDisabled();
+    await expect(remove(`@${dee}`)).toBeDisabled();
+    await refusedMeanwhile();
+    await puttingBack.release();
+    await expect(pills).toHaveText([`@${bea}`, `@${dee}`]);
+    await expect(line).toHaveText("");
+    await expect(problem, "the problem said while Put back was out").toHaveText(
+      "Refused meanwhile, 2.",
+    );
+    await expect(remove(`@${dee}`)).toBeEnabled();
+  });
 });
 
 /** What a pill draws round its words, to see that nothing round them moves. */

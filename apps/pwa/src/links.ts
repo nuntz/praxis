@@ -37,20 +37,10 @@ export function copyLink(link: Link): Link {
  * What `remove_link` and `add_link` are given for one link of an Entry: its record, and its anchor,
  * or `null` for one with none, so the call takes that link alone and never another to the record.
  */
-export function oneLink(entry: string, link: Link) {
+export function linkToolInput(entry: string, link: Link) {
   return {
     entry_id: entry,
     to: { kind: link.to.kind, id: link.to.id },
     anchor: link.anchor ? { start: link.anchor.start, end: link.anchor.end } : null,
   };
-}
-
-/**
- * Hand the focus to the remove of an Entry's link at this place under it, else the last one before
- * it, else the Entry, keeping the scroll: it takes the place of what is in view, and the Journal's
- * scroller counts its foot as covered (CODING_STANDARDS.md, The screen).
- */
-export function focusLinkRemove(row: HTMLElement, at: number) {
-  const removes = row.querySelectorAll<HTMLElement>(".link-list button.link-remove");
-  (removes[Math.min(at, removes.length - 1)] ?? row).focus({ preventScroll: true });
 }

@@ -334,6 +334,31 @@ describe("add_link", () => {
     expect(value(await context.call(hand, "get_entry", { id: entry.id })).links).toEqual([dormant]);
   });
 
+  test("a dormant link it made goes as its record is removed for good, the Entry changed by rule", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const words = marked("Ali called");
+    const entry = value(await context.call(hand, "record_entry", { words })).record;
+    value(await context.call(hand, "delete_person", { id: person.id }));
+    value(
+      await context.call(hand, "add_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+      }),
+    );
+
+    const { effects } = value(await context.call(hand, "remove_for_good", { id: person.id }));
+
+    expect(effects).toContainEqual({
+      kind: "entry",
+      id: entry.id,
+      what: "changed",
+      summary: words,
+      by: "rule",
+    });
+    expect(value(await context.call(hand, "get_entry", { id: entry.id })).links).toEqual([]);
+  });
+
   test("the same record can be linked again at another span", async () => {
     const context = newContext();
     const { person } = await someRecords(context);
@@ -478,6 +503,27 @@ describe("remove_link", () => {
         }),
       ),
     ).toEqual({ record, effects: [], changed: false });
+  });
+
+  test("of two links to one record at one span, or two with no anchor, given that anchor or `null` removes one", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const to = { kind: "person", id: person.id } as const;
+    const span = { start: 0, end: 3 };
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words: marked("Ali and Ali"),
+        links: [{ to, anchor: span }, { to }, { to, anchor: span }, { to }],
+      }),
+    ).record;
+
+    for (const anchor of [span, null]) {
+      value(await context.call(hand, "remove_link", { entry_id: entry.id, to, anchor }));
+    }
+
+    const { links } = value(await context.call(hand, "get_entry", { id: entry.id }));
+    // One of each is left, as added: the one at the span, then the one with none.
+    expect(links.map((link) => link.anchor)).toEqual([span, null]);
   });
 
   test("removes a link to a record in the Trash, which no restore brings back to the Entry", async () => {
