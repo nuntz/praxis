@@ -3,6 +3,7 @@ import {
   callContextTool,
   expect,
   lastShown,
+  MUTED,
   makeContext,
   onPhone,
   opensPage,
@@ -16,8 +17,6 @@ import {
 
 /** `warn`, which only Overdue takes in Attention. */
 const WARN = "rgb(180, 35, 24)";
-/** `muted`, the colour of every other reason under a Task's title. */
-const MUTED = "rgb(89, 96, 112)";
 
 /** Today in UTC, the time zone of the Contexts these journeys make. */
 const today = () => new Date().toISOString().slice(0, 10);

@@ -5,6 +5,7 @@ import {
   contextOfOwn,
   enterSearch,
   expect,
+  MUTED,
   makeContext,
   onPhone,
   sharedContext,
@@ -22,9 +23,8 @@ const BLUE = { light: "rgb(43, 85, 196)", dark: "rgb(157, 182, 255)" };
 const GROUND = { light: "rgb(236, 238, 242)", dark: "rgb(15, 17, 20)" };
 /** What sits inside a panel, and the current tab. */
 const INSET = { light: "rgb(244, 245, 248)" };
-/** Words, and words that step back, as a resting phone tab does. */
+/** Words. Those that step back, as a resting phone tab does, are `MUTED`. */
 const INK = { light: "rgb(26, 29, 35)" };
-const MUTED = { light: "rgb(89, 96, 112)" };
 
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
@@ -94,7 +94,7 @@ test("in between, the Journal and the Conversation stand side by side and Attent
   const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
   await expect(open).toHaveAttribute("aria-expanded", "false");
   // At rest it is muted at 600, as a resting phone tab is.
-  await expect(open).toHaveCSS("color", MUTED.light);
+  await expect(open).toHaveCSS("color", MUTED);
   await expect(open).toHaveCSS("font-weight", "600");
   await open.focus();
   await page.keyboard.press("Enter");

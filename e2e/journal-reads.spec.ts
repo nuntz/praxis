@@ -8,6 +8,7 @@ import {
   heard,
   holdAnswers,
   holdNext,
+  MUTED,
   openJournal,
   opensPage,
   test,
@@ -30,9 +31,6 @@ import {
 // journey of a page holds every `list_entries` after the first, and every read of an Entry or a
 // Task after the changes': a page read again, or a record read after it, would mend what a page
 // shown as it was answered got wrong.
-
-/** DESIGN.md's `muted` in the light theme, as a note is drawn. */
-const MUTED = "rgb(89, 96, 112)";
 
 /** The screen's read of one record with a tool, once answered. */
 function readOf(page: Page, context: string, tool: string, id: string) {
@@ -217,7 +215,7 @@ test("an earlier page, its answer held while Entries on it are deleted and edite
   await pages.stop();
 });
 
-test("an earlier page with no network and no Offline Copy says older Entries need the network in the Journal's quiet note, gone once they are read", async ({
+test("an earlier page with no network and no Offline Copy says older Entries need the network in the Journal's quiet note, gone once the network is back", async ({
   page,
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Earlier offline");
@@ -243,8 +241,10 @@ test("an earlier page with no network and no Offline Copy says older Entries nee
   await expect(heard(page, said)).toHaveCount(1);
   await expect(entries).toHaveCount(50);
 
-  // Back on the network, the earlier page is read, and the note, no longer so, is gone.
+  // Back on the network, the note, no longer so, is gone before anything is pressed, and the
+  // earlier page is read.
   await page.context().setOffline(false);
+  await expect(note).toHaveCount(0);
   await earlier.click();
   await expect(entries).toHaveCount(55);
   await expect(entries.first()).toHaveAttribute("id", `entry-${old[0]?.id}`);

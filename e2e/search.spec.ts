@@ -12,6 +12,7 @@ import {
   heard,
   holdLiveChanges,
   holdNext,
+  MUTED,
   onPhone,
   openJournal,
   showTab,
@@ -240,9 +241,6 @@ async function connectTo(address: string): Promise<Client> {
   await client.connect(new StreamableHTTPClientTransport(new URL(address)));
   return client;
 }
-
-/** The `muted` colour, in the light the journeys run in. */
-const MUTED = "rgb(89, 96, 112)";
 
 /** A time of day as the Device's locale writes it, en-US in the journeys. */
 const TIME = /\d{1,2}:\d{2}\s[AP]M/.source;

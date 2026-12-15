@@ -79,6 +79,9 @@ export const test = base.extend<{ accessible: undefined; throwsNothing: undefine
 
 export { expect };
 
+/** DESIGN.md's `muted`, in the light theme the journeys run in. */
+export const MUTED = "rgb(89, 96, 112)";
+
 /** Whether the screen scrolls as a page: the page is taller than the window (section 8.2). */
 export function scrollsAsAPage(page: Page): Promise<boolean> {
   return page.evaluate(

@@ -8,6 +8,7 @@ import {
   entryAction,
   expect,
   lastShown,
+  MUTED,
   makeContext,
   onPhone,
   openJournal,
@@ -25,8 +26,6 @@ import {
 
 /** Ink, the focus outline's colour, in light. */
 const INK = "rgb(26, 29, 35)";
-/** Muted, in light: a hairline's colour when the Device asks for more contrast. */
-const MUTED = "rgb(89, 96, 112)";
 /** Rule, in light: a hairline's colour otherwise. */
 const RULE = "rgb(213, 217, 224)";
 /** Ground, in light: the page behind the panels, and a hovered row's step off `inset`. */

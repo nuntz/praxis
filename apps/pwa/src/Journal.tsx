@@ -87,7 +87,14 @@ export function Journal(props: {
   // record that changes is patched in place and what is open on it stays open.
   const [entries, setEntries] = createStore<Entry[]>([]);
   const [earlierCursor, setEarlierCursor] = createSignal<string | null>(null);
-  const [problem, setProblem] = createSignal<string | null>(null);
+  // What the problem line says, each saying its own, so the read that set it is told by it and
+  // never by its words, which a later failure may share (CODING_STANDARDS.md, Reads and changes).
+  const [problem, setProblemSaid] = createSignal<{ text: string } | null>(null);
+  const setProblem = (text: string | null) => {
+    const said = text === null ? null : { text };
+    setProblemSaid(said);
+    return said;
+  };
   // What the screen last told the person under the Journal, until another change replaces it: what
   // a move did, once its Entry has left the Journal (section 3.9), an Entry in the Trash, with
   // Restore, or what an Entry kept Unsent left off (section 8.8).
@@ -105,7 +112,7 @@ export function Journal(props: {
   // while that holds, as the Offline Copy's does (section 8.8).
   const [earlierUnreached, setEarlierUnreached] = createSignal(false);
   // What an earlier page's refusal or failure put on the problem line, gone once one is read.
-  let earlierProblem: string | null = null;
+  let earlierProblem: { text: string } | null = null;
   // Whether the newest page has been read from Praxis, so a Journal with nothing in it can say so,
   // and one not yet read does not.
   const [newestRead, setNewestRead] = createSignal(false);
@@ -235,13 +242,15 @@ export function Journal(props: {
 
   /** A page refused or failed, said on the problem line; an earlier page's, until one is read. */
   function pageFailed(cursor: string | undefined, message: string) {
-    if (cursor !== undefined) earlierProblem = message;
-    setProblem(message);
+    const said = setProblem(message);
+    if (cursor !== undefined) earlierProblem = said;
   }
 
-  // Shown from the copy, the Journal is read again once the network is back.
+  // Shown from the copy, the Journal is read again once the network is back; and older Entries no
+  // longer need it, so the note that said they did goes (section 8.8).
   onMount(() => {
     const onOnline = () => {
+      setEarlierUnreached(false);
       if (fromCopy()) void readAfresh();
     };
     window.addEventListener("online", onOnline);
@@ -889,7 +898,7 @@ export function Journal(props: {
         <Show when={problem()}>
           {(message) => (
             <p class="problem" role="alert">
-              {message()}
+              {message().text}
             </p>
           )}
         </Show>
