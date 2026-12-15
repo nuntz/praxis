@@ -4425,25 +4425,32 @@ button.quiet.entry-mark {
 /*
  * On the composer's tint, where only ink is legible. A Follow-up's line and an aim's are each one
  * line, cut short with an ellipsis, their button on the same line, so a long summary or Project
- * never takes the room the field grows into. Each is heard whole with the field.
+ * never takes the room the field grows into. Each is heard whole with the field. Where the words
+ * could not keep about 6em beside the button, as at a large text size on a narrow phone, the button
+ * goes under them, space-2 off as far as a mouse's target reaches, and its own words wrap before
+ * they run past the composer (the One Line Rule).
  */
 .composer-follow-up {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   color: var(--ink);
   font: var(--type-meta);
 }
 
+/* Wrapping, the words take about 6em, and beside the button grow to their own width, cut short. */
 .composer-follow-up-words {
+  flex: 1 1 6em;
   min-width: 0;
+  max-width: max-content;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .composer-follow-up > button {
-  flex-shrink: 0;
+  text-align: start;
 }
 
 .entry-editor {

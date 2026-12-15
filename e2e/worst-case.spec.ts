@@ -673,6 +673,91 @@ test("at twice its text size on the narrowest phone, Record stays in its compose
   expect(save.y, "Save, under when it was made").toBeGreaterThanOrEqual(made.y + made.height);
 });
 
+/** How wide the first few characters of `words` are drawn, where they are not cut short. */
+function firstCharacters(words: Locator): Promise<number> {
+  return words.evaluate((shown) => {
+    const text = shown.firstChild;
+    if (!text) throw new Error("Its words are drawn");
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 5);
+    return range.getBoundingClientRect().width;
+  });
+}
+
+test("at twice its text size on the narrowest phone, the composer's Follow-up and aim put their button under their words, inside the composer", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case composer large");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  await call("create_project", { name: residency });
+  // A pasted Entry of 2,000 characters, the most the screen was tried with (`scripts/worst-case.ts`).
+  const sentence =
+    "Pasted from the minutes: the parties agree that personal data stays in the region named in Annex B unless the controller agrees otherwise in writing. ";
+  const { record: earlier } = await call("record_entry", {
+    words: sentence.repeat(Math.ceil(2000 / sentence.length)).slice(0, 2000),
+  });
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+
+  await (await entryAction(journal.locator(`#entry-${earlier.id}`), "Follow up", testInfo)).click();
+  await expect(composer).toBeFocused();
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage(residency) })
+    .click();
+  await attention
+    .getByRole("dialog", { name: residency })
+    .getByRole("button", { name: /^Write its next Task/ })
+    .click();
+  await expect(composer).toBeFocused();
+
+  const form = journal.getByTestId("composer");
+  const following = form.locator("p").filter({ hasText: /^Following up “/ });
+  const aimed = form.locator("p").filter({ hasText: /^Next Task for / });
+  await atTwiceItsSize(form, following.getByRole("button"));
+
+  const lines = [
+    {
+      named: "The Follow-up",
+      words: following.getByText(/^Following up “/),
+      button: following.getByRole("button", { name: "Not a Follow-up", exact: true }),
+    },
+    {
+      named: "The aim",
+      words: aimed.getByText(`Next Task for ${residency}`),
+      button: aimed.getByRole("button", { name: "Not for this Project", exact: true }),
+    },
+  ];
+  const held = await boxOf(form);
+  for (const { named, words, button } of lines) {
+    // The button, under its words, inside the composer's box and its words inside it.
+    const pressed = await boxOf(button);
+    expect(pressed.x, `${named}'s button, inside the composer`).toBeGreaterThanOrEqual(held.x);
+    expect(pressed.x + pressed.width, `${named}'s button, inside the composer`).toBeLessThanOrEqual(
+      held.x + held.width,
+    );
+    await wordsInside(button, button, `${named}'s button`);
+    expect(pressed.height, `${named}'s button, a 44px target`).toBeGreaterThanOrEqual(44);
+    // Its words still one line, cut short, and showing at least their first characters.
+    const drawn = await words.evaluate((shown) => ({
+      height: shown.getBoundingClientRect().height,
+      line: Number.parseFloat(getComputedStyle(shown).lineHeight),
+      width: shown.clientWidth,
+    }));
+    expect(drawn.height, `${named}'s words, on one line`).toBeLessThanOrEqual(drawn.line + 1);
+    expect(drawn.width, `${named}'s first words, shown`).toBeGreaterThanOrEqual(
+      await firstCharacters(words),
+    );
+  }
+  await asWideAsThePhone(page);
+});
+
 test("at twice its text size on the narrowest phone, a mark that is never cut goes under its title, inside its row", async ({
   page,
 }, testInfo) => {
