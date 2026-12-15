@@ -66,7 +66,9 @@ export function scrollsAsPage(screen: () => HTMLElement): Accessor<boolean> {
         document.documentElement.clientHeight - (screen().offsetHeight - peers.offsetHeight);
       now = needed(column) > room;
     }
-    held(column);
+    // Held only while the screen scrolls as a page, the one layout that reads it; on a desktop's
+    // layout nothing of the screen is touched.
+    if (onPhone()) held(now ? column : undefined);
     if (now === paged()) return;
     setPaged(now);
     const focused = document.activeElement;
@@ -96,13 +98,11 @@ export function scrollsAsPage(screen: () => HTMLElement): Accessor<boolean> {
   const watched = new Set<Element>();
   /** What the measure reads, watched as it comes: a Context's columns, the Journal's once zoned. */
   function watch() {
-    // `:scope` in a selector matches only within the screen, never the screen itself.
-    const parts = [
-      screen(),
-      ...screen().querySelectorAll(
-        ":scope > .peers, .peers > .peer > .peer-header, .peers > .peer > .peer-foot",
-      ),
-    ];
+    // What stands on the screen besides the columns, the top bar, what is said under it and the
+    // tabs, is watched part by part: the room it leaves the columns is what the measure reads.
+    const parts = screen().querySelectorAll(
+      ":scope > *, .peers > .peer > .peer-header, .peers > .peer > .peer-foot",
+    );
     for (const part of parts) {
       if (watched.has(part)) continue;
       watched.add(part);
@@ -115,13 +115,14 @@ export function scrollsAsPage(screen: () => HTMLElement): Accessor<boolean> {
     }
   }
   let frame = 0;
-  // Only what adds or takes away a column, its header or its foot; nothing inside them.
+  // Only what adds or takes away a part of the screen, a column, its header or its foot; nothing
+  // inside them.
   const parts = ".peers, .peer, .peer-header, .peer-foot";
   const changed = new MutationObserver((records) => {
     if (frame) return;
     const moved = records.some((record) =>
       [...record.addedNodes, ...record.removedNodes].some(
-        (node) => node instanceof Element && node.matches(parts),
+        (node) => node instanceof Element && (record.target === screen() || node.matches(parts)),
       ),
     );
     if (!moved) return;
