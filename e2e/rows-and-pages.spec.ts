@@ -2,6 +2,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
+  circleOf,
   contextOfOwn,
   dayAfter,
   enterSearch,
@@ -101,26 +102,6 @@ async function pageOf(attention: Locator, title: string) {
 }
 
 type Box = { x: number; y: number; width: number; height: number };
-
-/**
- * The circle of a Task's round control, as drawn: by the control itself, by what it holds (a Task
- * found), or where the control is a target wider than its circle, after it (`::after`).
- */
-function circleOf(control: Locator): Promise<Box> {
-  return control.evaluate((input) => {
-    const own = input.getBoundingClientRect();
-    const held = input.querySelector(".search-tick-circle");
-    if (held) return held.getBoundingClientRect().toJSON();
-    const after = getComputedStyle(input, "::after");
-    if (after.content === "none" || after.content === "normal") return own.toJSON();
-    return {
-      x: own.x + Number.parseFloat(after.left),
-      y: own.y + Number.parseFloat(after.top),
-      width: Number.parseFloat(after.width),
-      height: Number.parseFloat(after.height),
-    };
-  });
-}
 
 /** Where the words of `shown` are drawn, read from their text, not from the box round them. */
 function wordsOf(shown: Locator): Promise<Box> {
@@ -329,61 +310,67 @@ test("with a mouse, a Task's round control is a 36px target round its circle whe
   }
 });
 
-test("with a mouse, a standing Notice's link and a Task page's From its Entry are 40px targets grown round their lines, their words where they were", async ({
-  page,
-}, testInfo) => {
-  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
-  // The shared Deployment has no such Notice for real, so the screen is told of one.
-  await page.route(/\/list_notices$/, async (route) => {
-    const answer = await route.fetch();
-    await route.fulfill({
-      response: answer,
-      json: { ok: true, value: { items: [{ kind: "no_backup", last_made: null }] } },
+test.describe(() => {
+  // Its route stands in for the server's answer, and a request from a page the service worker
+  // controls goes past it once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("with a mouse, a standing Notice's link and a Task page's From its Entry are 40px targets grown round their lines, their words where they were", async ({
+    page,
+  }, testInfo) => {
+    test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+    // The shared Deployment has no such Notice for real, so the screen is told of one.
+    await page.route(/\/list_notices$/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({
+        response: answer,
+        json: { ok: true, value: { items: [{ kind: "no_backup", last_made: null }] } },
+      });
     });
+    const { attention } = await rowsShown(page, testInfo);
+    for (const width of MOUSE_WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      const at = `at ${width}px`;
+      await attentionShown(page, testInfo);
+
+      const link = attention
+        .getByTestId("standing-notice")
+        .getByRole("link", { name: "See Backups and Export" });
+      await expect(link).toBeVisible();
+      expect((await boxOf(link)).height, `the Notice's link ${at}`).toBeCloseTo(40, 0);
+      // Its words 10px under the Notice's and 14px of the card under them, as they were.
+      const placed = await link.evaluate((shown) => {
+        const words = shown.parentElement?.querySelector(".standing-notice-words");
+        const whole = shown.closest(".standing-notice");
+        if (!words || !whole) throw new Error("The Notice has its words and its link");
+        const range = document.createRange();
+        range.selectNodeContents(shown);
+        const line = range.getBoundingClientRect();
+        return {
+          under: Math.round(line.top - words.getBoundingClientRect().bottom),
+          above: Math.round(whole.getBoundingClientRect().bottom - line.bottom),
+        };
+      });
+      expect(placed, `the Notice's link's words ${at}`).toEqual({ under: 10, above: 14 });
+
+      const opened = await pageOf(attention, "Sweep the yard");
+      const origin = opened.getByRole("link", { name: "From its Entry", exact: true });
+      expect((await boxOf(origin)).height, `From its Entry ${at}`).toBeCloseTo(40, 0);
+      // Its words 1px into its 18px line, and the figure round it 44px high, as they were.
+      const line = await origin.evaluate((shown) => {
+        const figure = shown.closest("figure");
+        if (!figure) throw new Error("From its Entry heads its figure");
+        const range = document.createRange();
+        range.selectNodeContents(shown);
+        const words = range.getBoundingClientRect();
+        const whole = figure.getBoundingClientRect();
+        return { top: Math.round(words.top - whole.top), figure: Math.round(whole.height) };
+      });
+      expect(line, `From its Entry's words ${at}`).toEqual({ top: 1, figure: 44 });
+      await opened.getByRole("button", { name: /^Back/ }).click();
+      await expect(opened).toBeHidden();
+    }
   });
-  const { attention } = await rowsShown(page, testInfo);
-  for (const width of MOUSE_WIDTHS) {
-    await page.setViewportSize({ width, height: 900 });
-    const at = `at ${width}px`;
-    await attentionShown(page, testInfo);
-
-    const link = attention
-      .getByTestId("standing-notice")
-      .getByRole("link", { name: "See Backups and Export" });
-    await expect(link).toBeVisible();
-    expect((await boxOf(link)).height, `the Notice's link ${at}`).toBeCloseTo(40, 0);
-    // Its words 10px under the Notice's and 14px of the card under them, as they were.
-    const placed = await link.evaluate((shown) => {
-      const words = shown.parentElement?.querySelector(".standing-notice-words");
-      const whole = shown.closest(".standing-notice");
-      if (!words || !whole) throw new Error("The Notice has its words and its link");
-      const range = document.createRange();
-      range.selectNodeContents(shown);
-      const line = range.getBoundingClientRect();
-      return {
-        under: Math.round(line.top - words.getBoundingClientRect().bottom),
-        above: Math.round(whole.getBoundingClientRect().bottom - line.bottom),
-      };
-    });
-    expect(placed, `the Notice's link's words ${at}`).toEqual({ under: 10, above: 14 });
-
-    const opened = await pageOf(attention, "Sweep the yard");
-    const origin = opened.getByRole("link", { name: "From its Entry", exact: true });
-    expect((await boxOf(origin)).height, `From its Entry ${at}`).toBeCloseTo(40, 0);
-    // Its words 1px into its 18px line, and the figure round it 44px high, as they were.
-    const line = await origin.evaluate((shown) => {
-      const figure = shown.closest("figure");
-      if (!figure) throw new Error("From its Entry heads its figure");
-      const range = document.createRange();
-      range.selectNodeContents(shown);
-      const words = range.getBoundingClientRect();
-      const whole = figure.getBoundingClientRect();
-      return { top: Math.round(words.top - whole.top), figure: Math.round(whole.height) };
-    });
-    expect(line, `From its Entry's words ${at}`).toEqual({ top: 1, figure: 44 });
-    await opened.getByRole("button", { name: /^Back/ }).click();
-    await expect(opened).toBeHidden();
-  }
 });
 
 /** `target` held pressed, `read` taken meanwhile, and the press let go away from it. */
