@@ -618,6 +618,19 @@ test("a Task's page shows about eight lines of its Origin Entry, cut a line past
     await expect(attention.getByRole("dialog")).toHaveCount(0);
   };
 
+  // Nine lines are cut a line past eight, by the line in `edge`; eight show whole, with none.
+  const nine = await pageOf("Brush the dog", "Line 9");
+  expect(await shown(nine.opened)).toEqual({ lines: expect.closeTo(8, 0), beyond: true });
+  await expect(nine.box).toHaveAttribute("data-cut", "end");
+  await expect(nine.box).toHaveCSS("border-bottom-color", EDGE);
+  await back(nine.opened);
+
+  const eight = await pageOf("Feed the cat", "Line 8");
+  expect(await shown(eight.opened)).toEqual({ lines: expect.closeTo(8, 0), beyond: false });
+  await expect(eight.box).not.toHaveAttribute("data-cut");
+  await expect(eight.box).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+  await back(eight.opened);
+
   // Three lines show whole, with no line under them, and "From its Entry" opens the whole Entry.
   const three = await pageOf("Water the fern", "Only on Sundays.");
   expect((await shown(three.opened)).beyond).toBe(false);
@@ -628,18 +641,6 @@ test("a Task's page shows about eight lines of its Origin Entry, cut a line past
   await expect(journal.getByTestId("entry").filter({ hasText: "Only on Sundays." })).toBeFocused();
   await showTab(page, testInfo, "Attention");
   await back(three.opened);
-
-  // Eight lines show whole, with no line; one more is cut by that line, the line in `edge` there.
-  const eight = await pageOf("Feed the cat", "Line 8");
-  expect(await shown(eight.opened)).toEqual({ lines: expect.closeTo(8, 0), beyond: false });
-  await expect(eight.box).not.toHaveAttribute("data-cut");
-  await expect(eight.box).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
-  await back(eight.opened);
-  const nine = await pageOf("Brush the dog", "Line 9");
-  expect(await shown(nine.opened)).toEqual({ lines: expect.closeTo(8, 0), beyond: true });
-  await expect(nine.box).toHaveAttribute("data-cut", "end");
-  await expect(nine.box).toHaveCSS("border-bottom-color", EDGE);
-  await back(nine.opened);
 
   // Forty sentences are cut at about eight lines, the line at the cut alone.
   const long = await pageOf("Answer the landlord", sentences[0] as string);
