@@ -4561,10 +4561,12 @@ button.release-box-go {
   field-sizing: content;
 }
 
+/* It ends on no word alone, as search's notes do. */
 .entry-page-hint {
   margin: calc(-1 * var(--space-1)) 0 0;
   color: var(--muted);
   font: var(--type-meta);
+  text-wrap: pretty;
 }
 
 .entry-page-title {
@@ -4607,6 +4609,8 @@ button.release-box-go {
   background: none;
   color: var(--ink);
   font: var(--type-row-title);
+  /* Its placeholder, longer than the field on the narrowest phone, is cut with an ellipsis. */
+  text-overflow: ellipsis;
 }
 
 /* The row shows the focus, not the field inside it. */

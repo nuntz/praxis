@@ -133,6 +133,33 @@ test("on the narrowest phone, an Entry's page and everything on it stay inside i
   expect(past).toEqual([]);
 });
 
+test("on the narrowest phone, an Entry's page's text ends whole: the add-a-Task placeholder in an ellipsis, its hints on no word alone", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROW);
+  const { opened } = await pageOpened(page, testInfo, "Whole text page");
+  const adds = opened.getByRole("textbox", { name: "New Task for this Entry" });
+  await expect(adds).toHaveAttribute("placeholder", "Add a Task to this Entry");
+
+  // A placeholder is drawn where a script cannot measure it, so its words are measured as the
+  // field's value, in the same font, and taken out again before anything is drawn or asked.
+  const { needs, has } = await adds.evaluate((input: HTMLInputElement) => {
+    input.value = input.placeholder;
+    const widths = { needs: input.scrollWidth, has: input.clientWidth };
+    input.value = "";
+    return widths;
+  });
+  // Too long for its field at 320px, it is cut with an ellipsis, not mid-letter.
+  expect(needs).toBeGreaterThan(has);
+  await expect(adds).toHaveCSS("text-overflow", "ellipsis");
+
+  // Both hints, above its Tasks and under them, end on no word alone, as search's notes do.
+  const hints = opened.locator(".entry-page-hint");
+  await expect(hints).toHaveCount(2);
+  for (const hint of await hints.all()) await expect(hint).toHaveCSS("text-wrap-style", "pretty");
+});
+
 test("Save is an Entry's page's one primary: Add is quiet, and Discard them an ink pill, not red", async ({
   page,
 }, testInfo) => {
