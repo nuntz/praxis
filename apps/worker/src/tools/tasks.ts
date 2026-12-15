@@ -14,7 +14,7 @@ import {
   written,
 } from "@praxis/domain";
 import { authorColumns } from "../author.ts";
-import { byName, type NameRow } from "../newest-first.ts";
+import { byName, type NameRow, rowsAt } from "../newest-first.ts";
 import { makeNextOccurrence } from "../occurrence-rows.ts";
 import { readPerson } from "../person-rows.ts";
 import { type Handlers, madeAt, type ToolCall } from "../registry.ts";
@@ -148,11 +148,7 @@ export const taskTools: Pick<
         sql.exec<TaskRow>(`SELECT t.* ${kept} AND t.seq < ? ORDER BY t.seq DESC`, ...state, seq),
       names: () =>
         sql.exec<NameRow>(`SELECT t.seq, t.title AS name ${kept} ORDER BY t.seq DESC`, ...state),
-      at: (seqs) =>
-        sql.exec<TaskRow>(
-          `SELECT * FROM untrashed_tasks WHERE seq IN (SELECT value FROM json_each(?))`,
-          JSON.stringify(seqs),
-        ),
+      at: (seqs) => rowsAt<TaskRow>(sql, "untrashed_tasks", seqs),
     });
     if (!page.ok) return page;
     return success({

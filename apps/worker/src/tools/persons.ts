@@ -1,5 +1,5 @@
 import { failure, type Person, success, written } from "@praxis/domain";
-import { byName, type NameRow } from "../newest-first.ts";
+import { byName, type NameRow, rowsAt } from "../newest-first.ts";
 import {
   insertPerson,
   type PersonRow,
@@ -42,11 +42,7 @@ export const personTools: Pick<
       before: (seq) =>
         sql.exec<PersonRow>(`SELECT * FROM untrashed_persons WHERE seq < ? ORDER BY seq DESC`, seq),
       names: () => sql.exec<NameRow>(`SELECT seq, name FROM untrashed_persons ORDER BY seq DESC`),
-      at: (seqs) =>
-        sql.exec<PersonRow>(
-          `SELECT * FROM untrashed_persons WHERE seq IN (SELECT value FROM json_each(?))`,
-          JSON.stringify(seqs),
-        ),
+      at: (seqs) => rowsAt<PersonRow>(sql, "untrashed_persons", seqs),
     });
     if (!page.ok) return page;
     return success({

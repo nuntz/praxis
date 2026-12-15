@@ -74,10 +74,7 @@ export async function referencesOffered(
 ): Promise<Offered> {
   const withTasks = which === "tasks and projects";
   const choices = (projects: Project[], tasks: Task[], typed: string) =>
-    offeredByName(
-      [...projects.map((project) => projectChoice(project, withTasks)), ...tasks.map(taskChoice)],
-      typed,
-    );
+    offeredByName(projects, tasks, typed, withTasks);
   try {
     const [projects, tasks] = await Promise.all([
       callTool("list_projects", named(typed)),
@@ -118,13 +115,10 @@ export async function waitTargetsOffered(
     if (!tasks.ok) return { problem: tasks.error.message };
     return {
       choices: offeredByName(
-        [
-          ...projects.value.items
-            .filter((project) => project.id !== waiting.project)
-            .map((project) => projectChoice(project, true)),
-          ...tasks.value.items.filter((task) => task.id !== waiting.id).map(taskChoice),
-        ],
+        projects.value.items.filter((project) => project.id !== waiting.project),
+        tasks.value.items.filter((task) => task.id !== waiting.id),
         typed,
+        true,
       ),
       held: false,
     };
@@ -134,13 +128,24 @@ export async function waitTargetsOffered(
 }
 
 /**
- * The first choices a picker offers of two kinds, each list as its tool ranked it, ranked again
- * together by how their names hold what was typed (section 3.2): a Task whose title starts with it
- * comes before a Project whose name only holds it, each rank keeping the order it was given in.
+ * The first choices a picker offers of Projects and Tasks, ranked together by how their names hold
+ * what was typed, each rank newest first by when each was made (section 3.2): a Task whose title
+ * starts with it comes before a Project whose name only holds it, and a newer Project before an
+ * older Task in the same rank. Two made at once keep the order they were given in.
  */
-function offeredByName(choices: Choice[], typed: string): Choice[] {
-  return rankedByName(choices, typed, (choice) => choice.name)
-    .flat()
+function offeredByName(
+  projects: Project[],
+  tasks: Task[],
+  typed: string,
+  kindSaid: boolean,
+): Choice[] {
+  const made = [
+    ...projects.map((project) => ({ at: project.at, choice: projectChoice(project, kindSaid) })),
+    ...tasks.map((task) => ({ at: task.at, choice: taskChoice(task) })),
+  ];
+  return rankedByName(made, typed, ({ choice }) => choice.name)
+    .flatMap((rank) => rank.toSorted((one, other) => other.at.localeCompare(one.at)))
+    .map(({ choice }) => choice)
     .slice(0, OFFERED);
 }
 

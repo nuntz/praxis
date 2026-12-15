@@ -97,6 +97,18 @@ export function byName<R extends { seq: number }>(
   };
 }
 
+/** The rows of a list of records with names at these `seq`s, in any order, as `byName` reads a page. */
+export function rowsAt<R extends Record<string, SqlStorageValue>>(
+  sql: SqlStorage,
+  view: "untrashed_persons" | "untrashed_projects" | "untrashed_tasks",
+  seqs: number[],
+): Iterable<R> {
+  return sql.exec<R>(
+    `SELECT * FROM ${view} WHERE seq IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(seqs),
+  );
+}
+
 /** A cursor to a position in a list, such as a `seq`, which `listPosition` reads back for that list alone. */
 export function listCursor(list: string, position: number): string {
   return cursorTo(list, [position]);

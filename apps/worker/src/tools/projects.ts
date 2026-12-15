@@ -11,7 +11,7 @@ import {
   type Written,
   written,
 } from "@praxis/domain";
-import { byName, type NameRow } from "../newest-first.ts";
+import { byName, type NameRow, rowsAt } from "../newest-first.ts";
 import {
   insertProject,
   insertProjectEvent,
@@ -136,11 +136,7 @@ export const projectTools: Pick<
       before: (seq) =>
         sql.exec<ProjectRow>(`SELECT p.* ${kept} AND p.seq < ? ORDER BY p.seq DESC`, ...state, seq),
       names: () => sql.exec<NameRow>(`SELECT p.seq, p.name ${kept} ORDER BY p.seq DESC`, ...state),
-      at: (seqs) =>
-        sql.exec<ProjectRow>(
-          `SELECT * FROM untrashed_projects WHERE seq IN (SELECT value FROM json_each(?))`,
-          JSON.stringify(seqs),
-        ),
+      at: (seqs) => rowsAt<ProjectRow>(sql, "untrashed_projects", seqs),
     });
     if (!page.ok) return page;
     return success({
