@@ -9,6 +9,7 @@ import {
   dayAfter,
   entryAction,
   expect,
+  markDay,
   onPhone,
   openJournal,
   opensPage,
@@ -454,6 +455,61 @@ test("at twice its text size on the narrowest phone, a mark that is never cut go
     );
   }
   await asWideAsThePhone(page);
+});
+
+test("in the weeks ahead, “Renew” says why it is on each of its days, at twice its text size on a phone too", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case weeks ahead");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const today = await todayOf(page, id);
+  const { record } = await call("record_entry", {
+    words: "Contracts",
+    tasks: [{ title: "Renew" }],
+  });
+  const [renew] = record.tasks as { id: string }[];
+  // As the worst-case records have it: Deferred until a day ahead, and due ten days after it.
+  const [deferredUntil, due] = [dayAfter(today, 7), dayAfter(today, 17)];
+  await call("set_task_dates", { id: renew?.id, due_date: due, defer_date: deferredUntil });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention.getByRole("button", { name: "The weeks ahead" }).click();
+  const ahead = attention.getByRole("region", { name: "The weeks ahead", exact: true });
+  const days = ahead.locator(".weeks-ahead-day");
+  await expect(days).toHaveCount(2);
+
+  // Each row leads with the mark that puts it on its day, with no day, since the heading gives it;
+  // heard, that mark comes first and every other follows, each once.
+  const [onDeferDay, onDueDay] = [days.nth(0), days.nth(1)];
+  const [until, by] = [markDay(deferredUntil, today), markDay(due, today)];
+  for (const [day, lead, described] of [
+    [onDeferDay, "Deferred until", `Deferred until ${until}, Due ${by}`],
+    [onDueDay, "Due", `Due ${by}, Deferred until ${until}`],
+  ] as const) {
+    const row = day.getByRole("listitem").filter({ hasText: "Renew" });
+    await expect(row.locator(".attention-row-lead"), `${lead}, its lead`).toHaveText(lead);
+    const control = row.getByRole("checkbox", { name: "Renew", exact: true });
+    await expect(control).toHaveAccessibleDescription(described);
+  }
+
+  if (!onPhone(testInfo)) return;
+  // At twice its text size on a 390px phone the lead is never cut nor left out, inside its row:
+  // set large at the phone's own width, then drawn at 390px, as a phone opened with large text
+  // lays its rows out.
+  await atTwiceItsSize(attention, onDeferDay.locator(".task-title"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [day, lead] of [
+    [onDeferDay, "Deferred until"],
+    [onDueDay, "Due"],
+  ] as const) {
+    const row = day.getByRole("listitem").filter({ hasText: "Renew" });
+    const shown = row.locator(".attention-row-lead");
+    await expect(shown, `${lead}, still shown`).toBeVisible();
+    await expect(shown).toHaveText(lead);
+    await expect
+      .poll(() => wordsPast(shown, row), { message: `${lead}, inside its row` })
+      .toBeLessThanOrEqual(0.5);
+  }
 });
 
 /**

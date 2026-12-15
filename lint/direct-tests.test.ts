@@ -44,6 +44,7 @@ const directTests: Record<string, { namedAt: NamedAt[]; files: Record<string, st
       "search-groups.test.ts": "how what a search found is grouped by kind",
       "typing-pause.test.ts": "how search waits for a pause in typing",
       "short-day.test.ts": "how a day is said short",
+      "day-names.test.ts": "how a dated day is named",
       "change-words.test.ts": "how Changes says what happened",
       "above-keyboard.test.ts": "what of a column is shown above a phone's keyboard",
       "draft.test.ts": "where Entries refused come back into the Journal's composer",

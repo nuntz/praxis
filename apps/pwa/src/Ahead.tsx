@@ -1,20 +1,22 @@
-import { type AheadItem, type Project, type Task, utcMidnight } from "@praxis/domain";
+import { type AheadItem, type Day, daysBetween, type Project, type Task } from "@praxis/domain";
 import { type Accessor, For, Show } from "solid-js";
 import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
+import { datedDay } from "./day-names.ts";
 import { todayIn } from "./days.tsx";
 import { AHEAD, openKey } from "./open-key.ts";
 import { ReadFailed } from "./ReadFailed.tsx";
 import { shortDay } from "./short-day.ts";
 import { dueMark, type OnFinished, type SendAgain } from "./TaskItem.tsx";
 
-/** A day as the weeks ahead head it, with its weekday, in the Device's locale. */
-const dayHeading = new Intl.DateTimeFormat(undefined, {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  timeZone: "UTC",
-});
+/**
+ * How far the weeks ahead reach, from the days they cover, both ends included: "the next 4 weeks"
+ * for the 28 days they cover unless asked, in days were they asked for days that make no weeks.
+ */
+function reachSaid(from: Day, to: Day): string {
+  const days = daysBetween(from, to) + 1;
+  return days % 7 === 0 ? `the next ${days / 7} weeks` : `the next ${days} days`;
+}
 
 /**
  * The weeks ahead, opened from Attention's Due section and shown in Attention, not a fourth peer
@@ -55,6 +57,8 @@ export function WeeksAhead(props: {
   onOpenProject: (project: Project, key: string) => void;
   /** Whether an open Project has no open Task, as Attention flags it: `view_ahead` does not. */
   flagged: (projectId: string) => boolean;
+  /** Their end's Hide: shuts them, the focus on the toggle that opened them. */
+  onHide: () => void;
 }) {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so, and a read that fails otherwise, in
@@ -106,7 +110,7 @@ export function WeeksAhead(props: {
             <For each={days()}>
               {(day) => (
                 <div class="weeks-ahead-day">
-                  <h4 class="weeks-ahead-day-title">{dayHeading.format(utcMidnight(day))}</h4>
+                  <h4 class="weeks-ahead-day-title">{datedDay(day, todayIn(props.timeZone))}</h4>
                   <ul class="task-list">
                     <For each={items().filter((item) => item.on === day)}>
                       {(item) => (
@@ -134,6 +138,13 @@ export function WeeksAhead(props: {
                 Nothing is due or Deferred until {shortDay(shown().to, todayIn(props.timeZone))}.
               </p>
             </Show>
+            {/* Where they end, above Newly actionable, so where the rest of Attention starts again. */}
+            <p class="weeks-ahead-end">
+              That is {reachSaid(shown().from, shown().to)}.{" "}
+              <button type="button" class="quiet" onClick={() => props.onHide()}>
+                Hide
+              </button>
+            </p>
           </>
         )}
       </Show>
@@ -160,6 +171,7 @@ function AheadEntry(props: {
       <TaskRow
         task={item.task}
         timeZone={props.timeZone}
+        listedOn={item.which}
         openKey={key}
         onTask={props.onTask}
         onFinished={props.onFinished}

@@ -283,7 +283,21 @@ export function opensPage(title: string): RegExp {
   return new RegExp(`^Open “${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}”`);
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** The months as a mark and a dated day write them, short. */
+export const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
 /**
  * A day as a Task's or a Project's mark says it whatever the Device's locale (section 8.3): "28
