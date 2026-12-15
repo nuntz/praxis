@@ -194,6 +194,75 @@ test("Save is an Entry's page's one primary: Add is quiet, and Discard them an i
   expect((await boxOf(discard)).height).toBe(onPhone(testInfo) ? 44 : 40);
 });
 
+test("leaving an Entry's page with a Task typed and not added asks first, its line naming what is at stake, and Discard them makes no Task", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Task not added");
+  const words = `Plant the bulbs ${crypto.randomUUID().slice(0, 8)}`;
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words,
+    tasks: [{ title: "Buy the compost" }],
+  });
+  const adds: string[] = [];
+  page.on("request", (request) => {
+    if (/\/tools\/add_task$/.test(request.url())) adds.push(request.url());
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  const editor = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
+  const task = opened.getByRole("textbox", { name: "New Task for this Entry" });
+  const back = opened.getByRole("button", { name: "Back to the Journal" });
+  const asked = opened.getByRole("alertdialog");
+
+  // A title typed and then emptied is nothing at stake: Back leaves at once.
+  await (await entryAction(entry, "Add a Task", testInfo)).click();
+  await expect(task).toBeFocused();
+  await task.fill("Water the bulbs");
+  await task.fill("");
+  await back.click();
+  await expect(opened).toHaveCount(0);
+
+  // A title typed and not added: Back asks first, naming the Task, and Keep editing puts the caret
+  // back in the field that holds it.
+  await (await entryAction(entry, "Add a Task", testInfo)).click();
+  await expect(task).toBeFocused();
+  await task.fill("Water the bulbs");
+  await back.click();
+  await expect(asked).toBeVisible();
+  await expect(asked).toHaveAccessibleDescription("Your new Task is not added.");
+  await asked.getByRole("button", { name: "Keep editing" }).click();
+  await expect(task).toBeFocused();
+  await expect(task).toHaveValue("Water the bulbs");
+
+  // The words changed too: the line names both, and Keep editing puts the caret in the words.
+  await editor.press("End");
+  await editor.pressSequentially(" by the wall");
+  await page.keyboard.press("Escape");
+  await expect(asked).toHaveAccessibleDescription(
+    "Your changes to the words are not saved, and your new Task is not added.",
+  );
+  await asked.getByRole("button", { name: "Keep editing" }).click();
+  await expect(editor).toBeFocused();
+
+  // Discard them drops both: back in the Journal, the focus on the action that opened the page,
+  // and no Task made.
+  await back.click();
+  await asked.getByRole("button", { name: "Discard them", exact: true }).click();
+  await expect(opened).toHaveCount(0);
+  await expect(
+    onPhone(testInfo)
+      ? entry.getByRole("button", { name: "Actions for this Entry", exact: true })
+      : entry
+          .getByRole("toolbar", { name: "Entry actions", exact: true })
+          .getByRole("button", { name: "Add a Task", exact: true }),
+  ).toBeFocused();
+  await expect(entry.getByTestId("words")).toHaveText(words);
+  await expect(entry.getByRole("checkbox")).toHaveCount(1);
+  expect(adds).toHaveLength(0);
+});
+
 test("on a touch screen, an Entry's page's Back, Discard them and the field that adds a Task are 44px", async ({
   page,
 }, testInfo) => {
