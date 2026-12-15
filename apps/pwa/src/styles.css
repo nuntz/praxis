@@ -1357,7 +1357,7 @@ button.jump-to-latest {
   bottom: calc(100% + var(--space-2));
   inset-inline: 0;
   z-index: 1;
-  gap: 6px;
+  gap: var(--space-2);
   width: fit-content;
   max-width: calc(100% - 2 * var(--space-4));
   min-height: 40px;
@@ -4795,9 +4795,10 @@ button.entry-page-add-button {
   background: var(--accent-tint);
 }
 
+/* A title, so bold: 700, where a row's title takes 600. */
 .held-change-title {
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -4907,9 +4908,11 @@ a.entry-mark.held-mark {
   border-radius: var(--radius-md);
 }
 
+/* "Unsent" is set in meta at 600 in ink, as an Entry's other marks are, never at the words' size. */
 .entry-mark.unsent-mark,
 .task-mark.unsent-mark {
   color: var(--ink);
+  font: var(--type-meta);
   font-weight: 600;
 }
 

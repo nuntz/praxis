@@ -70,6 +70,14 @@ test("an Entry recorded with no network sits Unsent in the Journal, can be edite
   const unsent = journal.getByTestId("unsent-entry");
   await expect(unsent).toHaveCount(1);
   await expect(unsent.getByText("Unsent", { exact: true })).toBeVisible();
+  // Its mark is set at its time's size, at 600, as an Entry's other marks are: never the words'.
+  const timeSize = await unsent
+    .locator("time")
+    .first()
+    .evaluate((time) => getComputedStyle(time).fontSize);
+  expect(timeSize).toBe("13px");
+  await expect(unsent.getByText("Unsent", { exact: true })).toHaveCSS("font-size", timeSize);
+  await expect(unsent.getByText("Unsent", { exact: true })).toHaveCSS("font-weight", "600");
   // A dashed hairline round it, with an Entry's own corner.
   await expect(unsent).toHaveCSS("border-top-style", "dashed");
   await expect(unsent).toHaveCSS("border-top-left-radius", "14px");

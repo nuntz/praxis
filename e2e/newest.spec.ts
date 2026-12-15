@@ -95,6 +95,8 @@ test("the Journal opens at its newest Entry, stays there as Entries arrive, and 
   await ask(later);
   const pill = journal.getByRole("button", { name: "1 new · Jump to latest", exact: true });
   await expect(pill).toBeVisible();
+  // Its icon and its words stand space-2 apart, as a button's do.
+  await expect(pill).toHaveCSS("column-gap", "8px");
   // What arrived is said, with its count, as a screen reader does not see the pill come; once
   // the newest is seen again, nothing is.
   const arrivals = journal.getByText(/^\d+ new Entr(y|ies)\.$/);

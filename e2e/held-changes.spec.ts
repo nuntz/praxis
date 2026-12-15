@@ -50,6 +50,11 @@ test("the Agent's change to the person's words waits for their tap, which makes 
   // the tap brings, as typed: the one word that goes and the one that comes.
   const left = conversation.getByRole("region", { name: "Held Change: Edit your Entry's words" });
   await expect(left.getByText(/^Asked by the Agent, \S/)).toBeVisible();
+  // Its title is bold, as a title is, never a row's 600.
+  await expect(left.getByText(`Edit your Entry's words: “${before}”`)).toHaveCSS(
+    "font-weight",
+    "700",
+  );
   const comparison = left.getByTestId("comparison");
   await expect(comparison.locator("del")).toHaveText(["removed: abuot"]);
   await expect(comparison.locator("ins")).toHaveText(["added: about"]);
@@ -81,6 +86,11 @@ test("the Agent's change to the person's words waits for their tap, which makes 
     .getByRole("region", { name: "Held Change: Edit your Entry's words" });
   await expect(held).toBeFocused();
   await expect(held.getByTestId("comparison").locator("ins")).toHaveText(["added: about"]);
+  // In Attention too, its title is bold.
+  await expect(held.getByText(`Edit your Entry's words: “${before}”`)).toHaveCSS(
+    "font-weight",
+    "700",
+  );
 
   // While the tap is out its button is said to be disabled and keeps the focus. The call itself
   // is held, before it reaches the server, whose change the live channel would bring meanwhile.
