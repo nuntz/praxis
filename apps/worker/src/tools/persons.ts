@@ -1,5 +1,5 @@
-import { failure, nameHolds, type Person, success, written } from "@praxis/domain";
-import { newestFirst } from "../newest-first.ts";
+import { failure, type Person, success, written } from "@praxis/domain";
+import { byName } from "../newest-first.ts";
 import {
   insertPerson,
   type PersonRow,
@@ -38,7 +38,7 @@ export const personTools: Pick<
 
   list_persons({ input, sql }) {
     const { named } = input;
-    const page = newestFirst(
+    const page = byName(
       "persons",
       input.cursor,
       (before) =>
@@ -46,7 +46,8 @@ export const personTools: Pick<
           `SELECT * FROM untrashed_persons WHERE seq < ? ORDER BY seq DESC`,
           before,
         ),
-      named === undefined ? undefined : (row) => nameHolds(row.name, named),
+      named,
+      (row) => row.name,
     );
     if (!page.ok) return page;
     return success({

@@ -623,6 +623,34 @@ describe("list_tasks", () => {
     expect(items).toEqual([sendResume, resume]);
   });
 
+  test("given a name, offers first those whose title starts with it, then a word, then the rest, each newest first, across its pages", async () => {
+    const context = newContext();
+    const tag = marked("");
+    const titles = [
+      "Call the bank",
+      "Ring the Callows",
+      ...Array.from({ length: 50 }, (_, n) => `Recall the order ${n + 1}`),
+      "Callum's invoice",
+    ];
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words: marked("Calls"),
+        tasks: titles.map((title) => ({ title: `${title} ${tag}` })),
+      }),
+    ).record;
+    const ids = entry.tasks.map((task) => task.id);
+    const [bank, callows, callum] = [ids[0], ids[1], ids.at(-1)];
+    const ranked = [callum, bank, callows, ...ids.slice(2, -1).toReversed()];
+
+    const first = value(await context.call(agent, "list_tasks", { named: "call" }));
+    expect(first.items.map((task) => task.id)).toEqual(ranked.slice(0, 50));
+    const second = value(
+      await context.call(hand, "list_tasks", { named: "call", cursor: first.next_cursor }),
+    );
+    expect(second.items.map((task) => task.id)).toEqual(ranked.slice(50));
+    expect(second.next_cursor).toBeNull();
+  });
+
   test("can be narrowed to the open, Finished or Dropped ones, by the end each last reached", async () => {
     const context = newContext();
     const entry = value(

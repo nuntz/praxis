@@ -5,6 +5,7 @@ import {
   boxOf,
   callContextTool,
   callDeploymentTool,
+  closeSettings,
   contextOfOwn,
   dayAfter,
   drawnAt,
@@ -12,6 +13,7 @@ import {
   enterSearch,
   entryAction,
   expect,
+  keepCopyHere,
   markDay,
   onPhone,
   openJournal,
@@ -434,8 +436,19 @@ test("the # picker offering eight long records and New scrolls within itself abo
   await composer.pressSequentially("#Re");
   const picker = journal.getByRole("listbox", { name: "Tasks and Projects", exact: true });
   const choices = picker.getByRole("option");
-  await expect(choices).toHaveCount(9);
-  await expect(choices.last()).toHaveText("New Project “Re”");
+  // Projects before Tasks, each offered by how its name holds "Re": from its start, from a word's,
+  // then within one, each newest first (SPEC 3.2).
+  await expect(choices).toHaveText([
+    /^Regional data residency/,
+    /^Supplier onboarding/,
+    /^Read the new guidance/,
+    /^Renew/,
+    /^Everything at once/,
+    /^Draft the reply/,
+    /^Pay the annual licence/,
+    /^Send the countersigned/,
+    "New Project “Re”",
+  ]);
 
   const record = journal.getByRole("button", { name: "Record", exact: true });
   const tabs = page.getByRole("navigation", { name: "Tabs" });
@@ -512,6 +525,47 @@ test("the # picker offering eight long records and New scrolls within itself abo
   await composer.pressSequentially(" #Re");
   await expect(choices).toHaveCount(9);
   await downPastTheCap();
+});
+
+test("@Ma offers first the Person whose name starts with it, ahead of a newer one whose name only holds it, online and from the Offline Copy, and Enter picks her", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case Mention");
+  const longPerson = "Maximiliana Alexandra Wolfeschlegelsteinhausen-Bergerdorff";
+  // Priya made after her: newest first, she would lead.
+  for (const name of [longPerson, "Priya Raman"]) {
+    await callContextTool(page, id, "create_person", { name });
+  }
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  const persons = journal.getByRole("listbox", { name: "Persons", exact: true });
+
+  await composer.pressSequentially("@Ma");
+  await expect(persons.getByRole("option")).toHaveText([
+    longPerson,
+    "Priya Raman",
+    "New Person “Ma”",
+  ]);
+  await expect(persons.getByRole("option", { selected: true })).toHaveText(longPerson);
+  await composer.press("Enter");
+  await expect(persons).toHaveCount(0);
+  await expect(composer).toHaveValue(`@${longPerson} `);
+  await composer.fill("");
+
+  // With no network, the picker ranks what the Offline Copy holds the same way.
+  await keepCopyHere(page, [id]);
+  await closeSettings(page);
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.getByText(/^Shown from the Offline Copy, as fetched /)).toBeVisible();
+  const offline = await openJournal(page, testInfo);
+  await offline.composer.fill("");
+  await offline.composer.pressSequentially("@Ma");
+  await expect(persons.getByRole("option")).toHaveText([longPerson, "Priya Raman"]);
+  await expect(persons.getByRole("option", { selected: true })).toHaveText(longPerson);
+  await offline.composer.press("Enter");
+  await expect(offline.composer).toHaveValue(`@${longPerson} `);
+  await page.context().setOffline(false);
 });
 
 // Text kept on one line, at twice its size on the narrowest phone (DESIGN.md, the One Line Rule): each place

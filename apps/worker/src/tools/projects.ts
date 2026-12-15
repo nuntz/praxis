@@ -2,7 +2,6 @@ import {
   type Day,
   type End,
   failure,
-  nameHolds,
   type Project,
   type ProjectEvent,
   success,
@@ -12,7 +11,7 @@ import {
   type Written,
   written,
 } from "@praxis/domain";
-import { newestFirst } from "../newest-first.ts";
+import { byName } from "../newest-first.ts";
 import {
   insertProject,
   insertProjectEvent,
@@ -126,8 +125,8 @@ export const projectTools: Pick<
 
   list_projects({ input, today, sql }) {
     const { named } = input;
-    // Newest first, narrowed by the state the last declaration left it in.
-    const page = newestFirst(
+    // Newest first, or ranked by name, narrowed by the state the last declaration left it in.
+    const page = byName(
       "projects",
       input.cursor,
       (before) =>
@@ -143,7 +142,8 @@ export const projectTools: Pick<
           input.state ?? null,
           input.state ?? null,
         ),
-      named === undefined ? undefined : (row) => nameHolds(row.name, named),
+      named,
+      (row) => row.name,
     );
     if (!page.ok) return page;
     return success({

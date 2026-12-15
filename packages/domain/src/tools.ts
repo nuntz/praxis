@@ -392,7 +392,7 @@ export const tools = {
   list_tasks: {
     kind: "read",
     description:
-      "List the Context's Tasks, newest first, 50 to a page, open or closed, each with its derived state. Give a state to list only the open, Finished or Dropped ones, and `named` to list only those whose title holds it, whatever its case and accents.",
+      "List the Context's Tasks, newest first, 50 to a page, open or closed, each with its derived state. Give a state to list only the open, Finished or Dropped ones, and `named` to list only those whose title holds it, whatever its case and accents: then those whose title starts with it come first, then those with a word that starts with it, then the rest, each newest first.",
     input: z.strictObject({
       cursor,
       state: z.enum(["open", "finished", "dropped"]).optional(),
@@ -481,7 +481,7 @@ export const tools = {
   list_projects: {
     kind: "read",
     description:
-      "List the Context's Projects, newest first, 50 to a page, each with its Tasks. Give a state to list only the open, Finished or Dropped ones, and `named` to list only those whose name holds it, whatever its case and accents.",
+      "List the Context's Projects, newest first, 50 to a page, each with its Tasks. Give a state to list only the open, Finished or Dropped ones, and `named` to list only those whose name holds it, whatever its case and accents: then those whose name starts with it come first, then those with a word that starts with it, then the rest, each newest first.",
     input: z.strictObject({
       cursor,
       state: z.enum(["open", "finished", "dropped"]).optional(),
@@ -522,7 +522,7 @@ export const tools = {
   list_persons: {
     kind: "read",
     description:
-      "List the Context's Persons, newest first, 50 to a page, each with the latest Entry that Mentions them. Give `named` to list only those whose name holds it, whatever its case and accents.",
+      "List the Context's Persons, newest first, 50 to a page, each with the latest Entry that Mentions them. Give `named` to list only those whose name holds it, whatever its case and accents: then those whose name starts with it come first, then those with a word that starts with it, then the rest, each newest first.",
     input: z.strictObject({ cursor, named }),
     offered: toEveryCaller,
   },

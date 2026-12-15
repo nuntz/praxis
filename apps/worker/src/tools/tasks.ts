@@ -4,7 +4,6 @@ import {
   dayIn,
   type End,
   failure,
-  nameHolds,
   refusal,
   success,
   summarizeWords,
@@ -15,7 +14,7 @@ import {
   written,
 } from "@praxis/domain";
 import { authorColumns } from "../author.ts";
-import { newestFirst } from "../newest-first.ts";
+import { byName } from "../newest-first.ts";
 import { makeNextOccurrence } from "../occurrence-rows.ts";
 import { readPerson } from "../person-rows.ts";
 import { type Handlers, madeAt, type ToolCall } from "../registry.ts";
@@ -136,8 +135,8 @@ export const taskTools: Pick<
 
   list_tasks({ input, today, sql }) {
     const { named } = input;
-    // Newest first, narrowed by the end it last reached, if it was not reopened since.
-    const page = newestFirst(
+    // Newest first, or ranked by name, narrowed by the end it last reached, if not reopened since.
+    const page = byName(
       "tasks",
       input.cursor,
       (before) =>
@@ -154,7 +153,8 @@ export const taskTools: Pick<
           input.state ?? null,
           input.state ?? null,
         ),
-      named === undefined ? undefined : (row) => nameHolds(row.title, named),
+      named,
+      (row) => row.title,
     );
     if (!page.ok) return page;
     return success({

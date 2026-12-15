@@ -2,10 +2,10 @@ import {
   type Entry,
   type LinkTarget,
   type NewLink,
-  nameHolds,
   type Page,
   type Person,
   type Project,
+  rankedByName,
   summarizeWords,
   type Task,
   type ToolResult,
@@ -384,20 +384,26 @@ export function keepCopyFresh(): () => void {
   };
 }
 
-/** The Persons the copy holds of a Context whose names hold what was typed, as a picker narrows. */
+/**
+ * The Persons the copy holds of a Context whose names hold what was typed, ranked as the tools rank
+ * them for a picker (section 3.2): the copy holds them newest first, as `list_persons` gave them.
+ */
 export function personsHeld(context: string, typed: string): Person[] {
-  return (contextCopy(context)?.persons ?? []).filter((person) => nameHolds(person.name, typed));
+  return rankedByName(contextCopy(context)?.persons ?? [], typed, (person) => person.name).flat();
 }
 
-/** The open Projects and Tasks the copy holds of a Context whose names hold what was typed. */
+/**
+ * The open Projects and Tasks the copy holds of a Context whose names hold what was typed, each
+ * ranked as the tools rank them for a picker, from the copy's newest first.
+ */
 export function referencesHeld(
   context: string,
   typed: string,
 ): { projects: Project[]; tasks: Task[] } {
   const held = contextCopy(context);
   return {
-    projects: (held?.projects ?? []).filter((project) => nameHolds(project.name, typed)),
-    tasks: (held?.tasks ?? []).filter((task) => nameHolds(task.title, typed)),
+    projects: rankedByName(held?.projects ?? [], typed, (project) => project.name).flat(),
+    tasks: rankedByName(held?.tasks ?? [], typed, (task) => task.title).flat(),
   };
 }
 
