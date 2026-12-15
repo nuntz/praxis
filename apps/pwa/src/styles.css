@@ -5542,20 +5542,21 @@ a.entry-mark.held-mark {
 }
 
 /*
- * A screen too short for a column to hold its header and its open composer between the top bar and
- * the tabs, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256), scrolls as a page: the
- * column is as tall as the screen, and never under 320px, so what it holds keeps a few lines over
- * the open composer, the top bar above it and the tabs under it, so the focused composer is never
- * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
- * column's foot under it. A phone held sideways, 375px tall, is not so short.
+ * A screen too short for the column shown to hold its header and its open composer, as drawn,
+ * between the top bar and the tabs, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256),
+ * or at 200% with a Follow-up and an aim set, scrolls as a page: the column is as tall as the
+ * screen, and never under 320px, so what it holds keeps a few lines over the open composer, the top
+ * bar above it and the tabs under it, so the focused composer is never under the tabs (section
+ * 8.2). Its field, focused, is scrolled to with its send's row and the column's foot under it.
+ * `scrollsAsPage()` measures it, as no media query can; a phone held sideways is seldom so short.
  */
-@media (width < 720px) and (height < 370px) {
-  .screen {
+@media (width < 720px) {
+  .screen[data-scrolls-as-page] {
     height: auto;
     min-height: 100dvh;
   }
 
-  .peers {
+  .screen[data-scrolls-as-page] .peers {
     flex: none;
     height: max(100dvh, 320px);
   }
@@ -5564,7 +5565,7 @@ a.entry-mark.held-mark {
    * Under the field: the gap to the send's row, the send at its tallest, a touch target's 44px,
    * the composer's padding and border, and the padding of the column's foot round it.
    */
-  .composer textarea {
+  .screen[data-scrolls-as-page] .composer textarea {
     --send-height: 44px;
     scroll-margin-bottom: calc(
       var(--space-2) +

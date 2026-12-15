@@ -233,8 +233,21 @@ test("each composer's label names the Context, In <Context> and To the Agent in 
 test("on a screen too short for the column, as a 1280px window at 400% zoom, the focused composer is never under the tabs", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 320, height: 256 });
+  /** Whether the screen scrolls as a page: the page is taller than the window. */
+  const scrollsAsAPage = () =>
+    page.evaluate(
+      () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+    );
+  // A 390×844 phone holds the column and its open composer, nothing set: it keeps its layout.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  const opened = await show(page, "Journal", "Journal");
+  await opened.getByRole("textbox", { name: /^Record an Entry in / }).focus();
+  expect(await scrollsAsAPage(), "a 390×844 phone, scrolling as a page").toBe(false);
+
+  // Measured again as the window is resized.
+  await page.setViewportSize({ width: 320, height: 256 });
+  await expect.poll(scrollsAsAPage, { message: "320×256, scrolling as a page" }).toBe(true);
   const tabs = page.getByRole("navigation", { name: "Tabs" });
   for (const [tab, title, skip, send] of [
     ["Journal", "Journal", "Skip to the Journal's composer", "Record"],
@@ -255,6 +268,7 @@ test("on a screen too short for the column, as a 1280px window at 400% zoom, the
       const [box, under] = [await boxOf(part), await boxOf(tabs)];
       expect(box.y + box.height, `${title}'s composer`).toBeLessThanOrEqual(under.y);
     }
+    expect(await scrollsAsAPage(), `${title}, scrolling as a page`).toBe(true);
     await field.fill("");
     await page.evaluate(() => window.scrollTo(0, 0));
   }

@@ -568,6 +568,87 @@ test("@Ma offers first the Person whose name starts with it, ahead of a newer on
   await page.context().setOffline(false);
 });
 
+/** Whether the screen scrolls as a page: the page is taller than the window. */
+function scrollsAsAPage(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+  );
+}
+
+test("on a short screen, as a 1280×800 window at 200% zoom, a Follow-up and an aim set, the focused composer is never under the tabs: the screen scrolls as a page", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case short screen");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  await call("create_project", { name: residency });
+  const { record: earlier } = await call("record_entry", {
+    words:
+      "Called Northwind Industries about the data residency clauses for the EU, UK and Switzerland templates",
+  });
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
+  const record = journal.getByRole("button", { name: "Record", exact: true });
+  const form = journal.getByTestId("composer");
+  const notFollowUp = form.getByRole("button", { name: "Not a Follow-up", exact: true });
+  const notFor = form.getByRole("button", { name: "Not for this Project", exact: true });
+  /** The field and Record drawn whole, above the tabs, Record what is drawn where it is. */
+  const drawnAboveTheTabs = async (named: string) => {
+    const above = (await boxOf(tabs)).y;
+    for (const [part, which] of [
+      [composer, "the field"],
+      [record, "Record"],
+    ] as const) {
+      await expect(part).toBeInViewport({ ratio: 1 });
+      const box = await boxOf(part);
+      expect(box.y + box.height, `${named}: ${which}, above the tabs`).toBeLessThanOrEqual(above);
+    }
+    const sent = await boxOf(record);
+    expect(await drawnAt(page, sent.x + sent.width / 2, sent.y + sent.height / 2)).toBe("Record");
+  };
+
+  // 640×400 is a 1280×800 window at 200% zoom; 320×422 broke the same way.
+  for (const size of [
+    { width: 640, height: 400 },
+    { width: 320, height: 422 },
+  ]) {
+    const named = `${size.width}×${size.height}`;
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await tabs.getByRole("button", { name: /^Journal/ }).click();
+    await (
+      await entryAction(journal.locator(`#entry-${earlier.id}`), "Follow up", testInfo)
+    ).click();
+    await expect(composer).toBeFocused();
+    await tabs.getByRole("button", { name: /^Attention/ }).click();
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await attention
+      .getByRole("region", { name: "Projects", exact: true })
+      .getByRole("button", { name: opensPage(residency) })
+      .click();
+    await attention
+      .getByRole("dialog", { name: residency })
+      .getByRole("button", { name: /^Write its next Task/ })
+      .click();
+    await expect(composer).toBeFocused();
+    await expect(notFollowUp).toBeVisible();
+    await expect(notFor).toBeVisible();
+
+    await drawnAboveTheTabs(named);
+    expect(await scrollsAsAPage(page), `${named}: the screen, scrolling as a page`).toBe(true);
+
+    // Measured again as the composer's lines go: with neither, the column holds it.
+    await notFor.click();
+    await notFollowUp.click();
+    await expect(composer).toBeFocused();
+    await expect
+      .poll(() => scrollsAsAPage(page), { message: `${named}: with neither line, held` })
+      .toBe(false);
+    await drawnAboveTheTabs(named);
+  }
+});
+
 // Text kept on one line, at twice its size on the narrowest phone (DESIGN.md, the One Line Rule): each place
 // here ran past its box so before it was mended, and `lint/nowrap-bounded.test.ts` lists the rest.
 
