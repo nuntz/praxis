@@ -17,7 +17,7 @@ import {
   todayOf,
 } from "./fixtures.ts";
 
-// What #457 decided of a record's page and a row (DESIGN.md): a page's date fields are edged by
+// What DESIGN.md says of a record's page and a row: a page's date fields are edged by
 // the `edge` ring, with a mouse a Task's round control is a 36px target and a link on a line of
 // its own a 40px one, each grown round what is drawn so nothing moves, and an Attention row's open
 // button pressed takes its row's hover tone instead of dimming.
