@@ -81,6 +81,21 @@ describe("the words now compared with the words a tap brings", () => {
   });
 
   test.each([
+    ["a b", "a\nb", "a", " ", "\n", "b"],
+    ["Lease signed", "Lease  signed", "Lease", " ", "  ", "signed"],
+  ])(
+    "a change of spacing alone, %p to %p, is marked gone and come, each once",
+    (now, brought, before, gone, come, after) => {
+      expect(compareWords(now, brought)).toEqual([
+        { kind: "kept", text: before },
+        { kind: "gone", text: gone },
+        { kind: "come", text: come },
+        { kind: "kept", text: after },
+      ]);
+    },
+  );
+
+  test.each([
     ["Called the landlord today", "Called the agent today"],
     ["Called the landlord today", "Called the today"],
     ["Called the today", "Called the landlord today"],
@@ -91,10 +106,10 @@ describe("the words now compared with the words a tap brings", () => {
     ["a  b\tc", "a b c d"],
     ["  spaced  out\r\n", "spaced out"],
   ])(
-    "comparing %p with %p, nothing marked as gone or come begins or ends with a space",
+    "comparing %p with %p, no words marked as gone or come begin or end with a space",
     (now, brought) => {
       const marked = compareWords(now, brought).filter(
-        (part) => part.kind !== "kept" && !("unmarked" in part),
+        (part) => part.kind !== "kept" && !("unmarked" in part) && /\S/.test(part.text),
       );
 
       expect(marked.filter((part) => /^\s|\s$/.test(part.text))).toEqual([]);
