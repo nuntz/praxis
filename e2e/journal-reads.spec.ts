@@ -252,7 +252,7 @@ test("an earlier page with no network and no Offline Copy says older Entries nee
   await expect(journal.getByRole("alert")).toHaveCount(0);
 });
 
-test("an earlier page refused says so on the Journal's problem line until an earlier page is read", async ({
+test("an earlier page refused, or failed with Praxis reached, says so on the Journal's problem line until an earlier page is read", async ({
   page,
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Earlier refused");
@@ -278,7 +278,20 @@ test("an earlier page refused says so on the Journal's problem line until an ear
     0,
   );
 
-  // Asked again, the earlier page is read, and the refusal, no longer the news, is gone.
+  // Praxis reached and answering with a server's error is not for want of the network either: the
+  // problem line says what failed, and the note says nothing of the network.
+  await page.route(
+    new RegExp(`/api/contexts/${id}/tools/list_entries$`),
+    (route) => route.fulfill({ status: 500, body: "" }),
+    { times: 1 },
+  );
+  await earlier.click();
+  await expect(problem).toHaveText("Praxis could not answer just now.");
+  await expect(journal.getByText("Older Entries need the network.", { exact: true })).toHaveCount(
+    0,
+  );
+
+  // Asked again, the earlier page is read, and the failure, no longer the news, is gone.
   await earlier.click();
   await expect(entries).toHaveCount(55);
   await expect(entries.first()).toHaveAttribute("id", `entry-${old[0]?.id}`);

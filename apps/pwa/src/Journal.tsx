@@ -38,7 +38,7 @@ import { holdPlace, takeLanded } from "./reload-place.ts";
 import { createSearch } from "./Search.tsx";
 import type { UnsentEntry } from "./stored.ts";
 import { TaskItem } from "./TaskItem.tsx";
-import { Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
+import { Unanswered, Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { UnsentEntryItem, unsentEntriesIn } from "./Unsent.tsx";
 import { onSent } from "./unsent.ts";
 import { Versions } from "./Versions.tsx";
@@ -210,7 +210,10 @@ export function Journal(props: {
       if (!current()) return;
       if (cursor !== undefined) {
         earlierAnswered();
-        if (!(error instanceof Unreachable)) return pageFailed(cursor, unreachableMessage(error));
+        // Praxis reached with no tool's answer is no want of the network: its problem line says so.
+        if (!(error instanceof Unreachable) || error instanceof Unanswered) {
+          return pageFailed(cursor, unreachableMessage(error));
+        }
         // Older Entries need the network: said in the note, never as a problem (section 8.8;
         // DESIGN.md, Warn), and to a screen reader as what the press came to.
         setEarlierUnreached(true);
