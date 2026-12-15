@@ -1891,6 +1891,15 @@ button.task-open {
   display: none;
 }
 
+/*
+ * A mark longer than the row, as a Person named by an email is, wraps within its name only where
+ * it would otherwise run past the row, as the title does (DESIGN.md, Task row). Search's hit line
+ * and Attention's one-line rows keep their own rules.
+ */
+.task-marks > .task-mark {
+  overflow-wrap: anywhere;
+}
+
 /* A Task's dates: the calendar alone, at the end of its row. */
 button.task-dates-toggle {
   width: 36px;

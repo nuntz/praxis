@@ -548,6 +548,130 @@ test("at twice its text size on the narrowest phone, a mark that is never cut go
   await asWideAsThePhone(page);
 });
 
+/**
+ * What on the page scrolls sideways: the page itself, or a box that scrolls, as the Journal's
+ * column does. Search's chips are one row that scrolls sideways on a phone, by design (section 8.4).
+ */
+function scrolledSideways(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found: string[] = [];
+    for (const element of [document.documentElement, ...document.body.querySelectorAll("*")]) {
+      const { overflowX } = getComputedStyle(element);
+      const scrolls = overflowX === "auto" || overflowX === "scroll";
+      if (element !== document.documentElement && !scrolls) continue;
+      if (element.closest('[aria-label="Narrow the search"]')) continue;
+      if (element.scrollWidth > element.clientWidth + 1) {
+        const named = `${element.tagName.toLowerCase()}.${element.classList.value}`;
+        found.push(`${named}, ${element.scrollWidth} of ${element.clientWidth}`);
+      }
+    }
+    return found;
+  });
+}
+
+/**
+ * A Task's row on the narrowest phone, under its Entry or on its Entry's page: each mark's words
+ * inside the row, the row inside `card`, each mark apart from the next, and nothing scrolling
+ * sideways.
+ */
+async function marksInsideTheirRow(row: Locator, card: Locator, named: string) {
+  const marks = row.locator(".task-mark");
+  const [around, held] = [await boxOf(row), await boxOf(card)];
+  expect(around.x + around.width, `${named}, the row inside its card`).toBeLessThanOrEqual(
+    held.x + held.width + 0.5,
+  );
+  const drawn: Box[] = [];
+  for (const [at, mark] of (await marks.all()).entries()) {
+    expect(
+      await wordsPast(mark, row),
+      `${named}, mark ${at + 1}'s words inside its row`,
+    ).toBeLessThanOrEqual(0.5);
+    const box = await boxOf(mark);
+    expect(box.x + box.width, `${named}, mark ${at + 1} inside its row`).toBeLessThanOrEqual(
+      around.x + around.width + 0.5,
+    );
+    for (const earlier of drawn) {
+      expect(overlap(box, earlier), `${named}, mark ${at + 1} apart from the one before`).toBe(
+        false,
+      );
+    }
+    drawn.push(box);
+  }
+  expect(drawn.length, `${named}, its marks`).toBeGreaterThan(1);
+  expect(await scrolledSideways(row.page()), `${named}, nothing scrolled sideways`).toEqual([]);
+  await asWideAsThePhone(row.page());
+}
+
+/** A Task Delegated to a Person named `name` and due in three days, under an Entry of its own. */
+async function delegatedTo(page: Page, id: string, name: string) {
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const today = await todayOf(page, id);
+  const { record } = await call("record_entry", {
+    words: "Contracts",
+    tasks: [{ title: "Get the signed contract back from legal" }],
+  });
+  const [task] = record.tasks as { id: string }[];
+  await call("set_task_dates", { id: task?.id, due_date: dayAfter(today, 3) });
+  const { record: person } = await call("create_person", { name });
+  await call("delegate_task", { id: task?.id, person_id: person.id });
+  const marks = `Due ${markDay(dayAfter(today, 3), today)}, Delegated to ${name} since ${markDay(today, today)}`;
+  return { entry: record.id as string, task: task?.id as string, marks };
+}
+
+/** The Task's row heard with its marks told apart by commas, as `marks` says them. */
+async function heardApart(row: Locator, marks: string) {
+  await expect(row.locator(".task-marks")).toMatchAriaSnapshot(`- text: ${JSON.stringify(marks)}`);
+}
+
+test("on the narrowest phone, a Task's mark naming a Person by a long email wraps within it, under its Entry and on its Entry's page", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case mark email");
+  const email = "aleksandra.konstantinopoulou@northwind-industries-holdings.example.com";
+  const made = await delegatedTo(page, id, email);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`#entry-${made.entry}`);
+  const row = entry.locator(`#task-${made.task}`);
+  await expect(row.getByText(`Delegated to ${email}`, { exact: false })).toBeVisible();
+  await marksInsideTheirRow(row, entry, "Under its Entry");
+  await heardApart(row, made.marks);
+
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await settled(opened);
+  const onPage = opened.locator("li.task-row");
+  await marksInsideTheirRow(onPage, opened, "On its Entry's page");
+  await heardApart(onPage, made.marks);
+});
+
+test("at twice its text size on the narrowest phone, a Task's mark naming a long-named Person wraps within it, under its Entry and on its Entry's page", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await page.setViewportSize(NARROWEST);
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case mark large");
+  const name = "Maximiliana Alexandra Wolfeschlegelsteinhausen-Bergerdorff";
+  const made = await delegatedTo(page, id, name);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`#entry-${made.entry}`);
+  const row = entry.locator(`#task-${made.task}`);
+  await atTwiceItsSize(entry, row.locator(".task-mark").first());
+  await marksInsideTheirRow(row, entry, "Under its Entry");
+  await heardApart(row, made.marks);
+
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await settled(opened);
+  const onPage = opened.locator("li.task-row");
+  await atTwiceItsSize(opened, onPage.locator(".task-mark").first());
+  await marksInsideTheirRow(onPage, opened, "On its Entry's page");
+  await heardApart(onPage, made.marks);
+});
+
 test("in the weeks ahead, “Renew” says why it is on each of its days, at twice its text size on a phone too", async ({
   page,
 }, testInfo) => {
