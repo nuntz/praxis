@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review, for the Conversation and the Call in theirs (#263), for Search in its second review (#292), for the main screen's shell in its third (#440), and for Attention in its third pass (#448). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review and its third (#471), for the Conversation and the Call in theirs (#263), for Search in its second review (#292), for the main screen's shell in its third (#440), and for Attention in its third pass (#448). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
 
 ## Attention in between, and the keys
 
@@ -45,6 +45,16 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - A link in an Entry's words, and the Entry its "Follows up" line names, are shorter than 44px on a touch screen: DESIGN.md, the 44px Rule, "A link within a line of text keeps the line's height".
 - On a phone, a tall Entry's "…" button stays in its head, out of view once the Entry is scrolled into: DESIGN.md, Entry, "on a phone the time lines up with the 44px button at the line's end".
 - Jump to latest covers part of a line above the composer while it shows (`text-occlusion` on `button.jump-to-latest`): DESIGN.md, Buttons, "centred above the composer".
+- An Entry in Arabic is laid out left to right: SPEC 8.11, "Chinese, Japanese and scripts written right to left are not supported".
+- Focusing the composer at the newest moves the Entries up by its second line: SPEC 8.2, "Focused, it opens to its two lines at once"; DESIGN.md, the Newest Beside the Composer Rule.
+- On a desktop a long "Edited by" mark wraps short of the toolbar's width: DESIGN.md, Entry, "the top line keeps the toolbar's width clear at its end at all times".
+- With no network, a picker says "No Person to choose." in a Context with Persons: SPEC 8.4, "with no network, where none can be made, it says only that there is none".
+- A Mention's or a Reference's name shows again in its pill under the words: SPEC 8.4, Entries "each with its Tasks, its links".
+- `flat-type-hierarchy`: DESIGN.md, Typography, the Hierarchy's fixed sizes.
+- The hint about `[]`, `@` and `#` shows only on the empty Journal: SPEC 8.1, "Under the Journal's, a step smaller, it says what the first Entry's words can hold".
+- A long name in a Mention's or a Reference's pill can end on one word alone: SPEC 3.2, a name is kept exactly as given; DESIGN.md gives `text-wrap: pretty` to the interface's own notes, never to the person's names.
+- The field that adds a Task on an Entry's page shows "return" on a phone's key: SPEC 8.4, "Enter adds it and leaves the field ready for the next".
+- "Show earlier Entries" costs more as the Journal grows, about 200ms a press at 1,000 Entries with the CPU slowed fourfold: #190 held "1,000 Entries load 50 at a time and scroll at 60 fps", for one person.
 
 ## The Conversation and the Call
 
