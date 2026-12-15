@@ -5539,11 +5539,12 @@ a.entry-mark.held-mark {
  * A screen under 370px tall, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256),
  * whatever it shows, or too short for the column shown to hold its header and its open composer,
  * as drawn, between the top bar and the tabs, as at 200% with a Follow-up and an aim set, scrolls
- * as a page: the column is as tall as the
- * screen, and never under 320px, so what it holds keeps a few lines over the open composer, the top
- * bar above it and the tabs under it, so the focused composer is never under the tabs (section
- * 8.2). Its field, focused, is scrolled to with its send's row and the column's foot under it.
- * `scrollsAsPage()` measures it, as no media query can; a phone held sideways is seldom so short.
+ * as a page: the column is as tall as the screen, never under 320px, and never shorter than its
+ * header and its foot as drawn (`--column-least`), so the composer is never cut by the column's end;
+ * the top bar is above it and the tabs under it, so the focused composer, scrolled to, is never
+ * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
+ * column's foot under it. `scrollsAsPage()` measures it, as no media query can; a phone held
+ * sideways is seldom so short.
  */
 @media (width < 720px) {
   .screen[data-scrolls-as-page] {
@@ -5551,7 +5552,6 @@ a.entry-mark.held-mark {
     min-height: 100dvh;
   }
 
-  /* Never shorter than the column's header and foot as drawn (`scrollsAsPage()`), so none is cut. */
   .screen[data-scrolls-as-page] .peers {
     flex: none;
     height: max(100dvh, 320px, var(--column-least, 0px));

@@ -242,6 +242,9 @@ test("leaving an Entry's page, by Back or by Save, with a Task typed and not add
   await editor.press("End");
   await editor.pressSequentially(" by the wall");
   await page.keyboard.press("Escape");
+  await expect(asked).toHaveAccessibleName(
+    "Your changes are not saved and your new Task is not added",
+  );
   await expect(asked).toHaveAccessibleDescription(
     "Your changes to the words are not saved, and your new Task is not added.",
   );
@@ -250,10 +253,25 @@ test("leaving an Entry's page, by Back or by Save, with a Task typed and not add
 
   // Save keeps the words, and the page, which still has the Task at stake, asks about it before it
   // closes (SPEC 8.4).
-  await opened.getByRole("button", { name: "Save", exact: true }).click();
+  const save = opened.getByRole("button", { name: "Save", exact: true });
+  await save.click();
   await expect(asked).toHaveAccessibleDescription("Your new Task is not added.");
   await expect(opened).toBeVisible();
   await expect(entry.getByTestId("words")).toHaveText(`${words} by the wall`);
+
+  // So does Save pressed while the question is already asked, of both: the words are saved, and
+  // the Task is still asked about, never dropped.
+  await asked.getByRole("button", { name: "Keep editing" }).click();
+  await editor.press("End");
+  await editor.pressSequentially(" and the shed");
+  await back.click();
+  await expect(asked).toHaveAccessibleDescription(
+    "Your changes to the words are not saved, and your new Task is not added.",
+  );
+  await save.click();
+  await expect(entry.getByTestId("words")).toHaveText(`${words} by the wall and the shed`);
+  await expect(asked).toHaveAccessibleDescription("Your new Task is not added.");
+  await expect(opened).toBeVisible();
 
   // Discard them drops the Task: back in the Journal, the focus on the action that opened the
   // page, and no Task made.
@@ -266,7 +284,7 @@ test("leaving an Entry's page, by Back or by Save, with a Task typed and not add
           .getByRole("toolbar", { name: "Entry actions", exact: true })
           .getByRole("button", { name: "Add a Task", exact: true }),
   ).toBeFocused();
-  await expect(entry.getByTestId("words")).toHaveText(`${words} by the wall`);
+  await expect(entry.getByTestId("words")).toHaveText(`${words} by the wall and the shed`);
   await expect(entry.getByRole("checkbox")).toHaveCount(1);
   expect(adds).toHaveLength(0);
 });

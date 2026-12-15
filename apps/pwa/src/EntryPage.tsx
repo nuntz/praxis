@@ -77,6 +77,11 @@ export function EntryPage(props: {
     if (typed()) return "Your new Task is not added.";
     return null;
   };
+  // The question's name, for what is at stake, as its line says it.
+  const askedOf = () => {
+    if (changed() && typed()) return "Your changes are not saved and your new Task is not added";
+    return changed() ? "Your changes are not saved" : "Your new Task is not added";
+  };
   reloadLoses(() => (changed() ? "Your changes to an Entry's words, not saved" : null));
   reloadLoses(() => (typed() ? "Your new Task for an Entry, not added" : null));
   const canSave = () =>
@@ -180,8 +185,9 @@ export function EntryPage(props: {
       if (isHeld(result.value)) throw new Error("A change by hand was held");
       props.onSaved(result.value.record);
       setOpened({ words: sent, version: result.value.record.version });
-      // Saved, the page closes, asking first about a Task typed and not added (section 8.4).
-      if (words() === sent) return leave();
+      // Saved, the page closes, asking first about a Task typed and not added (section 8.4),
+      // whether or not the question was already asked of the words.
+      if (words() === sent) return typed() ? askFirst() : props.onClose();
       // Words typed while it was out are not dropped: the page stays, with them still to save.
       setSaid("Saved. What you typed since is not saved yet.");
     } catch (error) {
@@ -231,12 +237,14 @@ export function EntryPage(props: {
    * and not added.
    */
   function leave() {
-    if (atStake() !== null && !asking()) {
-      setAsking(true);
-      queueMicrotask(() => keep?.focus());
-      return;
-    }
+    if (atStake() !== null && !asking()) return askFirst();
     props.onClose();
+  }
+
+  /** Ask before leaving, about what is at stake, the focus on Keep editing. */
+  function askFirst() {
+    setAsking(true);
+    queueMicrotask(() => keep?.focus());
   }
 
   /** Back to the field that holds what is at stake: the words first. */
@@ -300,7 +308,7 @@ export function EntryPage(props: {
             ref={ask}
             class="entry-page-ask"
             role="alertdialog"
-            aria-label={changed() ? "Your changes are not saved" : "Your new Task is not added"}
+            aria-label={askedOf()}
             aria-describedby={`entry-page-ask-${props.entry.id}`}
           >
             <span id={`entry-page-ask-${props.entry.id}`} class="entry-page-ask-said">
