@@ -138,11 +138,13 @@ button:disabled {
 /*
  * A press shows as the finger lands, as a native control's does: dimmed at once, back over 160ms once
  * it lifts. It is a button's, a link's, a disclosure's and a picker's choice's, in a composer's `@`
- * and `#` offer, a search chip's picker or a record's page, since the browser's tap box is gone for
- * all of them, but not one that cannot be pressed, nor a row link, which sits on inset instead. The
- * words of a button or a choice are not text to select, so a long press on one selects nothing and
- * opens no callout. A choice is named in `:where()`, so these rules weigh what they did for a button
- * alone, and a later `button.…` rule still takes their place.
+ * and `#` offer, a search chip's picker or a record's page, and a Task's round control's, which is
+ * a button though drawn as a circle, since the browser's tap box is gone for all of them, but not
+ * one that cannot be pressed, nor a link that is a row, such as a section of Settings or an
+ * Attention row's open button, which takes its hover tone instead. The words of a button or a
+ * choice are not text to select, so a long press on one selects nothing and opens no callout. A
+ * choice and a round control are named in `:where()`, so these rules weigh what they did for a
+ * button alone, and a later `button.…` rule still takes their place.
  */
 :is(button, :where([role="option"])) {
   -webkit-user-select: none;
@@ -150,30 +152,33 @@ button:disabled {
   -webkit-touch-callout: none;
 }
 
-:is(button, a, summary, :where([role="option"])):not(
-  :disabled,
-  [aria-disabled="true"],
-  .settings-section-link
-) {
+:is(
+  button,
+  a,
+  summary,
+  :where([role="option"], .task input[type="checkbox"], .inspector-control input[type="checkbox"])
+):not(:disabled, [aria-disabled="true"], .settings-section-link, .attention-row-open) {
   transition: opacity 160ms var(--ease-out);
 }
 
-:is(button, a, summary, :where([role="option"])):active:not(
-  :disabled,
-  [aria-disabled="true"],
-  .settings-section-link
-) {
+:is(
+  button,
+  a,
+  summary,
+  :where([role="option"], .task input[type="checkbox"], .inspector-control input[type="checkbox"])
+):active:not(:disabled, [aria-disabled="true"], .settings-section-link, .attention-row-open) {
   opacity: 0.7;
   transition-duration: 0s;
 }
 
 /* With reduced motion a press lifts at once, as it lands. */
 @media (prefers-reduced-motion: reduce) {
-  :is(button, a, summary, :where([role="option"])):not(
-    :disabled,
-    [aria-disabled="true"],
-    .settings-section-link
-  ) {
+  :is(
+    button,
+    a,
+    summary,
+    :where([role="option"], .task input[type="checkbox"], .inspector-control input[type="checkbox"])
+  ):not(:disabled, [aria-disabled="true"], .settings-section-link, .attention-row-open) {
     transition: none;
   }
 }
@@ -2257,6 +2262,15 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   }
 }
 
+/*
+ * Its open button is a link that is a row: pressed, the row takes the tone it takes hovered, and
+ * the button is not dimmed (Pressed, under Buttons). A Project's page and a phone give the tone
+ * their own hover rules give it.
+ */
+.task.attention-row:has(> button.attention-row-open:active) {
+  background: var(--ground);
+}
+
 /* A record's page, over the column: its title, its lines in groups, its ends and its Entry. */
 
 .inspector {
@@ -2499,14 +2513,22 @@ button.inspector-line.inspector-opens {
   row-gap: var(--space-1);
 }
 
+/*
+ * Edged by a 1px inset ring in edge, as a field on an Entry's page and in Settings is, so an empty
+ * one shows where it is against its line: 3:1 on its fill and the line's tone, where the fill alone
+ * is not. Its border stays, transparent, for the colours a Device forces, and its padding gives
+ * back the pixel the border takes, so the field keeps its size.
+ */
 .inspector-date input {
   min-width: 0;
   max-width: 100%;
   margin-left: auto;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
+  padding: calc(var(--space-1) - 1px) calc(var(--space-2) - 1px);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--surface);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--edge);
   color: var(--ink);
   font: var(--type-body);
 }
@@ -2545,6 +2567,10 @@ button.inspector-line.inspector-opens {
   .inspector-group > .task.attention-row:has(> button.attention-row-open:hover) {
     background: var(--surface);
   }
+}
+
+.inspector-group > .task.attention-row:has(> button.attention-row-open:active) {
+  background: var(--surface);
 }
 
 /* A day or a time with none in it shows its placeholder in muted, as any field's is, until typed in. */
@@ -5197,6 +5223,102 @@ a.entry-mark.held-mark {
 }
 
 /*
+ * With a mouse or a trackpad alone, a Task's round control is a 36px target, as a row's own icon
+ * button is, wherever it is drawn: its circle drawn after it (`::after`) at its centre, where the
+ * circle sat, and its margins taking back what it adds, so nothing round it moves (the 44px Rule).
+ * It is square, so a press in its corners is on it, and its focus ring is drawn 2px off the circle.
+ * Where it meets a row's open button, as in Attention's rows and under its Entry, the button begins
+ * where the target ends, as on a phone. A link on a line of its own, a standing Notice's and "From
+ * its Entry", is a 40px target grown round its line the same way.
+ */
+@media (width >= 720px) and (not (any-pointer: coarse)) {
+  /*
+   * In Attention's rows the circle sat 8px before the open button, and under its Entry 12px before
+   * its title's, which reaches back the 4px the target leaves, its words where they were. An
+   * Occurrence to come and a Project's folder have no control and stay as they are.
+   */
+  .attention-row-control:has(> input),
+  .task-control {
+    justify-content: center;
+    width: 36px;
+    margin: -8px;
+  }
+
+  .task-control + button.task-open {
+    margin-inline-start: -4px;
+    padding-inline-start: 4px;
+  }
+
+  .attention-row-control input[type="checkbox"],
+  .attention-row-control input[type="checkbox"]:checked,
+  .task-control input[type="checkbox"],
+  .task-control input[type="checkbox"]:checked,
+  .inspector-control input[type="checkbox"],
+  .inspector-control input[type="checkbox"]:checked {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  /* A Task's page's circle is 22px, `--circle`, and its target reaches as far round it. */
+  .inspector-control input[type="checkbox"],
+  .inspector-control input[type="checkbox"]:checked {
+    margin: calc((var(--circle) - 36px) / 2);
+  }
+
+  /* 8px in from each side of the 36px: the 20px circle, its border inside it. */
+  .attention-row-control input[type="checkbox"]::after,
+  .task-control input[type="checkbox"]::after,
+  .inspector-control input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    box-sizing: border-box;
+  }
+
+  .inspector-control input[type="checkbox"]::after {
+    inset: calc((36px - var(--circle)) / 2);
+  }
+
+  /* A Task found's circle is drawn inside its target already: the target grows round it. */
+  button.search-tick {
+    width: 36px;
+    min-height: 36px;
+    margin: -7px -2px;
+    border-radius: 0;
+  }
+
+  :is(.attention-row-control, .task-control, .inspector-control)
+    input[type="checkbox"]:focus-visible,
+  button.search-tick:focus-visible {
+    outline: none;
+  }
+
+  :is(.attention-row-control, .task-control, .inspector-control)
+    input[type="checkbox"]:focus-visible::after,
+  button.search-tick:focus-visible .search-tick-circle {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  /* A standing Notice's link keeps the space-1 over it its own rule gives it. */
+  .standing-notice .settings-link,
+  .inspector-origin-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    margin-block: calc((1lh - 40px) / 2);
+  }
+
+  .standing-notice .settings-link {
+    margin-top: calc(var(--space-1) + (1lh - 40px) / 2);
+  }
+}
+
+/*
  * Below 1200px a Call going, in Settings, and a Release ready each take a line of their own under
  * the bar, the Call's first, with their full words, so the switcher keeps its name and nothing on
  * the first line moves as a line appears (section 8.1). The fill holds the first line at the bar's
@@ -5674,6 +5796,11 @@ a.entry-mark.held-mark {
     }
   }
 
+  /* Pressed, as hovered. */
+  .attention-list .task.attention-row:has(> button.attention-row-open:active) {
+    background: var(--inset);
+  }
+
   .tabs {
     display: grid;
     flex-shrink: 0;
@@ -5808,6 +5935,10 @@ a.entry-mark.held-mark {
     .inspector-group > .task.attention-row:has(> button.attention-row-open:hover) {
       background: var(--inset);
     }
+  }
+
+  .inspector-group > .task.attention-row:has(> button.attention-row-open:active) {
+    background: var(--inset);
   }
 
   .inspector-page {

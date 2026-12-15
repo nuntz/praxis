@@ -101,9 +101,11 @@ const hairlineCases = (["light", "dark"] as Theme[]).flatMap((theme) =>
 // at least 3:1, WCAG 2.2's bar for a non-text mark, against the surface round it and the inset
 // ground inside it (section 8.11). A field on an Entry's page is one too, its ring between its
 // fill and the page round it: inset within surface from 720px up, and on a phone surface within
-// the ground. The same `edge` draws where a table or a code block in the words is cut: a code
-// block's inset on one side of it, and the surface or the phone's ground round the words on the
-// other, so a cut is seen and never read as the whole.
+// the ground. So is a date field on a Task's or a Project's page: surface within its line's inset
+// from 720px up, and on a phone inset within its line's surface. The same `edge` draws where a
+// table or a code block in the words is cut: a code block's inset on one side of it, and the
+// surface or the phone's ground round the words on the other, so a cut is seen and never read as
+// the whole.
 const fieldEdgeCases = (["light", "dark"] as Theme[]).flatMap((theme) =>
   (["ground", "surface", "inset"] as const).map((ground) => [theme, ground] as const),
 );
