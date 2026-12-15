@@ -93,6 +93,8 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - A Task's page opened from a Project's names the Project in its Back, its Project line and the inert row under it (`repeated-container-text`): SPEC 8.3, Back goes "from a Task's page opened from a Project's page, to that Task's row there", and the page shows "its Project, with taking it out of one".
 - Below 320 CSS px, as a phone at 200% zoom is, a row's title keeps its 7em and runs past the row: SPEC 8.11, "WCAG 2.2 AA", whose reflow is held at 320 CSS px, and DESIGN.md, Task row, the title "keeps about 7em of the part of the row that opens it".
 - The weeks ahead's marks end further right than Attention's rows' marks: DESIGN.md, Task row, the weeks ahead draws its Tasks "with no calendar button, no chevron and no hover step".
+- With four standing Notices at once, as the worst-case records hold, they take a phone's first screen and the sections start below it: SPEC 8.3 puts the standing Notices before the sections, and each says what it is and what to do.
+- With 1,000 Tasks in Attention, a width change on a phone is one long task of about 470ms and load about 500ms: #187 asked for a few layouts, not a few for each row, and #242 left paging out of scope; Attention holds every row, for one person.
 
 ## Elsewhere
 
