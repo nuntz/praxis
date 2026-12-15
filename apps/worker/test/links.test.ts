@@ -395,6 +395,34 @@ describe("remove_link", () => {
     expect(record.links).toEqual([entry.links[0]]);
   });
 
+  test("removes a link to a record in the Trash, which no restore brings back to the Entry", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const words = marked("Ali called");
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words,
+        links: [{ to: { kind: "person", id: person.id }, anchor: { start: 0, end: 3 } }],
+      }),
+    ).record;
+    value(await context.call(hand, "delete_person", { id: person.id }));
+
+    const { record, effects } = value(
+      await context.call(hand, "remove_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+        anchor: { start: 0, end: 3 },
+      }),
+    );
+
+    expect(record).toEqual({ ...entry, links: [] });
+    expect(effects).toEqual([
+      { kind: "entry", id: entry.id, what: "changed", summary: words, by: "call" },
+    ]);
+    value(await context.call(hand, "restore", { id: person.id }));
+    expect(value(await context.call(hand, "get_entry", { id: entry.id })).links).toEqual([]);
+  });
+
   test("removing a link the Entry does not have changes nothing", async () => {
     const context = newContext();
     const { task } = await someRecords(context);

@@ -1716,6 +1716,55 @@ button.jump-to-latest {
   font-weight: 400;
 }
 
+/*
+ * Under an Entry each pill ends in its remove, an x in the pill's own ink (section 8.4), its target
+ * 40px with a mouse and 44px on a touch screen (the 44px Rule, below), grown round the x by margins
+ * that take back what it adds, so the pill keeps its line and nothing moves. The gaps between the
+ * pills, and round their list, grow so no target reaches into the next pill or into what is above
+ * and below the list. `--link-reach` is how far a target reaches past its pill, above and below.
+ */
+.link-list:has(> .link.removable) {
+  --link-target: 40px;
+  --link-reach: max(0px, (var(--link-target) - 1lh - 4px) / 2);
+  gap: max(6px, 2 * var(--link-reach)) max(6px, var(--link-target) / 2 - 11px);
+  margin-block: max(0px, var(--link-reach) - var(--space-2));
+}
+
+/* The x ends 4px in from the pill's end, and 4px after its words. */
+.link.removable {
+  padding-inline-end: var(--space-1);
+}
+
+/*
+ * Set on the top of its line, in the pill's own type, its margins taking back all but the line's
+ * height, so the x sits at the line's centre and the line stays as high as the words make it.
+ */
+.link.removable > button.link-remove {
+  vertical-align: top;
+  width: var(--link-target);
+  height: var(--link-target);
+  min-height: 0;
+  margin-block: calc((1lh - var(--link-target)) / 2);
+  margin-inline: calc(var(--space-1) + (14px - var(--link-target)) / 2)
+    calc((14px - var(--link-target)) / 2);
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+/* Its focus ring is drawn round the x, as a Task's is round its circle, not round the target. */
+.link.removable > button.link-remove:focus-visible {
+  outline: none;
+}
+
+.link.removable > button.link-remove:focus-visible > .link-remove-x {
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .task-list {
   display: flex;
   flex-direction: column;
@@ -5192,6 +5241,11 @@ a.entry-mark.held-mark {
   button.chip {
     height: 44px;
     padding: 0 var(--space-3);
+  }
+
+  /* The remove that ends each pill under an Entry, grown round its x as it is with a mouse. */
+  .link-list:has(> .link.removable) {
+    --link-target: 44px;
   }
 
   /*

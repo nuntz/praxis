@@ -1,0 +1,298 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import {
+  accepted,
+  boxOf,
+  callContextTool,
+  contextOfOwn,
+  expect,
+  onPhone,
+  openJournal,
+  test,
+} from "./fixtures.ts";
+
+// Each link under an Entry takes a remove, which takes off that one link and leaves the words as
+// they are, and the Journal's line says what was removed, with Put back (section 8.4). Each journey
+// has a Context of its own, so the Entries and Persons it reads are its own.
+
+type Linked = { name: string; kind: "person" | "project"; at: number };
+
+/**
+ * A Context of the journey's own holding one Entry with these words, each name in them linked
+ * where it is first found after `at` in them, made with it: a Person's a Mention, a Project's a
+ * Reference. The Journal is open on it.
+ */
+async function entryLinking(
+  page: Page,
+  testInfo: TestInfo,
+  named: string,
+  words: string,
+  linked: Linked[],
+) {
+  const context = await contextOfOwn(page, testInfo, named);
+  const persons = new Map<string, string>();
+  const links = [];
+  for (const { name, kind, at } of linked) {
+    const start = words.indexOf(name, at);
+    if (start === -1) throw new Error(`“${name}” is in the words`);
+    const anchor = { start: start - 1, end: start + name.length };
+    if (kind === "project") {
+      links.push({ to: { kind: "new_project", name }, anchor });
+      continue;
+    }
+    // A Person named twice is one Person, Mentioned at both places.
+    const known = persons.get(name);
+    if (known) {
+      links.push({ to: { kind: "person", id: known }, anchor });
+      continue;
+    }
+    const { record } = await callContextTool(page, context.id, "create_person", { name });
+    persons.set(name, record.id);
+    links.push({ to: { kind: "person", id: record.id }, anchor });
+  }
+  const { record: entry } = await callContextTool(page, context.id, "record_entry", {
+    words,
+    links,
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const shown = journal.locator(`[id="entry-${entry.id}"]`);
+  const list = shown.getByRole("list", { name: "Mentions and References", exact: true });
+  await expect(list.getByRole("listitem")).toHaveCount(linked.length);
+  return {
+    context,
+    entry,
+    persons,
+    journal,
+    shown,
+    pills: list.getByRole("listitem"),
+    remove: (name: string) => list.getByRole("button", { name: `Remove ${name}`, exact: true }),
+    line: journal.getByRole("status"),
+  };
+}
+
+test("a Mention and a Reference under an Entry each take a remove named for the link, which takes off that link alone, and Put back brings it back at its place", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const [priya, fence] = [`Priya Raman ${tag}`, `Fence ${tag}`];
+  const words = `Called @${priya} about #${fence} today`;
+  const { shown, pills, remove, line } = await entryLinking(page, testInfo, "Link removes", words, [
+    { name: priya, kind: "person", at: 0 },
+    { name: fence, kind: "project", at: 0 },
+  ]);
+  await expect(pills).toHaveText([`@${priya}`, `#${fence}`]);
+
+  await accepted(page, "remove_link", () => remove(`@${priya}`).click());
+  await expect(pills).toHaveText([`#${fence}`]);
+  await expect(shown.getByTestId("words")).toHaveText(words);
+  await expect(line).toHaveText(`Removed @${priya} from the Entry. Put back`);
+
+  await accepted(page, "add_link", () =>
+    line.getByRole("button", { name: "Put back", exact: true }).click(),
+  );
+  // Back where it was, before the Reference, and the line that said it went empties, the focus
+  // Put back held on the remove of the link it brought back.
+  await expect(pills).toHaveText([`@${priya}`, `#${fence}`]);
+  await expect(line).toHaveText("");
+  await expect(remove(`@${priya}`)).toBeFocused();
+  await expect(shown.getByTestId("words")).toHaveText(words);
+
+  // As the server keeps it, read back afresh.
+  await page.reload();
+  await openJournal(page, testInfo);
+  await expect(pills).toHaveText([`@${priya}`, `#${fence}`]);
+
+  // The journey ends on a Reference removed, the line offering Put back, for the accessibility
+  // check to read in both themes.
+  await accepted(page, "remove_link", () => remove(`#${fence}`).click());
+  await expect(pills).toHaveText([`@${priya}`]);
+  await expect(shown.getByTestId("words")).toHaveText(words);
+  await expect(line).toHaveText(`Removed #${fence} from the Entry. Put back`);
+});
+
+test("of two Mentions of one Person at different places, the one removed goes and the other stays", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const ana = `Ana ${tag}`;
+  const words = `@${ana} said, and @${ana} meant it`;
+  const { context, entry, pills, remove } = await entryLinking(
+    page,
+    testInfo,
+    "Two Mentions",
+    words,
+    [
+      { name: ana, kind: "person", at: 0 },
+      { name: ana, kind: "person", at: words.indexOf(" and ") },
+    ],
+  );
+  await expect(pills).toHaveText([`@${ana}`, `@${ana}`]);
+
+  await accepted(page, "remove_link", () => remove(`@${ana}`).last().click());
+  await expect(pills).toHaveText([`@${ana}`]);
+  // The one left is the first, at its own place in the words.
+  const { links } = await callContextTool(page, context.id, "get_entry", { id: entry.id });
+  expect(links.map((link: { anchor: unknown }) => link.anchor)).toEqual([
+    { start: 0, end: ana.length + 1 },
+  ]);
+});
+
+test("a link to a record in the Trash is removed the same way, and the line says it cannot be put back", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const bo = `Bo ${tag}`;
+  const words = `Lunch with @${bo}`;
+  const { context, persons, pills, remove, line } = await entryLinking(
+    page,
+    testInfo,
+    "Trash link",
+    words,
+    [{ name: bo, kind: "person", at: 0 }],
+  );
+  await callContextTool(page, context.id, "delete_person", { id: persons.get(bo) });
+  await expect(pills).toHaveText([`@${bo}, deleted`]);
+
+  await accepted(page, "remove_link", () => remove(`@${bo}`).click());
+  await expect(pills).toHaveCount(0);
+  await expect(line).toHaveText(
+    `Removed @${bo} from the Entry. ${bo} is in the Trash, so the link cannot be put back.`,
+  );
+  await expect(line.getByRole("button")).toHaveCount(0);
+});
+
+test("a remove hands the focus it held to the next link, else the one before, else the Entry, and a press that gave none moves none", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const [ali, bea, cy, dee] = [`Ali ${tag}`, `Bea ${tag}`, `Cy ${tag}`, `Dee ${tag}`] as const;
+  const words = `@${ali}, @${bea}, @${cy} and @${dee}`;
+  const { shown, pills, remove } = await entryLinking(
+    page,
+    testInfo,
+    "Remove focus",
+    words,
+    [ali, bea, cy, dee].map((name) => ({ name, kind: "person" as const, at: 0 })),
+  );
+
+  // A press that never gave the focus, as a tap in Safari gives none, leaves it where it was.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await accepted(page, "remove_link", () => remove(`@${ali}`).dispatchEvent("click"));
+  await expect(pills).toHaveText([`@${bea}`, `@${cy}`, `@${dee}`]);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+  // From the keyboard: the next link, then, from the last, the one before it.
+  await remove(`@${bea}`).focus();
+  await accepted(page, "remove_link", () => page.keyboard.press("Enter"));
+  await expect(pills).toHaveText([`@${cy}`, `@${dee}`]);
+  await expect(remove(`@${cy}`)).toBeFocused();
+
+  await remove(`@${dee}`).focus();
+  await accepted(page, "remove_link", () => page.keyboard.press("Enter"));
+  await expect(pills).toHaveText([`@${cy}`]);
+  await expect(remove(`@${cy}`)).toBeFocused();
+
+  // The last link gone, the Entry has it.
+  await accepted(page, "remove_link", () => page.keyboard.press("Enter"));
+  await expect(pills).toHaveCount(0);
+  await expect(shown).toBeFocused();
+});
+
+test("with no network a remove is refused as the Entry's other writes are, and the link stays", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const eve = `Eve ${tag}`;
+  const { journal, pills, remove, line } = await entryLinking(
+    page,
+    testInfo,
+    "Offline remove",
+    `Saw @${eve}`,
+    [{ name: eve, kind: "person", at: 0 }],
+  );
+  await page.context().setOffline(true);
+  await remove(`@${eve}`).click();
+  await expect(journal.getByRole("alert")).toHaveText(
+    "Praxis could not be reached: this needs the network.",
+  );
+  await expect(pills).toHaveText([`@${eve}`]);
+  await expect(line).toHaveText("");
+  await page.context().setOffline(false);
+});
+
+/** What a pill draws round its words, to see that nothing round them moves. */
+function placed(pill: Locator) {
+  return pill.evaluate((shown) => {
+    const words = shown.firstChild;
+    if (!words) throw new Error("A pill has its words");
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    const text = range.getBoundingClientRect();
+    const box = shown.getBoundingClientRect();
+    return { words: [text.x, text.y], pill: [box.x, box.y, box.height] };
+  });
+}
+
+test("a remove is a 44px target on a touch screen and 40px with a mouse, grown round its pill, apart from the next, and nothing moves as it is hovered or pressed", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const [gus, hal] = [`Gus ${tag}`, `Hal ${tag}`];
+  const words = `@${gus} met #${hal}`;
+  const { pills, remove } = await entryLinking(page, testInfo, "Remove targets", words, [
+    { name: gus, kind: "person", at: 0 },
+    { name: hal, kind: "project", at: 0 },
+  ]);
+  const size = onPhone(testInfo) ? 44 : 40;
+  const first = remove(`@${gus}`);
+  const second = remove(`#${hal}`);
+  for (const target of [first, second]) {
+    const box = await boxOf(target);
+    expect(box.width, "the remove's target, across").toBeGreaterThanOrEqual(size);
+    expect(box.height, "the remove's target, high").toBeGreaterThanOrEqual(size);
+  }
+  // The first's target ends before the next pill begins.
+  const one = await boxOf(first);
+  const next = await boxOf(pills.nth(1));
+  expect(one.x + one.width, "the first remove, short of the next pill").toBeLessThanOrEqual(
+    next.x + 0.5,
+  );
+
+  // The pill is as high as its words' line and its padding, the target grown round it, and its
+  // words stay where they are as the remove is hovered and pressed.
+  const pill = pills.first();
+  const atRest = await placed(pill);
+  const line = await pill.evaluate((shown) => {
+    const style = getComputedStyle(shown);
+    return (
+      Number.parseFloat(style.lineHeight) +
+      Number.parseFloat(style.paddingTop) +
+      Number.parseFloat(style.paddingBottom)
+    );
+  });
+  expect(atRest.pill[2], "the pill, as high as its line").toBeCloseTo(line, 0);
+  if (!onPhone(testInfo)) {
+    await first.hover();
+    expect(await placed(pill), "hovered").toEqual(atRest);
+    await page.mouse.down();
+    expect(await placed(pill), "pressed").toEqual(atRest);
+    // Let go away from it, so the press removes nothing.
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+
+  // Its x is drawn in the pill's own ink, which passes contrast on the pill in both themes
+  // (design/tokens.test.ts), as the accessibility check reads the pill's words.
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const at of [0, 1]) {
+      const [ink, x] = await pills.nth(at).evaluate((shown) => {
+        const icon = shown.querySelector("button svg");
+        if (!icon) throw new Error("A pill ends in its remove's x");
+        return [getComputedStyle(shown).color, getComputedStyle(icon).color];
+      });
+      expect(x, `the x on pill ${at + 1}, in ${colorScheme}`).toBe(ink);
+    }
+  }
+  await page.emulateMedia({ colorScheme: null });
+});

@@ -14,6 +14,7 @@ import ListPlus from "lucide-solid/icons/list-plus";
 import Pencil from "lucide-solid/icons/pencil";
 import Pin from "lucide-solid/icons/pin";
 import Trash from "lucide-solid/icons/trash";
+import X from "lucide-solid/icons/x";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
@@ -26,7 +27,7 @@ import { EntryPage, type Gone, type PageStart, type Restored } from "./EntryPage
 import { stepAlongEntries } from "./entry-steps.ts";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
-import { focusInOrLost, handFocus } from "./hand-focus.ts";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { type Current, latestRead, latestReadEach } from "./latest-read.ts";
@@ -97,7 +98,8 @@ export function Journal(props: {
   };
   // What the screen last told the person under the Journal, until another change replaces it: what
   // a move did, once its Entry has left the Journal (section 3.9), an Entry in the Trash, with
-  // Restore, or what an Entry kept Unsent left off (section 8.8).
+  // Restore, a link removed from an Entry, with Put back, or what an Entry kept Unsent left off
+  // (section 8.8).
   const [told, setTold] = createSignal<Told | null>(null);
   // The status line, always in the page so a screen reader announces each change of its words.
   let line!: HTMLParagraphElement;
@@ -628,6 +630,65 @@ export function Journal(props: {
   }
 
   /**
+   * A link removed from an Entry under it is said on the status line, with Put back, which is undo
+   * and not a question (PRODUCT.md, principle 3). One to a record in the Trash cannot be put back,
+   * since nothing is linked to what is there, and the line says so.
+   */
+  function linksRemoved(entry: Entry, gone: Link[]) {
+    const [first] = gone;
+    if (!first) return;
+    setProblem(null);
+    const said = `Removed ${linkName(first)} from the Entry.`;
+    if (first.to.deleted) {
+      setTold({
+        text: `${said} ${first.to.summary} is in the Trash, so the link cannot be put back.`,
+      });
+    } else setTold({ text: said, putsBack: { entry: entry.id, links: gone } });
+  }
+
+  const [puttingBack, setPuttingBack] = createSignal(false);
+  /**
+   * Put back the links a remove took off, each at its anchor, so the Entry reads as before. Once
+   * they are back the line that said they went empties, unless another change is said meanwhile,
+   * and the focus Put back held goes to the remove of the link it brought back. Asked for again
+   * while it is on its way, it asks nothing more.
+   */
+  async function putBack(button: HTMLButtonElement, shown: Told, back: PutBack) {
+    if (puttingBack()) return;
+    const held = focusIn(button);
+    setPuttingBack(true);
+    try {
+      let entry: Entry | undefined;
+      for (const link of back.links) {
+        const result = await callTool("add_link", {
+          entry_id: back.entry,
+          to: { kind: link.to.kind, id: link.to.id },
+          ...(link.anchor ? { anchor: { start: link.anchor.start, end: link.anchor.end } } : {}),
+        });
+        if (!result.ok) {
+          setProblem(result.error.message);
+          return;
+        }
+        entry = result.value.record;
+      }
+      setProblem(null);
+      if (entry) showEntry(entry);
+      if (told() === shown) setTold(null);
+      if (!held || !focusInOrLost(button)) return;
+      const row = document.getElementById(recordAnchor("entry", back.entry));
+      const at = entry
+        ? inTheirPlace(entry.links).findIndex((each) => sameLink(each, back.links[0]))
+        : -1;
+      const removes = row?.querySelectorAll<HTMLElement>(".link-list button.link-remove");
+      (removes?.[at] ?? row)?.focus();
+    } catch (error) {
+      setProblem(unreachableMessage(error));
+    } finally {
+      setPuttingBack(false);
+    }
+  }
+
+  /**
    * Show the page of Entries before the earliest shown. Pressed with the focus on it, the focus goes
    * to the newest of those it brought, with no scroll, so the next Tab goes on through them, and
    * not from where the button was, as it goes once the earliest Entry is shown.
@@ -833,6 +894,7 @@ export function Journal(props: {
                           onShowHeldChange={props.onShowHeldChange}
                           onDeleted={(effects) => deleted(entry, effects)}
                           onMoved={(said) => moved(entry, said)}
+                          onLinksRemoved={(gone) => linksRemoved(entry, gone)}
                           onProblem={setProblem}
                         />
                       )
@@ -888,6 +950,20 @@ export function Journal(props: {
                         onClick={(event) => void restoreTold(event.currentTarget, said(), id())}
                       >
                         Restore
+                      </button>
+                    </>
+                  )}
+                </Show>
+                <Show when={said().putsBack}>
+                  {(back) => (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        class="quiet"
+                        onClick={(event) => void putBack(event.currentTarget, said(), back())}
+                      >
+                        Put back
                       </button>
                     </>
                   )}
@@ -951,8 +1027,14 @@ type EntryPageShown = {
   gone: Gone | null;
 };
 
-/** What the Journal's status line says, and the Entry its Restore brings back, where it has one. */
-type Told = { text: string; restores?: string };
+/**
+ * What the Journal's status line says, and the Entry its Restore brings back, or the links its Put
+ * back puts back, where it has one.
+ */
+type Told = { text: string; restores?: string; putsBack?: PutBack };
+
+/** The links a remove took off an Entry, as they were, for Put back to put back. */
+type PutBack = { entry: string; links: Link[] };
 
 /**
  * A page of Entries being read: whether it is the newest; each step that showed something
@@ -1034,6 +1116,8 @@ function EntryItem(props: {
   onDeleted: (effects: Effect[]) => void;
   /** The Entry moved to another Context, with its unit, as said. */
   onMoved: (said: string) => void;
+  /** Links were removed from under it, as they were before they went. */
+  onLinksRemoved: (gone: Link[]) => void;
   onProblem: (message: string) => void;
 }) {
   const callTool = useCallTool();
@@ -1068,6 +1152,44 @@ function EntryItem(props: {
       props.onProblem(unreachableMessage(error));
     } finally {
       setMarking(false);
+    }
+  }
+
+  // Its links in their place in the words, so one put back is where it was.
+  const links = createMemo(() => inTheirPlace(props.entry.links));
+  const [removingLink, setRemovingLink] = createSignal(false);
+  /**
+   * Remove one link from under the Entry, at its anchor, so only that one goes and the words stay
+   * as they are; one with no anchor takes every link to its record with it, as `remove_link` does.
+   * No asking first: the line says what went, with Put back. The focus the press held goes to the
+   * next link's remove, else the one before's, else the Entry. Pressed again while one is on its
+   * way, it asks nothing more.
+   */
+  async function removeLink(link: Link, button: HTMLButtonElement) {
+    if (removingLink()) return;
+    const held = focusIn(button);
+    const at = links().indexOf(link);
+    // As they are now, since the store patches each link in place as the Entry changes.
+    const going = (link.anchor ? [link] : links().filter((each) => sameRecord(each, link))).map(
+      copyLink,
+    );
+    setRemovingLink(true);
+    try {
+      const result = await callTool("remove_link", {
+        entry_id: props.entry.id,
+        to: { kind: link.to.kind, id: link.to.id },
+        ...(link.anchor ? { anchor: { start: link.anchor.start, end: link.anchor.end } } : {}),
+      });
+      if (!result.ok) return props.onProblem(result.error.message);
+      props.onEntry(result.value.record);
+      if (result.value.effects.length > 0) props.onLinksRemoved(going);
+      if (!held || !focusInOrLost(button)) return;
+      const removes = row.querySelectorAll<HTMLElement>(".link-list button.link-remove");
+      (removes[Math.min(at, removes.length - 1)] ?? row).focus();
+    } catch (error) {
+      props.onProblem(unreachableMessage(error));
+    } finally {
+      setRemovingLink(false);
     }
   }
 
@@ -1223,7 +1345,11 @@ function EntryItem(props: {
       </Show>
       <Show when={props.entry.links.length > 0}>
         <ul class="link-list" aria-label="Mentions and References">
-          <For each={props.entry.links}>{(link) => <LinkItem link={link} />}</For>
+          <For each={links()}>
+            {(link) => (
+              <LinkItem link={link} onRemove={(button) => void removeLink(link, button)} />
+            )}
+          </For>
         </ul>
       </Show>
       <Show when={props.entry.tasks.length > 0}>
@@ -1263,12 +1389,13 @@ function EntryItem(props: {
 
 /**
  * A Mention, a tinted pill, or a Reference, an inset pill, kept beside the Entry's words. One to a
- * record in the Trash is dormant, and says it is deleted.
+ * record in the Trash is dormant, and says it is deleted. Each ends in its remove, an x in the
+ * pill's own ink, named for the link (section 8.4).
  */
-function LinkItem(props: { link: Link }) {
+function LinkItem(props: { link: Link; onRemove: (button: HTMLButtonElement) => void }) {
   return (
     <li
-      class="link"
+      class="link removable"
       classList={{
         [props.link.kind]: !props.link.to.deleted,
         deleted: !!props.link.to.deleted,
@@ -1279,6 +1406,52 @@ function LinkItem(props: { link: Link }) {
       <Show when={props.link.to.deleted}>
         <span class="link-deleted">, deleted</span>
       </Show>
+      <button
+        type="button"
+        class="link-remove"
+        aria-label={`Remove ${linkName(props.link)}`}
+        onClick={(event) => props.onRemove(event.currentTarget)}
+      >
+        <X class="link-remove-x" size={14} aria-hidden="true" />
+      </button>
     </li>
   );
+}
+
+/** A link as its pill names it: "@Priya Raman", "#Supplier onboarding". */
+function linkName(link: Link): string {
+  return `${link.kind === "mention" ? "@" : "#"}${link.to.summary}`;
+}
+
+/**
+ * An Entry's links in their place in its words, each anchored one where its span starts and those
+ * with none after them, each kept in the order it was added among those placed alike.
+ */
+function inTheirPlace(links: Link[]): Link[] {
+  const place = (link: Link) => link.anchor?.start ?? Number.MAX_SAFE_INTEGER;
+  return links.toSorted((one, other) => place(one) - place(other));
+}
+
+/** Whether two links name the same record. */
+function sameRecord(one: Link, other: Link): boolean {
+  return one.to.kind === other.to.kind && one.to.id === other.to.id;
+}
+
+/** Whether two links name the same record at the same span, or both at none. */
+function sameLink(one: Link, other: Link | undefined): boolean {
+  return (
+    other !== undefined &&
+    sameRecord(one, other) &&
+    one.anchor?.start === other.anchor?.start &&
+    one.anchor?.end === other.anchor?.end
+  );
+}
+
+/** A link as it is now, apart from the store, which patches each in place as its Entry changes. */
+function copyLink(link: Link): Link {
+  return {
+    kind: link.kind,
+    to: { ...link.to },
+    anchor: link.anchor ? { start: link.anchor.start, end: link.anchor.end } : null,
+  };
 }
