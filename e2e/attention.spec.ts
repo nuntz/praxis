@@ -18,6 +18,8 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  settled,
+  showTab,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -561,25 +563,27 @@ test("a quote in a Task's Origin Entry is drawn on its page as the Journal draws
 /** `edge` in the light theme, as the browser gives a colour (design/tokens.ts). */
 const EDGE = "rgb(127, 134, 149)";
 
-test("a Task's page shows about eight lines of its Origin Entry, cut where more lies beyond with a line in edge, at twice the text size too, and three lines whole with none", async ({
+test("a Task's page shows about eight lines of its Origin Entry, cut a line past them with a line in edge, at twice the text size too, and three lines whole with none", async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "light" });
   const { id } = await contextOfOwn(page, testInfo, "Long told");
+  // Lines of one paragraph, each short enough to stay one line at any width.
+  const linesOf = (count: number) =>
+    Array.from({ length: count }, (_, at) => `Line ${at + 1}`).join("\n");
   const sentences = Array.from(
     { length: 40 },
     (_, at) => `Sentence ${at + 1} of what the landlord wrote about the boiler.`,
   );
-  const long = "Answer the landlord";
-  const short = "Water the fern";
-  await callContextTool(page, id, "record_entry", {
-    words: sentences.join(" "),
-    tasks: [{ title: long }],
-  });
-  await callContextTool(page, id, "record_entry", {
-    words: "Water it.\n\nNot too much.\n\nOnly on Sundays.",
-    tasks: [{ title: short }],
-  });
+  const told: [string, string][] = [
+    ["Water the fern", "Water it.\n\nNot too much.\n\nOnly on Sundays."],
+    ["Feed the cat", linesOf(8)],
+    ["Brush the dog", linesOf(9)],
+    ["Answer the landlord", sentences.join(" ")],
+  ];
+  for (const [title, words] of told) {
+    await callContextTool(page, id, "record_entry", { words, tasks: [{ title }] });
+  }
 
   /**
    * How many of the words' own lines show under "From its Entry", read from the page's figure
@@ -602,48 +606,64 @@ test("a Task's page shows about eight lines of its Origin Entry, cut where more 
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
+  /** The Task's page, opened from its row, with its Origin Entry's words drawn. */
+  const pageOf = async (title: string, last: string) => {
+    await attention.getByRole("button", { name: opensPage(title) }).click();
+    const opened = attention.getByRole("dialog", { name: title });
+    await expect(opened.locator("figure")).toContainText(last);
+    return { opened, box: opened.getByTestId("origin-words") };
+  };
+  const back = async (opened: Locator) => {
+    await opened.getByRole("button", { name: /^Back/ }).click();
+    await expect(attention.getByRole("dialog")).toHaveCount(0);
+  };
 
-  // Forty sentences are cut at about eight lines, with the line in `edge` where they are cut.
-  await attention.getByRole("button", { name: opensPage(long) }).click();
-  const opened = attention.getByRole("dialog", { name: long });
-  await expect(opened.locator("figure")).toContainText(sentences[0] as string);
-  const atFirst = await shown(opened);
+  // Three lines show whole, with no line under them, and "From its Entry" opens the whole Entry.
+  const three = await pageOf("Water the fern", "Only on Sundays.");
+  expect((await shown(three.opened)).beyond).toBe(false);
+  await expect(three.box).not.toHaveAttribute("data-cut");
+  await expect(three.box).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+  await three.opened.getByRole("link", { name: "From its Entry", exact: true }).click();
+  const journal = page.getByRole("region", { name: "Journal" });
+  await expect(journal.getByTestId("entry").filter({ hasText: "Only on Sundays." })).toBeFocused();
+  await showTab(page, testInfo, "Attention");
+  await back(three.opened);
+
+  // Eight lines show whole, with no line; one more is cut by that line, the line in `edge` there.
+  const eight = await pageOf("Feed the cat", "Line 8");
+  expect(await shown(eight.opened)).toEqual({ lines: expect.closeTo(8, 0), beyond: false });
+  await expect(eight.box).not.toHaveAttribute("data-cut");
+  await expect(eight.box).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+  await back(eight.opened);
+  const nine = await pageOf("Brush the dog", "Line 9");
+  expect(await shown(nine.opened)).toEqual({ lines: expect.closeTo(8, 0), beyond: true });
+  await expect(nine.box).toHaveAttribute("data-cut", "end");
+  await expect(nine.box).toHaveCSS("border-bottom-color", EDGE);
+  await back(nine.opened);
+
+  // Forty sentences are cut at about eight lines, the line at the cut alone.
+  const long = await pageOf("Answer the landlord", sentences[0] as string);
+  const atFirst = await shown(long.opened);
   expect(atFirst.lines, "the lines shown").toBeCloseTo(8, 0);
   expect(atFirst.beyond).toBe(true);
-  const cut = opened.getByTestId("origin-words");
-  await expect(cut).toHaveAttribute("data-cut", "end");
-  await expect(cut).toHaveCSS("border-bottom-color", EDGE);
-  await expect(cut).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(long.box).toHaveAttribute("data-cut", "end");
+  await expect(long.box).toHaveCSS("border-bottom-color", EDGE);
+  await expect(long.box).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
   // A screen reader reads the words whole, as it reads a cut table's cells.
-  expect(await cut.ariaSnapshot()).toContain(sentences.at(-1));
+  expect(await long.box.ariaSnapshot()).toContain(sentences.at(-1));
 
-  // At twice the text size, still about eight of its lines.
-  const size = await cut
+  // At twice the text size, still about eight of its lines, cut; the page ends settled on it.
+  const size = await long.box
     .locator(".words p")
     .evaluate((words) => Number.parseFloat(getComputedStyle(words).fontSize));
-  await atTextSize(opened.locator("figure"), size * 2);
+  await atTextSize(long.opened.locator("figure"), size * 2);
   await expect(async () => {
-    const grown = await shown(opened);
+    const grown = await shown(long.opened);
     expect(grown.lines, "the lines shown at twice the text size").toBeCloseTo(8, 0);
     expect(grown.beyond).toBe(true);
   }).toPass();
-  await expect(cut).toHaveAttribute("data-cut", "end");
-  await page.keyboard.press("Escape");
-  await expect(attention.getByRole("dialog")).toHaveCount(0);
-
-  // Three lines show whole, with no line under them.
-  await attention.getByRole("button", { name: opensPage(short) }).click();
-  const three = attention.getByRole("dialog", { name: short });
-  const whole = three.getByTestId("origin-words");
-  await expect(whole).toContainText("Only on Sundays.");
-  expect((await shown(three)).beyond).toBe(false);
-  await expect(whole).not.toHaveAttribute("data-cut");
-  await expect(whole).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
-
-  // "From its Entry" still opens the whole Entry in the Journal.
-  await three.getByRole("link", { name: "From its Entry", exact: true }).click();
-  const journal = page.getByRole("region", { name: "Journal" });
-  await expect(journal.getByTestId("entry").filter({ hasText: "Only on Sundays." })).toBeFocused();
+  await expect(long.box).toHaveAttribute("data-cut", "end");
+  await settled(long.opened);
 });
 
 test("from a Task's page the person renames it, gives it a Recurrence from its Due Date and removes it, delegates it and takes it back", async ({

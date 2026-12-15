@@ -1256,7 +1256,7 @@ function TaskPage(props: {
             <div
               class="inspector-origin-words"
               data-testid="origin-words"
-              ref={(box) => showCut(box, { down: true })}
+              ref={(box) => showCut(box, { axis: "block" })}
             >
               <Words words={entry().words} images={imageLoadingIn(entry())} />
             </div>
