@@ -583,15 +583,27 @@ test("inline code in an Entry's words takes the small radius of the scale", asyn
 /**
  * How much of a focused control's outline is cut, on its most cut side, in whole pixels: by any
  * box round it that clips or scrolls what it holds, or by the window's edge. The outline is drawn
- * first, so a control that draws none fails here rather than measuring nothing.
+ * first, so a control that draws none fails here rather than measuring nothing. A Task's round
+ * control wider than its circle draws it on the circle, after it (`::after`), 2px off.
  */
 async function outlineCut(control: Locator): Promise<number> {
   await expect(control).toBeFocused();
   return control.evaluate((element) => {
     const style = getComputedStyle(element);
-    if (style.outlineStyle === "none") throw new Error("The control draws its outline");
-    const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
-    const box = element.getBoundingClientRect();
+    const own = element.getBoundingClientRect();
+    const after = getComputedStyle(element, "::after");
+    const onCircle = style.outlineStyle === "none" && after.outlineStyle !== "none";
+    const ring = onCircle ? after : style;
+    if (ring.outlineStyle === "none") throw new Error("The control draws its outline");
+    const reach = Number.parseFloat(ring.outlineWidth) + Number.parseFloat(ring.outlineOffset);
+    const box = onCircle
+      ? new DOMRect(
+          own.x + Number.parseFloat(after.left),
+          own.y + Number.parseFloat(after.top),
+          Number.parseFloat(after.width),
+          Number.parseFloat(after.height),
+        )
+      : own;
     const outline = {
       top: box.top - reach,
       right: box.right + reach,
