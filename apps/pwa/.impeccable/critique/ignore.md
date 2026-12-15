@@ -52,7 +52,7 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - A Mention's or a Reference's name shows again in its pill under the words: SPEC 8.4, Entries "each with its Tasks, its links".
 - `flat-type-hierarchy`: DESIGN.md, Typography, the Hierarchy's fixed sizes.
 - The hint about `[]`, `@` and `#` shows only on the empty Journal: SPEC 8.1, "Under the Journal's, a step smaller, it says what the first Entry's words can hold".
-- A long name in a Mention's or a Reference's pill can end on one word alone: SPEC 3.2, a name is kept exactly as given; DESIGN.md gives `text-wrap: pretty` to the interface's own notes, never to the person's names.
+- A long name in a Mention's or a Reference's pill can end on one word alone: SPEC 3.2, words are kept exactly as typed; DESIGN.md gives `text-wrap: pretty` only to search's notes and lines and an Entry's page's hints, never to the person's names.
 - The field that adds a Task on an Entry's page shows "return" on a phone's key: SPEC 8.4, "Enter adds it and leaves the field ready for the next".
 - "Show earlier Entries" costs more as the Journal grows, about 200ms a press at 1,000 Entries with the CPU slowed fourfold: #190 held "1,000 Entries load 50 at a time and scroll at 60 fps", for one person.
 

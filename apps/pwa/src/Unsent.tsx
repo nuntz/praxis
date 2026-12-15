@@ -190,7 +190,7 @@ export function UnsentEntryItem(props: {
     if (!drawn) return;
     entryActionsOf(drawn)
       .find((button) => !button.disabled)
-      ?.focus();
+      ?.focus({ preventScroll: true });
   }
 
   /** The Entry now in this one's place once it goes, else the one before it, else the composer. */
@@ -229,7 +229,11 @@ export function UnsentEntryItem(props: {
               label: "Discard",
               icon: Trash,
               disabled: out(),
-              onSelect: (from) => handFocus(from, () => discardUnsent(props.write.id), inPlace()),
+              // Handed to what is in view, the scroll kept (CODING_STANDARDS.md, The screen).
+              onSelect: (from) =>
+                handFocus(from, () => discardUnsent(props.write.id), inPlace(), {
+                  preventScroll: true,
+                }),
             },
           ]}
         />

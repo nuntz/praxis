@@ -179,9 +179,10 @@ export function EntryPage(props: {
       // A change by the person's own hand is never held.
       if (isHeld(result.value)) throw new Error("A change by hand was held");
       props.onSaved(result.value.record);
-      // Words typed while it was out are not dropped: the page stays, with them still to save.
-      if (words() === sent) return props.onClose();
       setOpened({ words: sent, version: result.value.record.version });
+      // Saved, the page closes, asking first about a Task typed and not added (section 8.4).
+      if (words() === sent) return leave();
+      // Words typed while it was out are not dropped: the page stays, with them still to save.
       setSaid("Saved. What you typed since is not saved yet.");
     } catch (error) {
       setProblem(unreachableMessage(error));
@@ -299,7 +300,7 @@ export function EntryPage(props: {
             ref={ask}
             class="entry-page-ask"
             role="alertdialog"
-            aria-label="Your changes are not saved"
+            aria-label={changed() ? "Your changes are not saved" : "Your new Task is not added"}
             aria-describedby={`entry-page-ask-${props.entry.id}`}
           >
             <span id={`entry-page-ask-${props.entry.id}`} class="entry-page-ask-said">
