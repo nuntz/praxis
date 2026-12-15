@@ -101,6 +101,21 @@ export function pickLink(words: string, query: LinkQuery, caret: number, name: s
 }
 
 /**
+ * The words and caret once the edit after a pick is made, when that edit typed a single space
+ * straight after the space the pick added: the space typed takes the place of the pick's own, so
+ * the words keep one, and they stand as the pick left them (section 3.2). Null when the edit is
+ * kept as typed: any other edit, or one after a pick that added no space.
+ */
+export function spaceAfterPick(
+  picked: Picked,
+  after: string,
+): { words: string; caret: number } | null {
+  const { words, caret, anchor } = picked;
+  if (caret === anchor.end) return null;
+  return after === `${words.slice(0, caret)} ${words.slice(caret)}` ? { words, caret } : null;
+}
+
+/**
  * The records whose names hold what was typed, whatever its case and accents, in the three ranks
  * a picker offers them by (section 3.2): those whose name starts with it, then those with a word
  * that starts with it, then the rest that hold it, each rank in the order the records were given,

@@ -649,6 +649,42 @@ test("on a short screen, as a 1280×800 window at 200% zoom, a Follow-up and an 
   }
 });
 
+test("a space typed straight after picking Priya Raman takes the place of the pick's own, in the composer and on the Entry's page, and one typed after it is kept", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case space after a pick");
+  await callContextTool(page, id, "create_person", { name: "Priya Raman" });
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  const persons = journal.getByRole("listbox", { name: "Persons", exact: true });
+
+  // Used to typing a space after a name, the person types one after the pick's own.
+  await composer.pressSequentially("Called @Pri");
+  await expect(persons.getByRole("option", { name: "Priya Raman", exact: true })).toBeVisible();
+  await composer.press("Enter");
+  await composer.pressSequentially(" about it.");
+  await expect(composer).toHaveValue("Called @Priya Raman about it.");
+  await composer.press("ControlOrMeta+Enter");
+
+  // Recorded, its words keep the one space, and its link is still on the name.
+  const called = journal.getByTestId("entry").filter({ hasText: "Called @Priya Raman" });
+  await expect(called.getByRole("listitem")).toHaveText(["@Priya Raman"]);
+  await (await entryAction(called, "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await expect(opened.getByRole("textbox", { name: "The Entry's words", exact: true })).toHaveValue(
+    "Called @Priya Raman about it.",
+  );
+  await opened.getByRole("button", { name: "Back to the Journal" }).click();
+  await expect(opened).toHaveCount(0);
+
+  // Only the first space after a pick takes its place: the next is kept as typed.
+  await composer.pressSequentially("With @Pri");
+  await expect(persons.getByRole("option", { name: "Priya Raman", exact: true })).toBeVisible();
+  await composer.press("Enter");
+  await composer.pressSequentially("  ");
+  await expect(composer).toHaveValue("With @Priya Raman  ");
+});
+
 // Text kept on one line, at twice its size on the narrowest phone (DESIGN.md, the One Line Rule): each place
 // here ran past its box so before it was mended, and `lint/nowrap-bounded.test.ts` lists the rest.
 

@@ -59,6 +59,7 @@ or {
       r"SIGN_IN_HEADER",
       r"SIGN_OF_LIFE_EVERY",
       r"SILENCE_ENDS_CALL",
+      r"spaceAfterPick",
       r"spokenParts",
       r"STANDING_CEILING",
       r"standingSize",
