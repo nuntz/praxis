@@ -647,6 +647,42 @@ describe("list_projects", () => {
     expect(await named({ named: "cafe", state: "open" })).toEqual([cafe.id]);
   });
 
+  test("given a name, offers first those whose name starts with it, then a word, then the rest, each newest first, across its pages", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
+    const context = newContext();
+    const tag = marked("");
+    const id = async (name: string) => (await aProject(context, `${name} ${tag}`)).id;
+    const renew = await id("Renew the lease");
+    const roof = await id("Roof repairs");
+    const merely: string[] = [];
+    for (let n = 1; n <= 50; n++) merely.push(await id(`Supplier questionnaire ${n}`));
+    const reception = await id("Plan the reception");
+    const rent = await id("Rent review");
+    value(await context.call(hand, "finish_project", { id: roof }));
+    const ranked = [rent, renew, reception, ...merely.toReversed()];
+
+    const first = value(await context.call(connection, "list_projects", { named: "re" }));
+    expect(first.items.map((project) => project.id)).toEqual([
+      rent,
+      renew,
+      reception,
+      roof,
+      ...merely.toReversed().slice(0, 46),
+    ]);
+    const open = value(await context.call(agent, "list_projects", { named: "re", state: "open" }));
+    expect(open.items.map((project) => project.id)).toEqual(ranked.slice(0, 50));
+    const rest = value(
+      await context.call(agent, "list_projects", {
+        named: "re",
+        state: "open",
+        cursor: open.next_cursor,
+      }),
+    );
+    expect(rest.items.map((project) => project.id)).toEqual(ranked.slice(50));
+    expect(rest.next_cursor).toBeNull();
+  });
+
   test("pages by cursor, 50 to a page, and refuses a cursor it did not give", {
     timeout: MANY_WRITES_TIMEOUT,
   }, async () => {

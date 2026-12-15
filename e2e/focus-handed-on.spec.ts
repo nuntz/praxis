@@ -272,3 +272,79 @@ test("an Entry's page closed once its Entry has gone elsewhere puts the focus on
   await goneWhileOpen(shown("Third of three"), third.id);
   await expect(shown("First of three")).toBeFocused();
 });
+
+test("an Unsent Entry's Edit puts the focus in its editor, Save and Cancel back on Edit, and Discard on the Entry in its place, else the one before it, else the composer", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Unsent focus");
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  await expect(composer).toHaveAccessibleName(/^Record an Entry in Unsent focus /);
+  const tag = crypto.randomUUID().slice(0, 8);
+
+  await page.context().setOffline(true);
+  const unsent = (words: string) =>
+    journal.getByTestId("unsent-entry").filter({ hasText: `${words} ${tag}` });
+  for (const words of ["First kept", "Second kept", "Third kept"]) {
+    await composer.fill(`${words} ${tag}`);
+    await journal.getByRole("button", { name: "Record" }).click();
+    await expect(unsent(words)).toHaveCount(1);
+  }
+  // The oldest, found by its place, since its words are in its field while it is edited.
+  await expect(journal.getByTestId("unsent-entry")).toHaveCount(3);
+  const first = journal.getByTestId("unsent-entry").first();
+  await expect(first).toContainText(`First kept ${tag}`);
+  const field = first.getByRole("textbox", { name: "The Entry's words" });
+  // Where Edit is: the toolbar's own button, or on a touch screen the one button its menu opens
+  // from, which stays as the editor opens.
+  const edit = onPhone(testInfo)
+    ? first.getByRole("button", { name: "Actions for this Entry", exact: true })
+    : first
+        .getByRole("toolbar", { name: "Entry actions", exact: true })
+        .getByRole("button", { name: "Edit", exact: true });
+
+  /** Open the Entry's editor by the keyboard, from its toolbar or its touch screen's menu. */
+  async function openEditor() {
+    if (onPhone(testInfo)) await chooseFromMore(page, first, "Edit", testInfo);
+    else {
+      await edit.focus();
+      await page.keyboard.press("Enter");
+    }
+    await expect(field).toBeVisible();
+  }
+
+  await openEditor();
+  if (onPhone(testInfo)) {
+    // The one button stays, so the focus does, and no keyboard opens by itself.
+    await expect(edit).toBeFocused();
+    await expect(field).not.toBeFocused();
+  } else await expect(field).toBeFocused();
+
+  await first.getByRole("button", { name: "Cancel", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveCount(0);
+  await expect(edit).toBeFocused();
+
+  await openEditor();
+  await field.fill(`First kept and changed ${tag}`);
+  await first.getByRole("button", { name: "Save", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(first.getByText(`First kept and changed ${tag}`)).toBeVisible();
+  await expect(edit).toBeFocused();
+
+  // Discarded, the Entry now in its place takes the focus, an Unsent one too.
+  await chooseFromMore(page, unsent("Second kept"), "Discard", testInfo);
+  await expect(unsent("Second kept")).toHaveCount(0);
+  await expect(unsent("Third kept")).toBeFocused();
+
+  // The newest discarded, nothing is in its place, and the one before it takes the focus.
+  await chooseFromMore(page, unsent("Third kept"), "Discard", testInfo);
+  await expect(unsent("Third kept")).toHaveCount(0);
+  await expect(first).toBeFocused();
+
+  // The last discarded, the composer takes it.
+  await chooseFromMore(page, first, "Discard", testInfo);
+  await expect(journal.getByTestId("unsent-entry")).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  await page.context().setOffline(false);
+});

@@ -38,13 +38,7 @@ import { holdPlace, takeLanded } from "./reload-place.ts";
 import { createSearch } from "./Search.tsx";
 import type { UnsentEntry } from "./stored.ts";
 import { TaskItem } from "./TaskItem.tsx";
-import {
-  needsNetwork,
-  Unreachable,
-  unreachableMessage,
-  useCallTool,
-  useContextId,
-} from "./tools.ts";
+import { Unanswered, Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { UnsentEntryItem, unsentEntriesIn } from "./Unsent.tsx";
 import { onSent } from "./unsent.ts";
 import { Versions } from "./Versions.tsx";
@@ -81,24 +75,26 @@ export function Journal(props: {
   const callTool = useCallTool();
   const contextId = useContextId();
   const live = useLive();
-  // An instant as the Context's zone tells it: with its date where nothing else says the day, as
-  // in an Entry's Versions, and the time of day alone under a day's caption.
-  const timeFormat = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: props.timeZone,
-  });
+  // An instant's time of day alone, as the Context's zone tells it, under a day's caption.
   const timeOfDay = new Intl.DateTimeFormat(undefined, {
     timeStyle: "short",
     timeZone: props.timeZone,
   });
-  // An Entry's page's header: its day as a Task's mark says it, then its time.
+  // An Entry's page's header, and each of its Versions: its day as a Task's mark says it, then its
+  // time.
   const pageWhen = markDayAndTimeIn(props.timeZone);
   // Oldest first, as shown. `list_entries` gives newest first, a page at a time. A store, so a
   // record that changes is patched in place and what is open on it stays open.
   const [entries, setEntries] = createStore<Entry[]>([]);
   const [earlierCursor, setEarlierCursor] = createSignal<string | null>(null);
-  const [problem, setProblem] = createSignal<string | null>(null);
+  // What the problem line says, each saying its own, so the read that set it is told by it and
+  // never by its words, which a later failure may share (CODING_STANDARDS.md, Reads and changes).
+  const [problem, setProblemSaid] = createSignal<{ text: string } | null>(null);
+  const setProblem = (text: string | null) => {
+    const said = text === null ? null : { text };
+    setProblemSaid(said);
+    return said;
+  };
   // What the screen last told the person under the Journal, until another change replaces it: what
   // a move did, once its Entry has left the Journal (section 3.9), an Entry in the Trash, with
   // Restore, or what an Entry kept Unsent left off (section 8.8).
@@ -112,6 +108,11 @@ export function Journal(props: {
   const [followingUp, setFollowingUp] = createSignal<EntryNamed | null>(null);
   // Whether the Entries shown are the Offline Copy's, as no network let them be read.
   const [fromCopy, setFromCopy] = createSignal(false);
+  // Whether an earlier page was last asked with no network, so the note says older Entries need it
+  // while that holds, as the Offline Copy's does (section 8.8).
+  const [earlierUnreached, setEarlierUnreached] = createSignal(false);
+  // What an earlier page's refusal or failure put on the problem line, gone once one is read.
+  let earlierProblem: { text: string } | null = null;
   // Whether the newest page has been read from Praxis, so a Journal with nothing in it can say so,
   // and one not yet read does not.
   const [newestRead, setNewestRead] = createSignal(false);
@@ -188,7 +189,8 @@ export function Journal(props: {
     try {
       const result = await callTool("list_entries", cursor === undefined ? {} : { cursor });
       if (!current()) return;
-      if (!result.ok) return setProblem(result.error.message);
+      if (cursor !== undefined) earlierAnswered();
+      if (!result.ok) return pageFailed(cursor, result.error.message);
       // An Entry already shown is shown once. An earlier page goes above, keeping what is in view
       // where it was.
       const show = () => {
@@ -206,16 +208,21 @@ export function Journal(props: {
       void readReferringIn(new Set(result.value.items.map((entry) => entry.id)), out.heard);
     } catch (error) {
       if (!current()) return;
+      if (cursor !== undefined) {
+        earlierAnswered();
+        // Praxis reached with no tool's answer is no want of the network: its problem line says so.
+        if (!(error instanceof Unreachable) || error instanceof Unanswered) {
+          return pageFailed(cursor, unreachableMessage(error));
+        }
+        // Older Entries need the network: said in the note, never as a problem (section 8.8;
+        // DESIGN.md, Warn), and to a screen reader as what the press came to.
+        setEarlierUnreached(true);
+        return setHeard({ text: OLDER_NEED_NETWORK });
+      }
       // With no network the Journal is the Offline Copy's, as last fetched (section 8.8): the
       // last 30 days and the older Entries this Device opened. Older ones need the network.
-      const held = error instanceof Unreachable && cursor === undefined && contextCopy(contextId);
-      if (!held) {
-        return setProblem(
-          cursor === undefined
-            ? unreachableMessage(error)
-            : needsNetwork(error, "Older Entries need the network."),
-        );
-      }
+      const held = error instanceof Unreachable && contextCopy(contextId);
+      if (!held) return setProblem(unreachableMessage(error));
       changeEntries(() => held.entries.toReversed());
       setEarlierCursor(null);
       setFromCopy(true);
@@ -226,9 +233,27 @@ export function Journal(props: {
     }
   });
 
-  // Shown from the copy, the Journal is read again once the network is back.
+  /**
+   * An earlier page asked has its answer, or none: what the last one asked said, that older Entries
+   * need the network or its problem, is no longer so, unless something since replaced that problem.
+   */
+  function earlierAnswered() {
+    setEarlierUnreached(false);
+    if (earlierProblem !== null && problem() === earlierProblem) setProblem(null);
+    earlierProblem = null;
+  }
+
+  /** A page refused or failed, said on the problem line; an earlier page's, until one is read. */
+  function pageFailed(cursor: string | undefined, message: string) {
+    const said = setProblem(message);
+    if (cursor !== undefined) earlierProblem = said;
+  }
+
+  // Shown from the copy, the Journal is read again once the network is back; and older Entries no
+  // longer need it, so the note that said they did goes (section 8.8).
   onMount(() => {
     const onOnline = () => {
+      setEarlierUnreached(false);
       if (fromCopy()) void readAfresh();
     };
     window.addEventListener("online", onOnline);
@@ -338,6 +363,7 @@ export function Journal(props: {
     changeEntries(() => []);
     setEarlierCursor(null);
     setFromCopy(false);
+    setEarlierUnreached(false);
     setNewestRead(false);
     await pages.read();
     // Read from Praxis again, the Journal is no longer the copy's.
@@ -731,15 +757,15 @@ export function Journal(props: {
           {(cursor) => (
             <button
               type="button"
-              class="quiet"
+              class="quiet journal-earlier"
               onClick={(event) => void showEarlier(event.currentTarget, cursor())}
             >
               Show earlier Entries
             </button>
           )}
         </Show>
-        <Show when={!searching() && fromCopy()}>
-          <p class="peer-note">Older Entries need the network.</p>
+        <Show when={!searching() && (fromCopy() || earlierUnreached())}>
+          <p class="peer-note">{OLDER_NEED_NETWORK}</p>
         </Show>
         {/*
          * Read from Praxis and holding nothing, it says so, and what words can hold beyond words,
@@ -776,12 +802,13 @@ export function Journal(props: {
                         <UnsentEntryItem
                           write={entry}
                           formatTime={(at) => timeOfDay.format(new Date(at))}
+                          timeZone={props.timeZone}
                         />
                       ) : (
                         <EntryItem
                           entry={entry}
                           formatTime={(at) => timeOfDay.format(new Date(at))}
-                          formatWhen={(at) => timeFormat.format(new Date(at))}
+                          formatWhen={pageWhen}
                           timeZone={props.timeZone}
                           onEntry={(changed) => {
                             setProblem(null);
@@ -791,13 +818,15 @@ export function Journal(props: {
                             setEntryPage({ id: entry.id, start, opener, gone: null })
                           }
                           followedUp={followingUp()?.id === entry.id}
-                          onFollowUp={() => {
+                          onFollowUp={(head) => {
                             setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
                             // The composer is in view beside the column, so the column stays where
-                            // the person chose the Entry, and that Entry in view.
+                            // the person chose the Entry, but for the least that keeps the Entry's
+                            // head, marked, in view above the composer as it opens (section 8.4).
                             document
                               .getElementById(JOURNAL_COMPOSER)
                               ?.focus({ preventScroll: true });
+                            column.keepAboveFoot(head);
                           }}
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
@@ -872,7 +901,7 @@ export function Journal(props: {
         <Show when={problem()}>
           {(message) => (
             <p class="problem" role="alert">
-              {message()}
+              {message().text}
             </p>
           )}
         </Show>
@@ -942,6 +971,12 @@ const everyEntry: Among = () => true;
 const LINKS_LEFT_OFF =
   "The draft came from another Context, and its links were left off: each was to a record there, so pick them again here.";
 
+/**
+ * The Journal's note while what it shows reaches back no further for want of the network, from the
+ * Offline Copy or from an earlier page asked with none (section 8.8).
+ */
+const OLDER_NEED_NETWORK = "Older Entries need the network.";
+
 /** Said when an Entry kept Unsent leaves off what it cannot take with no Offline Copy. */
 const LEFT_OFF =
   "Kept Unsent with its words and Inline Tasks only: its links and the Entry it followed up need the network, so add them once it is sent.";
@@ -978,7 +1013,7 @@ function EntryItem(props: {
   entry: Entry;
   /** An instant's time of day in the Context's time zone, under the caption of its day. */
   formatTime: (at: string) => string;
-  /** An instant with its date, in the Context's time zone, where no caption says its day. */
+  /** An instant as an Entry's page dates it, in the Context's time zone: "28 Nov, 4:00 PM". */
   formatWhen: (at: string) => string;
   /** The Context's time zone. */
   timeZone: string;
@@ -986,8 +1021,8 @@ function EntryItem(props: {
   onEntry: (entry: Entry) => void;
   /** The person chose to open the Entry's page, on its words or on adding a Task, from a button. */
   onOpenPage: (start: PageStart, opener: HTMLButtonElement) => void;
-  /** The person chose to record a Follow-up to it. */
-  onFollowUp: () => void;
+  /** The person chose to record a Follow-up to it, its head (its time and marks) given. */
+  onFollowUp: (head: HTMLElement) => void;
   /** It is the Entry the composer's next Entry follows up, and is marked so. */
   followedUp: boolean;
   onTask: (task: Task) => void;
@@ -1011,6 +1046,7 @@ function EntryItem(props: {
   const [marking, setMarking] = createSignal(false);
   const [moving, setMoving] = createSignal(false);
   let row!: HTMLLIElement;
+  let head!: HTMLDivElement;
   // The button its More menu opens from, or a touch screen's one button, which the Move form gives
   // the focus back to as it closes.
   let more: HTMLButtonElement | undefined;
@@ -1060,7 +1096,7 @@ function EntryItem(props: {
       // Follow-up's link give it, does not read all of it and knows which day it is on.
       aria-label={`Entry at ${props.formatTime(props.entry.at)}, ${dayOf(props.entry.at)}`}
     >
-      <div class="entry-head">
+      <div ref={head} class="entry-head">
         <time class="entry-time" datetime={props.entry.at}>
           {props.formatTime(props.entry.at)}
         </time>
@@ -1123,7 +1159,7 @@ function EntryItem(props: {
               label: "Follow up",
               icon: CornerDownRight,
               keys: ["f"],
-              onSelect: () => props.onFollowUp(),
+              onSelect: () => props.onFollowUp(head),
             },
           ]}
           // Standing is no well-known action, so it is a word behind More, never an icon alone.

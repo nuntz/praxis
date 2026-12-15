@@ -6,6 +6,8 @@ import {
   makeContext,
   onPhone,
   openJournal,
+  settled,
+  slowAnimations,
   test,
 } from "./fixtures.ts";
 
@@ -45,12 +47,14 @@ test("the person records Entries in the Journal's composer and sees them in time
   await expect(ours.nth(1).getByTestId("words").locator("p")).toHaveCount(1);
   // Found by its id from here on, as the page that edits it is.
   const renewal = journal.locator(`[id="${await ours.nth(1).getAttribute("id")}"]`);
+  // The page slides in: slowed, a check of it while it comes in loses every run; settled, never.
+  await slowAnimations(page);
   await (await entryAction(renewal, "Edit", testInfo)).click();
-  await expect(
-    page
-      .getByRole("dialog", { name: /^The Entry of / })
-      .getByRole("textbox", { name: "The Entry's words", exact: true }),
-  ).toHaveValue(second);
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await expect(opened.getByRole("textbox", { name: "The Entry's words", exact: true })).toHaveValue(
+    second,
+  );
+  await settled(opened);
 });
 
 test("the person records an Entry with an Inline Task and finishes the Task where it is shown", async ({
@@ -188,13 +192,15 @@ test("the person sees an Entry's words rendered as Markdown, and edits them as t
     "P 12px",
   ]);
 
-  // The Entry's page shows the words as typed, with no preview.
+  // The Entry's page shows the words as typed, with no preview, once it has slid in, as the
+  // accessibility check reads it (slowed, as a loaded runner draws it).
+  await slowAnimations(page);
   await (await entryAction(entry, "Edit", testInfo)).click();
-  await expect(
-    page
-      .getByRole("dialog", { name: /^The Entry of / })
-      .getByRole("textbox", { name: "The Entry's words", exact: true }),
-  ).toHaveValue(words);
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await expect(opened.getByRole("textbox", { name: "The Entry's words", exact: true })).toHaveValue(
+    words,
+  );
+  await settled(opened);
 });
 
 /** A one-pixel PNG, served for an image's address so no journey reaches beyond the Worker. */
@@ -352,9 +358,12 @@ test("the person adds Tasks to an Entry from its page, its words left as they ar
   await expect(opened).toHaveCount(0);
   await expect(entry.getByTestId("words")).toHaveText(words);
 
-  // Left asking, so the accessibility check sees the page and its question.
+  // Left asking, so the accessibility check sees the page and its question, once the page has
+  // slid in (slowed, as a loaded runner draws it).
+  await slowAnimations(page);
   await (await entryAction(entry, "Edit", testInfo)).click();
   await editor.pressSequentially(" soon");
   await page.keyboard.press("Escape");
   await expect(asked).toBeVisible();
+  await settled(opened);
 });

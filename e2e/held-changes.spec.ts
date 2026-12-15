@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   expect,
   holdCall,
@@ -50,6 +51,11 @@ test("the Agent's change to the person's words waits for their tap, which makes 
   // the tap brings, as typed: the one word that goes and the one that comes.
   const left = conversation.getByRole("region", { name: "Held Change: Edit your Entry's words" });
   await expect(left.getByText(/^Asked by the Agent, \S/)).toBeVisible();
+  // Its title is bold, as a title is, never a row's 600.
+  await expect(left.getByText(`Edit your Entry's words: “${before}”`)).toHaveCSS(
+    "font-weight",
+    "700",
+  );
   const comparison = left.getByTestId("comparison");
   await expect(comparison.locator("del")).toHaveText(["removed: abuot"]);
   await expect(comparison.locator("ins")).toHaveText(["added: about"]);
@@ -81,6 +87,11 @@ test("the Agent's change to the person's words waits for their tap, which makes 
     .getByRole("region", { name: "Held Change: Edit your Entry's words" });
   await expect(held).toBeFocused();
   await expect(held.getByTestId("comparison").locator("ins")).toHaveText(["added: about"]);
+  // In Attention too, its title is bold.
+  await expect(held.getByText(`Edit your Entry's words: “${before}”`)).toHaveCSS(
+    "font-weight",
+    "700",
+  );
 
   // While the tap is out its button is said to be disabled and keeps the focus. The call itself
   // is held, before it reaches the server, whose change the live channel would bring meanwhile.
@@ -120,6 +131,49 @@ test("the Agent's change to the person's words waits for their tap, which makes 
   await expect(changed.getByRole("link", { name: "Held Change for your tap" })).toHaveCount(0);
   await showTab(page, testInfo, "Agent");
   await expect(left).toHaveCount(0);
+});
+
+test("an Entry's Held Change mark is a 44px target on a touch screen and 40px with a mouse, grown round its line, so nothing moves", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
+  const { id } = await makeContext(page, {
+    name: `Marked ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  await lastShown(page, id);
+  const words = `Paid the plumber for the sink ${tag}`;
+  const { record: entry } = await callContextTool(page, id, "record_entry", { words });
+
+  /** The Entry's head's height, and where its words start, from the Entry's own top. */
+  const placed = async () => {
+    const { journal } = await openJournal(page, testInfo);
+    const shown = journal.locator(`[id="entry-${entry.id}"]`);
+    await expect(shown.getByTestId("words")).toHaveText(words);
+    await page.mouse.move(0, 0);
+    const whole = await boxOf(shown);
+    const said = await boxOf(shown.locator("time"));
+    const body = await boxOf(shown.getByTestId("words"));
+    return { shown, time: said.y - whole.y, words: body.y - whole.y };
+  };
+  await page.goto("/");
+  const before = await placed();
+
+  // The Agent leaves a change to its words, and the Entry is marked with a way to it.
+  await callContextTool(page, id, "send_message", {
+    words: `Edit ${entry.id} at ${entry.version}: Paid the plumber for the new sink ${tag}`,
+  });
+  await page.reload();
+  const after = await placed();
+  const mark = after.shown.getByRole("link", { name: "Held Change for your tap", exact: true });
+  await expect(mark).toBeVisible();
+  expect((await boxOf(mark)).height, "the mark's target").toBe(onPhone(testInfo) ? 44 : 40);
+  // Its time and its words are where they were before the mark came.
+  expect({ time: after.time, words: after.words }, "the Entry's head and words").toEqual({
+    time: before.time,
+    words: before.words,
+  });
 });
 
 test("a Held Change whose Entry changes while it is shown lapses, said in its place", async ({

@@ -939,6 +939,7 @@ test("a Task's page never offers a wait on the Project it is in, nor a move into
   const { record: garden } = await callContextTool(page, id, "create_project", {
     name: "Garden shed",
   });
+  await callContextTool(page, id, "create_project", { name: "Cherrypick the fittings" });
   await callContextTool(page, id, "move_task", { id: tiles?.id, project_id: kitchen.id });
   await callContextTool(page, id, "wait_on", {
     id: tiles?.id,
@@ -960,6 +961,9 @@ test("a Task's page never offers a wait on the Project it is in, nor a move into
   await expect(order.getByText("No open Task or Project has that name.")).toBeVisible();
   await waits.fill("tap");
   await expect(order.getByRole("option", { name: /^Pick a tap/ })).toBeVisible();
+  // A Task whose title starts with what was typed comes before a Project that only holds it.
+  await waits.fill("pick");
+  await expect(order.getByRole("option")).toHaveText([/^Pick a tap/, /^Cherrypick the fittings/]);
   await order.getByRole("button", { name: /^Back to Order the tiles/ }).click();
 
   // The Project it waits on is not among those it can be put in; another is.

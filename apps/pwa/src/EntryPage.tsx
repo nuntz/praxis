@@ -5,7 +5,7 @@ import Plus from "lucide-solid/icons/plus";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
-import { focusIn, focusInOrLost } from "./hand-focus.ts";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { TaskItem } from "./TaskItem.tsx";
 import { unreachableMessage, useCallTool } from "./tools.ts";
@@ -24,7 +24,7 @@ export { inPage as inEntryPage };
  * leaves the words alone. The change to the words is made against the version the page opened on,
  * so one made meanwhile is never overwritten: it is `stale`, and the draft stays for the person to
  * keep or drop. A marked line the words gain makes a Task, as the composer's do; one they lose
- * deletes none. Leaving with words not saved asks first.
+ * deletes none. Leaving with words not saved, or a Task typed and not added, asks first.
  *
  * The Journal holds the page, not its Entry's row, and gives it the Entry as its live reads find it,
  * and says when it was made, as the page's heading names it. A newer Version is taken while nothing is changed here; with a change
@@ -68,13 +68,28 @@ export function EntryPage(props: {
   // refused, and stays off.
   const [stale, setStale] = createSignal(false);
   const changed = () => words() !== opened().words;
+  const typed = () => title().trim() !== "";
+  // What leaving would lose, as the question before it names it: nothing, once the words are saved
+  // or put back and the Task added or its field emptied.
+  const atStake = (): string | null => {
+    if (changed() && typed()) return `${WORDS_NOT_SAVED}, and your new Task is not added.`;
+    if (changed()) return `${WORDS_NOT_SAVED}.`;
+    if (typed()) return "Your new Task is not added.";
+    return null;
+  };
+  // The question's name, for what is at stake, as its line says it.
+  const askedOf = () => {
+    if (changed() && typed()) return "Your changes are not saved and your new Task is not added";
+    return changed() ? "Your changes are not saved" : "Your new Task is not added";
+  };
   reloadLoses(() => (changed() ? "Your changes to an Entry's words, not saved" : null));
-  reloadLoses(() => (title().trim() !== "" ? "Your new Task for an Entry, not added" : null));
+  reloadLoses(() => (typed() ? "Your new Task for an Entry, not added" : null));
   const canSave = () =>
     !saving() && !stale() && props.gone === null && changed() && words().trim() !== "";
   let field!: HTMLTextAreaElement;
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
+  let ask: HTMLDivElement | undefined;
   let page!: HTMLElement;
 
   // iOS does not shrink the page for its keyboard: the page ends where the keyboard begins, so its
@@ -139,6 +154,14 @@ export function EntryPage(props: {
     ),
   );
 
+  // A Task added while the question is asked, the one thing at stake, leaves nothing to ask about:
+  // the question goes, and the focus it held goes back to the field that added it.
+  createEffect(
+    on(atStake, (stake) => {
+      if (stake === null && asking()) handFocus(ask, () => setAsking(false), taskField);
+    }),
+  );
+
   async function save() {
     if (!canSave()) return;
     setSaving(true);
@@ -161,9 +184,11 @@ export function EntryPage(props: {
       // A change by the person's own hand is never held.
       if (isHeld(result.value)) throw new Error("A change by hand was held");
       props.onSaved(result.value.record);
-      // Words typed while it was out are not dropped: the page stays, with them still to save.
-      if (words() === sent) return props.onClose();
       setOpened({ words: sent, version: result.value.record.version });
+      // Saved, the page closes, asking first about a Task typed and not added (section 8.4),
+      // whether or not the question was already asked of the words.
+      if (words() === sent) return typed() ? askFirst() : props.onClose();
+      // Words typed while it was out are not dropped: the page stays, with them still to save.
       setSaid("Saved. What you typed since is not saved yet.");
     } catch (error) {
       setProblem(unreachableMessage(error));
@@ -207,19 +232,26 @@ export function EntryPage(props: {
     }
   }
 
-  /** Back to the Journal, asking first when the words were changed and not saved. */
+  /**
+   * Back to the Journal, asking first when the words were changed and not saved, or a Task typed
+   * and not added.
+   */
   function leave() {
-    if (changed() && !asking()) {
-      setAsking(true);
-      queueMicrotask(() => keep?.focus());
-      return;
-    }
+    if (atStake() !== null && !asking()) return askFirst();
     props.onClose();
   }
 
+  /** Ask before leaving, about what is at stake, the focus on Keep editing. */
+  function askFirst() {
+    setAsking(true);
+    queueMicrotask(() => keep?.focus());
+  }
+
+  /** Back to the field that holds what is at stake: the words first. */
   function keepEditing() {
     setAsking(false);
-    field.focus();
+    if (changed() || !typed()) field.focus();
+    else taskField.focus();
   }
 
   return (
@@ -272,8 +304,16 @@ export function EntryPage(props: {
           </button>
         </header>
         <Show when={asking()}>
-          <div class="entry-page-ask" role="alertdialog" aria-label="Your changes are not saved">
-            <span class="entry-page-ask-said">Your changes to the words are not saved.</span>
+          <div
+            ref={ask}
+            class="entry-page-ask"
+            role="alertdialog"
+            aria-label={askedOf()}
+            aria-describedby={`entry-page-ask-${props.entry.id}`}
+          >
+            <span id={`entry-page-ask-${props.entry.id}`} class="entry-page-ask-said">
+              {atStake()}
+            </span>
             <button ref={keep} type="button" class="quiet" onClick={keepEditing}>
               Keep editing
             </button>
@@ -361,7 +401,10 @@ export function EntryPage(props: {
                 aria-label="New Task for this Entry"
                 placeholder="Add a Task to this Entry"
                 value={title()}
-                onInput={(event) => setTitle(event.currentTarget.value)}
+                onInput={(event) => {
+                  setTitle(event.currentTarget.value);
+                  setAsking(false);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
@@ -409,6 +452,9 @@ const GONE_SAID: Record<Gone, string> = {
   moved: "Moved to another Context elsewhere. Your words are kept here.",
   unknown: "Gone from this Context elsewhere. Your words are kept here.",
 };
+
+/** The words at stake on leaving, as the question before it names them. */
+const WORDS_NOT_SAVED = "Your changes to the words are not saved";
 
 /** Said once the Entry changed elsewhere since the words were changed here: Save is then off. */
 const STALE =

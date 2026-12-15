@@ -101,11 +101,45 @@ export function pickLink(words: string, query: LinkQuery, caret: number, name: s
 }
 
 /**
- * Whether a name holds what was typed, whatever its case and accents: how a list is narrowed for
- * a picker. It is never how a link is made, since two records can share a name.
+ * The words and caret once the edit after a pick is made, when that edit typed a single space
+ * straight after the space the pick added: the space typed takes the place of the pick's own, so
+ * the words keep one, and they stand as the pick left them (section 3.2). Null when the edit is
+ * kept as typed: any other edit, or one after a pick that added no space.
  */
-export function nameHolds(name: string, typed: string): boolean {
-  return folded(name).includes(folded(typed));
+export function spaceAfterPick(
+  picked: Picked,
+  after: string,
+): { words: string; caret: number } | null {
+  const { words, caret, anchor } = picked;
+  if (caret === anchor.end) return null;
+  return after === `${words.slice(0, caret)} ${words.slice(caret)}` ? { words, caret } : null;
+}
+
+/**
+ * The records whose names hold what was typed, whatever its case and accents, in the three ranks
+ * a picker offers them by (section 3.2): those whose name starts with it, then those with a word
+ * that starts with it, then the rest that hold it, each rank in the order the records were given,
+ * newest first where they are listed so. How a list is narrowed and ordered for a picker; never
+ * how a link is made, since two records can share a name.
+ */
+export function rankedByName<T>(
+  records: Iterable<T>,
+  typed: string,
+  nameOf: (record: T) => string,
+): [T[], T[], T[]] {
+  const ranks: [T[], T[], T[]] = [[], [], []];
+  const part = folded(typed);
+  for (const record of records) {
+    const whole = folded(nameOf(record));
+    let at = whole.indexOf(part);
+    if (at === -1) continue;
+    let rank = at === 0 ? 0 : 2;
+    for (; rank === 2 && at !== -1; at = whole.indexOf(part, at + 1)) {
+      if (!/[\p{L}\p{N}]/u.test(whole.charAt(at - 1))) rank = 1;
+    }
+    ranks[rank]?.push(record);
+  }
+  return ranks;
 }
 
 /** Text with its case and accents set aside and its spaces run together. */

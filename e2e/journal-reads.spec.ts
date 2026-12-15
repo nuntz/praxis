@@ -5,8 +5,10 @@ import {
   contextWith,
   entryAction,
   expect,
+  heard,
   holdAnswers,
   holdNext,
+  MUTED,
   openJournal,
   opensPage,
   test,
@@ -211,6 +213,89 @@ test("an earlier page, its answer held while Entries on it are deleted and edite
   await expectWordsKept(page, entries.first(), `Old 1 edited ${tag}`, testInfo);
   await entryReads.stop();
   await pages.stop();
+});
+
+test("an earlier page with no network and no Offline Copy says older Entries need the network in the Journal's quiet note, gone once the network is back", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Earlier offline");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { old } = await olderThanAPage(page, id, tag);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(50);
+
+  // With no network, and no Offline Copy to say so already, the earlier page is not read: the
+  // Journal says why in its note, muted, never on its red problem line (section 8.8; DESIGN.md,
+  // Warn), and a screen reader is told.
+  const said = "Older Entries need the network.";
+  await page.context().setOffline(true);
+  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+  await earlier.click();
+  // The note as drawn, apart from the same words said out of sight.
+  const note = journal.getByText(said, { exact: true }).and(journal.locator(":not([aria-live])"));
+  await expect(note).toBeVisible();
+  await expect(note).toHaveCSS("color", MUTED);
+  await expect(journal.getByRole("alert")).toHaveCount(0);
+  await expect(heard(page, said)).toHaveCount(1);
+  await expect(entries).toHaveCount(50);
+
+  // Back on the network, the note, no longer so, is gone before anything is pressed, and the
+  // earlier page is read.
+  await page.context().setOffline(false);
+  await expect(note).toHaveCount(0);
+  await earlier.click();
+  await expect(entries).toHaveCount(55);
+  await expect(entries.first()).toHaveAttribute("id", `entry-${old[0]?.id}`);
+  await expect(note).toHaveCount(0);
+  await expect(journal.getByRole("alert")).toHaveCount(0);
+});
+
+test("an earlier page refused, or failed with Praxis reached, says so on the Journal's problem line until an earlier page is read", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Earlier refused");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { old } = await olderThanAPage(page, id, tag);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(50);
+
+  // The earlier page asked once with a cursor the list never gave is refused, which is not for
+  // want of the network: the refusal is the problem line's.
+  await page.route(
+    new RegExp(`/api/contexts/${id}/tools/list_entries$`),
+    (route) => route.continue({ postData: JSON.stringify({ cursor: "not-a-cursor" }) }),
+    { times: 1 },
+  );
+  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+  await earlier.click();
+  const problem = journal.getByRole("alert");
+  await expect(problem).toHaveText("The cursor is not one this list gave.");
+  await expect(journal.getByText("Older Entries need the network.", { exact: true })).toHaveCount(
+    0,
+  );
+
+  // Praxis reached and answering with a server's error is not for want of the network either: the
+  // problem line says what failed, and the note says nothing of the network.
+  await page.route(
+    new RegExp(`/api/contexts/${id}/tools/list_entries$`),
+    (route) => route.fulfill({ status: 500, body: "" }),
+    { times: 1 },
+  );
+  await earlier.click();
+  await expect(problem).toHaveText("Praxis could not answer just now.");
+  await expect(journal.getByText("Older Entries need the network.", { exact: true })).toHaveCount(
+    0,
+  );
+
+  // Asked again, the earlier page is read, and the failure, no longer the news, is gone.
+  await earlier.click();
+  await expect(entries).toHaveCount(55);
+  await expect(entries.first()).toHaveAttribute("id", `entry-${old[0]?.id}`);
+  await expect(problem).toHaveCount(0);
 });
 
 test("the newest page, its answer held while Entries on it are deleted and edited and a Task on one finished elsewhere, shows each as it now is", async ({

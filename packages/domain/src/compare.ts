@@ -1,8 +1,12 @@
 /**
  * One stretch of a comparison of words, read toward what a tap does (sections 3.2 and 4.7): kept
- * in both, gone from the words now, or come in the words the tap brings.
+ * in both, gone from the words now, or come in the words the tap brings. A stretch gone or come
+ * that is only the plain spaces at the edge of a change of words is `unmarked`, shown as kept words are,
+ * so that no words gone or come begin or end with a space (DESIGN.md, Comparison).
  */
-export type Compared = { kind: "kept" | "gone" | "come"; text: string };
+export type Compared =
+  | { kind: "kept"; text: string }
+  | { kind: "gone" | "come"; text: string; unmarked?: true };
 
 /**
  * A comparison as it is shown: each stretch, with the whole lines of an unchanged stretch longer
@@ -50,7 +54,26 @@ export function compareWords(now: string, brought: string): Compared[] {
     add(part.kind, part.text);
   }
   add("kept", was.slice(was.length - end).join(""));
-  return parts;
+  return parts.flatMap(spacesApart);
+}
+
+/**
+ * A stretch gone or come, with the plain spaces at each of its ends set apart from it, unmarked.
+ * A line break at its edge stays in it, marked, as a line split is (DESIGN.md, Comparison); and a
+ * stretch that is only space, as a line split or a space doubled is, stays marked whole: unmarked,
+ * the change would not be seen, and both sides' spaces would be shown as if kept.
+ */
+function spacesApart(part: Compared): Compared[] {
+  if (part.kind === "kept") return [part];
+  // Plain spaces alone: a line break at a change's edge splits a line, and is marked with it.
+  const [, before = "", words = "", after = ""] =
+    /^([^\S\r\n]*)(.*?)([^\S\r\n]*)$/su.exec(part.text) ?? [];
+  if (words === "") return [part];
+  return [
+    { kind: part.kind, text: before, unmarked: true as const },
+    { kind: part.kind, text: words },
+    { kind: part.kind, text: after, unmarked: true as const },
+  ].filter((stretch) => stretch.text !== "");
 }
 
 /**

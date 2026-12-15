@@ -1,5 +1,12 @@
-import type { End, NewLink, Person, Project, Task } from "@praxis/domain";
-import { createSignal, createUniqueId, For, onMount, Show } from "solid-js";
+import {
+  type End,
+  type NewLink,
+  type Person,
+  type Project,
+  rankedByName,
+  type Task,
+} from "@praxis/domain";
+import { createEffect, createSignal, createUniqueId, For, onMount, Show } from "solid-js";
 import { type Current, latestRead } from "./latest-read.ts";
 import { personsHeld, referencesHeld } from "./offline-copy.ts";
 import { type CallTool, Unreachable, unreachableMessage } from "./tools.ts";
@@ -66,11 +73,8 @@ export async function referencesOffered(
   which: "projects" | "tasks and projects",
 ): Promise<Offered> {
   const withTasks = which === "tasks and projects";
-  const choices = (projects: Project[], tasks: Task[]) =>
-    [
-      ...projects.map((project) => projectChoice(project, withTasks)),
-      ...tasks.map(taskChoice),
-    ].slice(0, OFFERED);
+  const choices = (projects: Project[], tasks: Task[], typed: string) =>
+    offeredByName(projects, tasks, typed, withTasks);
   try {
     const [projects, tasks] = await Promise.all([
       callTool("list_projects", named(typed)),
@@ -79,11 +83,14 @@ export async function referencesOffered(
     if (!current()) return OVERTAKEN;
     if (!projects.ok) return { problem: projects.error.message };
     if (tasks && !tasks.ok) return { problem: tasks.error.message };
-    return { choices: choices(projects.value.items, tasks?.value.items ?? []), held: false };
+    return {
+      choices: choices(projects.value.items, tasks?.value.items ?? [], typed),
+      held: false,
+    };
   } catch (error) {
     if (!(error instanceof Unreachable)) return { problem: unreachableMessage(error) };
     const held = referencesHeld(context, typed);
-    return { choices: choices(held.projects, withTasks ? held.tasks : []), held: true };
+    return { choices: choices(held.projects, withTasks ? held.tasks : [], typed), held: true };
   }
 }
 
@@ -107,17 +114,39 @@ export async function waitTargetsOffered(
     if (!projects.ok) return { problem: projects.error.message };
     if (!tasks.ok) return { problem: tasks.error.message };
     return {
-      choices: [
-        ...projects.value.items
-          .filter((project) => project.id !== waiting.project)
-          .map((project) => projectChoice(project, true)),
-        ...tasks.value.items.filter((task) => task.id !== waiting.id).map(taskChoice),
-      ].slice(0, OFFERED),
+      choices: offeredByName(
+        projects.value.items.filter((project) => project.id !== waiting.project),
+        tasks.value.items.filter((task) => task.id !== waiting.id),
+        typed,
+        true,
+      ),
       held: false,
     };
   } catch (error) {
     return { problem: unreachableMessage(error) };
   }
+}
+
+/**
+ * The first choices a picker offers of Projects and Tasks, ranked together by how their names hold
+ * what was typed, each rank newest first by when each was made (section 3.2): a Task whose title
+ * starts with it comes before a Project whose name only holds it, and a newer Project before an
+ * older Task in the same rank. Two made at once keep the order they were given in.
+ */
+function offeredByName(
+  projects: Project[],
+  tasks: Task[],
+  typed: string,
+  kindSaid: boolean,
+): Choice[] {
+  const made = [
+    ...projects.map((project) => ({ at: project.at, choice: projectChoice(project, kindSaid) })),
+    ...tasks.map((task) => ({ at: task.at, choice: taskChoice(task) })),
+  ];
+  return rankedByName(made, typed, ({ choice }) => choice.name)
+    .flatMap((rank) => rank.toSorted((one, other) => other.at.localeCompare(one.at)))
+    .map(({ choice }) => choice)
+    .slice(0, OFFERED);
 }
 
 function named(typed: string): { named?: string } {
@@ -151,7 +180,8 @@ export function choiceKeys<Picked>(
 
 /**
  * A picker's list of choices. The focus stays in the field typed into, and the highlighted choice
- * is told by its `aria-activedescendant`, each choice's id being `optionId` of its place.
+ * is told by its `aria-activedescendant`, each choice's id being `optionId` of its place. A list
+ * shorter than its choices scrolls within itself, the highlighted one kept in view in it.
  */
 export function ChoiceList(props: {
   id: string;
@@ -161,9 +191,25 @@ export function ChoiceList(props: {
   highlight: number;
   optionId: (index: number) => string;
   onChoose: (choice: Choice) => void;
+  /** Given the list as it is drawn, as the composer's picker is fitted to the room above it. */
+  ref?: (list: HTMLElement) => void;
 }) {
+  let list!: HTMLDivElement;
+  createEffect(() => {
+    const shown = props.choices.length > 0 ? list.children[props.highlight] : undefined;
+    if (shown) keepInView(list, shown);
+  });
   return (
-    <div id={props.id} class="link-picker" role="listbox" aria-label={props.label}>
+    <div
+      ref={(element) => {
+        list = element;
+        props.ref?.(element);
+      }}
+      id={props.id}
+      class="link-picker"
+      role="listbox"
+      aria-label={props.label}
+    >
       <For each={props.choices}>
         {(choice, index) => (
           <div
@@ -186,6 +232,19 @@ export function ChoiceList(props: {
       </For>
     </div>
   );
+}
+
+/**
+ * A choice scrolled into view within its list, the least way, and nothing round the list moved:
+ * `scrollIntoView` would scroll the column or the page too, as the arrows never do.
+ */
+function keepInView(list: HTMLElement, choice: Element) {
+  const within = list.getBoundingClientRect();
+  const top = within.top + list.clientTop;
+  const bottom = top + list.clientHeight;
+  const shown = choice.getBoundingClientRect();
+  if (shown.top < top) list.scrollTop -= top - shown.top;
+  else if (shown.bottom > bottom) list.scrollTop += shown.bottom - bottom;
 }
 
 /**

@@ -4,9 +4,11 @@ import {
   entryAction,
   expect,
   holdNext,
+  markDay,
   openJournal,
   targetsApart,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 test("the person edits an Entry, restores an earlier Version and records a Follow-up to it", async ({
@@ -145,6 +147,15 @@ test("an Entry with many Versions shows the newest five, folds what is unchanged
   await versions.getByRole("button", { name: "Show earlier Versions", exact: true }).click();
   await expect(versions.getByTestId("version")).toHaveCount(7);
   await expect(versions.getByRole("button", { name: "Show earlier Versions" })).toHaveCount(0);
+
+  // Each is dated as the Entry's page is, its day as a Task's mark says it, with no year for this
+  // year's day, then its time (section 3.2).
+  const today = await todayOf(page, id);
+  const dated = new RegExp(`^Before your change, ${markDay(today, today)}, \\d`);
+  for (const heading of await versions.getByRole("heading", { level: 4 }).all()) {
+    await expect(heading).toHaveText(dated);
+    await expect(heading).not.toContainText(today.slice(0, 4));
+  }
 
   // The newest Version, from the current words to its own: what comes is the 960, and the twelve
   // lines and the last, all unchanged, are folded, opening in place.

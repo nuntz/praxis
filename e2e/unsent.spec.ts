@@ -7,7 +7,9 @@ import {
   makeContext,
   onPhone,
   openJournal,
+  settled,
   showTab,
+  slowAnimations,
   test,
 } from "./fixtures.ts";
 
@@ -70,6 +72,14 @@ test("an Entry recorded with no network sits Unsent in the Journal, can be edite
   const unsent = journal.getByTestId("unsent-entry");
   await expect(unsent).toHaveCount(1);
   await expect(unsent.getByText("Unsent", { exact: true })).toBeVisible();
+  // Its mark is set at its time's size, at 600, as an Entry's other marks are: never the words'.
+  const timeSize = await unsent
+    .locator("time")
+    .first()
+    .evaluate((time) => getComputedStyle(time).fontSize);
+  expect(timeSize).toBe("13px");
+  await expect(unsent.getByText("Unsent", { exact: true })).toHaveCSS("font-size", timeSize);
+  await expect(unsent.getByText("Unsent", { exact: true })).toHaveCSS("font-weight", "600");
   // A dashed hairline round it, with an Entry's own corner.
   await expect(unsent).toHaveCSS("border-top-style", "dashed");
   await expect(unsent).toHaveCSS("border-top-left-radius", "14px");
@@ -129,7 +139,14 @@ test("an Unsent Entry discarded is gone with nothing said, since it never reache
   await (await entryAction(unsent, "Discard", testInfo)).click();
   await expect(unsent).toHaveCount(0);
   await expect(line).toHaveText("");
+
+  // Back on the network, the Call button, dimmed while it was not, comes back to full strength:
+  // checked once it has, as the accessibility check reads it (slowed, as a loaded runner draws it).
+  await slowAnimations(page);
   await page.context().setOffline(false);
+  const call = page.getByRole("button", { name: /^Start a Call/, includeHidden: true });
+  await expect(call).not.toHaveAttribute("aria-disabled", "true");
+  await settled(call);
 });
 
 test("a Task finished with no network leaves Attention marked Unsent, can be undone, and is sent", async ({

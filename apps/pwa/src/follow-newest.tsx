@@ -308,6 +308,23 @@ export function followNewest(options: {
       );
     },
     /**
+     * What the person chose in the column kept in view above what opens under it, as the composer
+     * opens under the Entry Follow up names: once it has, in the next frame, an element ending below
+     * what the column shows is brought up by the least that shows it, and otherwise nothing moves.
+     */
+    keepAboveFoot(element: HTMLElement) {
+      requestAnimationFrame(() => {
+        if (!scroller || !element.isConnected) return;
+        const shownEnd =
+          scroller.getBoundingClientRect().top +
+          scroller.clientTop +
+          scroller.clientHeight -
+          (Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
+        const under = element.getBoundingClientRect().bottom - shownEnd;
+        if (under > 0) scroller.scrollTop += Math.ceil(under);
+      });
+    },
+    /**
      * Something older is brought into view, as a hit opened from search is: the column lets go of
      * its newest, which would scroll it back as the column changes size, and takes hold again only
      * as it does when the person scrolls there.

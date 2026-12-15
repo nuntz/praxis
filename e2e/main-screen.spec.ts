@@ -1,9 +1,11 @@
 import type { Page } from "@playwright/test";
 import {
+  boxOf,
   closeSettings,
   contextOfOwn,
   enterSearch,
   expect,
+  MUTED,
   makeContext,
   onPhone,
   sharedContext,
@@ -21,9 +23,8 @@ const BLUE = { light: "rgb(43, 85, 196)", dark: "rgb(157, 182, 255)" };
 const GROUND = { light: "rgb(236, 238, 242)", dark: "rgb(15, 17, 20)" };
 /** What sits inside a panel, and the current tab. */
 const INSET = { light: "rgb(244, 245, 248)" };
-/** Words, and words that step back, as a resting phone tab does. */
+/** Words. Those that step back, as a resting phone tab does, are `MUTED`. */
 const INK = { light: "rgb(26, 29, 35)" };
-const MUTED = { light: "rgb(89, 96, 112)" };
 
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
@@ -93,7 +94,7 @@ test("in between, the Journal and the Conversation stand side by side and Attent
   const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
   await expect(open).toHaveAttribute("aria-expanded", "false");
   // At rest it is muted at 600, as a resting phone tab is.
-  await expect(open).toHaveCSS("color", MUTED.light);
+  await expect(open).toHaveCSS("color", MUTED);
   await expect(open).toHaveCSS("font-weight", "600");
   await open.focus();
   await page.keyboard.press("Enter");
@@ -504,6 +505,15 @@ test("in a Context with nothing in it, the Journal and the Conversation each say
   await expect(nothingRecorded(page, context.name)).toBeVisible();
   // It says what the words can hold, so the first Entry can hold it.
   await expect(whatWordsHold(page)).toBeVisible();
+  // Both are centred in the column, not stood at its bottom as a few Entries are: the room above
+  // and below them differs by no more than the column's own padding and gap do, under twice
+  // `space-5` (20px), where standing at the bottom it differs by hundreds.
+  const scroller = await boxOf(journal.locator(".peer-body"));
+  const line = await boxOf(nothingRecorded(page, context.name));
+  const hint = await boxOf(whatWordsHold(page));
+  const above = line.y - scroller.y;
+  const below = scroller.y + scroller.height - (hint.y + hint.height);
+  expect(Math.abs(above - below), "between the room above and below").toBeLessThan(2 * 20);
 
   await showTab(page, testInfo, "Agent");
   await expect(

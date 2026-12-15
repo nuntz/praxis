@@ -72,6 +72,7 @@ import { reloadLoses } from "./reload-loses.ts";
 import { contextLanded, forgetLanded, holdPlace, pagesLanded, takeLanded } from "./reload-place.ts";
 import { focusOpenedSettings, SettingsScreen } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
+import { scrollsAsPage } from "./scrolls-as-page.ts";
 import { readStored, store } from "./stored.ts";
 import { showInTrash } from "./Trash.tsx";
 import {
@@ -626,10 +627,16 @@ export function App() {
     return { listen: (listener) => live.listen(listener), ready: live.ready };
   }
 
+  let screen!: HTMLDivElement;
+  // A phone's screen too short for the column shown and its open composer (section 8.2).
+  const paged = scrollsAsPage(() => screen);
+
   return (
     <div
+      ref={screen}
       class={`screen accent-${current()?.accent ?? "slate"}`}
       data-tab={tab()}
+      data-scrolls-as-page={paged() ? "" : undefined}
       data-attention={attentionOpen() ? "open" : "shut"}
     >
       {/* Escape from any control in the bar closes Attention in between (section 8.1). */}

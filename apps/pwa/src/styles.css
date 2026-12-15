@@ -833,10 +833,12 @@ input[type="checkbox"].switch:disabled {
   padding-bottom: 0;
 }
 
+/* "Move to", on an Entry's menu and a Project's page in Attention, is drawn as a Settings field. */
 .settings input,
 .settings select,
 .first-context input,
-.first-context select {
+.first-context select,
+.move-record select {
   min-height: 40px;
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--rule);
@@ -851,7 +853,8 @@ input[type="checkbox"].switch:disabled {
  * its ring, so an empty one still shows where it is: 3:1 on surface and inset, where `rule` is not.
  * Its border stays, transparent, for the colours a Device forces.
  */
-.settings :is(input:not(.switch), select) {
+.settings :is(input:not(.switch), select),
+.move-record select {
   border-color: transparent;
   background-clip: padding-box;
   box-shadow: inset 0 0 0 1px var(--edge);
@@ -1357,7 +1360,7 @@ button.jump-to-latest {
   bottom: calc(100% + var(--space-2));
   inset-inline: 0;
   z-index: 1;
-  gap: 6px;
+  gap: var(--space-2);
   width: fit-content;
   max-width: calc(100% - 2 * var(--space-4));
   min-height: 40px;
@@ -1889,6 +1892,15 @@ button.task-open {
 
 .task-marks:empty {
   display: none;
+}
+
+/*
+ * A mark longer than the row, as a Person named by an email is, wraps within its name only where
+ * it would otherwise run past the row, as the title does (DESIGN.md, Task row). Search's hit line
+ * and Attention's one-line rows keep their own rules.
+ */
+.task-marks > .task-mark {
+  overflow-wrap: anywhere;
 }
 
 /* A Task's dates: the calendar alone, at the end of its row. */
@@ -2975,6 +2987,22 @@ button.call-control {
   background: var(--surface);
 }
 
+/*
+ * The composer's `@` and `#` picker, over it in the column's foot, never takes the composer out of
+ * the column: the foot gives up the room the column's Entries had first, and past that the picker
+ * alone is the shorter, its choices scrolling within it (section 8.2). `pickerRoom()` keeps it
+ * within what a phone's keyboard leaves shown too.
+ */
+.peer-foot:has(> .composer-area > [role="listbox"]),
+.composer-area:has(> [role="listbox"]) {
+  min-height: 0;
+}
+
+.composer-area > [role="listbox"] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .link-picker [role="option"] {
   padding: 6px 10px;
   border-radius: var(--radius-sm);
@@ -3060,6 +3088,20 @@ button.call-control {
 
 .peer.journal .peer-body {
   scroll-padding-top: calc(var(--day-room) + var(--space-1));
+}
+
+/*
+ * A few Entries that do not fill the column stand at its bottom, the newest just above the composer
+ * (DESIGN.md, the Newest Beside the Composer Rule): the first of what leads to them takes the room
+ * above, so Show earlier Entries and the note on older Entries stay above the first. An auto margin
+ * gives up its room once the Entries fill the column, so they scroll as before. The empty Journal's
+ * line keeps its room either side, centred, and what a search found, which hides the Entries,
+ * starts at the top.
+ */
+.journal-earlier,
+.peer.journal .peer-body > .peer-note:not(.journal-earlier ~ *),
+.entry-days:not(:is(.journal-earlier, .peer-note, .peer-empty) ~ *) {
+  margin-top: auto;
 }
 
 /*
@@ -4187,8 +4229,41 @@ button.quiet.entry-mark {
  * on a tall one: kept in the order of the keyboard, so Tab shows it. On a touch screen, one button
  * at the end of the meta line, which stays in the head.
  */
+/*
+ * On a touch screen the time and the "…" share the head's first line, the button at its end: the
+ * head is a run of text there, and a float as wide and tall as the button keeps the line's end
+ * clear for it beside the time, so a mark that fits stays on that line and one too long for it,
+ * as a long Edited mark is, goes whole to a line of its own under them, from the left as text does.
+ * Each line of them is centred, and the time is as tall as the button, so they line up.
+ */
+.entry-head:has(> .menu) {
+  display: flow-root;
+  position: relative;
+}
+
+.entry-head:has(> .menu)::before {
+  content: "";
+  float: inline-end;
+  width: 44px;
+  height: 44px;
+}
+
 .entry-head > .menu {
-  margin-left: auto;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+
+/* Each is centred on its line, with a gap after it, so one that starts a line starts at the left. */
+.entry-head:has(> .menu) > :not(.menu) {
+  vertical-align: middle;
+  margin-inline-end: var(--space-3);
+}
+
+.entry-head:has(> .menu) > .entry-time {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 /*
@@ -4305,7 +4380,7 @@ button.quiet.entry-mark {
 
   /* What sits on inset in it turns surface, as inset always sits on surface. */
   .entry:is(:focus-within, :has(:popover-open))
-    :is(.task, .link.reference, .link.deleted, .code-span, pre) {
+    :is(.task, .link.reference, .link.deleted, .code-span, pre, .move-record) {
     background: var(--surface);
   }
 }
@@ -4322,7 +4397,7 @@ button.quiet.entry-mark {
     border-top-color: transparent;
   }
 
-  .entry:hover :is(.task, .link.reference, .link.deleted, .code-span, pre) {
+  .entry:hover :is(.task, .link.reference, .link.deleted, .code-span, pre, .move-record) {
     background: var(--surface);
   }
 }
@@ -4353,25 +4428,32 @@ button.quiet.entry-mark {
 /*
  * On the composer's tint, where only ink is legible. A Follow-up's line and an aim's are each one
  * line, cut short with an ellipsis, their button on the same line, so a long summary or Project
- * never takes the room the field grows into. Each is heard whole with the field.
+ * never takes the room the field grows into. Each is heard whole with the field. Where the words
+ * could not keep about 6em beside the button, as at a large text size on a narrow phone, the button
+ * goes under them, space-2 off as far as a mouse's target reaches, and its own words wrap before
+ * they run past the composer (the One Line Rule).
  */
 .composer-follow-up {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   color: var(--ink);
   font: var(--type-meta);
 }
 
+/* Wrapping, the words take about 6em, and beside the button grow to their own width, cut short. */
 .composer-follow-up-words {
+  flex: 1 1 6em;
   min-width: 0;
+  max-width: max-content;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .composer-follow-up > button {
-  flex-shrink: 0;
+  text-align: start;
 }
 
 .entry-editor {
@@ -4447,9 +4529,10 @@ button.quiet.entry-mark {
   padding: var(--space-3) var(--space-4) var(--space-2) var(--space-3);
 }
 
+/* Back and Save are a desktop's controls with a mouse, 40px (the 44px Rule), as a Task's Back is. */
 button.entry-page-back {
   gap: 2px;
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 var(--space-2) 0 2px;
   background: none;
   color: var(--ink);
@@ -4479,7 +4562,7 @@ button.entry-page-back {
 
 button.entry-page-save {
   flex-shrink: 0;
-  min-height: 36px;
+  min-height: 40px;
   margin-left: auto;
   padding: 0 var(--space-4);
 }
@@ -4561,10 +4644,12 @@ button.release-box-go {
   field-sizing: content;
 }
 
+/* It ends on no word alone, as search's notes do. */
 .entry-page-hint {
   margin: calc(-1 * var(--space-1)) 0 0;
   color: var(--muted);
   font: var(--type-meta);
+  text-wrap: pretty;
 }
 
 .entry-page-title {
@@ -4607,6 +4692,8 @@ button.release-box-go {
   background: none;
   color: var(--ink);
   font: var(--type-row-title);
+  /* Its placeholder, longer than the field on the narrowest phone, is cut with an ellipsis. */
+  text-overflow: ellipsis;
 }
 
 /* The row shows the focus, not the field inside it. */
@@ -4643,6 +4730,10 @@ button.entry-page-add-button {
   gap: var(--space-1);
 }
 
+/*
+ * "Move to" takes a Settings field's rules (above), in body type, as an Entry's menu and a Project's
+ * page in Attention set no type of their own to inherit.
+ */
 .move-record select {
   font: var(--type-body);
 }
@@ -4778,9 +4869,10 @@ button.entry-page-add-button {
   background: var(--accent-tint);
 }
 
+/* A title, so bold: 700, where a row's title takes 600. */
 .held-change-title {
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -4890,9 +4982,11 @@ a.entry-mark.held-mark {
   border-radius: var(--radius-md);
 }
 
+/* "Unsent" is set in meta at 600 in ink, as an Entry's other marks are, never at the words' size. */
 .entry-mark.unsent-mark,
 .task-mark.unsent-mark {
   color: var(--ink);
+  font: var(--type-meta);
   font-weight: 600;
 }
 
@@ -4979,6 +5073,7 @@ a.entry-mark.held-mark {
   .task label,
   .settings-to-list,
   .settings :is(input, select),
+  .move-record select,
   .choice-field,
   .link-picker [role="option"],
   .search-hit-body,
@@ -5007,6 +5102,25 @@ a.entry-mark.held-mark {
   button.quiet.entry-mark,
   button.quiet.settings-done {
     min-width: 44px;
+  }
+
+  /*
+   * An Entry's toolbar, where it shows here, with a mouse in a narrow window or on a touch screen
+   * that has a fine pointer too: its buttons take the floor, and the width the head keeps clear
+   * for it follows them (`--entry-actions-width`).
+   */
+  .entry {
+    --entry-action-size: 44px;
+  }
+
+  /*
+   * The Held Change mark is a 44px target, as the Edited mark beside it is, its words centred on
+   * it: on a phone's head it sits on the line the time and the "…" make 44px already.
+   */
+  a.entry-mark.held-mark {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   /*
@@ -5260,8 +5374,9 @@ a.entry-mark.held-mark {
  * circle sat, and its margins taking back what it adds, so nothing round it moves (the 44px Rule).
  * It is square, so a press in its corners is on it, and its focus ring is drawn 2px off the circle.
  * Where it meets a row's open button, as in Attention's rows and under its Entry, the button begins
- * where the target ends, as on a phone. A link on a line of its own, a standing Notice's and "From
- * its Entry", is a 40px target grown round its line the same way.
+ * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, "From its
+ * Entry" and an Entry's Follow-ups, is a 40px target grown round its line the same way, and so is
+ * an Entry's Held Change mark, as the Edited mark beside it is.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   /*
@@ -5338,7 +5453,8 @@ a.entry-mark.held-mark {
 
   /* A standing Notice's link keeps the space-1 over it its own rule gives it. */
   .standing-notice .settings-link,
-  .inspector-origin-link {
+  .inspector-origin-link,
+  a.entry-mark.held-mark {
     display: inline-flex;
     align-items: center;
     min-height: 40px;
@@ -5347,6 +5463,21 @@ a.entry-mark.held-mark {
 
   .standing-notice .settings-link {
     margin-top: calc(var(--space-1) + (1lh - 40px) / 2);
+  }
+
+  /*
+   * An Entry's Follow-ups, each a 40px line of its own so no two targets overlap: the list takes
+   * back what the first grows over its words and the last under them, so the first's words keep
+   * the space-1 under the heading, and the Entry ends where its last line's words do.
+   */
+  .follow-ups ul {
+    margin-block: calc(var(--space-1) + (1lh - 40px) / 2) calc((1lh - 40px) / 2);
+  }
+
+  .follow-ups li > a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
   }
 }
 
@@ -5405,29 +5536,32 @@ a.entry-mark.held-mark {
 }
 
 /*
- * A screen too short for a column to hold its header and its open composer between the top bar and
- * the tabs, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256), scrolls as a page: the
- * column is as tall as the screen, and never under 320px, so what it holds keeps a few lines over
- * the open composer, the top bar above it and the tabs under it, so the focused composer is never
+ * A screen under 370px tall, as a 1280px window at 400% zoom is (WCAG 1.4.10's 320 by 256),
+ * whatever it shows, or too short for the column shown to hold its header and its open composer,
+ * as drawn, between the top bar and the tabs, as at 200% with a Follow-up and an aim set, scrolls
+ * as a page: the column is as tall as the screen, never under 320px, and never shorter than its
+ * header and its foot as drawn (`--column-least`), so the composer is never cut by the column's end;
+ * the top bar is above it and the tabs under it, so the focused composer, scrolled to, is never
  * under the tabs (section 8.2). Its field, focused, is scrolled to with its send's row and the
- * column's foot under it. A phone held sideways, 375px tall, is not so short.
+ * column's foot under it. `scrollsAsPage()` measures it, as no media query can; a phone held
+ * sideways is seldom so short.
  */
-@media (width < 720px) and (height < 370px) {
-  .screen {
+@media (width < 720px) {
+  .screen[data-scrolls-as-page] {
     height: auto;
     min-height: 100dvh;
   }
 
-  .peers {
+  .screen[data-scrolls-as-page] .peers {
     flex: none;
-    height: max(100dvh, 320px);
+    height: max(100dvh, 320px, var(--column-least, 0px));
   }
 
   /*
    * Under the field: the gap to the send's row, the send at its tallest, a touch target's 44px,
    * the composer's padding and border, and the padding of the column's foot round it.
    */
-  .composer textarea {
+  .screen[data-scrolls-as-page] .composer textarea {
     --send-height: 44px;
     scroll-margin-bottom: calc(
       var(--space-2) +

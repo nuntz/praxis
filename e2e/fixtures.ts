@@ -79,6 +79,16 @@ export const test = base.extend<{ accessible: undefined; throwsNothing: undefine
 
 export { expect };
 
+/** DESIGN.md's `muted`, in the light theme the journeys run in. */
+export const MUTED = "rgb(89, 96, 112)";
+
+/** Whether the screen scrolls as a page: the page is taller than the window (section 8.2). */
+export function scrollsAsAPage(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+  );
+}
+
 /** Where something shown is on the screen, and how large: a journey that measures it fails if not. */
 export async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();
@@ -528,6 +538,42 @@ export async function closeSettings(page: Page) {
   await expect(
     page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }),
   ).toBeVisible();
+}
+
+/** This Device's Offline Copy switch, in Devices. */
+export function offlineCopySwitch(devices: Locator) {
+  return devices.getByRole("switch", { name: "Offline Copy on this Device", exact: true });
+}
+
+/** What this browser keeps as its Offline Copy, as stored. */
+export function keptCopy(page: Page) {
+  return page.evaluate(() => localStorage.getItem("praxis.offline"));
+}
+
+/** The Contexts this browser's Offline Copy holds, by id. */
+export async function contextsHeld(page: Page): Promise<string[]> {
+  const kept = JSON.parse((await keptCopy(page)) ?? "null") as {
+    contexts: { id: string }[];
+  } | null;
+  if (kept === null) return [];
+  return kept.contexts.map((context) => context.id);
+}
+
+/**
+ * Switch the Offline Copy on here, and wait until it holds these Contexts: the shared Deployment
+ * holds every journey's, which it goes on fetching, the one last shown first.
+ */
+export async function keepCopyHere(page: Page, contexts: string[]) {
+  const devices = await openSettings(page, "Devices");
+  await offlineCopySwitch(devices).click();
+  await expect(offlineCopySwitch(devices)).toBeChecked();
+  await expect
+    .poll(async () => {
+      const held = await contextsHeld(page);
+      return contexts.filter((id) => !held.includes(id));
+    })
+    .toEqual([]);
+  return devices;
 }
 
 /** The Context switcher's button in the top bar, named for the Context shown. */

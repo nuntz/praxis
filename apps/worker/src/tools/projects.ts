@@ -2,7 +2,6 @@ import {
   type Day,
   type End,
   failure,
-  nameHolds,
   type Project,
   type ProjectEvent,
   success,
@@ -12,7 +11,7 @@ import {
   type Written,
   written,
 } from "@praxis/domain";
-import { newestFirst } from "../newest-first.ts";
+import { byName, type NameRow, rowsAt } from "../newest-first.ts";
 import {
   insertProject,
   insertProjectEvent,
@@ -126,25 +125,19 @@ export const projectTools: Pick<
 
   list_projects({ input, today, sql }) {
     const { named } = input;
-    // Newest first, narrowed by the state the last declaration left it in.
-    const page = newestFirst(
-      "projects",
-      input.cursor,
-      (before) =>
-        sql.exec<ProjectRow>(
-          `SELECT p.* FROM untrashed_projects p
-           WHERE p.seq < ?
-             AND (? IS NULL OR ? = coalesce(
-               nullif((SELECT what FROM project_events e WHERE e.project = p.id
-                       ORDER BY e.seq DESC LIMIT 1), 'reopened'),
-               'open'))
-           ORDER BY p.seq DESC`,
-          before,
-          input.state ?? null,
-          input.state ?? null,
-        ),
-      named === undefined ? undefined : (row) => nameHolds(row.name, named),
-    );
+    // Newest first, or ranked by name, narrowed by the state the last declaration left it in.
+    const kept = `FROM untrashed_projects p
+      WHERE (? IS NULL OR ? = coalesce(
+        nullif((SELECT what FROM project_events e WHERE e.project = p.id
+                ORDER BY e.seq DESC LIMIT 1), 'reopened'),
+        'open'))`;
+    const state = [input.state ?? null, input.state ?? null];
+    const page = byName("projects", input.cursor, named, {
+      before: (seq) =>
+        sql.exec<ProjectRow>(`SELECT p.* ${kept} AND p.seq < ? ORDER BY p.seq DESC`, ...state, seq),
+      names: () => sql.exec<NameRow>(`SELECT p.seq, p.name ${kept} ORDER BY p.seq DESC`, ...state),
+      at: (seqs) => rowsAt<ProjectRow>(sql, "untrashed_projects", seqs),
+    });
     if (!page.ok) return page;
     return success({
       items: projectsWithTasks(sql, page.value.rows, today),

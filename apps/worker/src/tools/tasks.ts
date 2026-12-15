@@ -4,7 +4,6 @@ import {
   dayIn,
   type End,
   failure,
-  nameHolds,
   refusal,
   success,
   summarizeWords,
@@ -15,7 +14,7 @@ import {
   written,
 } from "@praxis/domain";
 import { authorColumns } from "../author.ts";
-import { newestFirst } from "../newest-first.ts";
+import { byName, type NameRow, rowsAt } from "../newest-first.ts";
 import { makeNextOccurrence } from "../occurrence-rows.ts";
 import { readPerson } from "../person-rows.ts";
 import { type Handlers, madeAt, type ToolCall } from "../registry.ts";
@@ -136,26 +135,21 @@ export const taskTools: Pick<
 
   list_tasks({ input, today, sql }) {
     const { named } = input;
-    // Newest first, narrowed by the end it last reached, if it was not reopened since.
-    const page = newestFirst(
-      "tasks",
-      input.cursor,
-      (before) =>
-        sql.exec<TaskRow>(
-          `SELECT t.* FROM untrashed_tasks t
-           WHERE t.seq < ?
-             AND (? IS NULL OR ? = coalesce(
-               nullif((SELECT what FROM task_events e
-                       WHERE e.task = t.id AND e.what IN ('finished', 'dropped', 'reopened')
-                       ORDER BY e.seq DESC LIMIT 1), 'reopened'),
-               'open'))
-           ORDER BY t.seq DESC`,
-          before,
-          input.state ?? null,
-          input.state ?? null,
-        ),
-      named === undefined ? undefined : (row) => nameHolds(row.title, named),
-    );
+    // Newest first, or ranked by name, narrowed by the end it last reached, if not reopened since.
+    const kept = `FROM untrashed_tasks t
+      WHERE (? IS NULL OR ? = coalesce(
+        nullif((SELECT what FROM task_events e
+                WHERE e.task = t.id AND e.what IN ('finished', 'dropped', 'reopened')
+                ORDER BY e.seq DESC LIMIT 1), 'reopened'),
+        'open'))`;
+    const state = [input.state ?? null, input.state ?? null];
+    const page = byName("tasks", input.cursor, named, {
+      before: (seq) =>
+        sql.exec<TaskRow>(`SELECT t.* ${kept} AND t.seq < ? ORDER BY t.seq DESC`, ...state, seq),
+      names: () =>
+        sql.exec<NameRow>(`SELECT t.seq, t.title AS name ${kept} ORDER BY t.seq DESC`, ...state),
+      at: (seqs) => rowsAt<TaskRow>(sql, "untrashed_tasks", seqs),
+    });
     if (!page.ok) return page;
     return success({
       items: tasksFrom(sql, page.value.rows, today),

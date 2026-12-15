@@ -8,6 +8,7 @@ import {
   entryAction,
   expect,
   lastShown,
+  MUTED,
   makeContext,
   onPhone,
   openJournal,
@@ -25,8 +26,6 @@ import {
 
 /** Ink, the focus outline's colour, in light. */
 const INK = "rgb(26, 29, 35)";
-/** Muted, in light: a hairline's colour when the Device asks for more contrast. */
-const MUTED = "rgb(89, 96, 112)";
 /** Rule, in light: a hairline's colour otherwise. */
 const RULE = "rgb(213, 217, 224)";
 /** Ground, in light: the page behind the panels, and a hovered row's step off `inset`. */
@@ -548,6 +547,47 @@ test("on a desktop, an Entry at rest is parted by a square-ended hairline, round
     expect(box.width).toBeCloseTo(36, 0);
     expect(box.height).toBeCloseTo(36, 0);
   }
+});
+
+test("in a window under 720px with a mouse, an Entry's toolbar's buttons take the 44px floor", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only a pointer that hovers has the toolbar.");
+  await page.setViewportSize({ width: 600, height: 800 });
+  const { id } = await contextOfOwn(page, testInfo, "Narrow toolbar");
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Mended the fence" });
+  // Edited, so the head holds a mark as well as the time.
+  await callContextTool(page, id, "edit_entry", {
+    id: record.id,
+    version: record.version,
+    words: "Mended the fence by the lane",
+  });
+  await page.goto("/");
+  // Under 720px one column shows at a time, the Journal by its tab, as on a phone.
+  await page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: /^Journal/ })
+    .click();
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  const edited = entry.getByRole("button", { name: "Edited", exact: true });
+  await expect(edited).toBeVisible();
+  await page.mouse.move(0, 0);
+  const atRest = await boxOf(edited);
+
+  // Every other control in a window this narrow is 44px, and so is each of the toolbar's.
+  await entry.hover();
+  const toolbar = entry.getByRole("toolbar", { name: "Entry actions", exact: true });
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  const buttons = toolbar.getByRole("button");
+  await expect(buttons).toHaveCount(4);
+  for (const button of await buttons.all()) {
+    const box = await boxOf(button);
+    expect(box.width).toBeCloseTo(44, 0);
+    expect(box.height).toBeCloseTo(44, 0);
+  }
+  // Its mark stays where it was as the toolbar shows.
+  expect(await boxOf(edited), "the mark, as the toolbar shows").toEqual(atRest);
 });
 
 test("on a phone, an Entry's time and its one button sit on one line, centre to centre", async ({

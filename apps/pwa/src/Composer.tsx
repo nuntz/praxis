@@ -1,4 +1,11 @@
-import { type Entry, type EntryNamed, type LinkQuery, linkQueryAt, pickLink } from "@praxis/domain";
+import {
+  type Entry,
+  type EntryNamed,
+  type LinkQuery,
+  linkQueryAt,
+  pickLink,
+  spaceAfterPick,
+} from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
@@ -31,7 +38,8 @@ import {
   personsOffered,
   referencesOffered,
 } from "./Pickers.tsx";
-import { afterPress } from "./press.ts";
+import { pickerRoom } from "./picker-room.ts";
+import { afterClicks } from "./press.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { recordEntry } from "./unsent.ts";
@@ -95,6 +103,9 @@ export function Composer(props: {
   // The choice Enter or Tab picks. None at first when only a new record is offered, so `@ali`
   // and Enter is text and a new line.
   const [highlight, setHighlight] = createSignal(-1);
+  // The last pick, until the next edit: a space typed straight after it takes the place of the
+  // space it added, so the words keep one (section 3.2).
+  let lastPick: ReturnType<typeof pickLink> | null = null;
   const canRecord = () => words().trim() !== "";
   // At rest, with nothing written, no Follow-up chosen, no aim and the focus elsewhere, it folds
   // to one line.
@@ -211,6 +222,7 @@ export function Composer(props: {
     shutPicker();
     field.focus();
     field.setSelectionRange(picked.caret, picked.caret);
+    lastPick = picked;
   }
 
   // The Entries sent and not yet answered, as a chain: each goes once the one before it is
@@ -320,6 +332,7 @@ export function Composer(props: {
             highlight={highlight()}
             optionId={optionId}
             onChoose={choose}
+            ref={pickerRoom}
           />
         )}
       </Show>
@@ -346,7 +359,7 @@ export function Composer(props: {
         onFocusIn={() => setFocused(true)}
         onFocusOut={(event) => {
           const form = event.currentTarget;
-          afterPress(() => setFocused(form.contains(document.activeElement)));
+          afterClicks(() => setFocused(form.contains(document.activeElement)));
         }}
         onSubmit={(event) => {
           event.preventDefault();
@@ -418,7 +431,15 @@ export function Composer(props: {
             aria-controls={open() ? "link-picker" : undefined}
             aria-activedescendant={open() && highlight() >= 0 ? optionId(highlight()) : undefined}
             onInput={(event) => {
-              changeWords(event.currentTarget.value);
+              const typed = event.currentTarget.value;
+              const kept = lastPick && spaceAfterPick(lastPick, typed);
+              lastPick = null;
+              changeWords(kept ? kept.words : typed);
+              // The words stand as the pick left them, so they are put back in the field by hand.
+              if (kept) {
+                field.value = kept.words;
+                field.setSelectionRange(kept.caret, kept.caret);
+              }
               look();
             }}
             onKeyDown={onKeyDown}

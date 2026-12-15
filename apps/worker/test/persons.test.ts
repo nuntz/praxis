@@ -146,7 +146,30 @@ describe("list_persons", () => {
 
     const { items } = value(await context.call(hand, "list_persons", { named: "ELODIE" }));
 
-    expect(items.map((person) => person.id)).toEqual([melodie.id, elodie.id]);
+    // Élodie's name starts with it, so she leads, though older.
+    expect(items.map((person) => person.id)).toEqual([elodie.id, melodie.id]);
+  });
+
+  test("given a name, offers first those whose name starts with it, then a word, then the rest, each newest first, across its pages", {
+    timeout: MANY_WRITES_TIMEOUT,
+  }, async () => {
+    const context = newContext();
+    const tag = marked("");
+    const id = async (name: string) => (await aPerson(context, `${name} ${tag}`)).id;
+    const lucia = await id("Lúcia Brandt");
+    const ana = await id("Ana Lund");
+    const merely: string[] = [];
+    for (let n = 1; n <= 50; n++) merely.push(await id(`Paolo Salucci ${n}`));
+    const luca = await id("Luca Bianchi");
+    const ranked = [luca, lucia, ana, ...merely.toReversed()];
+
+    const first = value(await context.call(hand, "list_persons", { named: "lu" }));
+    expect(first.items.map((person) => person.id)).toEqual(ranked.slice(0, 50));
+    const second = value(
+      await context.call(agent, "list_persons", { named: "lu", cursor: first.next_cursor }),
+    );
+    expect(second.items.map((person) => person.id)).toEqual(ranked.slice(50));
+    expect(second.next_cursor).toBeNull();
   });
 
   test("a cursor this list did not give is invalid input", async () => {

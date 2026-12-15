@@ -24,7 +24,8 @@ describe("the words now compared with the words a tap brings", () => {
   test("words added and taken away in several places are each told apart", () => {
     expect(compareWords("Met Ali at noon", "Met Ali and Bea at one")).toEqual([
       { kind: "kept", text: "Met Ali " },
-      { kind: "come", text: "and Bea " },
+      { kind: "come", text: "and Bea" },
+      { kind: "come", text: " ", unmarked: true },
       { kind: "kept", text: "at " },
       { kind: "gone", text: "noon" },
       { kind: "come", text: "one" },
@@ -38,12 +39,90 @@ describe("the words now compared with the words a tap brings", () => {
     ]);
   });
 
-  test("a line break is kept as typed", () => {
+  test("a line break is kept as typed, and one at a change's edge is marked with it", () => {
     expect(compareWords("Lease\n[] Sign it", "Lease\n[] Sign it\n[] Send it")).toEqual([
       { kind: "kept", text: "Lease\n[] Sign it" },
       { kind: "come", text: "\n[] Send it" },
     ]);
   });
+
+  test("a line split as a word changes is marked gone and come, the break with what comes", () => {
+    expect(compareWords("a b", "a\nB")).toEqual([
+      { kind: "kept", text: "a" },
+      { kind: "gone", text: " ", unmarked: true },
+      { kind: "gone", text: "b" },
+      { kind: "come", text: "\nB" },
+    ]);
+  });
+
+  test("a word taken away mid-sentence goes alone, the space it leaves shown unmarked", () => {
+    expect(compareWords("Called the landlord today", "Called the today")).toEqual([
+      { kind: "kept", text: "Called the " },
+      { kind: "gone", text: "landlord" },
+      { kind: "gone", text: " ", unmarked: true },
+      { kind: "kept", text: "today" },
+    ]);
+  });
+
+  test("words taken away at the end go without the space before them", () => {
+    expect(
+      compareWords(
+        "Notes from the call with Northwind Industries, edited",
+        "Notes from the call with Northwind",
+      ),
+    ).toEqual([
+      { kind: "kept", text: "Notes from the call with Northwind" },
+      { kind: "gone", text: " ", unmarked: true },
+      { kind: "gone", text: "Industries, edited" },
+    ]);
+  });
+
+  test("words added mid-sentence come without the space after them", () => {
+    expect(compareWords("Met Ali at noon", "Met Ali and Bea at one")).toEqual([
+      { kind: "kept", text: "Met Ali " },
+      { kind: "come", text: "and Bea" },
+      { kind: "come", text: " ", unmarked: true },
+      { kind: "kept", text: "at " },
+      { kind: "gone", text: "noon" },
+      { kind: "come", text: "one" },
+    ]);
+  });
+
+  test.each([
+    ["a b", "a\nb", "a", " ", "\n", "b"],
+    ["Lease signed", "Lease  signed", "Lease", " ", "  ", "signed"],
+  ])(
+    "a change of spacing alone, %p to %p, is marked gone and come, each once",
+    (now, brought, before, gone, come, after) => {
+      expect(compareWords(now, brought)).toEqual([
+        { kind: "kept", text: before },
+        { kind: "gone", text: gone },
+        { kind: "come", text: come },
+        { kind: "kept", text: after },
+      ]);
+    },
+  );
+
+  test.each([
+    ["Called the landlord today", "Called the agent today"],
+    ["Called the landlord today", "Called the today"],
+    ["Called the today", "Called the landlord today"],
+    ["Called the landlord today", "Called the new agent at last today"],
+    ["Lease signed and sent", "Lease signed"],
+    ["Lease signed", "Lease signed and sent"],
+    ["Lease\n[] Sign it", "Lease\n[] Sign it\n[] Send it"],
+    ["a  b\tc", "a b c d"],
+    ["  spaced  out\r\n", "spaced out"],
+  ])(
+    "comparing %p with %p, no words marked as gone or come begin or end with a space, though a line break may",
+    (now, brought) => {
+      const marked = compareWords(now, brought).filter(
+        (part) => part.kind !== "kept" && !("unmarked" in part) && /\S/.test(part.text),
+      );
+
+      expect(marked.filter((part) => /^[^\S\r\n]|[^\S\r\n]$/.test(part.text))).toEqual([]);
+    },
+  );
 
   test.each([
     ["nothing", "Something"],
@@ -51,6 +130,9 @@ describe("the words now compared with the words a tap brings", () => {
     ["  spaced  out\r\n", "spaced out"],
     ["🙃 café [] x", "café 🙃 x []"],
     ["a b a b a b", "b a b a"],
+    ["Called the landlord today", "Called the today"],
+    ["Met Ali at noon", "Met Ali and Bea at one"],
+    ["a b", "a\nb"],
   ])(
     "the words now %p and the words brought %p are both read back from the comparison",
     (now, brought) => {
