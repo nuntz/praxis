@@ -4187,8 +4187,41 @@ button.quiet.entry-mark {
  * on a tall one: kept in the order of the keyboard, so Tab shows it. On a touch screen, one button
  * at the end of the meta line, which stays in the head.
  */
+/*
+ * On a touch screen the time and the "…" share the head's first line, the button at its end: the
+ * head is a run of text there, and a float as wide and tall as the button keeps the line's end
+ * clear for it beside the time, so a mark that fits stays on that line and one too long for it,
+ * as a long Edited mark is, goes whole to a line of its own under them, from the left as text does.
+ * Each line of them is centred, and the time is as tall as the button, so they line up.
+ */
+.entry-head:has(> .menu) {
+  display: flow-root;
+  position: relative;
+}
+
+.entry-head:has(> .menu)::before {
+  content: "";
+  float: inline-end;
+  width: 44px;
+  height: 44px;
+}
+
 .entry-head > .menu {
-  margin-left: auto;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+
+/* Each is centred on its line, with a gap after it, so one that starts a line starts at the left. */
+.entry-head:has(> .menu) > :not(.menu) {
+  vertical-align: middle;
+  margin-inline-end: var(--space-3);
+}
+
+.entry-head:has(> .menu) > .entry-time {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 /*

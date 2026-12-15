@@ -1,5 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   atTextSize,
   boxOf,
@@ -85,14 +85,14 @@ function overlap(one: Box, other: Box): boolean {
 
 type Box = { x: number; y: number; width: number; height: number };
 
-test("where there is a pointer, an Entry's toolbar never covers its marks, and Edited by a long name starts at the left", async ({
-  page,
-}, testInfo) => {
-  test.skip(onPhone(testInfo), "A phone has no toolbar: its actions are a menu behind one button");
-  const { id } = await contextOfOwn(page, testInfo, "Worst-case marks");
-  const named = "Claude Desktop on Aleksandra's work laptop (Northwind Industries Holdings)";
+/** The Connection's name that showed an Edited mark's breaks: it wraps at every width. */
+const LONG_NAMED = "Claude Desktop on Aleksandra's work laptop (Northwind Industries Holdings)";
+
+/** An Entry last edited by a Connection of `LONG_NAMED`, in the Journal opened on it. */
+async function editedByTheLongName(page: Page, testInfo: TestInfo, context: string) {
+  const { id } = await contextOfOwn(page, testInfo, context);
   const { record: connection } = await callDeploymentTool(page, "create_connection", {
-    name: named,
+    name: LONG_NAMED,
     context_id: id,
     reading_only: false,
   });
@@ -112,10 +112,17 @@ test("where there is a pointer, an Entry's toolbar never covers its marks, and E
   });
   await page.reload();
   const { journal } = await openJournal(page, testInfo);
-
   const entry = journal.locator(`#entry-${made.id}`);
-  const edited = entry.getByRole("button", { name: `Edited by ${named}`, exact: true });
+  const edited = entry.getByRole("button", { name: `Edited by ${LONG_NAMED}`, exact: true });
   await expect(edited).toBeVisible();
+  return { entry, edited };
+}
+
+test("where there is a pointer, an Entry's toolbar never covers its marks, and Edited by a long name starts at the left", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone has no toolbar: its actions are a menu behind one button");
+  const { entry, edited } = await editedByTheLongName(page, testInfo, "Worst-case marks");
   await page.mouse.move(0, 0);
   const atRest = await boxOf(edited);
 
@@ -128,14 +135,73 @@ test("where there is a pointer, an Entry's toolbar never covers its marks, and E
   expect(overlap(hovered, await boxOf(toolbar)), "the toolbar over the mark").toBe(false);
 
   // Its long name wraps from the start of its line, as text does, kept whole.
-  const firstLine = await edited.evaluate((mark) => {
-    const range = document.createRange();
-    range.selectNodeContents(mark);
-    const [line] = range.getClientRects();
-    return line ? line.left - mark.getBoundingClientRect().left : null;
-  });
-  expect(firstLine, "where its first line starts in the mark").toBe(0);
+  expect(await firstLineIn(edited), "where its first line starts in the mark").toBe(0);
   expect(hovered.height, "a name that wraps").toBeGreaterThan(30);
+});
+
+/** How far in from its own left edge the first line of an element's words starts. */
+function firstLineIn(element: Locator): Promise<number | null> {
+  return element.evaluate((shown) => {
+    const range = document.createRange();
+    range.selectNodeContents(shown);
+    const [line] = range.getClientRects();
+    return line ? line.left - shown.getBoundingClientRect().left : null;
+  });
+}
+
+/**
+ * On a phone, an Entry's time and its "…" share its head's first line, and a long Edited mark goes
+ * whole to a line of its own under them, from the words' left edge, never past the card.
+ */
+async function timeAndButtonOverTheMark(entry: Locator, edited: Locator, named: string) {
+  const time = await boxOf(entry.locator("time").first());
+  const button = await boxOf(
+    entry.getByRole("button", { name: "Actions for this Entry", exact: true }),
+  );
+  const mark = await boxOf(edited);
+  const words = await boxOf(entry.getByTestId("words"));
+  const card = await boxOf(entry);
+  const middle = time.y + time.height / 2;
+  expect(button.y, `${named}: the "…", on the time's line`).toBeLessThan(middle);
+  expect(button.y + button.height, `${named}: the "…", on the time's line`).toBeGreaterThan(middle);
+  expect(mark.y, `${named}: the mark, under the time`).toBeGreaterThanOrEqual(time.y + time.height);
+  expect(mark.y, `${named}: the mark, under the "…"`).toBeGreaterThanOrEqual(
+    button.y + button.height,
+  );
+  expect(Math.abs(mark.x - words.x), `${named}: the mark, from the words' left edge`).toBeLessThan(
+    0.5,
+  );
+  expect(await firstLineIn(edited), `${named}: where its first line starts in the mark`).toBe(0);
+  for (const [box, what] of [
+    [mark, "the mark"],
+    [button, 'the "…"'],
+  ] as const) {
+    expect(box.x + box.width, `${named}: ${what}, inside the card`).toBeLessThanOrEqual(
+      card.x + card.width + 0.5,
+    );
+  }
+  expect(
+    await wordsPast(edited, entry),
+    `${named}: the mark's words, inside the card`,
+  ).toBeLessThanOrEqual(0.5);
+}
+
+test("on a phone, an Entry's time and its … share its first line, a long Edited mark on a line of its own under them", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    !onPhone(testInfo),
+    "Where there is a pointer, the toolbar's width is kept clear instead",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { entry, edited } = await editedByTheLongName(page, testInfo, "Worst-case phone marks");
+  await timeAndButtonOverTheMark(entry, edited, "At 390");
+
+  await page.setViewportSize(NARROWEST);
+  await timeAndButtonOverTheMark(entry, edited, "At 320");
+  await atTwiceItsSize(entry, edited);
+  await timeAndButtonOverTheMark(entry, edited, "At twice its size");
+  await asWideAsThePhone(page);
 });
 
 test("a Task's dates button stays at the end of its first line, its marks together under the title, and Waiting on names the first and how many more", async ({
