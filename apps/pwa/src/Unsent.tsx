@@ -1,9 +1,12 @@
 import Pencil from "lucide-solid/icons/pencil";
 import Trash from "lucide-solid/icons/trash";
 import { createSignal, For, Show } from "solid-js";
+import { markDayIn } from "./days.tsx";
 import { SectionTitle } from "./design/SectionTitle.tsx";
 import { deviceTimeZone } from "./device.ts";
-import { EntryActions } from "./EntryActions.tsx";
+import { EntryActions, entryActionsOf } from "./EntryActions.tsx";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
+import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { clearCopy, clearing, copyFetchedAt } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import { reloadLoses } from "./reload-loses.ts";
@@ -145,13 +148,73 @@ export function ClearingCopy() {
 /**
  * An Entry recorded Unsent, in the Journal where it will go. Its Inline Tasks are part of its words
  * and not yet Tasks, and nothing that would follow is shown. It is the person's to edit or discard.
+ * What its actions take away hands the focus it held on (section 8.4): Edit to the editor's field,
+ * the editor's Save and Cancel back to Edit, and Discard to the Entry now in its place, else the
+ * one before it, else the composer.
  */
-export function UnsentEntryItem(props: { write: UnsentEntry; formatTime: (at: string) => string }) {
+export function UnsentEntryItem(props: {
+  write: UnsentEntry;
+  formatTime: (at: string) => string;
+  timeZone: string;
+}) {
   const [editing, setEditing] = createSignal(false);
   // Out to the server, it is no longer the person's to change: the answer is to what was sent.
   const out = () => beingSent() === props.write.id;
+  let row!: HTMLLIElement;
+  const dayOf = () => markDayIn(props.timeZone)(props.write.made_at);
+
+  /**
+   * Open the editor in place. The toolbar's Edit goes as it opens, and the focus it held goes to
+   * the editor's field; a touch screen's one button stays, and so does the focus, so no keyboard
+   * opens by itself.
+   */
+  function edit(from: HTMLButtonElement) {
+    const held = focusIn(from);
+    setEditing(true);
+    if (held && !from.isConnected) document.getElementById(`unsent-${props.write.id}`)?.focus();
+  }
+
+  /**
+   * Close the editor, by Save or Cancel, the focus it held back on Edit, drawn afresh: on a touch
+   * screen, the one button its menu opens from. Saved, its words changed, the whole Entry is drawn
+   * afresh, as the Journal draws a write anew, so its Edit is found in the row drawn now.
+   */
+  function closeEditor(act: () => void) {
+    const editor = row.querySelector(".entry-editor");
+    const held = focusIn(editor);
+    act();
+    if (!held || !focusInOrLost(editor)) return;
+    const drawn = row.isConnected
+      ? row
+      : document.querySelector(`.entry.unsent[data-item="${CSS.escape(props.write.id)}"]`);
+    if (!drawn) return;
+    entryActionsOf(drawn)
+      .find((button) => !button.disabled)
+      ?.focus();
+  }
+
+  /** The Entry now in this one's place once it goes, else the one before it, else the composer. */
+  function inPlace(): HTMLElement | null {
+    const all = [
+      ...(row
+        .closest(".entry-days")
+        ?.querySelectorAll<HTMLElement>(":scope > .entry-day > .entry-list > .entry") ?? []),
+    ];
+    const at = all.indexOf(row);
+    return all[at + 1] ?? all[at - 1] ?? document.getElementById(JOURNAL_COMPOSER);
+  }
+
   return (
-    <li class="entry unsent" data-item={props.write.id} data-testid="unsent-entry">
+    <li
+      ref={row}
+      class="entry unsent"
+      data-item={props.write.id}
+      data-testid="unsent-entry"
+      tabIndex={-1}
+      // Named as an Entry is, so a screen reader given the focus here, as a Discard before it gives
+      // it, does not read all of it and knows which day it is on.
+      aria-label={`Unsent Entry at ${props.formatTime(props.write.made_at)}, ${dayOf()}`}
+    >
       <div class="entry-head">
         <time class="entry-time" datetime={props.write.made_at}>
           {props.formatTime(props.write.made_at)}
@@ -159,16 +222,14 @@ export function UnsentEntryItem(props: { write: UnsentEntry; formatTime: (at: st
         <span class="entry-mark unsent-mark">Unsent</span>
         <EntryActions
           frequent={
-            editing()
-              ? []
-              : [{ label: "Edit", icon: Pencil, disabled: out(), onSelect: () => setEditing(true) }]
+            editing() ? [] : [{ label: "Edit", icon: Pencil, disabled: out(), onSelect: edit }]
           }
           rest={[
             {
               label: "Discard",
               icon: Trash,
               disabled: out(),
-              onSelect: () => discardUnsent(props.write.id),
+              onSelect: (from) => handFocus(from, () => discardUnsent(props.write.id), inPlace()),
             },
           ]}
         />
@@ -191,11 +252,13 @@ export function UnsentEntryItem(props: { write: UnsentEntry; formatTime: (at: st
           words={props.write.words}
           action="Save"
           busy={out()}
-          onDone={(words) => {
-            editUnsent(props.write.id, words);
-            setEditing(false);
-          }}
-          onCancel={() => setEditing(false)}
+          onDone={(words) =>
+            closeEditor(() => {
+              editUnsent(props.write.id, words);
+              setEditing(false);
+            })
+          }
+          onCancel={() => closeEditor(() => setEditing(false))}
         />
       </Show>
       <Show when={props.write.links.length > 0}>

@@ -776,6 +776,7 @@ export function Journal(props: {
                         <UnsentEntryItem
                           write={entry}
                           formatTime={(at) => timeOfDay.format(new Date(at))}
+                          timeZone={props.timeZone}
                         />
                       ) : (
                         <EntryItem
