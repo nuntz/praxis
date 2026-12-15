@@ -17,7 +17,7 @@ const SHOWN_AT_ONCE = 5;
  */
 export function Versions(props: {
   entry: Entry;
-  /** An instant with its date, in the Context's time zone. */
+  /** An instant as the Entry's page dates it, in the Context's time zone: "28 Nov, 4:00 PM". */
   formatWhen: (at: string) => string;
   /** The time of day of an instant, in the Context's time zone. */
   formatTime: (at: string) => string;

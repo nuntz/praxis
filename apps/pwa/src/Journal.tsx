@@ -75,18 +75,13 @@ export function Journal(props: {
   const callTool = useCallTool();
   const contextId = useContextId();
   const live = useLive();
-  // An instant as the Context's zone tells it: with its date where nothing else says the day, as
-  // in an Entry's Versions, and the time of day alone under a day's caption.
-  const timeFormat = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: props.timeZone,
-  });
+  // An instant's time of day alone, as the Context's zone tells it, under a day's caption.
   const timeOfDay = new Intl.DateTimeFormat(undefined, {
     timeStyle: "short",
     timeZone: props.timeZone,
   });
-  // An Entry's page's header: its day as a Task's mark says it, then its time.
+  // An Entry's page's header, and each of its Versions: its day as a Task's mark says it, then its
+  // time.
   const pageWhen = markDayAndTimeIn(props.timeZone);
   // Oldest first, as shown. `list_entries` gives newest first, a page at a time. A store, so a
   // record that changes is patched in place and what is open on it stays open.
@@ -801,7 +796,7 @@ export function Journal(props: {
                         <EntryItem
                           entry={entry}
                           formatTime={(at) => timeOfDay.format(new Date(at))}
-                          formatWhen={(at) => timeFormat.format(new Date(at))}
+                          formatWhen={pageWhen}
                           timeZone={props.timeZone}
                           onEntry={(changed) => {
                             setProblem(null);
@@ -1006,7 +1001,7 @@ function EntryItem(props: {
   entry: Entry;
   /** An instant's time of day in the Context's time zone, under the caption of its day. */
   formatTime: (at: string) => string;
-  /** An instant with its date, in the Context's time zone, where no caption says its day. */
+  /** An instant as an Entry's page dates it, in the Context's time zone: "28 Nov, 4:00 PM". */
   formatWhen: (at: string) => string;
   /** The Context's time zone. */
   timeZone: string;
