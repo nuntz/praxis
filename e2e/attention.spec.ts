@@ -576,7 +576,7 @@ test("a Task's page shows about eight lines of its Origin Entry, cut a line past
     (_, at) => `Sentence ${at + 1} of what the landlord wrote about the boiler.`,
   );
   const told: [string, string][] = [
-    ["Water the fern", "Water it.\n\nNot too much.\n\nOnly on Sundays."],
+    ["Water the fern", "```\nWater it.\n```\n\nNot too much.\n\nOnly on Sundays."],
     ["Feed the cat", linesOf(8)],
     ["Brush the dog", linesOf(9)],
     ["Answer the landlord", sentences.join(" ")],
@@ -641,7 +641,32 @@ test("a Task's page shows about eight lines of its Origin Entry, cut a line past
   expect((await shown(three.opened)).beyond).toBe(false);
   await expect(three.box).not.toHaveAttribute("data-cut");
   await expect(three.box).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
-  await three.opened.getByRole("link", { name: "From its Entry", exact: true }).click();
+  // Its code block, reached by Tab, has its whole focus ring inside the cut, none of it clipped.
+  const origin = three.opened.getByRole("link", { name: "From its Entry", exact: true });
+  const code = three.box.getByRole("region", { name: "Code" });
+  await origin.focus();
+  await page.keyboard.press("Tab");
+  await expect(code).toBeFocused();
+  const clipped = await code.evaluate((block) => {
+    const box = block.closest("[data-testid='origin-words']");
+    if (!box || !block.matches(":focus-visible")) throw new Error("The code block shows its focus");
+    const ring = getComputedStyle(block);
+    const out = Number.parseFloat(ring.outlineWidth) + Number.parseFloat(ring.outlineOffset);
+    const drawn = block.getBoundingClientRect();
+    const edged = box.getBoundingClientRect();
+    const inner = {
+      top: edged.top + box.clientTop,
+      left: edged.left + box.clientLeft,
+      right: edged.left + box.clientLeft + box.clientWidth,
+    };
+    return [
+      drawn.top - out < inner.top - 0.5 ? "top" : null,
+      drawn.left - out < inner.left - 0.5 ? "left" : null,
+      drawn.right + out > inner.right + 0.5 ? "right" : null,
+    ].filter((side) => side !== null);
+  });
+  expect(clipped, "the sides of the code block's ring the cut clips").toEqual([]);
+  await origin.click();
   const journal = page.getByRole("region", { name: "Journal" });
   await expect(journal.getByTestId("entry").filter({ hasText: "Only on Sundays." })).toBeFocused();
   await showTab(page, testInfo, "Attention");

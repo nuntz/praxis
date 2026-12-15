@@ -6,6 +6,10 @@ import { contextOfOwn, expect, showTab, test } from "./fixtures.ts";
 // it, where there is one (section 8.6): no good Backup to Backups and Export. The cap's leads to
 // Spend, as the spend journey holds.
 
+// Each journey's route stands in for the server's answer, and a request from a page the service
+// worker controls goes past it once it has claimed the page, as it may by then under load.
+test.use({ serviceWorkers: "block" });
+
 /**
  * The screen is told these are the standing Notices: the shared Deployment has none of them for
  * real, and making them for real would reach every other journey's screen.
