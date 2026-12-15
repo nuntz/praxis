@@ -1,10 +1,11 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import {
   accepted,
   atThePhonesOwnWidth,
   boxOf,
   callContextTool,
   callDeploymentTool,
+  circleOf,
   contextOfOwn,
   contextWith,
   dayAfter,
@@ -594,24 +595,6 @@ for (const [kind, named, label] of [
     const shown = attention.getByRole("dialog", { name: opens });
     await settled(shown);
     await keepsWholeAsResized(shown, shown.getByRole("textbox", { name: label, exact: true }));
-  });
-}
-
-/**
- * The circle of a Task's round control, as drawn: by the control itself, or where the control is a
- * target wider than its circle, after it (`::after`), as a phone's Attention rows draw theirs.
- */
-function circleOf(control: Locator) {
-  return control.evaluate((input) => {
-    const own = input.getBoundingClientRect();
-    const after = getComputedStyle(input, "::after");
-    if (after.content === "none" || after.content === "normal") return own;
-    return {
-      x: own.x + Number.parseFloat(after.left),
-      y: own.y + Number.parseFloat(after.top),
-      width: Number.parseFloat(after.width),
-      height: Number.parseFloat(after.height),
-    };
   });
 }
 

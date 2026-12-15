@@ -86,6 +86,29 @@ export async function boxOf(locator: Locator) {
   return box;
 }
 
+/**
+ * The circle of a Task's round control, as drawn: by the control itself, by what it holds (a Task
+ * found), or where the control is a target wider than its circle, after it (`::after`), as a
+ * phone's Attention rows and a mouse's rows draw theirs.
+ */
+export function circleOf(
+  control: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  return control.evaluate((input) => {
+    const held = input.querySelector(".search-tick-circle");
+    if (held) return held.getBoundingClientRect().toJSON();
+    const own = input.getBoundingClientRect();
+    const after = getComputedStyle(input, "::after");
+    if (after.content === "none" || after.content === "normal") return own.toJSON();
+    return {
+      x: own.x + Number.parseFloat(after.left),
+      y: own.y + Number.parseFloat(after.top),
+      width: Number.parseFloat(after.width),
+      height: Number.parseFloat(after.height),
+    };
+  });
+}
+
 /** What the screen drew a piece of text in, as computed: its size, line, weight and tracking. */
 export async function typeOf(text: Locator) {
   return text.evaluate((element) => {
