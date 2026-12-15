@@ -3,6 +3,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
+  drawnAt,
   entryAction,
   expect,
   lastShown,
@@ -384,4 +385,72 @@ test("Follow up leaves the Journal where it was and marks the Entry being follow
   await expect(entry).toBeInViewport();
   await expect(mark).toBeVisible();
   await expect(page.getByText("Being followed up", { exact: true })).toHaveCount(1);
+});
+
+/**
+ * The Journal of 20 Entries, at 1280 on a desktop and at 390 on a phone, where an opened composer
+ * once hid the Entry chosen above it, scrolled so the 16th Entry's time ends `above` pixels over the
+ * column's bottom edge: four Entries below it, so the column is away from its newest.
+ */
+async function followedFrom(page: Page, testInfo: TestInfo, above: (column: Box) => number) {
+  if (onPhone(testInfo)) await page.setViewportSize({ width: 390, height: 844 });
+  const words = Array.from({ length: 20 }, (_, at) => `Chosen ${at + 1}`);
+  const { entries } = await journalWith(page, testInfo, words);
+  const { journal, composer } = await openJournal(page, testInfo);
+  const column = journal.locator(".peer-body");
+  // By its id, since its Follow-up names it too.
+  const entry = page.locator(`[id="entry-${entries[15]?.id}"]`);
+  const time = entry.locator("time").first();
+  await entry.scrollIntoViewIfNeeded();
+  const [shown, at] = [await boxOf(column), await boxOf(time)];
+  const by = at.y + at.height - (shown.y + shown.height - above(shown));
+  await column.evaluate((element, down) => element.scrollBy(0, down), by);
+  await expect(time).toBeInViewport();
+  return { column, composer, entry, mark: entry.getByText("Being followed up", { exact: true }) };
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+test("Follow up on the Entry just above the composer keeps its head, marked, in view above the composer as it opens", async ({
+  page,
+}, testInfo) => {
+  // Its time the column's last line, just above the composer, which opens over it.
+  const { column, composer, entry, mark } = await followedFrom(page, testInfo, () => 8);
+
+  await (await entryAction(entry, "Follow up", testInfo)).click();
+  await expect(composer).toBeFocused();
+  await expect(mark).toBeVisible();
+  // The mark is what is drawn where it is, in the column above the opened composer, not under it.
+  await expect
+    .poll(async () => {
+      const box = await boxOf(mark);
+      return drawnAt(page, box.x + box.width / 2, box.y + box.height / 2);
+    })
+    .toBe("Being followed up");
+  const [shown, marked] = [await boxOf(column), await boxOf(mark)];
+  expect(marked.y + marked.height).toBeLessThanOrEqual(shown.y + shown.height);
+  await expect(composer).toBeFocused();
+});
+
+test("Follow up on an Entry higher in the column leaves the column where it was", async ({
+  page,
+}, testInfo) => {
+  // Its time half the column above its bottom edge, in view once the composer has opened too.
+  const { column, composer, entry, mark } = await followedFrom(
+    page,
+    testInfo,
+    (shown) => shown.height / 2,
+  );
+  const scrolled = () => column.evaluate((element) => element.scrollTop);
+  const before = await scrolled();
+
+  await (await entryAction(entry, "Follow up", testInfo)).click();
+  await expect(composer).toBeFocused();
+  await expect(mark).toBeVisible();
+  // Two frames on, past any the composer's opening is measured in, the column has not moved.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await scrolled()).toBe(before);
+  await expect(entry).toBeInViewport();
 });

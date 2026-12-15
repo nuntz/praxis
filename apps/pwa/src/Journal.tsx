@@ -791,13 +791,15 @@ export function Journal(props: {
                             setEntryPage({ id: entry.id, start, opener, gone: null })
                           }
                           followedUp={followingUp()?.id === entry.id}
-                          onFollowUp={() => {
+                          onFollowUp={(head) => {
                             setFollowingUp({ id: entry.id, summary: summarizeWords(entry.words) });
                             // The composer is in view beside the column, so the column stays where
-                            // the person chose the Entry, and that Entry in view.
+                            // the person chose the Entry, but for the least that keeps the Entry's
+                            // head, marked, in view above the composer as it opens (section 8.4).
                             document
                               .getElementById(JOURNAL_COMPOSER)
                               ?.focus({ preventScroll: true });
+                            column.keepAboveFoot(head);
                           }}
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
@@ -986,8 +988,8 @@ function EntryItem(props: {
   onEntry: (entry: Entry) => void;
   /** The person chose to open the Entry's page, on its words or on adding a Task, from a button. */
   onOpenPage: (start: PageStart, opener: HTMLButtonElement) => void;
-  /** The person chose to record a Follow-up to it. */
-  onFollowUp: () => void;
+  /** The person chose to record a Follow-up to it, its head (its time and marks) given. */
+  onFollowUp: (head: HTMLElement) => void;
   /** It is the Entry the composer's next Entry follows up, and is marked so. */
   followedUp: boolean;
   onTask: (task: Task) => void;
@@ -1011,6 +1013,7 @@ function EntryItem(props: {
   const [marking, setMarking] = createSignal(false);
   const [moving, setMoving] = createSignal(false);
   let row!: HTMLLIElement;
+  let head!: HTMLDivElement;
   // The button its More menu opens from, or a touch screen's one button, which the Move form gives
   // the focus back to as it closes.
   let more: HTMLButtonElement | undefined;
@@ -1060,7 +1063,7 @@ function EntryItem(props: {
       // Follow-up's link give it, does not read all of it and knows which day it is on.
       aria-label={`Entry at ${props.formatTime(props.entry.at)}, ${dayOf(props.entry.at)}`}
     >
-      <div class="entry-head">
+      <div ref={head} class="entry-head">
         <time class="entry-time" datetime={props.entry.at}>
           {props.formatTime(props.entry.at)}
         </time>
@@ -1123,7 +1126,7 @@ function EntryItem(props: {
               label: "Follow up",
               icon: CornerDownRight,
               keys: ["f"],
-              onSelect: () => props.onFollowUp(),
+              onSelect: () => props.onFollowUp(head),
             },
           ]}
           // Standing is no well-known action, so it is a word behind More, never an icon alone.
