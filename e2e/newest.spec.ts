@@ -313,6 +313,79 @@ test("the newest Entry stays just above the composer as its words grow, and so d
   await expect(entries.filter({ hasText: "Growing line 1" })).toBeInViewport();
 });
 
+/** Where a word of an Entry's words is drawn, its middle, to press it as the person does. */
+async function middleOfWord(entry: Locator, word: string): Promise<{ x: number; y: number }> {
+  return entry.evaluate((element, word) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const at = text.textContent?.indexOf(word) ?? -1;
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(text, at);
+      range.setEnd(text, at + word.length);
+      const drawn = range.getBoundingClientRect();
+      return { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height / 2 };
+    }
+    throw new Error(`The Entry has no ${word} in its words`);
+  }, word);
+}
+
+test("a double-click on a word of an Entry above the open composer selects that word, the column still between its clicks, and the composer folds once no second click could come", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A double-click is a mouse's.");
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Double-click ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  for (let at = 1; at <= 6; at++) {
+    await callContextTool(page, context.id, "record_entry", {
+      words: tall(`Entry ${at} ${tag}`, 3),
+    });
+  }
+  await callContextTool(page, context.id, "record_entry", {
+    words: "Notes from the Northwind call, with the figures to send on Friday.",
+  });
+  await lastShown(page, context.id);
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(7);
+  const frame = journal.getByTestId("composer");
+  const pressed = entries.last();
+
+  // The composer open at the newest, as it is after Record where the pointer hovers.
+  await composer.click();
+  await expect(frame).not.toHaveAttribute("data-folded");
+  await expect(pressed).toBeInViewport();
+
+  // Two presses 150ms apart, as a quick double-click is: the first takes the focus from the
+  // composer, and the Entry stays where it is until the second lands, on the same word.
+  const word = await middleOfWord(pressed, "Northwind");
+  const before = await topOf(pressed);
+  await page.mouse.move(word.x, word.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  expect(await topOf(pressed)).toBe(before);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  expect(await topOf(pressed)).toBe(before);
+  expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe("Northwind");
+
+  // Once no second click could still come, the composer folds, and the selection stays.
+  await expect(frame).toHaveAttribute("data-folded");
+  expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe("Northwind");
+
+  // A single click elsewhere folds it too, once it is open again.
+  await composer.click();
+  await expect(frame).not.toHaveAttribute("data-folded");
+  await journal.getByRole("heading", { name: "Journal" }).click();
+  await expect(frame).toHaveAttribute("data-folded");
+});
+
 test("Show earlier adds older Entries above and keeps the Entry in view where it was", async ({
   page,
 }, testInfo) => {

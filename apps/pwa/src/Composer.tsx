@@ -39,7 +39,7 @@ import {
   referencesOffered,
 } from "./Pickers.tsx";
 import { pickerRoom } from "./picker-room.ts";
-import { afterPress } from "./press.ts";
+import { afterClicks } from "./press.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
 import { recordEntry } from "./unsent.ts";
@@ -359,7 +359,7 @@ export function Composer(props: {
         onFocusIn={() => setFocused(true)}
         onFocusOut={(event) => {
           const form = event.currentTarget;
-          afterPress(() => setFocused(form.contains(document.activeElement)));
+          afterClicks(() => setFocused(form.contains(document.activeElement)));
         }}
         onSubmit={(event) => {
           event.preventDefault();

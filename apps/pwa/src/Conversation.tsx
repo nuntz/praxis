@@ -42,7 +42,7 @@ import { useLive } from "./live-context.ts";
 import { pointerHovers } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
-import { afterPress } from "./press.ts";
+import { afterClicks } from "./press.ts";
 import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
@@ -1501,7 +1501,7 @@ function MessageComposer(props: {
         onFocusIn={() => setFocused(true)}
         onFocusOut={(event) => {
           const form = event.currentTarget;
-          afterPress(() => setFocused(form.contains(document.activeElement)));
+          afterClicks(() => setFocused(form.contains(document.activeElement)));
         }}
         onSubmit={(event) => {
           event.preventDefault();
