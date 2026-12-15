@@ -611,7 +611,12 @@ test("a Task's page shows about eight lines of its Origin Entry, cut a line past
     await attention.getByRole("button", { name: opensPage(title) }).click();
     const opened = attention.getByRole("dialog", { name: title });
     await expect(opened.locator("figure")).toContainText(last);
-    return { opened, box: opened.getByTestId("origin-words") };
+    const box = opened.getByTestId("origin-words");
+    // Two frames on, its size has been read, so whether it is marked cut is the mark's own say.
+    await box.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    return { opened, box };
   };
   const back = async (opened: Locator) => {
     await opened.getByRole("button", { name: /^Back/ }).click();

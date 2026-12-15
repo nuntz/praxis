@@ -2638,7 +2638,7 @@ button.inspector-choice > .inspector-choice-check {
  * view, and the cut above it then has its line too.
  */
 .inspector-origin-words {
-  /* Eight lines whole, the lines round them outside them, so an Entry of eight is never cut. */
+  /* The borders outside the eight lines, so an Entry of exactly eight is never cut. */
   box-sizing: content-box;
   max-height: 8lh;
   overflow: hidden;

@@ -15,14 +15,14 @@ type Cutting = { axis?: "inline"; padded?: boolean } | { axis: "block" };
  * height is held there as what it holds grows, so what it holds is watched too.
  */
 export function showCut(box: HTMLElement, cutting: Cutting = {}): () => void {
-  const atHeight = cutting.axis === "block";
+  const block = cutting.axis === "block";
   const padded = cutting.axis !== "block" && cutting.padded === true;
   const mark = () => {
     const style = padded ? getComputedStyle(box) : null;
     const [start, end] = style
       ? [Number.parseFloat(style.paddingInlineStart), Number.parseFloat(style.paddingInlineEnd)]
       : [0, 0];
-    const [along, shown, whole] = atHeight
+    const [along, shown, whole] = block
       ? [box.scrollTop, box.clientHeight, box.scrollHeight]
       : [box.scrollLeft, box.clientWidth, box.scrollWidth];
     const cut = [
@@ -36,7 +36,7 @@ export function showCut(box: HTMLElement, cutting: Cutting = {}): () => void {
   // once: watched again, it would be read again at once, and so on.
   const watched = new WeakSet<Element>();
   const resized = new ResizeObserver(() => {
-    if (atHeight) {
+    if (block) {
       for (const held of box.children) {
         if (watched.has(held)) continue;
         watched.add(held);
