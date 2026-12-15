@@ -33,13 +33,13 @@ async function conversationOf(page: Page, testInfo: Parameters<typeof onPhone>[0
   return page.getByRole("region", { name: "Conversation" });
 }
 
-/** Each target at least 44px high, and none reaching into the next one's, top to bottom. */
-async function apartAt44(targets: Locator, named: string) {
+/** Each target at least `high` (44px unless said), none reaching into the next one's, top to bottom. */
+async function stackedApart(targets: Locator, named: string, high = 44) {
   const boxes = [];
   for (const target of await targets.all()) boxes.push(await boxOf(target));
   expect(boxes.length, named).toBeGreaterThanOrEqual(2);
   for (const [at, box] of boxes.entries()) {
-    expect(box.height, `${named} ${at + 1}`).toBeGreaterThanOrEqual(44);
+    expect(box.height, `${named} ${at + 1}`).toBeGreaterThanOrEqual(high);
     const before = boxes[at - 1];
     if (before)
       expect(box.y, `${named} ${at + 1}`).toBeGreaterThanOrEqual(before.y + before.height - 0.5);
@@ -77,11 +77,50 @@ test("on a touch screen, each change's link in a Run's fold is a 44px target, ap
   await answer.locator("summary").click();
   const links = answer.locator("details").getByRole("link");
   await expect(links).toHaveCount(2);
-  await apartAt44(links, "a change's link on a phone");
+  await stackedApart(links, "a change's link on a phone");
 
   await page.setViewportSize(SIDEWAYS);
   await expect(links.first()).toBeVisible();
-  await apartAt44(links, "a change's link on a phone held sideways");
+  await stackedApart(links, "a change's link on a phone held sideways");
+});
+
+test("with a mouse, each of an Entry's six Follow-ups is a 40px target grown round its line, apart from the next", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  // The worst-case Entry's six Follow-ups (`scripts/worst-case.ts`), each on an 18px line.
+  const { id } = await contextOfOwn(page, testInfo, "Follow-up targets");
+  const { record: followed } = await callContextTool(page, id, "record_entry", {
+    words: "The kick-off, and what came of it",
+  });
+  for (const at of [1, 2, 3, 4, 5, 6]) {
+    await callContextTool(page, id, "record_entry", {
+      words: `Follow-up ${at} of 6 to the kick-off`,
+      follow_up_to: followed.id,
+    });
+  }
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${followed.id}"]`);
+  const links = entry.getByRole("list", { name: "Follow-ups" }).getByRole("link");
+  await expect(links).toHaveCount(6);
+  await entry.scrollIntoViewIfNeeded();
+  await stackedApart(links, "a Follow-up with a mouse", 40);
+  // The first one's words sit space-1 under the heading, where they were: its target grows round
+  // them. The screen is left so, for the accessibility check to read the six in both themes.
+  const under = await links.first().evaluate((shown) => {
+    const heading = shown.closest(".follow-ups")?.querySelector("h4");
+    if (!heading || !shown.firstChild) throw new Error("The Follow-ups have their heading");
+    const range = document.createRange();
+    range.selectNodeContents(shown.firstChild);
+    const line = Number.parseFloat(getComputedStyle(shown).lineHeight);
+    const words = range.getBoundingClientRect();
+    return (words.top + words.bottom) / 2 - line / 2 - heading.getBoundingClientRect().bottom;
+  });
+  // Within a pixel, as the words' box sits in their line by the font's ascent, not at its centre.
+  expect(Math.abs(under - 4), "the first Follow-up's line under the heading").toBeLessThanOrEqual(
+    1,
+  );
 });
 
 test("on a touch screen, the Conversation's Raise the cap in settings is a 44px target grown round its line, so nothing moves", async ({

@@ -166,20 +166,33 @@ test("where there is a pointer, an Entry's toolbar never covers its marks, and E
 }, testInfo) => {
   test.skip(onPhone(testInfo), "A phone has no toolbar: its actions are a menu behind one button");
   const { entry, edited } = await editedByTheLongName(page, testInfo, "Worst-case marks");
-  await page.mouse.move(0, 0);
-  const atRest = await boxOf(edited);
-
-  // Hovered, the toolbar shows over the Entry, and the mark is where it was, clear of it.
-  await entry.hover();
   const toolbar = entry.getByRole("toolbar", { name: "Entry actions", exact: true });
-  await expect(toolbar).toHaveCSS("opacity", "1");
-  const hovered = await boxOf(edited);
-  expect(hovered, "the mark, as the toolbar shows").toEqual(atRest);
-  expect(overlap(hovered, await boxOf(toolbar)), "the toolbar over the mark").toBe(false);
+  // At 600px, under 720, the toolbar's buttons are 44px, and the width kept clear follows them.
+  for (const width of [1280, 600]) {
+    await page.setViewportSize({ width, height: 800 });
+    // Under 720px one column shows at a time, the Journal by its tab, as on a phone.
+    if (width < 720)
+      await page
+        .getByRole("navigation", { name: "Tabs" })
+        .getByRole("button", { name: /^Journal/ })
+        .click();
+    await page.mouse.move(0, 0);
+    await expect(edited).toBeVisible();
+    const atRest = await boxOf(edited);
 
-  // Its long name wraps from the start of its line, as text does, kept whole.
-  expect(await firstLineIn(edited), "where its first line starts in the mark").toBe(0);
-  expect(hovered.height, "a name that wraps").toBeGreaterThan(30);
+    // Hovered, the toolbar shows over the Entry, and the mark is where it was, clear of it.
+    await entry.hover();
+    await expect(toolbar).toHaveCSS("opacity", "1");
+    const hovered = await boxOf(edited);
+    expect(hovered, `the mark, as the toolbar shows, at ${width}`).toEqual(atRest);
+    expect(overlap(hovered, await boxOf(toolbar)), `the toolbar over the mark at ${width}`).toBe(
+      false,
+    );
+
+    // Its long name wraps from the start of its line, as text does, kept whole.
+    expect(await firstLineIn(edited), "where its first line starts in the mark").toBe(0);
+    expect(hovered.height, "a name that wraps").toBeGreaterThan(30);
+  }
 });
 
 /** How far in from its own left edge the first line of an element's words starts. */

@@ -4519,9 +4519,10 @@ button.quiet.entry-mark {
   padding: var(--space-3) var(--space-4) var(--space-2) var(--space-3);
 }
 
+/* Back and Save are a desktop's controls with a mouse, 40px (the 44px Rule), as a Task's Back is. */
 button.entry-page-back {
   gap: 2px;
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 var(--space-2) 0 2px;
   background: none;
   color: var(--ink);
@@ -4551,7 +4552,7 @@ button.entry-page-back {
 
 button.entry-page-save {
   flex-shrink: 0;
-  min-height: 36px;
+  min-height: 40px;
   margin-left: auto;
   padding: 0 var(--space-4);
 }
@@ -5103,6 +5104,25 @@ a.entry-mark.held-mark {
   }
 
   /*
+   * An Entry's toolbar, where it shows here, with a mouse in a narrow window or on a touch screen
+   * that has a fine pointer too: its buttons take the floor, and the width the head keeps clear
+   * for it follows them (`--entry-actions-width`).
+   */
+  .entry {
+    --entry-action-size: 44px;
+  }
+
+  /*
+   * The Held Change mark is a 44px target, as the Edited mark beside it is, its words centred on
+   * it: on a phone's head it sits on the line the time and the "…" make 44px already.
+   */
+  a.entry-mark.held-mark {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /*
    * A Follow-up's link is one of a list, not a link within a line of text, so it is a 44px target
    * of its own, its words centred on it.
    */
@@ -5353,8 +5373,9 @@ a.entry-mark.held-mark {
  * circle sat, and its margins taking back what it adds, so nothing round it moves (the 44px Rule).
  * It is square, so a press in its corners is on it, and its focus ring is drawn 2px off the circle.
  * Where it meets a row's open button, as in Attention's rows and under its Entry, the button begins
- * where the target ends, as on a phone. A link on a line of its own, a standing Notice's and "From
- * its Entry", is a 40px target grown round its line the same way.
+ * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, "From its
+ * Entry" and an Entry's Follow-ups, is a 40px target grown round its line the same way, and so is
+ * an Entry's Held Change mark, as the Edited mark beside it is.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   /*
@@ -5431,7 +5452,8 @@ a.entry-mark.held-mark {
 
   /* A standing Notice's link keeps the space-1 over it its own rule gives it. */
   .standing-notice .settings-link,
-  .inspector-origin-link {
+  .inspector-origin-link,
+  a.entry-mark.held-mark {
     display: inline-flex;
     align-items: center;
     min-height: 40px;
@@ -5440,6 +5462,21 @@ a.entry-mark.held-mark {
 
   .standing-notice .settings-link {
     margin-top: calc(var(--space-1) + (1lh - 40px) / 2);
+  }
+
+  /*
+   * An Entry's Follow-ups, each a 40px line of its own so no two targets overlap: the list takes
+   * back what the first grows over its words and the last under them, so the first's words keep
+   * the space-1 under the heading, and the Entry ends where its last line's words do.
+   */
+  .follow-ups ul {
+    margin-block: calc(var(--space-1) + (1lh - 40px) / 2) calc((1lh - 40px) / 2);
+  }
+
+  .follow-ups li > a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
   }
 }
 

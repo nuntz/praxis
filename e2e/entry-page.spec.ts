@@ -263,6 +263,17 @@ test("leaving an Entry's page with a Task typed and not added asks first, its li
   expect(adds).toHaveLength(0);
 });
 
+test("an Entry's page's Back and Save are 40px with a mouse, as a Task's page's Back is, and 44px on a touch screen", async ({
+  page,
+}, testInfo) => {
+  const { opened } = await pageOpened(page, testInfo, "Page targets");
+  const high = onPhone(testInfo) ? 44 : 40;
+  const back = opened.getByRole("button", { name: "Back to the Journal" });
+  const save = opened.getByRole("button", { name: "Save", exact: true });
+  expect((await boxOf(back)).height, "Back").toBe(high);
+  expect((await boxOf(save)).height, "Save").toBe(high);
+});
+
 test("on a touch screen, an Entry's page's Back, Discard them and the field that adds a Task are 44px", async ({
   page,
 }, testInfo) => {
