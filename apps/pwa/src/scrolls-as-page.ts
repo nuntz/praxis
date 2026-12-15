@@ -18,26 +18,32 @@ function needed(column: HTMLElement): number {
   const composer = foot.querySelector<HTMLElement>(".composer");
   const area = composer?.parentElement;
   if (!composer || !area || composer.offsetHeight === 0) return headed + foot.offsetHeight;
+  const around = foot.getBoundingClientRect();
+  // From the foot's top to the composer's area, and from the composer's end to the foot's end.
+  const outside =
+    area.getBoundingClientRect().top -
+    around.top +
+    (around.bottom - composer.getBoundingClientRect().bottom);
   const field = composer.querySelector("textarea");
   const folded = composer.hasAttribute("data-folded");
   const grown = field?.style.height ?? "";
+  // The foot is held at its height while the composer is read at its least, as grow-with-words
+  // holds the composer, so the column over it keeps its size and where it is scrolled to.
+  foot.style.minHeight = `${foot.offsetHeight}px`;
   if (folded) composer.removeAttribute("data-folded");
   if (field) field.style.height = "";
-  const around = foot.getBoundingClientRect();
-  // From the foot's top to the composer's area, then from the composer's top to the foot's end.
-  const under =
-    area.getBoundingClientRect().top -
-    around.top +
-    (around.bottom - composer.getBoundingClientRect().top);
+  const least = composer.getBoundingClientRect().height;
   if (field) field.style.height = grown;
   if (folded) composer.setAttribute("data-folded", "");
-  return headed + under;
+  foot.style.minHeight = "";
+  return headed + outside + least;
 }
 
 /**
  * Whether the screen scrolls as a page (section 8.2): while the phone's layout holds the screen,
- * the column shown cannot hold its header and its open composer, as drawn, between the top bar and
- * the tabs, as at 400% zoom, or at 200% with a Follow-up and an aim set. The room is the window's
+ * it is under 370px tall, as at 400% zoom, whatever it shows, Attention and Settings too; or the
+ * column shown cannot hold its header and its open composer, as drawn, between the top bar and
+ * the tabs, as at 200% with a Follow-up and an aim set. The room is the window's
  * height less everything on the screen but the columns, the same whether the screen scrolls as a
  * page or not, so the answer does not change with it. Measured again as anything it reads changes
  * size: the window, the top bar and what is said under it, a column shown by its tab, its header,
@@ -52,29 +58,51 @@ export function scrollsAsPage(screen: () => HTMLElement): Accessor<boolean> {
     const column = [...(peers?.children ?? [])].find(
       (each): each is HTMLElement => each instanceof HTMLElement && each.offsetHeight > 0,
     );
-    if (!onPhone() || !peers || !column) {
-      setPaged(false);
-      return;
+    let now = false;
+    // Under 370px tall, as a 1280px window at 400% zoom is, whatever the screen shows.
+    if (onPhone() && matchMedia("(height < 370px)").matches) now = true;
+    else if (onPhone() && peers && column) {
+      const room =
+        document.documentElement.clientHeight - (screen().offsetHeight - peers.offsetHeight);
+      now = needed(column) > room;
     }
-    const room =
-      document.documentElement.clientHeight - (screen().offsetHeight - peers.offsetHeight);
-    const now = needed(column) > room;
+    held(column);
     if (now === paged()) return;
     setPaged(now);
     const focused = document.activeElement;
     const composing = focused instanceof HTMLTextAreaElement && focused.closest(".composer");
-    if (now && composing && column.contains(focused)) {
+    if (now && composing && column?.contains(focused)) {
       focused.scrollIntoView({ block: "nearest" });
     }
+  }
+
+  /**
+   * The least height of the column shown as the screen scrolls as a page: its header and its foot
+   * as drawn, so that at a large text size with a Follow-up and an aim set nothing of the composer,
+   * Record included, is cut by the column's end and left under the tabs.
+   */
+  function held(column: HTMLElement | undefined) {
+    const parts = column?.querySelectorAll<HTMLElement>(
+      ":scope > .peer-header, :scope > .peer-foot",
+    );
+    const least = [...(parts ?? [])].reduce((sum, part) => sum + part.offsetHeight, 0);
+    const value = least > 0 ? `${least}px` : "";
+    if (screen().style.getPropertyValue("--column-least") === value) return;
+    if (value) screen().style.setProperty("--column-least", value);
+    else screen().style.removeProperty("--column-least");
   }
 
   const resized = new ResizeObserver(measure);
   const watched = new Set<Element>();
   /** What the measure reads, watched as it comes: a Context's columns, the Journal's once zoned. */
   function watch() {
-    const parts = screen().querySelectorAll(
-      ":scope, :scope > .peers, .peers > .peer > .peer-header, .peers > .peer > .peer-foot",
-    );
+    // `:scope` in a selector matches only within the screen, never the screen itself.
+    const parts = [
+      screen(),
+      ...screen().querySelectorAll(
+        ":scope > .peers, .peers > .peer > .peer-header, .peers > .peer > .peer-foot",
+      ),
+    ];
     for (const part of parts) {
       if (watched.has(part)) continue;
       watched.add(part);

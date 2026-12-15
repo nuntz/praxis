@@ -79,6 +79,13 @@ export const test = base.extend<{ accessible: undefined; throwsNothing: undefine
 
 export { expect };
 
+/** Whether the screen scrolls as a page: the page is taller than the window (section 8.2). */
+export function scrollsAsAPage(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+  );
+}
+
 /** Where something shown is on the screen, and how large: a journey that measures it fails if not. */
 export async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();

@@ -18,6 +18,7 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  scrollsAsAPage,
   settled,
   showTab,
   test,
@@ -569,13 +570,6 @@ test("@Ma offers first the Person whose name starts with it, ahead of a newer on
   await page.context().setOffline(false);
 });
 
-/** Whether the screen scrolls as a page: the page is taller than the window. */
-function scrollsAsAPage(page: Page): Promise<boolean> {
-  return page.evaluate(
-    () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
-  );
-}
-
 test("on a short screen, as a 1280×800 window at 200% zoom, a Follow-up and an aim set, the focused composer is never under the tabs: the screen scrolls as a page", async ({
   page,
 }, testInfo) => {
@@ -648,6 +642,51 @@ test("on a short screen, as a 1280×800 window at 200% zoom, a Follow-up and an 
       .toBe(false);
     await drawnAboveTheTabs(named);
   }
+});
+
+test("at twice its text size at 320×422, a Follow-up and an aim set, Record is reached by scrolling the page, above the tabs", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Twice the text size is the phone's.");
+  await page.setViewportSize({ width: 320, height: 422 });
+  const { id } = await contextOfOwn(page, testInfo, "Worst-case large short screen");
+  const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
+  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  await call("create_project", { name: residency });
+  const { record: earlier } = await call("record_entry", {
+    words: "Called Northwind Industries about the data residency clauses",
+  });
+  const tabs = page.getByRole("navigation", { name: "Tabs" });
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
+  const record = journal.getByRole("button", { name: "Record", exact: true });
+  await page.goto("/");
+  await tabs.getByRole("button", { name: /^Journal/ }).click();
+  await (await entryAction(journal.locator(`#entry-${earlier.id}`), "Follow up", testInfo)).click();
+  await tabs.getByRole("button", { name: /^Attention/ }).click();
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .getByRole("region", { name: "Projects", exact: true })
+    .getByRole("button", { name: opensPage(residency) })
+    .click();
+  await attention
+    .getByRole("dialog", { name: residency })
+    .getByRole("button", { name: /^Write its next Task/ })
+    .click();
+  await expect(composer).toBeFocused();
+
+  // Twice the text size makes the composer taller than the column: the column grows to hold it,
+  // so Record is not cut by the column's end, under the tabs, but reached by scrolling the page.
+  const size = await page
+    .locator(".screen")
+    .evaluate((screen) => Number.parseFloat(getComputedStyle(screen).fontSize));
+  await atTextSize(page.locator(".screen"), size * 2);
+  await expect.poll(() => scrollsAsAPage(page)).toBe(true);
+  await record.scrollIntoViewIfNeeded();
+  await expect(record).toBeInViewport({ ratio: 1 });
+  const sent = await boxOf(record);
+  expect(sent.y + sent.height, "Record, above the tabs").toBeLessThanOrEqual((await boxOf(tabs)).y);
+  expect(await drawnAt(page, sent.x + sent.width / 2, sent.y + sent.height / 2)).toBe("Record");
 });
 
 test("a space typed straight after picking Priya Raman takes the place of the pick's own, in the composer and on the Entry's page, and one typed after it is kept", async ({
