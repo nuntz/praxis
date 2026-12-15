@@ -833,10 +833,12 @@ input[type="checkbox"].switch:disabled {
   padding-bottom: 0;
 }
 
+/* "Move to", on an Entry's menu and a Project's page in Attention, is drawn as a Settings field. */
 .settings input,
 .settings select,
 .first-context input,
-.first-context select {
+.first-context select,
+.move-record select {
   min-height: 40px;
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--rule);
@@ -851,7 +853,8 @@ input[type="checkbox"].switch:disabled {
  * its ring, so an empty one still shows where it is: 3:1 on surface and inset, where `rule` is not.
  * Its border stays, transparent, for the colours a Device forces.
  */
-.settings :is(input:not(.switch), select) {
+.settings :is(input:not(.switch), select),
+.move-record select {
   border-color: transparent;
   background-clip: padding-box;
   box-shadow: inset 0 0 0 1px var(--edge);
@@ -4728,19 +4731,10 @@ button.entry-page-add-button {
 }
 
 /*
- * "Move to" is drawn as a Settings field: radius-sm, 40px high with a mouse (44px under a finger,
- * below), body type, on surface, edged by a 1px inset ring in `edge`, its border kept transparent
- * for the colours a Device forces. An Entry's menu and a Project's page in Attention share it.
+ * "Move to" takes a Settings field's rules (above), in body type, as an Entry's menu and a Project's
+ * page in Attention set no type of their own to inherit.
  */
 .move-record select {
-  min-height: 40px;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  background-clip: padding-box;
-  box-shadow: inset 0 0 0 1px var(--edge);
-  color: var(--ink);
   font: var(--type-body);
 }
 
