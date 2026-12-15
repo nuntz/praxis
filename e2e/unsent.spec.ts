@@ -7,7 +7,9 @@ import {
   makeContext,
   onPhone,
   openJournal,
+  settled,
   showTab,
+  slowAnimations,
   test,
 } from "./fixtures.ts";
 
@@ -137,7 +139,14 @@ test("an Unsent Entry discarded is gone with nothing said, since it never reache
   await (await entryAction(unsent, "Discard", testInfo)).click();
   await expect(unsent).toHaveCount(0);
   await expect(line).toHaveText("");
+
+  // Back on the network, the Call button, dimmed while it was not, comes back to full strength:
+  // checked once it has, as the accessibility check reads it (slowed, as a loaded runner draws it).
+  await slowAnimations(page);
   await page.context().setOffline(false);
+  const call = page.getByRole("button", { name: /^Start a Call/, includeHidden: true });
+  await expect(call).not.toHaveAttribute("aria-disabled", "true");
+  await settled(call);
 });
 
 test("a Task finished with no network leaves Attention marked Unsent, can be undone, and is sent", async ({
