@@ -129,6 +129,10 @@ export function scrollsAsPage(screen: () => HTMLElement): Accessor<boolean> {
     frame = requestAnimationFrame(() => {
       frame = 0;
       watch();
+      // A part that went is no longer watched, and what it gave back resizes nothing watched: the
+      // screen scrolled as a page keeps its columns' height. A part that came is measured by its
+      // first observation; one that went, only here.
+      measure();
     });
   });
   onMount(() => {
