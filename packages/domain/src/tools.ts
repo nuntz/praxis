@@ -152,6 +152,13 @@ const anchor = z
     message: "An anchor's end comes after its start.",
   });
 
+/** A span of the words as `add_link` takes it, optionally with the text it is to span. */
+const spanned = z
+  .strictObject({ start: z.int().min(0), end: z.int().min(1), text: z.string().optional() })
+  .refine((span) => span.end > span.start, {
+    message: "An anchor's end comes after its start.",
+  });
+
 /** What a new link names: a record there is, or a new Person or Project to make in the call. */
 const newLinkTarget = z.discriminatedUnion("kind", [
   linkTarget,
@@ -246,8 +253,8 @@ export const tools = {
     kind: "write",
     destructive: false,
     description:
-      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make, and may name one in the Trash, which is linked dormant: shown as deleted, back with it on restore, and gone once it is removed for good. Linking what the Entry already links changes nothing, as two links alike, to one record at one span or both with none, are one link: with no anchor given, any link to that record; given an anchor, a link at that span; given `anchor: null`, a link with no anchor.",
-    input: writeInput({ entry_id: id, to: newLinkTarget, anchor: anchor.nullable().optional() }),
+      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make, and may name one in the Trash, which is linked dormant: shown as deleted, back with it on restore, and gone once it is removed for good. An anchor given its `text` links only while the words hold that text at its span, and is refused as stale otherwise. Linking what the Entry already links changes nothing, as two links alike, to one record at one span or both with none, are one link: with no anchor given, any link to that record; given an anchor, a link at that span; given `anchor: null`, a link with no anchor.",
+    input: writeInput({ entry_id: id, to: newLinkTarget, anchor: spanned.nullable().optional() }),
     offered: toEveryWriter,
   },
   remove_link: {

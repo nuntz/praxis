@@ -36,11 +36,17 @@ export function copyLink(link: Link): Link {
 /**
  * What `remove_link` and `add_link` are given for one link of an Entry: its record, and its anchor,
  * or `null` for one with none, so the call takes that link alone and never another to the record.
+ * Given the words the link was read with, as `add_link` is for Put back, the anchor carries the
+ * text it spanned in them, so the link is refused rather than put on other words changed since.
  */
-export function linkToolInput(entry: string, link: Link) {
+export function linkToolInput(entry: string, link: Link, words?: string) {
+  const anchor = link.anchor && { start: link.anchor.start, end: link.anchor.end };
   return {
     entry_id: entry,
     to: { kind: link.to.kind, id: link.to.id },
-    anchor: link.anchor ? { start: link.anchor.start, end: link.anchor.end } : null,
+    anchor:
+      anchor && words !== undefined
+        ? { ...anchor, text: words.slice(anchor.start, anchor.end) }
+        : (anchor ?? null),
   };
 }

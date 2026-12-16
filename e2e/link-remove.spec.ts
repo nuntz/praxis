@@ -522,6 +522,50 @@ test.describe("with its answers stood in for", () => {
     await expect(putBack, "Put back, the read refused").toHaveCount(1);
   });
 
+  test("words changed where the screen does not hear it, Put back is refused as stale and goes, and links nothing to other words", async ({
+    page,
+  }, testInfo) => {
+    // What the live channel brings is let through until the journey stops it.
+    let muted = false;
+    await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (!muted) socket.send(message);
+      });
+    });
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [nia, ola] = [`Nia ${tag}`, `Ola ${tag}`];
+    const { context, entry, journal, shown, pills, remove, line } = await entryLinking(
+      page,
+      testInfo,
+      "Unheard edit",
+      `Met @${nia} today`,
+      [{ name: nia, kind: "person", at: 0 }],
+    );
+    await accepted(page, "remove_link", () => remove(`@${nia}`).click());
+    await expect(line).toHaveText(`Removed @${nia} from the Entry. Put back`);
+
+    // Edited elsewhere, as the Agent would, the name the link spanned now another; unheard here.
+    muted = true;
+    await callContextTool(page, context.id, "edit_entry", {
+      id: entry.id,
+      words: `Met @${ola} today`,
+      version: entry.version,
+    });
+    await expect(shown.getByTestId("words")).toHaveText(`Met @${nia} today`);
+
+    const answer = page.waitForResponse(/\/tools\/add_link$/);
+    await line.getByRole("button", { name: "Put back", exact: true }).click();
+    expect(await (await answer).json()).toMatchObject({ ok: false, error: { code: "stale" } });
+    await expect(journal.getByRole("alert")).toHaveText(
+      "The Entry's words at that span have changed.",
+    );
+    await expect(line).toHaveText(`Removed @${nia} from the Entry.`);
+    await expect(pills).toHaveCount(0);
+    const { links } = await callContextTool(page, context.id, "get_entry", { id: entry.id });
+    expect(links).toEqual([]);
+  });
+
   test("with the Entry's page open, Put back goes as soon as the Entry is deleted, before the page learns where it went", async ({
     page,
   }, testInfo) => {

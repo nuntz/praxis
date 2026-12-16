@@ -364,9 +364,10 @@ export function Journal(props: {
     await refreshTasksNaming(effect.id, among);
   }
 
-  // Whether the Journal has placed no newest page since a read afresh began, its Entries gone: set
-  // as one begins, and ended only by the read still asked as it places its Entries, so a read
-  // overtaken or failed leaves it set, as nothing about the Entries is known since.
+  // Whether no read afresh has placed its Entries, the newest page or the Offline Copy's, since one
+  // began and took away those the Journal showed: set as one begins, and ended only by the read
+  // still asked as it places them, so a read overtaken or failed leaves it set, though the Journal
+  // may show an Entry read on its own meanwhile.
   const [readingAfresh, setReadingAfresh] = createSignal(false);
   // The Entries taken away as gone from the Context, whose copy on a page open no longer holds
   // their words for the screen, until one is shown again.
@@ -662,8 +663,9 @@ export function Journal(props: {
   /**
    * What the status line's Put back puts back, while the screen holds the Entry's words and they
    * are those its link was removed from (section 8.4): among the Entries the Journal shows, or,
-   * while the Journal is read afresh and shows none, on the Entry's page open on it, unless the
-   * Entry was taken away meanwhile. Changed, on its page or by the Agent, the link's span may hold
+   * while no read afresh since has placed its Entries, on the Entry's page open on it, unless the
+   * Entry was taken away meanwhile. The page's copy may be older than the words now, so Put back
+   * sends the text the link spanned, and is refused, and goes, if the words there have changed. Changed, on its page or by the Agent, the link's span may hold
    * other words; not held, as once the Entry is deleted or moved, or not among the Entries a read
    * afresh brought, they are not known to be those. Either way Put back goes, and the line only
    * says what was removed.
@@ -687,11 +689,12 @@ export function Journal(props: {
    * links, which make no Version, and an answer read before the other's could show a link the
    * server no longer has. Accepted, the Entry is shown as answered and the problem line cleared,
    * unless another change said a problem meanwhile; refused or unreached, the problem line says
-   * why, and it gives nothing.
+   * why, and it gives nothing, a refusal's code told to `onRefused`.
    */
   async function writeLinks(
     entry: string,
     write: () => Promise<ToolResult<Written<Entry>>>,
+    onRefused?: (code: string) => void,
   ): Promise<Written<Entry> | null> {
     const problemBefore = problem();
     setWritingLinks((out) => new Set(out).add(entry));
@@ -699,6 +702,7 @@ export function Journal(props: {
       const result = await write();
       if (!result.ok) {
         setProblem(result.error.message);
+        onRefused?.(result.error.code);
         return null;
       }
       if (problem() === problemBefore) setProblem(null);
@@ -720,8 +724,14 @@ export function Journal(props: {
    */
   async function putBack(button: HTMLButtonElement, shown: Told, back: PutBack) {
     const hadFocus = focusIn(button);
-    const answer = await writeLinks(back.entry, () =>
-      callTool("add_link", linkToolInput(back.entry, back.link)),
+    const answer = await writeLinks(
+      back.entry,
+      () => callTool("add_link", linkToolInput(back.entry, back.link, back.words)),
+      // Stale, the words at its span have changed: Put back goes, and the line only says what
+      // was removed.
+      (code) => {
+        if (code === "stale" && told() === shown) setTold({ text: shown.text });
+      },
     );
     if (!answer) {
       if (!hadFocus || !focusInOrLost(button)) return;

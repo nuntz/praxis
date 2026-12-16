@@ -399,6 +399,34 @@ describe("add_link", () => {
     }
   });
 
+  test("given the text its anchor spans, links only while the words hold that text there, and is stale once they do not", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", { words: "Met Ali today" }),
+    ).record;
+    const to = { kind: "person", id: person.id } as const;
+
+    const changed = await context.call(hand, "add_link", {
+      entry_id: entry.id,
+      to,
+      anchor: { start: 4, end: 7, text: "Bea" },
+    });
+    expect(changed).toMatchObject({
+      ok: false,
+      error: { code: "stale", message: "The Entry's words at that span have changed." },
+    });
+
+    const { record } = value(
+      await context.call(hand, "add_link", {
+        entry_id: entry.id,
+        to,
+        anchor: { start: 4, end: 7, text: "Ali" },
+      }),
+    );
+    expect(record.links.map((link) => link.anchor)).toEqual([{ start: 4, end: 7 }]);
+  });
+
   test("an anchor past the end of the words is invalid input", async () => {
     const context = newContext();
     const { person } = await someRecords(context);
