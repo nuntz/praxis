@@ -171,6 +171,8 @@ export function Conversation(props: {
   let muteButton: HTMLButtonElement | undefined;
   let callButton: HTMLButtonElement | undefined;
   let callControls: HTMLElement | undefined;
+  // The list of Messages, whose items "Show earlier Messages" hands the focus to.
+  let messageList: HTMLOListElement | undefined;
   // The Messages open at their newest, beside the composer (section 8.1). With no network none
   // is shown, and the column is back where it was once one is. Jump to latest says how many
   // arrived and hands the focus it held to the composer, as the Journal's does.
@@ -255,14 +257,15 @@ export function Conversation(props: {
       const asked = from;
       const page = await readPage(() => current() && earlierCursor() === asked, asked);
       if (page !== null) {
-        // An earlier page goes above, keeping what is in view where it was.
-        column.keepPlace(() =>
+        // An earlier page goes above, keeping what is in view where it was, as the button above
+        // it goes once there is nothing earlier.
+        column.keepPlace(() => {
           setMessages((shown) => [
             ...page.messages.filter((read) => !shown.some((message) => message.id === read.id)),
             ...shown,
-          ]),
-        );
-        setEarlierCursor(page.next_cursor);
+          ]);
+          setEarlierCursor(page.next_cursor);
+        });
         return;
       }
       // Overtaken by a later read or a change, which reads it again itself, or not read, which the
@@ -270,6 +273,24 @@ export function Conversation(props: {
       if (!current() || earlierCursor() === asked) return;
     }
   });
+
+  /**
+   * Show the page of Messages before the earliest shown. Pressed with the focus on it, the focus
+   * goes to the newest of those it brought, with no scroll, so the next Tab goes on through them,
+   * and not from where the button was, as it goes once the earliest Message is shown (section 8.5,
+   * as "Show earlier Entries" does).
+   */
+  async function showEarlier(button: HTMLElement) {
+    const oldest = messages[0]?.id;
+    await earlier.read();
+    if (!focusInOrLost(button)) return;
+    const at = messages.findIndex((shown) => shown.id === oldest);
+    const newest = at > 0 ? messages[at - 1] : undefined;
+    if (!newest) return;
+    messageList
+      ?.querySelector<HTMLElement>(`[data-item="${CSS.escape(newest.id)}"]`)
+      ?.focus({ preventScroll: true });
+  }
 
   /**
    * A page of Messages, oldest first, with the cursor that reads on from it: the newest, or the
@@ -793,7 +814,7 @@ export function Conversation(props: {
           <button
             type="button"
             class="quiet conversation-earlier"
-            onClick={() => void earlier.read()}
+            onClick={(event) => void showEarlier(event.currentTarget)}
           >
             Show earlier Messages
           </button>
@@ -814,7 +835,10 @@ export function Conversation(props: {
           role="list"
           aria-label="Messages"
           hidden={!online()}
-          ref={column.content}
+          ref={(element) => {
+            messageList = element;
+            column.content(element);
+          }}
         >
           <For each={messages}>
             {(message, index) => (
@@ -1212,7 +1236,13 @@ function PersonMessageItem(props: {
 }) {
   const [retrying, setRetrying] = createSignal(false);
   return (
-    <li class="message from-person" data-item={props.message.id} data-testid="message">
+    <li
+      class="message from-person"
+      data-item={props.message.id}
+      data-testid="message"
+      // Focusable by script alone, as "Show earlier Messages" hands it on: no Tab stop of its own.
+      tabIndex={-1}
+    >
       <div class="message-bubble">
         <span class="message-from">
           You
@@ -1377,6 +1407,8 @@ function AgentMessageItem(props: {
       classList={{ unread: props.message.clock?.read === false }}
       data-item={props.message.id}
       data-testid="message"
+      // Focusable by script alone, as "Show earlier Messages" hands it on: no Tab stop of its own.
+      tabIndex={-1}
     >
       <span class="message-from">Agent</span>
       <Show when={props.message.clock}>

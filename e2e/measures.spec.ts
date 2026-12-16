@@ -13,6 +13,7 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  outlineCut,
   settled,
   showTab,
   test,
@@ -690,65 +691,6 @@ test("inline code in an Entry's words takes the small radius of the scale", asyn
   await expect(code).toBeVisible();
   await expect(code).toHaveCSS("border-top-left-radius", "10px");
 });
-
-/**
- * How much of a focused control's outline is cut, on its most cut side, in whole pixels: by any
- * box round it that clips or scrolls what it holds, or by the window's edge. The outline is drawn
- * first, so a control that draws none fails here rather than measuring nothing. A Task's round
- * control wider than its circle draws it on the circle, after it (`::after`), 2px off.
- */
-async function outlineCut(control: Locator): Promise<number> {
-  await expect(control).toBeFocused();
-  return control.evaluate((element) => {
-    const style = getComputedStyle(element);
-    const own = element.getBoundingClientRect();
-    const after = getComputedStyle(element, "::after");
-    const onCircle = style.outlineStyle === "none" && after.outlineStyle !== "none";
-    const ring = onCircle ? after : style;
-    if (ring.outlineStyle === "none") throw new Error("The control draws its outline");
-    const reach = Number.parseFloat(ring.outlineWidth) + Number.parseFloat(ring.outlineOffset);
-    const box = onCircle
-      ? new DOMRect(
-          own.x + Number.parseFloat(after.left),
-          own.y + Number.parseFloat(after.top),
-          Number.parseFloat(after.width),
-          Number.parseFloat(after.height),
-        )
-      : own;
-    const outline = {
-      top: box.top - reach,
-      right: box.right + reach,
-      bottom: box.bottom + reach,
-      left: box.left - reach,
-    };
-    const edges = [{ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth }];
-    // A box placed absolutely is held by its nearest positioned ancestor, and one fixed by the
-    // window: a box between them and it does not cut it, as a column's body does not cut the page
-    // laid over the whole column.
-    let placed = style.position;
-    for (let at = element.parentElement; at; at = at.parentElement) {
-      const held = getComputedStyle(at);
-      if (placed === "fixed" || (placed === "absolute" && held.position === "static")) continue;
-      placed = held.position;
-      if (held.overflowX === "visible" && held.overflowY === "visible") continue;
-      // What it holds is cut at its padding's edge, inside its border.
-      const { top, left } = at.getBoundingClientRect();
-      const inside = { top: top + at.clientTop, left: left + at.clientLeft };
-      edges.push({
-        ...inside,
-        bottom: inside.top + at.clientHeight,
-        right: inside.left + at.clientWidth,
-      });
-    }
-    const cuts = edges.flatMap((edge) => [
-      edge.top - outline.top,
-      outline.right - edge.right,
-      outline.bottom - edge.bottom,
-      edge.left - outline.left,
-    ]);
-    return Math.max(0, Math.round(Math.max(...cuts)));
-  });
-}
 
 test("on a phone, a control focused at a column's top, a page's Back in Attention and a focused skip link show their whole outline", async ({
   page,

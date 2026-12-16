@@ -6,6 +6,7 @@ import {
   expect,
   lastShown,
   makeContext,
+  outlineCut,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -59,9 +60,11 @@ type Written = { messages: Message[]; next_cursor: string | null };
 async function pages(page: Page, pageFor: (cursor: string | undefined) => Promise<Written | null>) {
   const asked: (string | undefined)[] = [];
   await page.route(/\/tools\/list_messages$/, async (route) => {
-    const { cursor } = route.request().postDataJSON() as { cursor?: string };
+    const { cursor, ...rest } = route.request().postDataJSON() as { cursor?: string };
     asked.push(cursor);
-    const answer = await route.fetch();
+    // Read with no cursor, as the Worker knows none of the journey's: the page's Agent and voice
+    // are the Worker's, an earlier page's too.
+    const answer = await route.fetch({ postData: rest });
     const { value } = (await answer.json()) as { value: MessagesPage };
     const written = await pageFor(cursor);
     if (written === null) return route.abort("failed");
@@ -328,4 +331,82 @@ test("a newest page that holds none of the Messages shown replaces them, at its 
     "before-21",
     "before-11",
   ]);
+});
+
+test("each Show earlier Messages, by Enter and by a click, puts the focus on the newest Message it brought, with what is in view where it was, the last as it goes too", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Earlier focus");
+  const all = said(
+    tag,
+    Array.from({ length: 30 }, (_, at) => at + 1),
+  );
+  // Three pages of ten exchanges each, more than the column holds.
+  await pages(page, async (cursor) => {
+    if (cursor === undefined) return { messages: exchanges(all, 21, 30), next_cursor: "before-21" };
+    if (cursor === "before-21") {
+      return { messages: exchanges(all, 11, 20), next_cursor: "before-11" };
+    }
+    if (cursor === "before-11") return { messages: exchanges(all, 1, 10), next_cursor: null };
+    return null;
+  });
+  const { messages, earlier } = await open();
+  await expect(messages).toHaveText(wordsOf(exchanges(all, 21, 30)));
+  const shown = (words: string) => messages.filter({ hasText: `${words} ${tag}` });
+
+  /**
+   * Press Show earlier Messages by Enter or by a click, and wait for the Messages it brings: the
+   * Message given keeps its place in view.
+   */
+  async function showEarlier(by: "Enter" | "click", keeps: string, brings: Message[]) {
+    await earlier.scrollIntoViewIfNeeded();
+    if (by === "Enter") await earlier.focus();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    const before = (await boxOf(shown(keeps))).y;
+    if (by === "Enter") await page.keyboard.press("Enter");
+    else await earlier.click();
+    await expect(messages).toHaveText(wordsOf(brings));
+    // Where it was, but for a pixel's rounding as the column keeps its place.
+    await expect
+      .poll(async () => Math.abs((await boxOf(shown(keeps))).y - before), { timeout: 2000 })
+      .toBeLessThanOrEqual(1);
+  }
+
+  // By Enter, the focus goes to the newest of the page it brought. Scrolled into view, its ring is
+  // drawn whole: neither the list's edges nor the column's cut it.
+  await showEarlier("Enter", "Question 21", exchanges(all, 11, 30));
+  await expect(shown("Answer 20")).toBeFocused();
+  await shown("Answer 20").evaluate((item) => item.scrollIntoView({ block: "center" }));
+  expect(await outlineCut(shown("Answer 20"))).toBe(0);
+
+  // By a click, the last page: the button goes, and the focus is not left on the page.
+  await showEarlier("click", "Question 11", all);
+  await expect(earlier).toHaveCount(0);
+  await expect(shown("Answer 10")).toBeFocused();
+
+  // Tab goes on from it, into its fold, and back goes to the fold before: no Message is a Tab
+  // stop of its own.
+  await page.keyboard.press("Tab");
+  await expect(shown("Answer 10").getByText("No tools used", { exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(shown("Answer 9").getByText("No tools used", { exact: true })).toBeFocused();
+});
+
+test("with no network, Show earlier Messages is not shown, as nothing of the Conversation is", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Earlier offline");
+  const all = said(tag, [1, 2]);
+  await pages(page, async (cursor) => {
+    if (cursor === undefined) return { messages: exchanges(all, 2, 2), next_cursor: "before-2" };
+    if (cursor === "before-2") return { messages: exchanges(all, 1, 1), next_cursor: null };
+    return null;
+  });
+  const { conversation, messages, earlier } = await open();
+  await expect(messages).toHaveText(wordsOf(exchanges(all, 2, 2)));
+  await expect(earlier).toBeVisible();
+
+  await page.context().setOffline(true);
+  await expect(conversation.getByText(/^No network: the Conversation needs one\./)).toBeVisible();
+  await expect(earlier).toHaveCount(0);
 });
