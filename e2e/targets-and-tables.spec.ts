@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import type { MessagesPage, Spend } from "@praxis/domain";
+import type { Effect, MessagesPage, RunCall, Spend } from "@praxis/domain";
 import {
   boxOf,
   callContextTool,
@@ -82,6 +82,115 @@ test("on a touch screen, each change's link in a Run's fold is a 44px target, ap
   await page.setViewportSize(SIDEWAYS);
   await expect(links.first()).toBeVisible();
   await stackedApart(links, "a change's link on a phone held sideways");
+});
+
+test("with a mouse, each change's link in a Run's fold is a 40px target grown round its line, apart from the next", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  const { id } = await contextOfOwn(page, testInfo, "Fold link targets");
+  // Three records made for real, so each link leads somewhere, and given through the server's
+  // answer as one Run's: two Entries under one tool, a Task under the next.
+  const first = await callContextTool(page, id, "record_entry", { words: "Errands" });
+  const second = await callContextTool(page, id, "record_entry", { words: "Parcels" });
+  const task = await callContextTool(page, id, "add_task", {
+    entry_id: second.record.id,
+    title: "Post the parcels",
+  });
+  const calls: RunCall[] = [
+    { tool: "record_entry", result: "ok", effects: first.effects as Effect[] },
+    { tool: "record_entry", result: "ok", effects: second.effects as Effect[] },
+    { tool: "add_task", result: "ok", effects: task.effects as Effect[] },
+  ];
+  await page.route(/\/tools\/list_messages$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    const items = [
+      {
+        id: "agent-message",
+        from: "agent",
+        words: "Done.",
+        run: { id: "run", calls, ended: "answered", cost: 0.01 },
+        answers: "person-message",
+        clock: null,
+      },
+      {
+        id: "person-message",
+        from: "person",
+        words: "Sort the errands.",
+        at: new Date().toISOString(),
+        spoken: false,
+        notice: null,
+      },
+    ];
+    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
+  });
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const answer = conversation.getByRole("list", { name: "Messages" }).getByTestId("message").last();
+  await answer.locator("summary").click();
+  const tools = answer.getByRole("list", { name: "Tools used", exact: true });
+  const links = tools.getByRole("link");
+  await expect(links).toHaveCount(3);
+  await stackedApart(links, "a change's link with a mouse", 40);
+  // Neighbouring targets meet, so the gap between two lines grows only as far as they need.
+  const boxes = await Promise.all((await links.all()).map(boxOf));
+  for (const [at, box] of boxes.entries()) {
+    const before = boxes[at - 1];
+    if (before)
+      expect(box.y, `a change's link ${at + 1} meets the one over it`).toBeCloseTo(
+        before.y + before.height,
+        0,
+      );
+  }
+  // A press anywhere in a link's target, at its edges too, lands on that link.
+  for (const [at, link] of (await links.all()).entries()) {
+    const landed = await link.evaluate((shown) => {
+      const box = shown.getBoundingClientRect();
+      const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      return [
+        { x: middle.x, y: box.top + 1 },
+        { x: middle.x, y: box.bottom - 1 },
+        { x: box.left + 1, y: middle.y },
+        { x: box.right - 1, y: middle.y },
+      ].every(({ x, y }) => {
+        const drawn = document.elementFromPoint(x, y);
+        return drawn !== null && shown.contains(drawn);
+      });
+    });
+    expect(landed, `a press in change's link ${at + 1}'s target`).toBe(true);
+  }
+  // The fold's lines are where they were round the links: a tool's first change follows its line
+  // with no room between, as a list's plain lines do, and the next tool's line follows the last
+  // change over it, its own change 4px down, so the targets on either side of it only meet; and
+  // the cost stands space-1 under the last change. Only the lines of one tool's changes move
+  // apart, so their targets only meet.
+  const cost = await boxOf(answer.getByText(/^Cost /));
+  const lines = await tools.evaluate((list) => {
+    const line = Number.parseFloat(getComputedStyle(list).lineHeight);
+    /** The line a piece of text is drawn on, from its words' centre, as the font sets them in it. */
+    const lineOf = (text: Node) => {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const words = range.getBoundingClientRect();
+      const centre = (words.top + words.bottom) / 2;
+      return { top: centre - line / 2, bottom: centre + line / 2 };
+    };
+    return [...list.querySelectorAll(":scope > li > span, a")].map(lineOf);
+  });
+  // Top to bottom: "Recorded an Entry · 2 times", its two Entries, "Added a Task", its Task.
+  expect(lines.length, "the fold's lines").toBe(5);
+  const gaps = lines.slice(1).map((each, at) => each.top - (lines[at]?.bottom ?? 0));
+  for (const [at, expected] of [0, 22, 0, 4].entries()) {
+    expect(
+      Math.abs((gaps[at] ?? Number.NaN) - expected),
+      `the fold's line ${at + 2} under the one over it`,
+    ).toBeLessThanOrEqual(1);
+  }
+  const last = lines.at(-1)?.bottom ?? Number.NaN;
+  expect(Math.abs(cost.y - last - 4), "the Run's cost under the last change").toBeLessThanOrEqual(
+    1,
+  );
 });
 
 test("with a mouse, each of an Entry's six Follow-ups is a 40px target grown round its line, apart from the next", async ({

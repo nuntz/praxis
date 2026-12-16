@@ -5445,8 +5445,8 @@ a.entry-mark.held-mark {
  * It is square, so a press in its corners is on it, and its focus ring is drawn 2px off the circle.
  * Where it meets a row's open button, as in Attention's rows and under its Entry, the button begins
  * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, "From its
- * Entry" and an Entry's Follow-ups, is a 40px target grown round its line the same way, and so is
- * an Entry's Held Change mark, as the Edited mark beside it is.
+ * Entry", an Entry's Follow-ups and each change's in a Run's fold, is a 40px target grown round its
+ * line the same way, and so is an Entry's Held Change mark, as the Edited mark beside it is.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   /*
@@ -5548,6 +5548,38 @@ a.entry-mark.held-mark {
     display: flex;
     align-items: center;
     min-height: 40px;
+  }
+
+  /*
+   * So is each change's link in a Run's fold, as on a touch screen: its line is the 40px target's,
+   * the words before it set on the link's own line. A tool's list of changes takes back what its
+   * first link grows over its words and its last under them, so the first's words keep their place
+   * under the tool's line and what follows stands where it did. A tool's line between two links is
+   * too short for both targets to grow into: the gap under it grows, so they only meet.
+   */
+  .run-calls li:has(> a) {
+    display: flex;
+    align-items: baseline;
+  }
+
+  /* The space after "Recorded:", which a flex line drops, and nothing before a comma after it. */
+  .run-calls li > a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    margin-inline-start: 0.3em;
+  }
+
+  .run-call ul:has(> li:first-child > a) {
+    margin-top: calc((1lh - 40px) / 2);
+  }
+
+  .run-call ul:has(> li:last-child > a) {
+    margin-bottom: calc((1lh - 40px) / 2);
+  }
+
+  .run-call:has(> ul > li:last-child > a) + .run-call > ul:has(> li:first-child > a) {
+    margin-top: max((1lh - 40px) / 2, (40px - 3lh) / 2);
   }
 }
 
