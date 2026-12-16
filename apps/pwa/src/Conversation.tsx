@@ -780,15 +780,10 @@ export function Conversation(props: {
             Show earlier Messages
           </button>
         </Show>
-        {/* Read and holding nothing, it says so; one that cannot be opened is not known to be empty. */}
+        {/* Read with an Agent and holding nothing, it says so. With none, the Worker answers no
+            Message whatever the Conversation keeps, so it is not known to be empty (section 5.8). */}
         <Show
-          when={
-            online() &&
-            agent() !== null &&
-            agent() !== "unavailable" &&
-            messages.length === 0 &&
-            writing() === null
-          }
+          when={online() && agent() === "available" && messages.length === 0 && writing() === null}
         >
           <p class="peer-empty">
             Nothing said to the Agent in {props.contextName ?? "this Context"} yet.
@@ -874,19 +869,19 @@ export function Conversation(props: {
           )}
         </Show>
         <Show when={foot() === "no_key"}>
-          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration gives no key for its model. The
             Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "model_has_no_price"}>
-          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration names a model Praxis ships no
             price for. The Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "unavailable"}>
-          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
             This Conversation cannot be opened under this release of Praxis, so the Agent answers
             nothing here. Nothing in the Journal is touched, and it works as ever. Clearing the
             Conversation in this Context's settings starts it afresh.

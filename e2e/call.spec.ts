@@ -209,7 +209,12 @@ test("without a voice key, or without an Agent, the Conversation offers no Call"
   await messagesSay(page, { agent: "no_key" });
   await page.reload();
   await showTab(page, testInfo, "Agent");
-  await expect(conversation.getByText(/^There is no Agent here/)).toBeVisible();
+  await expect(
+    conversation.getByText(
+      "There is no Agent here: this Deployment's configuration gives no key for its model. The Journal works as ever.",
+      { exact: true },
+    ),
+  ).toBeVisible();
   await expect(callButton(conversation, name)).toHaveCount(0);
 });
 
