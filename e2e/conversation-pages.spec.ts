@@ -94,7 +94,7 @@ function readsNewest(request: Request): boolean {
 }
 
 /** A Context of the journey's own, the screen opened on it, with its live channel at hand. */
-async function conversationToDrop(page: Page, testInfo: TestInfo, named: string) {
+async function conversationWithChannel(page: Page, testInfo: TestInfo, named: string) {
   const own = await conversationOfOwn(page, testInfo, named);
   let channel: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
@@ -132,7 +132,7 @@ function wordsOf(messages: Message[]): RegExp[] {
 test("with an earlier page to read and too few Messages to fill the column, Show earlier Messages stands just above them", async ({
   page,
 }, testInfo) => {
-  const { tag, open } = await conversationToDrop(page, testInfo, "Few");
+  const { tag, open } = await conversationWithChannel(page, testInfo, "Few");
   const all = said(tag, [1, 2]);
   await pages(page, async (cursor) => {
     if (cursor === undefined) return { messages: exchanges(all, 2, 2), next_cursor: "before-2" };
@@ -170,7 +170,7 @@ test("with an earlier page to read and too few Messages to fill the column, Show
 test("an earlier page whose cursor the newest page's read moved meanwhile is read on from the new one", async ({
   page,
 }, testInfo) => {
-  const { tag, open, drop } = await conversationToDrop(page, testInfo, "Moved cursor");
+  const { tag, open, drop } = await conversationWithChannel(page, testInfo, "Moved cursor");
   const all = said(tag, [1, 2, 3, 4, 5, 6]);
   // The earlier page asked from the first cursor is held, and its answer, read from there, would
   // overlap the newest page once that page reaches one exchange further back.
@@ -211,7 +211,7 @@ test("an earlier page whose cursor the newest page's read moved meanwhile is rea
 test("an earlier page still out when the Conversation is cleared shows nothing, and nothing more is read", async ({
   page,
 }, testInfo) => {
-  const { tag, id, open } = await conversationToDrop(page, testInfo, "Cleared under");
+  const { tag, id, open } = await conversationWithChannel(page, testInfo, "Cleared under");
   const all = said(tag, [1, 2, 3, 4]);
   const earlierPage = held();
   let cleared = false;
@@ -258,7 +258,7 @@ test("an earlier page still out when the Conversation is cleared shows nothing, 
 test("a newest page that holds none of the Messages shown replaces them, at its newest, and the earlier pages bring them back in order", async ({
   page,
 }, testInfo) => {
-  const { tag, open, drop } = await conversationToDrop(page, testInfo, "Away long");
+  const { tag, open, drop } = await conversationWithChannel(page, testInfo, "Away long");
   const all = said(
     tag,
     Array.from({ length: 40 }, (_, at) => at + 1),
@@ -328,7 +328,7 @@ test("a newest page that holds none of the Messages shown replaces them, at its 
 test("each Show earlier Messages, by Enter and by a click, puts the focus on the newest Message it brought, scrolled only as far as its ring needs, the last as it goes too", async ({
   page,
 }, testInfo) => {
-  const { tag, open } = await conversationToDrop(page, testInfo, "Earlier focus");
+  const { tag, open } = await conversationWithChannel(page, testInfo, "Earlier focus");
   const all = said(
     tag,
     Array.from({ length: 30 }, (_, at) => at + 1),
@@ -399,7 +399,7 @@ test("each Show earlier Messages, by Enter and by a click, puts the focus on the
 test("a Message taller than the column, brought by Show earlier Messages, takes the focus with no scroll: nothing in view moves", async ({
   page,
 }, testInfo) => {
-  const { tag, open } = await conversationToDrop(page, testInfo, "Earlier tall");
+  const { tag, open } = await conversationWithChannel(page, testInfo, "Earlier tall");
   // The newest of the earlier page an answer of eighty paragraphs, taller than any column.
   const all = said(
     tag,
@@ -444,7 +444,7 @@ test("a Message taller than the column, brought by Show earlier Messages, takes 
 test("with no network, Show earlier Messages is not shown, as nothing of the Conversation is", async ({
   page,
 }, testInfo) => {
-  const { tag, open } = await conversationToDrop(page, testInfo, "Earlier offline");
+  const { tag, open } = await conversationWithChannel(page, testInfo, "Earlier offline");
   const all = said(tag, [1, 2]);
   await pages(page, async (cursor) => {
     if (cursor === undefined) return { messages: exchanges(all, 2, 2), next_cursor: "before-2" };

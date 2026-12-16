@@ -246,6 +246,59 @@ test("Show earlier Entries puts the focus on the newest of the Entries it loaded
   expect(await outlineCut(shown("Old 5"))).toBe(0);
 });
 
+test("Show earlier Entries puts the focus on an Entry taller than the room its column keeps clear, though not than the column, its ring drawn whole", async ({
+  page,
+}, testInfo) => {
+  const context = await contextOfOwn(page, testInfo, "Earlier tall focus");
+  const tag = crypto.randomUUID().slice(0, 8);
+  // The tall Entry alone on the page before the 50 shown, the newest of which is its twin, there
+  // to measure how tall it is drawn.
+  await callContextTool(page, context.id, "record_entry", { words: tall(`Old tall ${tag}`, 10) });
+  for (let at = 1; at <= 49; at++) {
+    await callContextTool(page, context.id, "record_entry", { words: `Newer ${at} ${tag}` });
+  }
+  await callContextTool(page, context.id, "record_entry", { words: tall(`New tall ${tag}`, 10) });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(50);
+  const column = journal.locator(".peer-body");
+
+  // The window made as tall as puts the column 20px taller than the Entry: taller than the room
+  // between its edges kept clear, for the ring and the day's caption pinned over its top.
+  const twin = (await boxOf(entries.filter({ hasText: `New tall ${tag}` }))).height;
+  const room = () =>
+    column.evaluate((body) => {
+      const style = getComputedStyle(body);
+      const kept =
+        Number.parseFloat(style.scrollPaddingTop) + Number.parseFloat(style.scrollPaddingBottom);
+      return { column: body.clientHeight, kept: body.clientHeight - kept };
+    });
+  const size = page.viewportSize();
+  if (!size) throw new Error("The journey's window has a size");
+  await page.setViewportSize({
+    width: size.width,
+    height: size.height + Math.round(twin + 20 - (await room()).column),
+  });
+  await drawn(page);
+  const resized = await room();
+  expect(twin, "the Entry, against the column").toBeLessThan(resized.column);
+  expect(twin, "the Entry, against the room kept clear").toBeGreaterThan(resized.kept);
+
+  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+  await earlier.scrollIntoViewIfNeeded();
+  await earlier.focus();
+  await page.keyboard.press("Enter");
+  await expect(entries).toHaveCount(51);
+  const old = entries.filter({ hasText: `Old tall ${tag}` });
+  await expect(old).toBeFocused();
+  await drawn(page);
+  const brought = (await boxOf(old)).height;
+  expect(brought, "the Entry brought, against the column").toBeLessThan(resized.column);
+  expect(brought, "the Entry brought, against the room kept clear").toBeGreaterThan(resized.kept);
+  expect(await outlineCut(old)).toBe(0);
+});
+
 test("an Entry's page closed once its Entry has gone elsewhere puts the focus on the Entry now in its place, else the one before it", async ({
   page,
 }, testInfo) => {

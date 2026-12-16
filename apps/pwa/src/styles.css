@@ -5409,13 +5409,31 @@ a.entry-mark.held-mark {
 
   /*
    * Show earlier Messages and Show earlier Entries keep the room above them that stands a short
-   * column at its bottom, and their ring whole at a full column's top: no margin takes back their
-   * growth above their words, so at a full column's top their words, and all under them, stand
-   * that much lower, each the same distance from what is under it. The margin under them takes
-   * their growth back there, short of the gap, so they cover nothing of the first under them.
+   * column at its bottom, an auto margin, which no margin of their growth can take back: drawn
+   * that much up instead, with the margin under them taking back twice as much, they and all under
+   * them stand where they were, at a full column's top as in a short one, and cover nothing of the
+   * first under them. Their ring is drawn round their words' line, not round the whole target, as
+   * a Task's is drawn on its circle, so the column's top, which the target reaches past, cuts none
+   * of it.
    */
   button.quiet:is(.conversation-earlier, .journal-earlier) {
+    position: relative;
     margin-top: auto;
+    margin-bottom: calc(-2 * var(--quiet-grown));
+    translate: 0 calc(-1 * var(--quiet-grown));
+  }
+
+  button.quiet:is(.conversation-earlier, .journal-earlier):focus-visible {
+    outline: none;
+  }
+
+  button.quiet:is(.conversation-earlier, .journal-earlier):focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: var(--quiet-grown) 0;
+    border-radius: inherit;
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
 
   /*

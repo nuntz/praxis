@@ -387,6 +387,45 @@ test("a double-click on a word of an Entry above the open composer selects that 
   await expect(frame).toHaveAttribute("data-folded");
 });
 
+test("with a mouse, a few Entries with an earlier page to read stand at the column's bottom, Show earlier Entries just above them", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, { name: `Few ${tag}`, time_zone: "UTC", accent: "teal" });
+  for (let at = 1; at <= 2; at++) {
+    await callContextTool(page, context.id, "record_entry", { words: `Few ${at} ${tag}` });
+  }
+  // The newest page read gives a cursor to read on from, as one of 50 Entries would; it is never
+  // pressed here.
+  await page.route(new RegExp(`/api/contexts/${context.id}/tools/list_entries$`), async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: Record<string, unknown> };
+    await route.fulfill({
+      response: answer,
+      json: { ok: true, value: { ...value, next_cursor: "before" } },
+    });
+  });
+  await lastShown(page, context.id);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expect(journal.getByTestId("entry")).toHaveCount(2);
+  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+  await expect(earlier).toBeVisible();
+
+  // The Entries stand at the column's bottom, the newest just above the composer, and the button
+  // just above them, parted by the column's gap, `space-3` (12px): the room is above the button.
+  const column = await boxOf(journal.locator(".peer-body"));
+  const days = await boxOf(journal.locator(".entry-days"));
+  const button = await boxOf(earlier);
+  expect(days.y - (button.y + button.height), "from the button to the Entries").toBeLessThanOrEqual(
+    12 + 1,
+  );
+  const roomAbove = button.y - column.y;
+  const roomBelow = column.y + column.height - (days.y + days.height);
+  expect(roomAbove, "the room above the button").toBeGreaterThan(roomBelow);
+});
+
 test("Show earlier adds older Entries above and keeps the Entry in view where it was", async ({
   page,
 }, testInfo) => {

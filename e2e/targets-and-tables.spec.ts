@@ -339,17 +339,15 @@ test("with a mouse, a Run's fold is a 40px target grown round its line", async (
 
 /**
  * A column's Show earlier, focused, its column scrolled to the top, as a 40px target with a mouse
- * grown round its line (DESIGN.md, the 44px Rule): its words in the middle of it, the same distance
- * from what is under it as with its target drawn at its old 24px, and its target short of what is
- * under it, so it covers none of it. There is room above it for its ring, which nothing cuts.
+ * grown round its line (DESIGN.md, the 44px Rule): its words where they are with its target drawn
+ * at its old 24px, as are those of what is under it, and in the middle of its target, which falls
+ * short of what is under it, so it covers none of it. Its ring, drawn round its words' line, is
+ * whole: the column's top, which its target reaches past, cuts none of it.
  */
-async function earlierAtTop(page: Page, earlier: Locator, named: string) {
+async function earlierAtTop(page: Page, column: Locator, earlier: Locator, named: string) {
   await earlier.focus();
-  await earlier.evaluate((button) => {
-    let column = button.parentElement;
-    while (column && getComputedStyle(column).overflowY !== "auto") column = column.parentElement;
-    if (!column) throw new Error("Show earlier is in a column that scrolls");
-    column.scrollTop = 0;
+  await column.evaluate((body) => {
+    body.scrollTop = 0;
   });
   await drawn(page);
   expect((await boxOf(earlier)).height, `${named}'s target`).toBe(40);
@@ -362,9 +360,10 @@ async function earlierAtTop(page: Page, earlier: Locator, named: string) {
       const under = button.nextElementSibling?.getBoundingClientRect();
       if (!under) throw new Error("Something is under Show earlier");
       return {
+        words: Math.round(words.top),
+        under: Math.round(under.top),
         above: Math.round(words.top - box.top),
         below: Math.round(box.bottom - words.bottom),
-        toUnder: Math.round(under.top - words.bottom),
         clear: Math.round(under.top - box.bottom),
       };
     };
@@ -378,8 +377,9 @@ async function earlierAtTop(page: Page, earlier: Locator, named: string) {
       button.style.removeProperty("min-height");
     }
   });
+  expect(grown.words, `${named}'s words, where they were`).toBe(before.words);
+  expect(grown.under, `what is under ${named}, where it was`).toBe(before.under);
   expect(grown.above, `${named}'s words, in the middle of its target`).toBe(grown.below);
-  expect(grown.toUnder, `${named}'s words, from what is under it`).toBe(before.toUnder);
   expect(grown.clear, `${named}'s target, short of what is under it`).toBeGreaterThanOrEqual(0);
   expect(await outlineCut(earlier), `${named}'s ring, at the column's top`).toBe(0);
 }
@@ -388,7 +388,7 @@ for (const [shown, exchanges] of [
   ["a full Conversation's top", 30],
   ["a short Conversation, just above its first Message", 1],
 ] as const) {
-  test(`with a mouse, Show earlier Messages is a 40px target grown round its line at ${shown}, covering nothing under it, its ring whole`, async ({
+  test(`with a mouse, Show earlier Messages is a 40px target grown round its line at ${shown}, nothing moved and nothing under it covered, its ring whole`, async ({
     page,
   }, testInfo) => {
     test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
@@ -428,13 +428,14 @@ for (const [shown, exchanges] of [
     await expect(messages).toHaveCount(2 * exchanges);
     await earlierAtTop(
       page,
+      conversation.locator(".peer-body"),
       conversation.getByRole("button", { name: "Show earlier Messages" }),
       "Show earlier Messages",
     );
   });
 }
 
-test("with a mouse, Show earlier Entries is a 40px target grown round its line at a full Journal's top, covering nothing under it, its ring whole", async ({
+test("with a mouse, Show earlier Entries is a 40px target grown round its line at a full Journal's top, nothing moved and nothing under it covered, its ring whole", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
@@ -448,6 +449,7 @@ test("with a mouse, Show earlier Entries is a 40px target grown round its line a
   await expect(journal.getByTestId("entry")).toHaveCount(50);
   await earlierAtTop(
     page,
+    journal.locator(".peer-body"),
     journal.getByRole("button", { name: "Show earlier Entries", exact: true }),
     "Show earlier Entries",
   );
