@@ -13,6 +13,7 @@ import {
   opensPage,
   settled,
   showTab,
+  slowAnimations,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -428,4 +429,69 @@ test("an Attention row's open button pressed takes its row's hover tone, not dim
       "0.7",
     );
   });
+});
+
+/** How a press lifting from `target` is drawn in the first frame after it lifts. */
+interface Lifted {
+  /** Its opacity in that frame. */
+  opacity: number;
+  /** The fade it is drawn back by, if any: its length and its curve. */
+  fade: string | null;
+}
+
+/** `target` pressed, and let go away from it: how the first frame after the lift draws it. */
+async function lifted(page: Page, target: Locator): Promise<Lifted> {
+  await target.hover();
+  await page.mouse.down();
+  await expect(target, "pressed").toHaveCSS("opacity", "0.7");
+  const watch = await target.evaluateHandle((element) => {
+    const drawn = new Promise<Lifted>((resolve) => {
+      const look = () => {
+        if (element.matches(":active")) {
+          requestAnimationFrame(look);
+          return;
+        }
+        const fading = element
+          .getAnimations()
+          .find(
+            (animation): animation is CSSTransition =>
+              animation instanceof CSSTransition && animation.transitionProperty === "opacity",
+          );
+        const timing = fading?.effect?.getComputedTiming();
+        resolve({
+          opacity: Number(getComputedStyle(element).opacity),
+          fade: timing ? `${timing.duration}ms ${timing.easing}` : null,
+        });
+      };
+      requestAnimationFrame(look);
+    });
+    return { drawn };
+  });
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+  return watch.evaluate((watching) => watching.drawn);
+}
+
+test("a row's round control pressed dims to 70% as the press lands and fades back over 160ms on ease-out as it lifts, and at once with reduced motion", async ({
+  page,
+}, testInfo) => {
+  const { attention } = await rowsShown(page, testInfo);
+  const control = sectionRow(attention, "Loose", "Sweep the yard").getByRole("checkbox");
+  // Ten times slower, so a frame drawn late under load still finds the fade under way.
+  await slowAnimations(page);
+
+  const fading = await lifted(page, control);
+  expect(fading.opacity, "the first frame after the lift, still dimmed").toBeLessThan(1);
+  expect(fading.opacity, "the first frame after the lift, no dimmer than pressed").toBeGreaterThan(
+    0.69,
+  );
+  expect(fading.fade, "the fade back").toBe("160ms cubic-bezier(0.23, 1, 0.32, 1)");
+  await expect(control, "once faded back").toHaveCSS("opacity", "1");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(
+    await lifted(page, control),
+    "with reduced motion, the first frame after the lift",
+  ).toEqual({ opacity: 1, fade: null });
+  await expect(control).not.toBeChecked();
 });
