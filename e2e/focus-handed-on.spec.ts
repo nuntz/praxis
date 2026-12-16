@@ -247,8 +247,8 @@ test("Show earlier Entries puts the focus on the newest of the Entries it loaded
   expect(await outlineCut(shown("Old 5"))).toBe(0);
 });
 
-// The room a column shows an Entry in: between the edges it keeps clear (`scroll-padding`), less the
-// ring's reach on both sides. An Entry just under it, by 1 to 2px, is scrolled to and its ring seen
+// The room a column shows an Entry in: between the edges it keeps clear (`scroll-padding`), which
+// hold the ring's reach. An Entry just under it, by 1 to 2px, is scrolled to and its ring seen
 // whole; one just over it is left where it came, nothing in view moving (CODING_STANDARDS.md, the
 // smallest step both sides of a threshold).
 for (const [side, under] of [
@@ -281,12 +281,12 @@ for (const [side, under] of [
     };
     const room = (journal: Locator) =>
       journal.locator(".peer-body").evaluate((body) => {
-        const kept = getComputedStyle(body);
+        const columnStyle = getComputedStyle(body);
         return {
           kept:
             body.clientHeight -
-            Number.parseFloat(kept.scrollPaddingTop) -
-            Number.parseFloat(kept.scrollPaddingBottom),
+            Number.parseFloat(columnStyle.scrollPaddingTop) -
+            Number.parseFloat(columnStyle.scrollPaddingBottom),
         };
       });
 
@@ -307,10 +307,10 @@ for (const [side, under] of [
     const { kept } = await room(first.journal);
     await page.setViewportSize({
       width: size.width,
-      height: size.height + Math.round(height + 2 * reach + under - kept),
+      height: size.height + Math.round(height + under - kept),
     });
     const { journal, entries, earlier, old } = await opened();
-    const shown = (await room(journal)).kept - 2 * reach - height;
+    const shown = (await room(journal)).kept - height;
     expect(shown, "the room the column shows the Entry in, less the Entry").toBeGreaterThanOrEqual(
       under > 0 ? 1 : -2,
     );

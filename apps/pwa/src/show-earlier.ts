@@ -7,7 +7,7 @@ import { scrollerOf } from "./scroller-of.ts";
  * the focus goes to the newest of those it brought, so the next Tab goes on through them, and not
  * from where the button was, as it goes once the earliest is shown (sections 8.4 and 8.5). That
  * one is scrolled only as far as its ring needs to be drawn whole, or not at all when it is taller
- * than the column, so what is in view otherwise keeps its place.
+ * than the room its column shows it in, so what is in view otherwise keeps its place.
  */
 export async function showEarlier(earlier: {
   button: HTMLElement;
@@ -32,24 +32,20 @@ export async function showEarlier(earlier: {
 /**
  * Scroll the column holding `item` only as far as its focus ring needs to be drawn whole: to the
  * edges the column keeps clear for the ring, and for a day's caption pinned over it
- * (`scroll-padding`). One taller than the room the column shows it in, those edges less the ring's
- * reach on both sides, is left where it came, as no scroll shows its whole ring, and a browser's
- * own scroll to it would take what is in view away.
+ * (`scroll-padding`), so an item at one of them has its ring drawn whole inside it. One taller than
+ * the room between those edges is left where it came, as no scroll shows its whole ring, and a
+ * browser's own scroll to it would take what is in view away.
  */
 function ringInView(item: HTMLElement) {
   const column = scrollerOf(item);
   if (!column) return;
-  const kept = getComputedStyle(column);
+  const columnStyle = getComputedStyle(column);
   const inside = column.getBoundingClientRect().top + column.clientTop;
-  const top = inside + (Number.parseFloat(kept.scrollPaddingTop) || 0);
-  const bottom = inside + column.clientHeight - (Number.parseFloat(kept.scrollPaddingBottom) || 0);
-  const style = getComputedStyle(item);
-  const reach =
-    style.outlineStyle === "none"
-      ? 0
-      : Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+  const top = inside + (Number.parseFloat(columnStyle.scrollPaddingTop) || 0);
+  const bottom =
+    inside + column.clientHeight - (Number.parseFloat(columnStyle.scrollPaddingBottom) || 0);
   const own = item.getBoundingClientRect();
-  if (own.height > bottom - top - 2 * reach) return;
+  if (own.height > bottom - top) return;
   if (own.top < top) column.scrollTop -= top - own.top;
   else if (own.bottom > bottom) column.scrollTop += own.bottom - bottom;
 }
