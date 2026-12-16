@@ -1,12 +1,11 @@
-import type { Page, TestInfo, WebSocketRoute } from "@playwright/test";
-import type { Spend } from "@praxis/domain";
+import type { WebSocketRoute } from "@playwright/test";
 import {
+  capStandIn,
+  conversationOfOwn,
+  drawn,
   expect,
   heard,
   holdAgentMessages,
-  lastShown,
-  makeContext,
-  showTab,
   test,
 } from "./fixtures.ts";
 
@@ -14,34 +13,6 @@ import {
 // next Tab goes on from where the person was and a screen reader keeps its place (sections 8.4 and
 // 8.5). Each act is made from the keyboard, as the person who needs it makes it. Each journey has a
 // Context of its own, so the Messages it reads are its own. A Call's start is in e2e/call.spec.ts.
-
-/** A Context of the journey's own, its Conversation in view: on a phone, by its tab. */
-async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `${named} ${tag}`;
-  const context = await makeContext(page, { name, time_zone: "UTC", accent: "teal" });
-  await lastShown(page, context.id);
-  return {
-    tag,
-    open: async () => {
-      await page.goto("/");
-      await showTab(page, testInfo, "Agent");
-      const conversation = page.getByRole("region", { name: "Conversation" });
-      const composer = conversation.getByRole("textbox", {
-        name: `Message the Agent in ${name}`,
-        exact: true,
-      });
-      return { conversation, composer };
-    },
-  };
-}
-
-/** Two frames, so what a read changed is drawn. */
-function drawn(page: Page) {
-  return page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-}
 
 test("reading the newest Messages again keeps a Run's fold open and its focus where it was", async ({
   page,
@@ -94,15 +65,9 @@ test("the cap reached as a Run ends takes the focus the composer held, said by i
   const { tag, open } = await conversationOfOwn(page, testInfo, "Capped");
   // The shared Deployment is never at the cap, so the screen is told the Run reached it, and then
   // that the cap was raised elsewhere, read as the screen comes back into view.
-  let capped = false;
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    const shown = capped ? { ...value, spent: value.cap, notice: "cap_reached" } : value;
-    await route.fulfill({ response: answer, json: { ok: true, value: shown } });
-  });
+  const cap = await capStandIn(page, false);
   const readAgain = async (atCap: boolean) => {
-    capped = atCap;
+    cap.reached = atCap;
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   };
   const agent = await holdAgentMessages(page);
@@ -115,7 +80,7 @@ test("the cap reached as a Run ends takes the focus the composer held, said by i
   await composer.fill(words);
   await expect(composer).toBeFocused();
 
-  capped = true;
+  cap.reached = true;
   agent.release();
   const capReached = /^This month's spend has reached its cap/;
   await expect(conversation.getByTestId("spend-notice")).toHaveText(capReached);

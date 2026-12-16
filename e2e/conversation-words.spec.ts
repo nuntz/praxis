@@ -1,5 +1,11 @@
 import type { Page, TestInfo } from "@playwright/test";
-import { expect, holdCall, lastShown, makeContext, onPhone, showTab, test } from "./fixtures.ts";
+import {
+  expect,
+  holdCall,
+  onPhone,
+  conversationOfOwn as ownConversation,
+  test,
+} from "./fixtures.ts";
 
 // The words typed in the Conversation's composer are never lost (section 8.2): not those typed
 // while a Message is sending, nor its draft while the composer gives way to a Notice, and Return
@@ -9,20 +15,9 @@ import { expect, holdCall, lastShown, makeContext, onPhone, showTab, test } from
 
 /** A Context of the journey's own, its Conversation in view: on a phone, by its tab. */
 async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `${named} ${tag}`;
-  const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
-  await lastShown(page, context.id);
-  await page.goto("/");
-  await showTab(page, testInfo, "Agent");
-  const conversation = page.getByRole("region", { name: "Conversation" });
-  const composer = conversation.getByRole("textbox", {
-    name: `Message the Agent in ${name}`,
-    exact: true,
-  });
-  const send = conversation.getByRole("button", { name: "Send", exact: true });
-  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
-  return { tag, conversation, composer, send, messages };
+  const { tag, open } = await ownConversation(page, testInfo, named);
+  const { conversation, composer, sendButton, messages } = await open();
+  return { tag, conversation, composer, send: sendButton, messages };
 }
 
 /** How many Messages the screen has asked to send, from now on. */

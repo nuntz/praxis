@@ -1,6 +1,6 @@
 import type { Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { MessagesPage } from "@praxis/domain";
-import { expect, heard, lastShown, makeContext, showTab, test } from "./fixtures.ts";
+import { expect, heard, conversationOfOwn as ownConversation, showTab, test } from "./fixtures.ts";
 
 // With no Agent, the Conversation says so in its foot in place of its composer, and nothing else
 // (sections 5.8, 8.1 and 8.5): no key for its model, a model Praxis ships no price for, or a
@@ -25,10 +25,7 @@ const NOTICES: Record<NoAgent, string> = {
  * Agent once `noAgent` is set, and its live channel at hand to drop: then its Conversation in view.
  */
 async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `${named} ${tag}`;
-  const context = await makeContext(page, { name, time_zone: "UTC", accent: "plum" });
-  await lastShown(page, context.id);
+  const { name, open } = await ownConversation(page, testInfo, named);
   const staged: { noAgent: NoAgent | null } = { noAgent: null };
   await page.route(/\/tools\/list_messages$/, async (route) => {
     const answer = await route.fetch();
@@ -44,18 +41,13 @@ async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) 
     socket.connectToServer();
     live.channel = socket;
   });
-  await page.goto("/");
-  await showTab(page, testInfo, "Agent");
-  const conversation = page.getByRole("region", { name: "Conversation" });
+  const { conversation, composer } = await open();
   return {
     name,
     staged,
     live,
     conversation,
-    composer: conversation.getByRole("textbox", {
-      name: `Message the Agent in ${name}`,
-      exact: true,
-    }),
+    composer,
     callButton: conversation.getByRole("button", {
       name: `Start a Call with the Agent in ${name}`,
       exact: true,

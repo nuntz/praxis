@@ -6,10 +6,10 @@ import {
   SIGN_OF_LIFE_LAPSE,
   SILENCE_ENDS_CALL,
   SPOKEN_PART,
-  type Spend,
 } from "@praxis/domain";
 import {
   callContextTool,
+  capStandIn,
   drawn,
   expect,
   heard,
@@ -239,16 +239,8 @@ test("with the network cut, the Call button is shown but cannot be pressed, and 
 test("at the cap, the Call button is shown but cannot be pressed, and says the cap stops it", async ({
   page,
 }, testInfo) => {
-  // The shared Deployment is never at the cap, so this screen is told it is, as e2e/spend.spec.ts
-  // has it: reaching it for real would stop every other journey's Runs.
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    await route.fulfill({
-      response: answer,
-      json: { ok: true, value: { ...value, spent: value.cap, notice: "cap_reached" } },
-    });
-  });
+  // The shared Deployment is never at the cap, so this screen is told it is.
+  await capStandIn(page);
   const { name, conversation } = await inContext(page, testInfo, "Capped");
   await expect(conversation.getByText(/This month's spend has reached its cap/)).toBeVisible();
 
@@ -938,13 +930,7 @@ test("a Call the object ended at the cap says so, once, and the cap's Notice tha
 }, testInfo) => {
   await page.clock.install();
   // The shared Deployment is never at the cap, so this screen is told it reached it with the Call.
-  let capped = false;
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    const shown = capped ? { ...value, spent: value.cap, notice: "cap_reached" } : value;
-    await route.fulfill({ response: answer, json: { ok: true, value: shown } });
-  });
+  const cap = await capStandIn(page, false);
   await fakeVoice(page);
   const { name, conversation } = await inContext(page, testInfo, "Capped Call");
   await startCall(page, conversation, name);
@@ -952,7 +938,7 @@ test("a Call the object ended at the cap says so, once, and the cap's Notice tha
   const capWords = /^This month's spend has reached its cap/;
   const capSaid = await timesSaid(page, capWords);
   const ends = await endToSay(page, "The Call ended: this month's spend reached its cap.");
-  capped = true;
+  cap.reached = true;
   await objectEnds(page, "cap_reached");
 
   await ends(conversation);

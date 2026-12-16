@@ -1,13 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
-import type { Effect, MessagesPage, RunCall, Spend } from "@praxis/domain";
+import type { Effect, Message, MessagesPage, RunCall } from "@praxis/domain";
 import {
   boxOf,
   callContextTool,
+  capStandIn,
   contextOfOwn,
+  drawn,
+  drawnAt,
   expect,
   grownRoundItsLine,
   onPhone,
   openJournal,
+  outlineCut,
   showTab,
   targetsApart,
   test,
@@ -180,7 +184,7 @@ test("with a mouse, each change's link in a Run's fold is a 40px target grown ro
   });
   // Top to bottom: "Recorded an Entry · 2 times", its two Entries, "Added a Task", its Task.
   expect(lines.length, "the fold's lines").toBe(5);
-  const gaps = lines.slice(1).map((each, at) => each.top - (lines[at]?.bottom ?? 0));
+  const gaps = lines.slice(1).map((each, at) => each.top - (lines[at]?.bottom ?? Number.NaN));
   for (const [at, expected] of [0, 22, 0, 4].entries()) {
     expect(
       Math.abs((gaps[at] ?? Number.NaN) - expected),
@@ -237,15 +241,8 @@ test("on a touch screen, the Conversation's Raise the cap in settings is a 44px 
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
   await contextOfOwn(page, testInfo, "Cap target");
-  // The shared Deployment is never at the cap, so this screen is told it is (e2e/spend.spec.ts).
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    await route.fulfill({
-      response: answer,
-      json: { ok: true, value: { ...value, spent: value.cap, notice: "cap_reached" } },
-    });
-  });
+  // The shared Deployment is never at the cap, so this screen is told it is.
+  await capStandIn(page);
   await page.goto("/");
   const conversation = await conversationOf(page, testInfo);
   const link = conversation.getByRole("link", { name: "Raise the cap in settings", exact: true });
@@ -340,6 +337,66 @@ test("with a mouse, a Run's fold is a 40px target grown round its line", async (
   await expect(fold).toBeVisible();
   await grownRoundItsLine(fold, "A Run's fold");
 });
+
+for (const [shown, exchanges] of [
+  ["a full Conversation's top", 30],
+  ["a short Conversation, just above its first Message", 1],
+] as const) {
+  test(`with a mouse, Show earlier Messages is a 40px target, its words where they were, at ${shown}, its ring whole and every pixel of it its own`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+    await contextOfOwn(page, testInfo, "Earlier target");
+    // The newest page is the journey's, with an earlier page to read, never read here.
+    const start = Date.now() - 24 * 60 * 60 * 1000;
+    const said = Array.from({ length: exchanges }, (_, at) => at + 1).flatMap((at): Message[] => [
+      {
+        id: `asked-${at}`,
+        from: "person",
+        words: `Question ${at}`,
+        at: new Date(start + at * 60 * 1000).toISOString(),
+        spoken: false,
+        notice: null,
+      },
+      {
+        id: `answered-${at}`,
+        from: "agent",
+        words: `Answer ${at}`,
+        run: { id: `run-${at}`, calls: [], ended: "answered", cost: 0 },
+        answers: `asked-${at}`,
+        clock: null,
+      },
+    ]);
+    await page.route(/\/tools\/list_messages$/, async (route) => {
+      const answer = await route.fetch();
+      const { value } = (await answer.json()) as { value: MessagesPage };
+      const items = said.toReversed();
+      await route.fulfill({
+        response: answer,
+        json: { ok: true, value: { ...value, items, next_cursor: "before" } },
+      });
+    });
+    await page.goto("/");
+    const conversation = await conversationOf(page, testInfo);
+    const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+    await expect(messages).toHaveCount(2 * exchanges);
+    const earlier = conversation.getByRole("button", { name: "Show earlier Messages" });
+    await earlier.focus();
+    await conversation.locator(".peer-body").evaluate((body) => {
+      body.scrollTop = 0;
+    });
+    await drawn(page);
+
+    await grownRoundItsLine(earlier, "Show earlier Messages");
+    expect(await outlineCut(earlier), "its ring, at the column's top").toBe(0);
+    const target = await boxOf(earlier);
+    for (const y of [target.y + 1, target.y + target.height - 1]) {
+      expect(await drawnAt(page, target.x + target.width / 2, y), `its target at ${y}`).toBe(
+        "Show earlier Messages",
+      );
+    }
+  });
+}
 
 /** A four-column table, its first column words that wrap, then a number, an amount and a date. */
 const FOUR_COLUMNS = [

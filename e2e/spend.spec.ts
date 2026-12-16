@@ -1,5 +1,6 @@
 import { capInTheWay, dollars, type Spend, type StandingNotice } from "@praxis/domain";
 import {
+  capStandIn,
   closeSettings,
   expect,
   heard,
@@ -109,16 +110,8 @@ test("at the cap, the Conversation's composer gives way to a Notice that opens t
     accent: "rust",
   });
   await lastShown(page, context.id);
-  // The shared Deployment is never at the cap, so this screen is told it is: reaching it for real
-  // would stop every other journey's Runs. The seam tests reach it for real.
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    await route.fulfill({
-      response: answer,
-      json: { ok: true, value: { ...value, spent: value.cap, notice: "cap_reached" } },
-    });
-  });
+  // The shared Deployment is never at the cap, so this screen is told it is.
+  await capStandIn(page);
   // The standing Notices say the same, among any others the shared Deployment has, at the cap
   // the Deployment has: read afresh, since another journey may set it.
   await page.route(/\/list_notices$/, async (route) => {
@@ -171,11 +164,11 @@ test("a Message refused at the cap is said once, by the cap's Notice in the comp
   await lastShown(page, context.id);
   // The shared Deployment is never at the cap, so the screen is told it reached it as the Message
   // is sent: refused as the object refuses at the cap, the spend and the Notices saying so after.
-  let capped = false;
+  const atCap = await capStandIn(page, false);
   await page.route(/\/send_message$/, async (route) => {
     const spend = await page.request.post("/api/deployment/tools/get_spend", { data: {} });
     const { cap } = ((await spend.json()) as { value: Spend }).value;
-    capped = true;
+    atCap.reached = true;
     await route.fulfill({
       json: {
         ok: false,
@@ -187,16 +180,10 @@ test("a Message refused at the cap is said once, by the cap's Notice in the comp
       },
     });
   });
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    const shown = capped ? { ...value, spent: value.cap, notice: "cap_reached" } : value;
-    await route.fulfill({ response: answer, json: { ok: true, value: shown } });
-  });
   let noticesRead = 0;
   await page.route(/\/list_notices$/, async (route) => {
     const answer = await route.fetch();
-    if (!capped) return route.fulfill({ response: answer });
+    if (!atCap.reached) return route.fulfill({ response: answer });
     noticesRead += 1;
     const { value } = (await answer.json()) as { value: { items: StandingNotice[] } };
     const spend = await page.request.post("/api/deployment/tools/get_spend", { data: {} });
@@ -238,7 +225,7 @@ test("a Message refused at the cap is said once, by the cap's Notice in the comp
 
   // The cap raised elsewhere is read as the screen comes back into view, and the composer comes
   // back with the words refused, to be sent again by the person, never by itself.
-  capped = false;
+  atCap.reached = false;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await showTab(page, testInfo, "Agent");
   await expect(

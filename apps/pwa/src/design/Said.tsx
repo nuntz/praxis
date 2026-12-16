@@ -33,10 +33,12 @@ export function Said(props: { words: string | { text: string } | null; held?: bo
       { defer: true },
     ),
   );
+  // Each saying drawn afresh, in an element of its own: the same words given as text again would
+  // change nothing of the page, and so be heard no more.
   return (
     <p class="visually-hidden" aria-live="polite" aria-atomic="true">
       <Show when={shown()} keyed>
-        {(said) => (typeof said === "string" ? said : said.text)}
+        {(said) => <span>{typeof said === "string" ? said : said.text}</span>}
       </Show>
     </p>
   );

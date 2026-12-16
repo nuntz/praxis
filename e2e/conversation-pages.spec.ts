@@ -1,13 +1,13 @@
 import type { Page, Request, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { Message, MessagesPage } from "@praxis/domain";
 import {
+  belowKeptClear,
   boxOf,
   callContextTool,
+  drawn,
   expect,
-  lastShown,
-  makeContext,
   outlineCut,
-  showTab,
+  conversationOfOwn as ownConversation,
   test,
 } from "./fixtures.ts";
 
@@ -95,23 +95,17 @@ function readsNewest(request: Request): boolean {
 
 /** A Context of the journey's own, the screen opened on it, with its live channel at hand. */
 async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `${named} ${tag}`;
-  const context = await makeContext(page, { name, time_zone: "UTC", accent: "teal" });
-  await lastShown(page, context.id);
+  const own = await ownConversation(page, testInfo, named);
   let channel: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     socket.connectToServer();
     channel = socket;
   });
   return {
-    tag,
-    id: context.id,
+    tag: own.tag,
+    id: own.id,
     open: async () => {
-      await page.goto("/");
-      await showTab(page, testInfo, "Agent");
-      const conversation = page.getByRole("region", { name: "Conversation" });
-      const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+      const { conversation, messages } = await own.open();
       const earlier = conversation.getByRole("button", {
         name: "Show earlier Messages",
         exact: true,
@@ -333,7 +327,7 @@ test("a newest page that holds none of the Messages shown replaces them, at its 
   ]);
 });
 
-test("each Show earlier Messages, by Enter and by a click, puts the focus on the newest Message it brought, with what is in view where it was, the last as it goes too", async ({
+test("each Show earlier Messages, by Enter and by a click, puts the focus on the newest Message it brought, scrolled only as far as its ring needs, the last as it goes too", async ({
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Earlier focus");
@@ -355,34 +349,42 @@ test("each Show earlier Messages, by Enter and by a click, puts the focus on the
   const shown = (words: string) => messages.filter({ hasText: `${words} ${tag}` });
 
   /**
-   * Press Show earlier Messages by Enter or by a click, and wait for the Messages it brings: the
-   * Message given keeps its place in view.
+   * Press Show earlier Messages by Enter or by a click, and wait for the Messages it brings, the
+   * newest of them, `focused`, given the focus. It is scrolled only as far as its ring needs to be
+   * drawn whole: it stands at the edge the column keeps clear for the ring, the Message given,
+   * which was in view, moved down with it by no more than that; or, whole where it came, nothing
+   * moved, but for a pixel's rounding as the column keeps its place.
    */
-  async function showEarlier(by: "Enter" | "click", keeps: string, brings: Message[]) {
+  async function showEarlier(
+    by: "Enter" | "click",
+    keeps: string,
+    brings: Message[],
+    focused: string,
+  ) {
     await earlier.scrollIntoViewIfNeeded();
     if (by === "Enter") await earlier.focus();
-    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await drawn(page);
     const before = (await boxOf(shown(keeps))).y;
     if (by === "Enter") await page.keyboard.press("Enter");
     else await earlier.click();
     await expect(messages).toHaveText(wordsOf(brings));
-    // Where it was, but for a pixel's rounding as the column keeps its place.
-    await expect
-      .poll(async () => Math.abs((await boxOf(shown(keeps))).y - before), { timeout: 2000 })
-      .toBeLessThanOrEqual(1);
+    await expect(shown(focused)).toBeFocused();
+    await drawn(page);
+    const below = await belowKeptClear(shown(focused));
+    const moved = (await boxOf(shown(keeps))).y - before;
+    expect(below, `${focused}, from the edge kept clear for its ring`).toBeGreaterThanOrEqual(-1);
+    if (below > 1) expect(Math.abs(moved), `${keeps}, whole where it came`).toBeLessThanOrEqual(1);
+    else expect(moved, `${keeps}, moved down with it`).toBeGreaterThanOrEqual(-1);
   }
 
-  // By Enter, the focus goes to the newest of the page it brought. Scrolled into view, its ring is
-  // drawn whole: neither the list's edges nor the column's cut it.
-  await showEarlier("Enter", "Question 21", exchanges(all, 11, 30));
-  await expect(shown("Answer 20")).toBeFocused();
-  await shown("Answer 20").evaluate((item) => item.scrollIntoView({ block: "center" }));
+  // By Enter, the focus goes to the newest of the page it brought, and its ring, as the press left
+  // it, is drawn whole: neither the list's edges nor the column's cut it.
+  await showEarlier("Enter", "Question 21", exchanges(all, 11, 30), "Answer 20");
   expect(await outlineCut(shown("Answer 20"))).toBe(0);
 
   // By a click, the last page: the button goes, and the focus is not left on the page.
-  await showEarlier("click", "Question 11", all);
+  await showEarlier("click", "Question 11", all, "Answer 10");
   await expect(earlier).toHaveCount(0);
-  await expect(shown("Answer 10")).toBeFocused();
 
   // Tab goes on from it, into its fold, and back goes to the fold before: no Message is a Tab
   // stop of its own.

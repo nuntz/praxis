@@ -8,6 +8,7 @@ import {
   enterSearch,
   entryAction,
   expect,
+  firstFrameOut,
   onPhone,
   openJournal,
   opensPage,
@@ -444,32 +445,11 @@ async function lifted(page: Page, target: Locator): Promise<Lifted> {
   await target.hover();
   await page.mouse.down();
   await expect(target, "pressed").toHaveCSS("opacity", "0.7");
-  const watch = await target.evaluateHandle((element) => {
-    const drawn = new Promise<Lifted>((resolve) => {
-      const look = () => {
-        if (element.matches(":active")) {
-          requestAnimationFrame(look);
-          return;
-        }
-        const fading = element
-          .getAnimations()
-          .find(
-            (animation): animation is CSSTransition =>
-              animation instanceof CSSTransition && animation.transitionProperty === "opacity",
-          );
-        const timing = fading?.effect?.getComputedTiming();
-        resolve({
-          opacity: Number(getComputedStyle(element).opacity),
-          fade: timing ? `${timing.duration}ms ${timing.easing}` : null,
-        });
-      };
-      requestAnimationFrame(look);
-    });
-    return { drawn };
-  });
+  const drawn = await firstFrameOut(target, ":active");
   await page.mouse.move(1, 1);
   await page.mouse.up();
-  return watch.evaluate((watching) => watching.drawn);
+  const { opacity, fade } = await drawn();
+  return { opacity: Number(opacity), fade };
 }
 
 test("a row's round control pressed dims to 70% as the press lands and fades back over 160ms on ease-out as it lifts, and at once with reduced motion", async ({

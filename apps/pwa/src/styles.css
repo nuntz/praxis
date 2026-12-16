@@ -134,9 +134,16 @@ button {
  * A control that cannot be pressed is at half strength by a filter, not by its opacity, which is
  * the press's alone: the press's fade back takes the opacity, so a control that can be pressed again
  * is at full strength at once, with no fade (DESIGN.md, Motion). So is every button said to be
- * disabled, further down.
+ * disabled, so it keeps the focus: a Trash item's while a restore is out, the Move form's while a
+ * move is out or it cannot be confirmed, the Call button shown but not pressable, offline or at the
+ * cap, so its reason is heard, and a Version's and a Held Change's while a restore or a tap is out.
  */
-button:disabled {
+button:disabled,
+.trash-item button[aria-disabled="true"],
+.move-record button[aria-disabled="true"],
+button.call-button[aria-disabled="true"],
+.versions button[aria-disabled="true"],
+.held-change button[aria-disabled="true"] {
   filter: opacity(0.5);
   cursor: default;
 }
@@ -1057,16 +1064,6 @@ button.accent-swatch[aria-pressed="true"] {
   margin: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-/*
- * Said to be disabled, so it keeps the focus, and dimmed as one is: a Trash item's while a restore
- * is out, and the Move form's while a move is out or it cannot be confirmed.
- */
-.trash-item button[aria-disabled="true"],
-.move-record button[aria-disabled="true"] {
-  filter: opacity(0.5);
-  cursor: default;
 }
 
 @media (width >= 720px) {
@@ -2898,12 +2895,6 @@ button.release-button {
   border: 1px solid var(--rule);
   background: var(--surface);
   color: var(--ink);
-}
-
-/* Shown but not pressable, offline or at the cap: it stays focusable, so its reason is heard. */
-button.call-button[aria-disabled="true"] {
-  filter: opacity(0.5);
-  cursor: default;
 }
 
 /*
@@ -4899,13 +4890,6 @@ button.entry-page-add-button {
   font: var(--type-meta);
 }
 
-/* Said to be disabled while a restore or a tap is out, so it keeps the focus, and dimmed as one is. */
-.versions button[aria-disabled="true"],
-.held-change button[aria-disabled="true"] {
-  filter: opacity(0.5);
-  cursor: default;
-}
-
 /*
  * The words now compared with those a tap brings, as typed: what goes struck and muted, what comes
  * by weight on the accent's tint, never underlined, which is a quiet button's mark. A space stands
@@ -5423,9 +5407,18 @@ a.entry-mark.held-mark {
     margin-top: calc(var(--space-2) - var(--quiet-grown));
   }
 
-  /* Show earlier Messages keeps the room above it that stands a short Conversation at its bottom. */
+  /*
+   * Show earlier Messages keeps the room above it that stands a short Conversation at its bottom,
+   * so no margin takes back a growth above its words: it grows down alone, its words where they
+   * were and its ring whole at the column's top, and the margin under it takes the growth back.
+   * Grown past the gap under it, over the top of the list, it is placed over the list there, so a
+   * press on any of its 40px is its own.
+   */
   button.quiet.conversation-earlier {
+    position: relative;
     margin-top: auto;
+    margin-bottom: calc(-2 * var(--quiet-grown));
+    padding-block: 0 calc(2 * var(--quiet-grown));
   }
 
   /*

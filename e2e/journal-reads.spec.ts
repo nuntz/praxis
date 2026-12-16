@@ -234,7 +234,9 @@ test("an earlier page with no network and no Offline Copy says older Entries nee
   const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
   await earlier.click();
   // The note as drawn, apart from the same words said out of sight.
-  const note = journal.getByText(said, { exact: true }).and(journal.locator(":not([aria-live])"));
+  const note = journal
+    .getByText(said, { exact: true })
+    .and(journal.locator(":not([aria-live], [aria-live] *)"));
   await expect(note).toBeVisible();
   await expect(note).toHaveCSS("color", MUTED);
   await expect(journal.getByRole("alert")).toHaveCount(0);

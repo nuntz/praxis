@@ -48,6 +48,7 @@ import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
+import { showEarlier } from "./show-earlier.ts";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
 import { spokenWords, Words, WordsBeingWritten } from "./Words.tsx";
 
@@ -90,6 +91,9 @@ export { callGoing as conversationCallGoing };
 const [said, setSaid] = createSignal<{ text: string } | null>(null);
 
 export { said as conversationSaid };
+
+/** Say these words through the screen's one region, once, as the Conversation says anything. */
+const say = (text: string) => setSaid({ text });
 
 /**
  * The Conversation with the Agent in the current Context (section 8.5): every Message, scrollable
@@ -148,16 +152,20 @@ export function Conversation(props: {
         }
       : null,
   );
-  const say = (text: string) => setSaid({ text });
   onCleanup(() => setSaid(null));
+  // A problem shown while the foot's Notice on the network stood in its place, which said what it
+  // would: said once its line shows, should it still be the problem then.
+  let unsaid: string | null = null;
   /**
    * Show a problem on the foot's line, which is no live region of its own, and say it as it comes
    * through the screen's region (section 8.11), as the Conversation's other words are. Offline the
-   * foot's Notice stands in its place and says what it would.
+   * foot's Notice stands in its place and says what it would, and the problem is said as its line
+   * shows again.
    */
   function showProblem(words: string) {
     setProblem(words);
-    if (online()) say(words);
+    unsaid = online() ? null : words;
+    if (unsaid === null) say(words);
   }
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
   // Message, outside a Call.
@@ -273,24 +281,6 @@ export function Conversation(props: {
       if (!current() || earlierCursor() === asked) return;
     }
   });
-
-  /**
-   * Show the page of Messages before the earliest shown. Pressed with the focus on it, the focus
-   * goes to the newest of those it brought, with no scroll, so the next Tab goes on through them,
-   * and not from where the button was, as it goes once the earliest Message is shown (section 8.5,
-   * as "Show earlier Entries" does).
-   */
-  async function showEarlier(button: HTMLElement) {
-    const oldest = messages[0]?.id;
-    await earlier.read();
-    if (!focusInOrLost(button)) return;
-    const at = messages.findIndex((shown) => shown.id === oldest);
-    const newest = at > 0 ? messages[at - 1] : undefined;
-    if (!newest) return;
-    messageList
-      ?.querySelector<HTMLElement>(`[data-item="${CSS.escape(newest.id)}"]`)
-      ?.focus({ preventScroll: true });
-  }
 
   /**
    * A page of Messages, oldest first, with the cursor that reads on from it: the newest, or the
@@ -564,6 +554,20 @@ export function Conversation(props: {
     return capReached() ? "cap_reached" : "composer";
   };
 
+  // A problem shown offline is said as its line shows once the network is back, still the problem.
+  createEffect(
+    on(
+      () => (foot() === "offline" ? null : problem()),
+      (shown) => {
+        if (problem() !== unsaid) unsaid = null;
+        if (shown === null || shown !== unsaid) return;
+        unsaid = null;
+        say(shown);
+      },
+      { defer: true },
+    ),
+  );
+
   // A Notice that takes the composer's place takes the focus the composer held, and the composer
   // takes it back as it returns, so the next Tab goes on from where the person was (section 8.5):
   // only while the focus is still in the foot, or lost with what held it there.
@@ -814,7 +818,14 @@ export function Conversation(props: {
           <button
             type="button"
             class="quiet conversation-earlier"
-            onClick={(event) => void showEarlier(event.currentTarget)}
+            onClick={(event) =>
+              void showEarlier(
+                event.currentTarget,
+                () => messages,
+                earlier.read,
+                (id) => messageList?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`),
+              )
+            }
           >
             Show earlier Messages
           </button>
@@ -1459,17 +1470,22 @@ function SaveTranscript(props: { contextId: string; run: string }) {
         context_id: props.contextId,
         run_id: props.run,
       });
-      if (!result.ok) return setProblem(result.error.message);
+      if (!result.ok) return showProblem(result.error.message);
       setProblem(null);
       download(
         new Blob([JSON.stringify(result.value, null, 2)], { type: "application/json" }),
         runTranscriptName(result.value),
       );
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
     } finally {
       setSaving(false);
     }
+  }
+  /** Shown under the button, and said through the screen's one region as it comes (section 8.11). */
+  function showProblem(words: string) {
+    setProblem(words);
+    say(words);
   }
 
   return (
@@ -1477,13 +1493,8 @@ function SaveTranscript(props: { contextId: string; run: string }) {
       <button type="button" class="quiet" disabled={saving()} onClick={() => void save()}>
         {saving() ? "Saving the transcript…" : "Save this Run's transcript"}
       </button>
-      <Show when={problem()}>
-        {(message) => (
-          <p class="problem" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      {/* Said through the screen's region as it came, so it is no live region of its own. */}
+      <Show when={problem()}>{(message) => <p class="problem">{message()}</p>}</Show>
     </div>
   );
 }

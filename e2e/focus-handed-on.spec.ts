@@ -1,13 +1,16 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  belowKeptClear,
   boxOf,
   callContextTool,
   contextOfOwn,
+  drawn,
   expect,
   makeContext,
   onPhone,
   openJournal,
   opensPage,
+  outlineCut,
   test,
 } from "./fixtures.ts";
 
@@ -212,7 +215,7 @@ test("the Move form's Keep it here and Escape put the focus back on the button i
   await expect(line).toBeFocused();
 });
 
-test("Show earlier Entries puts the focus on the newest of the Entries it loaded, the column where it was", async ({
+test("Show earlier Entries puts the focus on the newest of the Entries it loaded, scrolled only as far as its ring needs", async ({
   page,
 }, testInfo) => {
   // A page is 50 Entries, so these five are on the page before the first shown.
@@ -226,15 +229,24 @@ test("Show earlier Entries puts the focus on the newest of the Entries it loaded
 
   const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
   await earlier.scrollIntoViewIfNeeded();
-  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await drawn(page);
   const oldestShown = shown("Newer 1");
   const before = (await boxOf(oldestShown)).y;
   await earlier.focus();
   await page.keyboard.press("Enter");
   await expect(entries).toHaveCount(55);
   await expect(shown("Old 5")).toBeFocused();
-  // Where it was, but for a pixel's rounding as the column keeps its place.
-  expect(Math.abs((await boxOf(oldestShown)).y - before)).toBeLessThanOrEqual(1);
+  await drawn(page);
+  // Its ring, as the press left it, is drawn whole, clear of the day's caption pinned over the
+  // column's top: it stands at the edge the column keeps clear for both, the Entry that was in
+  // view moved down with it by no more than that; or, whole where it came, nothing moved, but for
+  // a pixel's rounding as the column keeps its place.
+  expect(await outlineCut(shown("Old 5"))).toBe(0);
+  const below = await belowKeptClear(shown("Old 5"));
+  const moved = (await boxOf(oldestShown)).y - before;
+  expect(below, "Old 5, from the edge kept clear for its ring").toBeGreaterThanOrEqual(-1);
+  if (below > 1) expect(Math.abs(moved), "Newer 1, whole where it came").toBeLessThanOrEqual(1);
+  else expect(moved, "Newer 1, moved down with it").toBeGreaterThanOrEqual(-1);
 });
 
 test("an Entry's page closed once its Entry has gone elsewhere puts the focus on the Entry now in its place, else the one before it", async ({

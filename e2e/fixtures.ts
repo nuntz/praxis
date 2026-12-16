@@ -8,7 +8,7 @@ import {
   type Route,
   type TestInfo,
 } from "@playwright/test";
-import type { Accent, ContextListing, LiveMessage } from "@praxis/domain";
+import type { Accent, ContextListing, LiveMessage, Spend } from "@praxis/domain";
 
 /** WCAG 2.2 AA, and the levels under it (section 8.11). */
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -454,7 +454,15 @@ export async function timesSaid(
     },
     { key, words: typeof words === "string" ? words : "", pattern },
   );
-  return () => page.evaluate((key) => (window as unknown as Record<string, number>)[key] ?? 0, key);
+  return async () => {
+    const said = await page.evaluate(
+      (key) => (window as unknown as Record<string, number | undefined>)[key],
+      key,
+    );
+    // A count the page lost, as one reloaded since loses it, fails as missing rather than as none.
+    if (said === undefined) throw new Error(`The page no longer counts what is said (${key})`);
+    return said;
+  };
 }
 
 /** Two frames, so what a read changed is drawn. */
@@ -683,6 +691,44 @@ export async function contextOfOwn(
 }
 
 /**
+ * A Context of this journey's own for its Conversation, named for what it holds and the project it
+ * runs in: `open()` opens the screen on it, its Conversation in view, on a phone by its tab, once
+ * whatever the journey stands in for is routed. The tag in its name marks the journey's words.
+ */
+export async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
+  const name = `${named} ${tag}`;
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "teal" });
+  await lastShown(page, context.id);
+  return {
+    tag,
+    name,
+    id: context.id,
+    open: async () => {
+      await page.goto("/");
+      await showTab(page, testInfo, "Agent");
+      const conversation = page.getByRole("region", { name: "Conversation" });
+      const composer = conversation.getByRole("textbox", {
+        name: `Message the Agent in ${name}`,
+        exact: true,
+      });
+      const sendButton = conversation.getByRole("button", { name: "Send", exact: true });
+      return {
+        conversation,
+        composer,
+        sendButton,
+        messages: conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
+        /** Send a Message of these words, as the person does: typed, then Send. */
+        send: async (words: string) => {
+          await composer.fill(words);
+          await sendButton.click();
+        },
+      };
+    },
+  };
+}
+
+/**
  * A Context of this journey's own, the screen opened on it, holding these Tasks, one Entry's, and
  * with `project`, a Project of that name holding those of them it names, else all of them.
  */
@@ -755,6 +801,51 @@ export async function settled(shown: Locator) {
       element.getAnimations({ subtree: true }).map((animation) => animation.finished),
     ),
   );
+}
+
+/** How a target is drawn in one frame: its opacity, its filter, and its opacity's fade under way. */
+export type FrameDrawn = { opacity: string; filter: string; fade: string | null };
+
+/**
+ * How `target`, which matches `still` now, as `:active` or `:disabled`, is drawn in the first
+ * animation frame in which it no longer does, read in the page as that frame draws it: its fade,
+ * if one is under way, as its duration and easing. Returns once the page watches, so what changes
+ * it is done after; a target taken away meanwhile fails it.
+ */
+export async function firstFrameOut(
+  target: Locator,
+  still: string,
+): Promise<() => Promise<FrameDrawn>> {
+  const watch = await target.evaluateHandle((element, still) => {
+    if (!element.matches(still)) throw new Error(`The target is not ${still} to begin with.`);
+    const drawn = new Promise<FrameDrawn>((resolve, reject) => {
+      const look = () => {
+        if (!element.isConnected) {
+          reject(new Error(`The target was taken away while ${still}.`));
+        } else if (element.matches(still)) {
+          requestAnimationFrame(look);
+        } else {
+          const style = getComputedStyle(element);
+          const fading = element
+            .getAnimations()
+            .find(
+              (animation): animation is CSSTransition =>
+                animation instanceof CSSTransition && animation.transitionProperty === "opacity",
+            );
+          const timing = fading?.effect?.getComputedTiming();
+          resolve({
+            opacity: style.opacity,
+            filter: style.filter,
+            fade: timing ? `${timing.duration}ms ${timing.easing}` : null,
+          });
+        }
+      };
+      requestAnimationFrame(look);
+    });
+    // In an object, so the handle is to the watch and not to what it ends with.
+    return { drawn };
+  }, still);
+  return () => watch.evaluate((watching) => watching.drawn);
 }
 
 /**
@@ -864,9 +955,14 @@ export async function holdNext(page: Page, address: RegExp) {
 /**
  * Hold the next call at one address before it reaches the server, as `holdNext()` holds its
  * answer: for a journey that looks at the screen while a write is out, whose change the live
- * channel would otherwise bring before the answer, as a Held Change's tap is.
+ * channel would otherwise bring before the answer, as a Held Change's tap is. Let go, it goes on
+ * to the server, or ends as `ends` has it instead: refused, or never reaching the Worker.
  */
-export async function holdCall(page: Page, address: RegExp) {
+export async function holdCall(
+  page: Page,
+  address: RegExp,
+  ends: (route: Route) => Promise<void> = (route) => route.continue(),
+) {
   let send!: () => void;
   const sent = new Promise<void>((resolve) => {
     send = resolve;
@@ -880,15 +976,32 @@ export async function holdCall(page: Page, address: RegExp) {
     async (route) => {
       asked();
       await sent;
-      await route.continue();
+      await ends(route);
     },
     { times: 1 },
   );
   return {
     asked: () => wasAsked,
-    /** Let the held call go to the server. */
+    /** Let the held call go on, to the server or to how it ends. */
     send,
   };
+}
+
+/**
+ * Tell the screen the Deployment's spend has reached its cap, while `cap.reached` holds: the shared
+ * Deployment is never at the cap, and reaching it for real would stop every other journey's Runs.
+ * The seam tests reach it for real. Returns what the journey sets, so the cap can be reached as a
+ * Run ends, or raised elsewhere.
+ */
+export async function capStandIn(page: Page, reached = true) {
+  const cap = { reached };
+  await page.route(/\/get_spend$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: Spend };
+    const shown = cap.reached ? { ...value, spent: value.cap, notice: "cap_reached" } : value;
+    await route.fulfill({ response: answer, json: { ok: true, value: shown } });
+  });
+  return cap;
 }
 
 /**
@@ -990,6 +1103,25 @@ export async function holdLiveChanges(page: Page) {
  */
 export function holdAgentMessages(page: Page) {
   return holdLive(page, (heard) => heard.kind === "message" && heard.message.from === "agent");
+}
+
+/**
+ * How far below the top its column keeps clear `item` stands, in whole pixels: 0 where a focus
+ * scrolled up to it stops, with the room the column keeps for the focus outline and for any caption
+ * pinned over it (`scroll-padding-top`) above it; less where it is under them, cut or covered.
+ */
+export function belowKeptClear(item: Locator): Promise<number> {
+  return item.evaluate((element) => {
+    let scroller = element.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
+    if (!scroller) throw new Error("The item is held by a box that scrolls");
+    const kept = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
+    if (Number.isNaN(kept)) throw new Error("The box that scrolls keeps room at its top");
+    const top = scroller.getBoundingClientRect().top + scroller.clientTop + kept;
+    return Math.round(element.getBoundingClientRect().top - top);
+  });
 }
 
 /**
