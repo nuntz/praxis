@@ -161,7 +161,12 @@ const anchor = z
 /** A span of the words as `add_link` takes it, optionally with the text it is to span. */
 const spanned = z
   .strictObject({ start: z.int().min(0), end: z.int().min(1), text: z.string().optional() })
-  .refine(...endsAfterStart());
+  .refine(...endsAfterStart())
+  // Text of another length could never be the words at the span, changed or not, so it is
+  // malformed, not stale: a caller told to read the Entry again would only be refused again.
+  .refine((span) => span.text === undefined || span.text.length === span.end - span.start, {
+    message: "An anchor's text is as long as its span.",
+  });
 
 /** What a new link names: a record there is, or a new Person or Project to make in the call. */
 const newLinkTarget = z.discriminatedUnion("kind", [

@@ -453,6 +453,22 @@ describe("add_link", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "stale" } });
   });
 
+  test("an anchor's text not as long as its span is invalid input, not stale, as no words could hold it there", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", { words: "Met Ali today" }),
+    ).record;
+
+    const result = await context.call(hand, "add_link", {
+      entry_id: entry.id,
+      to: { kind: "person", id: person.id },
+      anchor: { start: 4, end: 7, text: "Alia" },
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  });
+
   test("an anchor past the end of the words is invalid input", async () => {
     const context = newContext();
     const { person } = await someRecords(context);

@@ -689,12 +689,13 @@ export function Journal(props: {
    * links, which make no Version, and an answer read before the other's could show a link the
    * server no longer has. Accepted, the Entry is shown as answered and the problem line cleared,
    * unless another change said a problem meanwhile; refused or unreached, the problem line says
-   * why, and it gives nothing, a refusal's code told to `onRefused`.
+   * why, and it gives nothing, a refusal's code told to `onRefused`, whose work the write waits
+   * on before the next may start.
    */
   async function writeLinks(
     entry: string,
     write: () => Promise<ToolResult<Written<Entry>>>,
-    onRefused?: (code: string) => void,
+    onRefused?: (code: string) => Promise<void> | void,
   ): Promise<Written<Entry> | null> {
     const problemBefore = problem();
     setWritingLinks((out) => new Set(out).add(entry));
@@ -702,7 +703,7 @@ export function Journal(props: {
       const result = await write();
       if (!result.ok) {
         setProblem(result.error.message);
-        onRefused?.(result.error.code);
+        await onRefused?.(result.error.code);
         return null;
       }
       if (problem() === problemBefore) setProblem(null);
@@ -728,11 +729,13 @@ export function Journal(props: {
       back.entry,
       () => callTool("add_link", linkToolInput(back.entry, back.link, back.words)),
       // Stale, the words at its span have changed: Put back goes, the line only saying what was
-      // removed, and the Entry is read again, so the screen shows the words as they are now.
-      (code) => {
+      // removed, and the Entry is read again, so the screen shows the words as they are now. The
+      // read is awaited inside the write, so no other link write on the Entry starts while it is
+      // out and has its answer taken back by the older read's.
+      async (code) => {
         if (code !== "stale") return;
         if (told() === shown) setTold({ text: shown.text });
-        void readEntry(back.entry);
+        await readEntry(back.entry);
       },
     );
     if (!answer) {

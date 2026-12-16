@@ -534,13 +534,16 @@ test.describe("with its answers stood in for", () => {
       });
     });
     const tag = crypto.randomUUID().slice(0, 8);
-    const [nia, ola] = [`Nia ${tag}`, `Ola ${tag}`];
+    const [nia, ola, kim] = [`Nia ${tag}`, `Ola ${tag}`, `Kim ${tag}`];
     const { context, entry, journal, shown, pills, remove, line } = await entryLinking(
       page,
       testInfo,
       "Unheard edit",
-      `Met @${nia} today`,
-      [{ name: nia, kind: "person", at: 0 }],
+      `Met @${nia} and @${kim} today`,
+      [
+        { name: nia, kind: "person", at: 0 },
+        { name: kim, kind: "person", at: 0 },
+      ],
     );
     await accepted(page, "remove_link", () => remove(`@${nia}`).click());
     await expect(line).toHaveText(`Removed @${nia} from the Entry. Put back`);
@@ -549,11 +552,14 @@ test.describe("with its answers stood in for", () => {
     muted = true;
     await callContextTool(page, context.id, "edit_entry", {
       id: entry.id,
-      words: `Met @${ola} today`,
+      words: `Met @${ola} and @${kim} today`,
       version: entry.version,
     });
-    await expect(shown.getByTestId("words")).toHaveText(`Met @${nia} today`);
+    await expect(shown.getByTestId("words")).toHaveText(`Met @${nia} and @${kim} today`);
 
+    // The Entry's read again held, its other remove waits for it, as an answer to the remove
+    // read before the older read's would be taken back by it.
+    const reread = await holdNext(page, /\/tools\/get_entry$/);
     const answer = page.waitForResponse(/\/tools\/add_link$/);
     await line.getByRole("button", { name: "Put back", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -562,13 +568,17 @@ test.describe("with its answers stood in for", () => {
       "The Entry's words at that span have changed: read the Entry again.",
     );
     await expect(line).toHaveText(`Removed @${nia} from the Entry.`);
+    await reread.asked();
+    await expect(remove(`@${kim}`)).toBeDisabled();
+    await reread.release();
     // Put back gone from the line, the focus it held goes to the Entry, which is read again and
     // shows the words as they are now.
     await expect(shown).toBeFocused();
-    await expect(shown.getByTestId("words")).toHaveText(`Met @${ola} today`);
-    await expect(pills).toHaveCount(0);
+    await expect(shown.getByTestId("words")).toHaveText(`Met @${ola} and @${kim} today`);
+    await expect(remove(`@${kim}`)).toBeEnabled();
+    await expect(pills).toHaveCount(1);
     const { links } = await callContextTool(page, context.id, "get_entry", { id: entry.id });
-    expect(links).toEqual([]);
+    expect(links).toHaveLength(1);
   });
 
   test("with the Entry's page open, Put back goes as soon as the Entry is deleted, before the page learns where it went", async ({
