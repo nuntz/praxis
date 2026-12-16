@@ -96,6 +96,41 @@ export { said as conversationSaid };
 const say = (text: string) => setSaid({ text });
 
 /**
+ * A problem shown on a line that is no live region of its own, and said through the screen's one
+ * region as it comes (section 8.11), as the Conversation's other words are. Offline the line is
+ * hidden with all of the Conversation but its Notice on the network, which says what it would: the
+ * problem is said once its line shows again, should it still be the problem then.
+ */
+function problemLine() {
+  const [problem, setProblem] = createSignal<string | null>(null);
+  // Shown while its line was hidden, and not said.
+  let unsaid: string | null = null;
+  createEffect(
+    on(
+      () => (online() ? problem() : null),
+      (shown) => {
+        if (problem() !== unsaid) unsaid = null;
+        if (shown === null || shown !== unsaid) return;
+        unsaid = null;
+        say(shown);
+      },
+      { defer: true },
+    ),
+  );
+  return {
+    problem,
+    /** Show it, or none, and say nothing: as a Call's voice says its own. */
+    setProblem,
+    /** Show it, and say it as it comes, or once its line shows again. */
+    showProblem(words: string) {
+      setProblem(words);
+      unsaid = online() ? null : words;
+      if (unsaid === null) say(words);
+    },
+  };
+}
+
+/**
  * The Conversation with the Agent in the current Context (section 8.5): every Message, scrollable
  * to the start, and the composer that sends one. The Agent's answer is shown as it is written, and
  * a Run's calls fold under the Message it left. Without the model's key there is no Agent, and the
@@ -129,7 +164,7 @@ export function Conversation(props: {
   const [writing, setWriting] = createSignal<string | null>(null);
   // How many tool calls the Run going now has made, with the person's Message it answers.
   const [toolsSoFar, setToolsSoFar] = createSignal<LiveTools | null>(null);
-  const [problem, setProblem] = createSignal<string | null>(null);
+  const { problem, setProblem, showProblem } = problemLine();
   const [voice, setVoice] = createSignal<MessagesPage["voice"]>("no_key");
   // The Call going on this Device in this Context, and while one is being set up.
   const [call, setCall] = createSignal<DeviceCall | null>(null);
@@ -153,20 +188,6 @@ export function Conversation(props: {
       : null,
   );
   onCleanup(() => setSaid(null));
-  // A problem shown while the foot's Notice on the network stood in its place, which said what it
-  // would: said once its line shows, should it still be the problem then.
-  let unsaid: string | null = null;
-  /**
-   * Show a problem on the foot's line, which is no live region of its own, and say it as it comes
-   * through the screen's region (section 8.11), as the Conversation's other words are. Offline the
-   * foot's Notice stands in its place and says what it would, and the problem is said as its line
-   * shows again.
-   */
-  function showProblem(words: string) {
-    setProblem(words);
-    unsaid = online() ? null : words;
-    if (unsaid === null) say(words);
-  }
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
   // Message, outside a Call.
   const [toAnnounce, setToAnnounce] = createSignal<string | null>(null);
@@ -554,20 +575,6 @@ export function Conversation(props: {
     return capReached() ? "cap_reached" : "composer";
   };
 
-  // A problem shown offline is said as its line shows once the network is back, still the problem.
-  createEffect(
-    on(
-      () => (foot() === "offline" ? null : problem()),
-      (shown) => {
-        if (problem() !== unsaid) unsaid = null;
-        if (shown === null || shown !== unsaid) return;
-        unsaid = null;
-        say(shown);
-      },
-      { defer: true },
-    ),
-  );
-
   // A Notice that takes the composer's place takes the focus the composer held, and the composer
   // takes it back as it returns, so the next Tab goes on from where the person was (section 8.5):
   // only while the focus is still in the foot, or lost with what held it there.
@@ -819,12 +826,13 @@ export function Conversation(props: {
             type="button"
             class="quiet conversation-earlier"
             onClick={(event) =>
-              void showEarlier(
-                event.currentTarget,
-                () => messages,
-                earlier.read,
-                (id) => messageList?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`),
-              )
+              void showEarlier({
+                button: event.currentTarget,
+                shown: () => messages,
+                read: earlier.read,
+                itemOf: (id) =>
+                  messageList?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`),
+              })
             }
           >
             Show earlier Messages
@@ -1461,7 +1469,7 @@ function AgentMessageItem(props: {
  */
 function SaveTranscript(props: { contextId: string; run: string }) {
   const [saving, setSaving] = createSignal(false);
-  const [problem, setProblem] = createSignal<string | null>(null);
+  const { problem, setProblem, showProblem } = problemLine();
 
   async function save() {
     setSaving(true);
@@ -1481,11 +1489,6 @@ function SaveTranscript(props: { contextId: string; run: string }) {
     } finally {
       setSaving(false);
     }
-  }
-  /** Shown under the button, and said through the screen's one region as it comes (section 8.11). */
-  function showProblem(words: string) {
-    setProblem(words);
-    say(words);
   }
 
   return (

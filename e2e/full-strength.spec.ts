@@ -1,26 +1,12 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
-import {
-  expect,
-  firstFrameOut,
-  holdCall,
-  conversationOfOwn as ownConversation,
-  settled,
-  test,
-} from "./fixtures.ts";
+import type { Locator } from "@playwright/test";
+import { conversationOfOwn, expect, firstFrameOut, holdCall, settled, test } from "./fixtures.ts";
 
 // A control that can be pressed again is at full strength at once (DESIGN.md, Motion: the one
 // motion beside a page going deeper is a press fading back as it lifts). Its 50% as it could not
 // be pressed takes no fade back, whatever made it so: Send once its Message is accepted, the Call
 // button as the network comes back, Try again and Save this Run's transcript once their own call
-// ends. Each journey has a Context
-// of its own, so the Messages it reads are its own. A press fading back is in
-// e2e/rows-and-pages.spec.ts.
-
-/** A Context of the journey's own, its Conversation in view: on a phone, by its tab. */
-async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const { tag, name, open } = await ownConversation(page, testInfo, named);
-  return { tag, name, ...(await open()) };
-}
+// ends. Each journey has a Context of its own, so the Messages it reads are its own. A press fading
+// back is in e2e/rows-and-pages.spec.ts.
 
 /** Full strength: as drawn, neither faded nor filtered. */
 const FULL = "opacity 1, filter none";
@@ -41,11 +27,8 @@ async function strengthOnceAgain(control: Locator): Promise<() => Promise<string
 test("Send, disabled while its Message is on its way with words typed meanwhile, is at full strength in the first frame after the Message is accepted", async ({
   page,
 }, testInfo) => {
-  const { tag, conversation, composer, messages } = await conversationOfOwn(
-    page,
-    testInfo,
-    "Sent again",
-  );
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Sent again");
+  const { conversation, composer, messages } = await open();
   const send = conversation.getByRole("button", { name: "Send", exact: true });
   const out = await holdCall(page, /\/tools\/send_message$/);
   const sent = `Say: The ferry leaves at nine ${tag}`;
@@ -59,7 +42,7 @@ test("Send, disabled while its Message is on its way with words typed meanwhile,
   await settled(send);
 
   const strength = await strengthOnceAgain(send);
-  out.send();
+  out.letGo();
   expect(await strength(), "Send, as the Message is accepted").toBe(FULL);
   await expect(messages.first()).toContainText(sent);
   await expect(composer).toHaveValue("Ask about the bikes");
@@ -68,7 +51,8 @@ test("Send, disabled while its Message is on its way with words typed meanwhile,
 test("the Call button, shown but not pressable with the network cut, is at full strength in the first frame the network is back", async ({
   page,
 }, testInfo) => {
-  const { name, conversation } = await conversationOfOwn(page, testInfo, "Back online");
+  const { name, open } = await conversationOfOwn(page, testInfo, "Back online");
+  const { conversation } = await open();
   const call = conversation.getByRole("button", {
     name: `Start a Call with the Agent in ${name}`,
     exact: true,
@@ -86,11 +70,8 @@ test("the Call button, shown but not pressable with the network cut, is at full 
 test("Try again, disabled while it is out, is at full strength in the first frame after a Try again that failed again ends", async ({
   page,
 }, testInfo) => {
-  const { tag, composer, conversation, messages } = await conversationOfOwn(
-    page,
-    testInfo,
-    "Tried again",
-  );
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Tried again");
+  const { composer, conversation, messages } = await open();
   const words = `Unreachable once: is the van booked ${tag}`;
   await composer.fill(words);
   await conversation.getByRole("button", { name: "Send", exact: true }).click();
@@ -109,7 +90,7 @@ test("Try again, disabled while it is out, is at full strength in the first fram
   await expect(tryAgain, "Try again, while it is out").toBeDisabled();
   await settled(tryAgain);
   const strength = await strengthOnceAgain(tryAgain);
-  out.send();
+  out.letGo();
   expect(await strength(), "Try again, as the one that failed again ends").toBe(FULL);
   await expect(sent.getByText(/The model could not be reached/)).toBeVisible();
   await expect(tryAgain).toBeEnabled();
@@ -118,11 +99,8 @@ test("Try again, disabled while it is out, is at full strength in the first fram
 test("Save this Run's transcript, disabled while it saves, is at full strength in the first frame after its own call ends", async ({
   page,
 }, testInfo) => {
-  const { tag, composer, conversation, messages } = await conversationOfOwn(
-    page,
-    testInfo,
-    "Saved again",
-  );
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Saved again");
+  const { composer, conversation, messages } = await open();
   const words = `Unreachable once: is the hall free ${tag}`;
   await composer.fill(words);
   await conversation.getByRole("button", { name: "Send", exact: true }).click();
@@ -140,7 +118,7 @@ test("Save this Run's transcript, disabled while it saves, is at full strength i
   await expect(save, "Save this Run's transcript, while it saves").toBeDisabled();
   await settled(save);
   const strength = await strengthOnceAgain(save);
-  out.send();
+  out.letGo();
   expect(await strength(), "Save this Run's transcript, as its call ends").toBe(FULL);
   expect((await saved).suggestedFilename()).toMatch(/^praxis-run-.+\.json$/);
   await expect(save).toHaveText("Save this Run's transcript");

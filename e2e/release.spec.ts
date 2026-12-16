@@ -839,7 +839,7 @@ test("a Task's title, saved as its field loses the focus to the button, is let f
   // The button says it reloads, and the screen waits for the title's answer.
   await expect(page.getByRole("banner").getByRole("button", { name: /^Reloading/ })).toBeVisible();
   expect(await page.evaluate(() => (window as { beforeReload?: boolean }).beforeReload)).toBe(true);
-  renaming.send();
+  renaming.letGo();
   await reloaded(page);
   const { title } = await callContextTool(page, id, "get_task", { id: fern?.id });
   expect(title).toBe("Water the ferns");
@@ -909,7 +909,7 @@ test("words typed while the reload waits on a write are asked about before it go
 
   const { composer } = await openJournal(page, testInfo);
   await composer.fill("A thought meanwhile");
-  renaming.send();
+  renaming.letGo();
 
   await expect(lossBox(page).getByRole("listitem")).toHaveText([
     "Your words in the Journal's composer",

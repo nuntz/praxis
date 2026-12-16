@@ -1,6 +1,6 @@
 import type { Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { MessagesPage } from "@praxis/domain";
-import { expect, heard, conversationOfOwn as ownConversation, showTab, test } from "./fixtures.ts";
+import { conversationOfOwn, expect, heard, showTab, test } from "./fixtures.ts";
 
 // With no Agent, the Conversation says so in its foot in place of its composer, and nothing else
 // (sections 5.8, 8.1 and 8.5): no key for its model, a model Praxis ships no price for, or a
@@ -24,8 +24,8 @@ const NOTICES: Record<NoAgent, string> = {
  * A Context of the journey's own, `list_messages` answering for it as the Worker does with no
  * Agent once `noAgent` is set, and its live channel at hand to drop: then its Conversation in view.
  */
-async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const { name, open } = await ownConversation(page, testInfo, named);
+async function stagedConversation(page: Page, testInfo: TestInfo, named: string) {
+  const { name, open } = await conversationOfOwn(page, testInfo, named);
   const staged: { noAgent: NoAgent | null } = { noAgent: null };
   await page.route(/\/tools\/list_messages$/, async (route) => {
     const answer = await route.fetch();
@@ -62,7 +62,7 @@ for (const [noAgent, words] of Object.entries(NOTICES) as [NoAgent, string][]) {
   test(`read with no Agent (${noAgent}), the Conversation says only its own Notice, from no region of its own`, async ({
     page,
   }, testInfo) => {
-    const { staged, conversation, composer, callButton, emptyLine } = await conversationOfOwn(
+    const { staged, conversation, composer, callButton, emptyLine } = await stagedConversation(
       page,
       testInfo,
       "Agentless",
@@ -88,7 +88,7 @@ for (const [noAgent, words] of Object.entries(NOTICES) as [NoAgent, string][]) {
   test(`with no Agent (${noAgent}) once the newest page is read again, its Notice takes the focus the composer held, and is said no more than that`, async ({
     page,
   }, testInfo) => {
-    const { staged, live, conversation, composer } = await conversationOfOwn(
+    const { staged, live, conversation, composer } = await stagedConversation(
       page,
       testInfo,
       "Agent gone",

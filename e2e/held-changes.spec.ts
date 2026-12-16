@@ -107,7 +107,7 @@ test("the Agent's change to the person's words waits for their tap, which makes 
   await expect(make).toBeFocused();
   // A press meanwhile sends nothing more. Forced, as Playwright waits on a button said disabled.
   await make.click({ force: true });
-  out.send();
+  out.letGo();
   expect((await (await made).json()).ok).toBe(true);
   expect(asked).toBe(1);
 
@@ -317,7 +317,7 @@ test("a Held Change cancelled while the person moved on says so in its place, le
   await plumber.getByRole("button", { name: "Cancel", exact: true }).click();
   await out.asked();
   await composer.focus();
-  out.send();
+  out.letGo();
   expect((await (await cancelled).json()).ok).toBe(true);
 
   // A line says so in its place, and the focus stays where the person took it. The other waits.

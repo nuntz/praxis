@@ -4,10 +4,10 @@ import {
   belowKeptClear,
   boxOf,
   callContextTool,
+  conversationOfOwn,
   drawn,
   expect,
   outlineCut,
-  conversationOfOwn as ownConversation,
   test,
 } from "./fixtures.ts";
 
@@ -94,8 +94,8 @@ function readsNewest(request: Request): boolean {
 }
 
 /** A Context of the journey's own, the screen opened on it, with its live channel at hand. */
-async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const own = await ownConversation(page, testInfo, named);
+async function conversationToDrop(page: Page, testInfo: TestInfo, named: string) {
+  const own = await conversationOfOwn(page, testInfo, named);
   let channel: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     socket.connectToServer();
@@ -132,7 +132,7 @@ function wordsOf(messages: Message[]): RegExp[] {
 test("with an earlier page to read and too few Messages to fill the column, Show earlier Messages stands just above them", async ({
   page,
 }, testInfo) => {
-  const { tag, open } = await conversationOfOwn(page, testInfo, "Few");
+  const { tag, open } = await conversationToDrop(page, testInfo, "Few");
   const all = said(tag, [1, 2]);
   await pages(page, async (cursor) => {
     if (cursor === undefined) return { messages: exchanges(all, 2, 2), next_cursor: "before-2" };
@@ -170,7 +170,7 @@ test("with an earlier page to read and too few Messages to fill the column, Show
 test("an earlier page whose cursor the newest page's read moved meanwhile is read on from the new one", async ({
   page,
 }, testInfo) => {
-  const { tag, open, drop } = await conversationOfOwn(page, testInfo, "Moved cursor");
+  const { tag, open, drop } = await conversationToDrop(page, testInfo, "Moved cursor");
   const all = said(tag, [1, 2, 3, 4, 5, 6]);
   // The earlier page asked from the first cursor is held, and its answer, read from there, would
   // overlap the newest page once that page reaches one exchange further back.
@@ -211,7 +211,7 @@ test("an earlier page whose cursor the newest page's read moved meanwhile is rea
 test("an earlier page still out when the Conversation is cleared shows nothing, and nothing more is read", async ({
   page,
 }, testInfo) => {
-  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Cleared under");
+  const { tag, id, open } = await conversationToDrop(page, testInfo, "Cleared under");
   const all = said(tag, [1, 2, 3, 4]);
   const earlierPage = held();
   let cleared = false;
@@ -247,9 +247,7 @@ test("an earlier page still out when the Conversation is cleared shows nothing, 
   );
   earlierPage.release();
   await answered;
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
+  await drawn(page);
   await expect(
     conversation.getByText(/^Nothing said to the Agent in Cleared under .* yet\.$/),
   ).toBeVisible();
@@ -260,7 +258,7 @@ test("an earlier page still out when the Conversation is cleared shows nothing, 
 test("a newest page that holds none of the Messages shown replaces them, at its newest, and the earlier pages bring them back in order", async ({
   page,
 }, testInfo) => {
-  const { tag, open, drop } = await conversationOfOwn(page, testInfo, "Away long");
+  const { tag, open, drop } = await conversationToDrop(page, testInfo, "Away long");
   const all = said(
     tag,
     Array.from({ length: 40 }, (_, at) => at + 1),
@@ -330,7 +328,7 @@ test("a newest page that holds none of the Messages shown replaces them, at its 
 test("each Show earlier Messages, by Enter and by a click, puts the focus on the newest Message it brought, scrolled only as far as its ring needs, the last as it goes too", async ({
   page,
 }, testInfo) => {
-  const { tag, open } = await conversationOfOwn(page, testInfo, "Earlier focus");
+  const { tag, open } = await conversationToDrop(page, testInfo, "Earlier focus");
   const all = said(
     tag,
     Array.from({ length: 30 }, (_, at) => at + 1),
@@ -350,10 +348,8 @@ test("each Show earlier Messages, by Enter and by a click, puts the focus on the
 
   /**
    * Press Show earlier Messages by Enter or by a click, and wait for the Messages it brings, the
-   * newest of them, `focused`, given the focus. It is scrolled only as far as its ring needs to be
-   * drawn whole: it stands at the edge the column keeps clear for the ring, the Message given,
-   * which was in view, moved down with it by no more than that; or, whole where it came, nothing
-   * moved, but for a pixel's rounding as the column keeps its place.
+   * newest of them, `focused`, given the focus: how far it then stands below the edge the column
+   * keeps clear for its ring, and how far the Message given, which was in view, moved down.
    */
   async function showEarlier(
     by: "Enter" | "click",
@@ -370,20 +366,26 @@ test("each Show earlier Messages, by Enter and by a click, puts the focus on the
     await expect(messages).toHaveText(wordsOf(brings));
     await expect(shown(focused)).toBeFocused();
     await drawn(page);
-    const below = await belowKeptClear(shown(focused));
-    const moved = (await boxOf(shown(keeps))).y - before;
-    expect(below, `${focused}, from the edge kept clear for its ring`).toBeGreaterThanOrEqual(-1);
-    if (below > 1) expect(Math.abs(moved), `${keeps}, whole where it came`).toBeLessThanOrEqual(1);
-    else expect(moved, `${keeps}, moved down with it`).toBeGreaterThanOrEqual(-1);
+    return {
+      below: await belowKeptClear(shown(focused)),
+      moved: (await boxOf(shown(keeps))).y - before,
+    };
   }
 
-  // By Enter, the focus goes to the newest of the page it brought, and its ring, as the press left
-  // it, is drawn whole: neither the list's edges nor the column's cut it.
-  await showEarlier("Enter", "Question 21", exchanges(all, 11, 30), "Answer 20");
+  // By Enter, the focus goes to the newest of the page it brought, which came cut by the column's
+  // top, taller than the button it took the place of. It is scrolled down only as far as its ring
+  // needs: it stands at the edge the column keeps clear for the ring, the Message that was in view
+  // moved down with it, and its ring, as the press left it, is drawn whole: neither the list's
+  // edges nor the column's cut it.
+  const byEnter = await showEarlier("Enter", "Question 21", exchanges(all, 11, 30), "Answer 20");
+  expect(byEnter.below, "Answer 20, from the edge kept clear for its ring").toBe(0);
+  expect(byEnter.moved, "Question 21, moved down with it").toBeGreaterThan(1);
   expect(await outlineCut(shown("Answer 20"))).toBe(0);
 
-  // By a click, the last page: the button goes, and the focus is not left on the page.
-  await showEarlier("click", "Question 11", all, "Answer 10");
+  // By a click, the last page, the same: the button goes, and the focus is not left on the page.
+  const byClick = await showEarlier("click", "Question 11", all, "Answer 10");
+  expect(byClick.below, "Answer 10, from the edge kept clear for its ring").toBe(0);
+  expect(byClick.moved, "Question 11, moved down with it").toBeGreaterThan(1);
   await expect(earlier).toHaveCount(0);
 
   // Tab goes on from it, into its fold, and back goes to the fold before: no Message is a Tab
@@ -394,10 +396,55 @@ test("each Show earlier Messages, by Enter and by a click, puts the focus on the
   await expect(shown("Answer 9").getByText("No tools used", { exact: true })).toBeFocused();
 });
 
+test("a Message taller than the column, brought by Show earlier Messages, takes the focus with no scroll: nothing in view moves", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationToDrop(page, testInfo, "Earlier tall");
+  // The newest of the earlier page an answer of eighty paragraphs, taller than any column.
+  const all = said(
+    tag,
+    Array.from({ length: 20 }, (_, at) => at + 1),
+  ).map((message) =>
+    message.id === `answered-10-${tag}`
+      ? {
+          ...message,
+          words: [message.words, ...Array.from({ length: 80 }, (_, at) => `Line ${at + 1}`)].join(
+            "\n\n",
+          ),
+        }
+      : message,
+  );
+  await pages(page, async (cursor) => {
+    if (cursor === undefined) return { messages: exchanges(all, 11, 20), next_cursor: "before-11" };
+    if (cursor === "before-11") return { messages: exchanges(all, 1, 10), next_cursor: null };
+    return null;
+  });
+  const { conversation, messages, earlier } = await open();
+  await expect(messages).toHaveCount(20);
+  const shown = (words: string) => messages.filter({ hasText: `${words} ${tag}` });
+
+  await earlier.scrollIntoViewIfNeeded();
+  await earlier.focus();
+  await drawn(page);
+  const before = (await boxOf(shown("Question 11"))).y;
+  await page.keyboard.press("Enter");
+  await expect(messages).toHaveCount(40);
+  await expect(shown("Answer 10")).toBeFocused();
+  await drawn(page);
+  expect(
+    (await boxOf(shown("Answer 10"))).height,
+    "Answer 10, against the column it is in",
+  ).toBeGreaterThan((await boxOf(conversation.locator(".peer-body"))).height);
+  expect(
+    Math.abs((await boxOf(shown("Question 11"))).y - before),
+    "Question 11, where it was",
+  ).toBeLessThanOrEqual(1);
+});
+
 test("with no network, Show earlier Messages is not shown, as nothing of the Conversation is", async ({
   page,
 }, testInfo) => {
-  const { tag, open } = await conversationOfOwn(page, testInfo, "Earlier offline");
+  const { tag, open } = await conversationToDrop(page, testInfo, "Earlier offline");
   const all = said(tag, [1, 2]);
   await pages(page, async (cursor) => {
     if (cursor === undefined) return { messages: exchanges(all, 2, 2), next_cursor: "before-2" };

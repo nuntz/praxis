@@ -1,24 +1,11 @@
-import type { Page, TestInfo } from "@playwright/test";
-import {
-  expect,
-  holdCall,
-  onPhone,
-  conversationOfOwn as ownConversation,
-  test,
-} from "./fixtures.ts";
+import type { Page } from "@playwright/test";
+import { conversationOfOwn, expect, holdCall, onPhone, test } from "./fixtures.ts";
 
 // The words typed in the Conversation's composer are never lost (section 8.2): not those typed
 // while a Message is sending, nor its draft while the composer gives way to a Notice, and Return
 // that confirms an input method's choice never sends. Each journey has a Context of its own, so
 // the Messages it reads are its own. A draft kept through a Call is in e2e/call.spec.ts, and
 // through the cap in e2e/spend.spec.ts.
-
-/** A Context of the journey's own, its Conversation in view: on a phone, by its tab. */
-async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const { tag, open } = await ownConversation(page, testInfo, named);
-  const { conversation, composer, sendButton, messages } = await open();
-  return { tag, conversation, composer, send: sendButton, messages };
-}
 
 /** How many Messages the screen has asked to send, from now on. */
 function sendsCounted(page: Page): () => number {
@@ -32,18 +19,19 @@ function sendsCounted(page: Page): () => number {
 test("words typed while a Message is sending are kept, and only the words sent leave the composer", async ({
   page,
 }, testInfo) => {
-  const { tag, composer, send, messages } = await conversationOfOwn(page, testInfo, "Typing on");
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Typing on");
+  const { composer, sendButton, messages } = await open();
   // The Message is on its way until the journey lets it go, as on a slow network.
   const out = await holdCall(page, /\/tools\/send_message$/);
   const sent = `Say: The ferry leaves at nine ${tag}`;
   await composer.fill(sent);
-  await send.click();
+  await sendButton.click();
   await out.asked();
 
   // The person types on meanwhile, after the words on their way.
   await composer.press("End");
   await composer.pressSequentially("\nAsk about the bikes");
-  out.send();
+  out.letGo();
   await expect(messages.first()).toContainText(sent);
   await expect(composer).toHaveValue("Ask about the bikes");
   // Where the pointer hovers, Send keeps the focus in the composer, ready for the next Message.
@@ -53,10 +41,11 @@ test("words typed while a Message is sending are kept, and only the words sent l
 test("a click on Send keeps the focus in the composer where the pointer hovers, and on a touch screen lets the composer fold", async ({
   page,
 }, testInfo) => {
-  const { tag, composer, send, messages } = await conversationOfOwn(page, testInfo, "Clicked");
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Clicked");
+  const { composer, sendButton, messages } = await open();
   const frame = page.getByRole("region", { name: "Conversation" }).locator("form.composer");
   await composer.fill(`Say: Pack the tent ${tag}`);
-  await send.click();
+  await sendButton.click();
   await expect(messages).toHaveCount(2);
   await expect(composer).toHaveValue("");
   if (onPhone(testInfo)) {
@@ -70,7 +59,8 @@ test("a click on Send keeps the focus in the composer where the pointer hovers, 
 test("the composer's draft comes back with it once the network is back, and nothing is sent meanwhile", async ({
   page,
 }, testInfo) => {
-  const { tag, conversation, composer } = await conversationOfOwn(page, testInfo, "Offline draft");
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Offline draft");
+  const { conversation, composer } = await open();
   const sends = sendsCounted(page);
   const draft = `Say: Book the ferry ${tag}\nand the bikes`;
   await composer.fill(draft);
@@ -88,7 +78,8 @@ test("Return that confirms an input method's choice never sends: while it compos
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "On a touch screen Return never sends.");
-  const { tag, composer, messages } = await conversationOfOwn(page, testInfo, "Composing");
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Composing");
+  const { composer, messages } = await open();
   const sends = sendsCounted(page);
   // An emoji picked from an input method, as IBus picks one on Linux: Return confirms the choice.
   const words = `Say: see you at the party 🎉 ${tag}`;

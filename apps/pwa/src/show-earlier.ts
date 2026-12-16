@@ -1,26 +1,29 @@
 import { focusInOrLost } from "./hand-focus.ts";
+import { scrollerOf } from "./scroller-of.ts";
 
 /**
  * Show the page before the earliest shown, the Journal's Entries or the Conversation's Messages,
- * read by `read`, which keeps what is in view where it was. Pressed with the focus on it, the focus
- * goes to the newest of those it brought, so the next Tab goes on through them, and not from where
- * the button was, as it goes once the earliest is shown (sections 8.4 and 8.5). That one is
- * scrolled only as far as its ring needs to be drawn whole, and no further, so what is in view
- * otherwise keeps its place.
+ * read by `read`, which keeps what is in view where it was. Pressed with the focus on `button`,
+ * the focus goes to the newest of those it brought, so the next Tab goes on through them, and not
+ * from where the button was, as it goes once the earliest is shown (sections 8.4 and 8.5). That
+ * one is scrolled only as far as its ring needs to be drawn whole, or not at all when it is taller
+ * than the column, so what is in view otherwise keeps its place.
  */
-export async function showEarlier(
-  button: HTMLElement,
-  shown: () => readonly { id: string }[],
-  read: () => Promise<unknown>,
-  itemOf: (id: string) => HTMLElement | null | undefined,
-): Promise<void> {
-  const oldest = shown()[0]?.id;
-  await read();
-  if (!focusInOrLost(button)) return;
-  const all = shown();
+export async function showEarlier(earlier: {
+  button: HTMLElement;
+  /** What is shown, oldest first. */
+  shown: () => readonly { id: string }[];
+  read: () => Promise<unknown>;
+  /** The item shown for one of them, which takes the focus. */
+  itemOf: (id: string) => HTMLElement | null | undefined;
+}): Promise<void> {
+  const oldest = earlier.shown()[0]?.id;
+  await earlier.read();
+  if (!focusInOrLost(earlier.button)) return;
+  const all = earlier.shown();
   const at = all.findIndex((each) => each.id === oldest);
   const newest = at > 0 ? all[at - 1] : undefined;
-  const item = newest && itemOf(newest.id);
+  const item = newest && earlier.itemOf(newest.id);
   if (!item) return;
   item.focus({ preventScroll: true });
   ringInView(item);
@@ -33,10 +36,7 @@ export async function showEarlier(
  * and a browser's own scroll to it would take what is in view away.
  */
 function ringInView(item: HTMLElement) {
-  let column = item.parentElement;
-  while (column && !/auto|scroll/.test(getComputedStyle(column).overflowY)) {
-    column = column.parentElement;
-  }
+  const column = scrollerOf(item);
   if (!column) return;
   const style = getComputedStyle(column);
   const inside = column.getBoundingClientRect().top + column.clientTop;

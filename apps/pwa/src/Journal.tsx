@@ -897,12 +897,12 @@ export function Journal(props: {
               type="button"
               class="quiet journal-earlier"
               onClick={(event) =>
-                void showEarlier(
-                  event.currentTarget,
-                  () => entries,
-                  () => pages.read(cursor()),
-                  (id) => document.getElementById(recordAnchor("entry", id)),
-                )
+                void showEarlier({
+                  button: event.currentTarget,
+                  shown: () => entries,
+                  read: () => pages.read(cursor()),
+                  itemOf: (id) => document.getElementById(recordAnchor("entry", id)),
+                })
               }
             >
               Show earlier Entries

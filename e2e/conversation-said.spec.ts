@@ -21,8 +21,8 @@ import {
 // Message is sent, an answer once whole, with a pause after each block and cell, and as its
 // opening when long, a failed Run, a problem its foot shows, shown offline once its line shows, a
 // Run's transcript not saved, the network gone and the cap reached, the same words again each time
-// they come. Each journey has a Context of its own, so what it hears is its own. A Call's start and ends are in
-// e2e/call.spec.ts, a Run's fold in e2e/run-fold.spec.ts.
+// they come. Each journey has a Context of its own, so what it hears is its own. A Call's start and
+// ends are in e2e/call.spec.ts, a Run's fold in e2e/run-fold.spec.ts.
 
 /**
  * Refuse the next call to a tool, with `words` as its refusal, as a refusal not at the cap: once
@@ -196,7 +196,7 @@ test("a Message refused while the Conversation is behind another tab, or under A
     await attention.click();
     await expect(page.locator("#conversation")).toHaveAttribute("inert", "");
   }
-  refusal.send();
+  refusal.letGo();
   await expect(heard(page, words)).toBeVisible();
   expect(await said()).toBe(1);
 
@@ -222,7 +222,7 @@ test("a Try again refused is said once", async ({ page }, testInfo) => {
   const words = `Made up for the journey: not tried again ${tag}.`;
   const refusal = await refuseNext(page, "retry_run", words);
   const said = await timesSaid(page, words);
-  refusal.send();
+  refusal.letGo();
   await tryAgain.click();
   await expect(conversation.getByText(words, { exact: true })).toBeVisible();
   await expect(heard(page, words)).toBeVisible();
@@ -336,7 +336,7 @@ test("a problem that comes while the network is gone is said once its line shows
   await page.context().setOffline(true);
   await expect(conversation.getByText(/^No network: the Conversation needs one\./)).toBeVisible();
   const answered = page.waitForResponse(/\/tools\/list_messages$/);
-  read.send();
+  read.letGo();
   await answered;
   await drawn(page);
   expect(await said()).toBe(0);
@@ -401,4 +401,33 @@ test("the same words said again are heard again: Save this Run's transcript refu
   await save.click();
   await expect.poll(said).toBe(2);
   await expect(conversation.getByText(words, { exact: true })).toHaveCount(1);
+});
+
+test("Save this Run's transcript refused while the network is gone is said once its line shows again", async ({
+  page,
+}, testInfo) => {
+  const { conversation, save, words } = await transcriptRefused(page, testInfo);
+  // The save held until the network is gone, then refused as every save here is.
+  const saving = await holdCall(page, /\/tools\/save_run_transcript$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
+  );
+  const said = await timesSaid(page, words);
+  await save.click();
+  await saving.asked();
+
+  // The network gone, nothing of the Conversation shows but its Notice, which says what it would.
+  await page.context().setOffline(true);
+  await expect(conversation.getByText(/^No network: the Conversation needs one\./)).toBeVisible();
+  const answered = page.waitForResponse(/\/tools\/save_run_transcript$/);
+  saving.letGo();
+  await answered;
+  await drawn(page);
+  expect(await said()).toBe(0);
+
+  // Back, its line shows the refusal, which is said then, once.
+  await page.context().setOffline(false);
+  await expect(conversation.getByText(words, { exact: true })).toBeVisible();
+  await expect(heard(page, words)).toBeVisible();
+  await drawn(page);
+  expect(await said()).toBe(1);
 });

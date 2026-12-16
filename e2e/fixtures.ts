@@ -963,9 +963,9 @@ export async function holdCall(
   address: RegExp,
   ends: (route: Route) => Promise<void> = (route) => route.continue(),
 ) {
-  let send!: () => void;
-  const sent = new Promise<void>((resolve) => {
-    send = resolve;
+  let letGo!: () => void;
+  const goes = new Promise<void>((resolve) => {
+    letGo = resolve;
   });
   let asked!: () => void;
   const wasAsked = new Promise<void>((resolve) => {
@@ -975,7 +975,7 @@ export async function holdCall(
     address,
     async (route) => {
       asked();
-      await sent;
+      await goes;
       await ends(route);
     },
     { times: 1 },
@@ -983,7 +983,7 @@ export async function holdCall(
   return {
     asked: () => wasAsked,
     /** Let the held call go on, to the server or to how it ends. */
-    send,
+    letGo,
   };
 }
 
@@ -1120,7 +1120,8 @@ export function belowKeptClear(item: Locator): Promise<number> {
     const kept = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
     if (Number.isNaN(kept)) throw new Error("The box that scrolls keeps room at its top");
     const top = scroller.getBoundingClientRect().top + scroller.clientTop + kept;
-    return Math.round(element.getBoundingClientRect().top - top);
+    // Never -0, which is not 0 to `toBe`.
+    return Math.round(element.getBoundingClientRect().top - top) + 0;
   });
 }
 

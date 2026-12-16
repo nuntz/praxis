@@ -237,16 +237,13 @@ test("Show earlier Entries puts the focus on the newest of the Entries it loaded
   await expect(entries).toHaveCount(55);
   await expect(shown("Old 5")).toBeFocused();
   await drawn(page);
-  // Its ring, as the press left it, is drawn whole, clear of the day's caption pinned over the
-  // column's top: it stands at the edge the column keeps clear for both, the Entry that was in
-  // view moved down with it by no more than that; or, whole where it came, nothing moved, but for
-  // a pixel's rounding as the column keeps its place.
+  // It came cut by the column's top, taller than the button it took the place of, and is scrolled
+  // down only as far as its ring needs: it stands at the edge the column keeps clear for the ring
+  // and the day's caption pinned over the column's top, the Entry that was in view moved down with
+  // it, and its ring, as the press left it, is drawn whole.
+  expect(await belowKeptClear(shown("Old 5")), "Old 5, from the edge kept clear").toBe(0);
+  expect((await boxOf(oldestShown)).y - before, "Newer 1, moved down with it").toBeGreaterThan(1);
   expect(await outlineCut(shown("Old 5"))).toBe(0);
-  const below = await belowKeptClear(shown("Old 5"));
-  const moved = (await boxOf(oldestShown)).y - before;
-  expect(below, "Old 5, from the edge kept clear for its ring").toBeGreaterThanOrEqual(-1);
-  if (below > 1) expect(Math.abs(moved), "Newer 1, whole where it came").toBeLessThanOrEqual(1);
-  else expect(moved, "Newer 1, moved down with it").toBeGreaterThanOrEqual(-1);
 });
 
 test("an Entry's page closed once its Entry has gone elsewhere puts the focus on the Entry now in its place, else the one before it", async ({

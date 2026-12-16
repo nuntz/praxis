@@ -5408,17 +5408,14 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * Show earlier Messages keeps the room above it that stands a short Conversation at its bottom,
-   * so no margin takes back a growth above its words: it grows down alone, its words where they
-   * were and its ring whole at the column's top, and the margin under it takes the growth back.
-   * Grown past the gap under it, over the top of the list, it is placed over the list there, so a
-   * press on any of its 40px is its own.
+   * Show earlier Messages and Show earlier Entries keep the room above them that stands a short
+   * column at its bottom, and their ring whole at a full column's top: no margin takes back their
+   * growth above their words, so at a full column's top their words, and all under them, stand
+   * that much lower, each the same distance from what is under it. The margin under them takes
+   * their growth back there, short of the gap, so they cover nothing of the first under them.
    */
-  button.quiet.conversation-earlier {
-    position: relative;
+  button.quiet:is(.conversation-earlier, .journal-earlier) {
     margin-top: auto;
-    margin-bottom: calc(-2 * var(--quiet-grown));
-    padding-block: 0 calc(2 * var(--quiet-grown));
   }
 
   /*
