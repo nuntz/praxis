@@ -1,4 +1,4 @@
-import { focusInOrLost } from "./hand-focus.ts";
+import { focusIn, focusInOrLost } from "./hand-focus.ts";
 import { scrollerOf } from "./scroller-of.ts";
 
 /**
@@ -18,8 +18,11 @@ export async function showEarlier(earlier: {
   itemOf: (id: string) => HTMLElement | null | undefined;
 }): Promise<void> {
   const oldest = earlier.shown()[0]?.id;
+  // Only the focus it held: a press that never gave it the focus, as a tap in Safari does not,
+  // moves no focus and scrolls nothing.
+  const held = focusIn(earlier.button);
   await earlier.read();
-  if (!focusInOrLost(earlier.button)) return;
+  if (!held || !focusInOrLost(earlier.button)) return;
   const all = earlier.shown();
   const at = all.findIndex((each) => each.id === oldest);
   const newest = at > 0 ? all[at - 1] : undefined;

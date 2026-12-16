@@ -16,6 +16,10 @@ import {
   timesSaid,
 } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // What the Conversation shows it also says (section 8.11), once, through one region at the
 // screen's level that is there all along, outside the Conversation's column: "Agent working" as a
 // Message is sent, an answer once whole, with a pause after each block and cell, and as its

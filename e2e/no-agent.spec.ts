@@ -2,6 +2,10 @@ import type { Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { MessagesPage } from "@praxis/domain";
 import { conversationOfOwn, expect, heard, showTab, test } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // With no Agent, the Conversation says so in its foot in place of its composer, and nothing else
 // (sections 5.8, 8.1 and 8.5): no key for its model, a model Praxis ships no price for, or a
 // Conversation that cannot be opened under this release. The Worker answers no Message then,

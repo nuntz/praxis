@@ -11,6 +11,10 @@ import {
   test,
 } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // The Conversation's pages (section 8.1): the newest, read afresh, and each earlier one, read on
 // from where the Conversation left off, while the other's read is out (CODING_STANDARDS.md, Reads
 // and changes). The pages are the route's, written here, so a journey sets what each holds and the
@@ -394,6 +398,41 @@ test("each Show earlier Messages, by Enter and by a click, puts the focus on the
   await expect(shown("Answer 10").getByText("No tools used", { exact: true })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(shown("Answer 9").getByText("No tools used", { exact: true })).toBeFocused();
+});
+
+test("a press of Show earlier Messages that gave it no focus, as a tap in Safari does not, moves no focus and scrolls nothing", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationWithChannel(page, testInfo, "Earlier unfocused");
+  const all = said(
+    tag,
+    Array.from({ length: 20 }, (_, at) => at + 1),
+  );
+  await pages(page, async (cursor) => {
+    if (cursor === undefined) return { messages: exchanges(all, 11, 20), next_cursor: "before-11" };
+    if (cursor === "before-11") return { messages: exchanges(all, 1, 10), next_cursor: null };
+    return null;
+  });
+  const { messages, earlier } = await open();
+  await expect(messages).toHaveCount(20);
+  const shown = (words: string) => messages.filter({ hasText: `${words} ${tag}` });
+
+  await earlier.scrollIntoViewIfNeeded();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await drawn(page);
+  const before = (await boxOf(shown("Question 11"))).y;
+  // A click dispatched to it alone gives it no focus, as a tap in Safari gives none.
+  await earlier.dispatchEvent("click");
+  await expect(messages).toHaveCount(40);
+  await drawn(page);
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+    "the focus, still on nothing",
+  ).toBe(true);
+  expect(
+    Math.abs((await boxOf(shown("Question 11"))).y - before),
+    "Question 11, where it was",
+  ).toBeLessThanOrEqual(1);
 });
 
 test("a Message taller than the column, brought by Show earlier Messages, takes the focus with no scroll: nothing in view moves", async ({

@@ -16,6 +16,10 @@ import {
   test,
 } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // What the Conversation's second review found too small for a finger or cut on a phone: a
 // Run's fold's links and the cap's link are 44px targets on a touch screen (DESIGN.md, the 44px
 // Rule), Jump to latest is 40px with a mouse, a table's body cells wrap so a phone shows it whole,

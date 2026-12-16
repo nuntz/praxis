@@ -9,6 +9,10 @@ import {
   test,
 } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // In the Conversation, what removes itself, or is read again, hands the keyboard's focus on, so the
 // next Tab goes on from where the person was and a screen reader keeps its place (sections 8.4 and
 // 8.5). Each act is made from the keyboard, as the person who needs it makes it. Each journey has a

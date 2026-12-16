@@ -45,6 +45,10 @@ const test = journey.extend<{ theCall: undefined }>({
   ],
 });
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 /** A Context of this journey's own, shown, with its Conversation in view: on a phone, by its tab. */
 async function inContext(page: Page, testInfo: TestInfo, name: string) {
   const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;

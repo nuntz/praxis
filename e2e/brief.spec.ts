@@ -4,6 +4,10 @@ import { accepted, boxOf, contextWith, expect, onPhone, showTab, test } from "./
 import { holdTheCall } from "./one-call.ts";
 import { fakeVoice } from "./voice-fake.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // A Brief in the Conversation and on the Agent tab (section 8.5). A Brief comes at its minute on
 // the clock, which can be most of two away, so the Brief these journeys show is written here: the
 // newest page's route gives it, or the live channel brings it. What it says of itself is the

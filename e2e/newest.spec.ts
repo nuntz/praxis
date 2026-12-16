@@ -14,6 +14,10 @@ import {
   test,
 } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // The Journal and the Conversation open at their newest, beside their composer, and stay there as
 // more arrives; scrolled away, a column keeps its place and a pill takes the person back; their own
 // send always comes into view (section 8.1). Each journey makes a Context of its own, so what fills

@@ -1,6 +1,10 @@
 import type { Locator } from "@playwright/test";
 import { conversationOfOwn, expect, firstFrameOut, holdCall, settled, test } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // A control that can be pressed again is at full strength at once (DESIGN.md, Motion: the one
 // motion beside a page going deeper is a press fading back as it lifts). Its 50% as it could not
 // be pressed takes no fade back, whatever made it so: Send once its Message is accepted, the Call

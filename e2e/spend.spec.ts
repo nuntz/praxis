@@ -11,6 +11,10 @@ import {
   test,
 } from "./fixtures.ts";
 
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 // The spend cap (section 5.7, ADR 0017): one cap for the whole Deployment, set in its settings,
 // with the month's spend against it. At the cap the Conversation's composer is replaced by a
 // Notice that links to the cap in settings, and Attention's standing Notice of it leads there too
