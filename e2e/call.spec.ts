@@ -713,6 +713,42 @@ test("the Call bar says the Agent is at work from a handover to its answer, and 
   await expect(conversation.getByText(/^\d\d:\d\d · Muted$/)).toBeVisible();
 });
 
+test("muted while the Agent is at work, the Call bar says both, with the tool uses so far", async ({
+  page,
+}, testInfo) => {
+  const voice = await fakeVoice(page);
+  const agent = await holdAgentMessages(page);
+  const { tag, name, conversation } = await inContext(page, testInfo, "Muted at work");
+  const controls = await startCall(page, conversation, name);
+  const mute = controls.getByRole("button", { name: "Mute", exact: true });
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await expect(conversation.getByText(/^\d\d:\d\d · Muted$/)).toBeVisible();
+
+  // Its one call made, and its answer held, the bar says the microphone is off and the count.
+  await voice.say(`Record: Oars ${tag}`);
+  await expect(
+    conversation.getByText(/^\d\d:\d\d · Muted · Agent working · 1 tool use so far$/),
+  ).toBeVisible();
+  // Answered the first, the Agent is at work on the second, with no call ended yet.
+  await voice.say(`Say: Life jackets ${tag}`);
+  await expect.poll(agent.held).toBe(2);
+  agent.release(1);
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  await expect(messages).toHaveCount(3);
+  await expect(conversation.getByText(/^\d\d:\d\d · Muted · Agent working$/)).toBeVisible();
+  // The time is still a timer, not read out as it changes.
+  await expect(conversation.getByRole("timer")).toHaveText(/^\d\d:\d\d$/);
+
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "false");
+  await expect(conversation.getByText(/^\d\d:\d\d · Agent working$/)).toBeVisible();
+  agent.release();
+  await expect(
+    conversation.getByText(/^\d\d:\d\d · what you say is kept as Messages$/),
+  ).toBeVisible();
+});
+
 test("while a Call goes on, the Context switcher says that switching ends it", async ({
   page,
 }, testInfo) => {

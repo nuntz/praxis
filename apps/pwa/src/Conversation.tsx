@@ -1049,7 +1049,8 @@ function timeSoFar(milliseconds: number): string {
 /**
  * The status bar that takes the Conversation's header's place on the Device in a Call (section
  * 8.5): on a Call in this Context, the time so far, counted on this Device's clock, and what holds:
- * the microphone off, the Agent at work on what was handed over, or else that what is said is kept.
+ * the microphone off, then the Agent at work on what was handed over, or with neither, that what
+ * is said is kept.
  */
 function CallBar(props: {
   contextName: string | undefined;
@@ -1061,6 +1062,14 @@ function CallBar(props: {
   const [now, setNow] = createSignal(Date.now());
   const tick = setInterval(() => setNow(Date.now()), 1000);
   onCleanup(() => clearInterval(tick));
+  /** Each thing that holds, in turn; only with none, that what is said is kept as Messages. */
+  const holds = () => {
+    const held = [
+      ...(props.muted ? ["Muted"] : []),
+      ...(props.workingWords === null ? [] : [props.workingWords]),
+    ];
+    return held.length > 0 ? held : ["what you say is kept as Messages"];
+  };
   return (
     <div class="call-bar">
       <span class="call-dot" aria-hidden="true" />
@@ -1068,8 +1077,7 @@ function CallBar(props: {
         <p class="call-bar-title">{onACall(props.contextName)}</p>
         <p class="call-bar-meta">
           {/* A timer is not read out as it changes, so the second hand says nothing. */}
-          <span role="timer">{timeSoFar(now() - props.since)}</span> ·{" "}
-          {props.muted ? "Muted" : (props.workingWords ?? "what you say is kept as Messages")}
+          <span role="timer">{timeSoFar(now() - props.since)}</span> · {holds().join(" · ")}
         </p>
       </div>
     </div>
