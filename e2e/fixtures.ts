@@ -429,6 +429,41 @@ export function heard(page: Page, words: string | RegExp): Locator {
     .filter({ hasText: whole });
 }
 
+/**
+ * From now, how many times the screen's regions have come to say `words`: each saying of them
+ * counts, the same words said again too. Words given as a string are the region's whole; as a
+ * pattern, any of it.
+ */
+export async function timesSaid(
+  page: Page,
+  words: string | RegExp,
+): Promise<() => Promise<number>> {
+  const key = `said-${crypto.randomUUID()}`;
+  const pattern = typeof words === "string" ? null : { source: words.source, flags: words.flags };
+  await page.evaluate(
+    ({ key, words, pattern }) => {
+      const counts = window as unknown as Record<string, number>;
+      counts[key] = 0;
+      const says = (text: string) =>
+        pattern === null ? text === words : new RegExp(pattern.source, pattern.flags).test(text);
+      for (const region of document.querySelectorAll("[aria-live]")) {
+        new MutationObserver(() => {
+          if (says(region.textContent ?? "")) counts[key] = (counts[key] ?? 0) + 1;
+        }).observe(region, { childList: true, characterData: true, subtree: true });
+      }
+    },
+    { key, words: typeof words === "string" ? words : "", pattern },
+  );
+  return () => page.evaluate((key) => (window as unknown as Record<string, number>)[key] ?? 0, key);
+}
+
+/** Two frames, so what a read changed is drawn. */
+export function drawn(page: Page) {
+  return page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+}
+
 /** Whether a journey runs on a phone, which shows one column at a time behind three tabs. */
 export function onPhone(testInfo: TestInfo): boolean {
   return testInfo.project.name === "phone";

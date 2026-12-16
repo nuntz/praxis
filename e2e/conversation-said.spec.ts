@@ -2,6 +2,7 @@ import type { Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { Spend } from "@praxis/domain";
 import {
   callContextTool,
+  drawn,
   entryAction,
   expect,
   heard,
@@ -12,6 +13,7 @@ import {
   openJournal,
   showTab,
   test,
+  timesSaid,
 } from "./fixtures.ts";
 
 // What the Conversation shows it also says (section 8.11), once, through one region at the
@@ -46,34 +48,6 @@ async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) 
       return { conversation, composer, send };
     },
   };
-}
-
-/** Two frames, so what a read changed is drawn. */
-function drawn(page: Page) {
-  return page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-}
-
-/**
- * From now, how many times the screen's regions have come to say `words`: each saying of them
- * counts, the same words said again too.
- */
-async function timesSaid(page: Page, words: string): Promise<() => Promise<number>> {
-  const key = `said-${crypto.randomUUID()}`;
-  await page.evaluate(
-    ({ key, words }) => {
-      const counts = window as unknown as Record<string, number>;
-      counts[key] = 0;
-      for (const region of document.querySelectorAll("[aria-live]")) {
-        new MutationObserver(() => {
-          if (region.textContent === words) counts[key] = (counts[key] ?? 0) + 1;
-        }).observe(region, { childList: true, characterData: true, subtree: true });
-      }
-    },
-    { key, words },
-  );
-  return () => page.evaluate((key) => (window as unknown as Record<string, number>)[key] ?? 0, key);
 }
 
 /**
