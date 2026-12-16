@@ -186,8 +186,8 @@ const ANSWERED: Record<ErrorCode, { whole: string; short: string }> = {
   not_offered: { whole: "that tool is not offered to it", short: "not offered" },
   held: { whole: "the change waits for your tap", short: "waits for your tap" },
   stale: {
-    whole: "it asked of a Version no longer current",
-    short: "of a Version no longer current",
+    whole: "it asked of words that have changed since",
+    short: "of words changed since",
   },
   refused: { whole: "the request was refused", short: "refused" },
 };

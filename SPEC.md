@@ -257,7 +257,7 @@ A result is a success or an error from a closed set of codes:
 | `invalid_input` | The input is malformed. |
 | `not_offered` | This caller is never offered this tool. |
 | `held` | The call would change the person's words. For a Connection this is the refusal, and it says to add a Follow-up or ask the person to make the edit. For the Agent it is not an error: the result is the Held Change it left. |
-| `stale` | A change to an Entry's words was made against a Version that is no longer current. |
+| `stale` | A change to an Entry's words was made against a Version that is no longer current, or a link against an anchor's text that the words no longer hold at its span. |
 | `refused` | A rule stands in the way. The result lists each thing in the way as data. |
 
 - A change is refused only for what it brings, not for faults already there.

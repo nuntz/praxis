@@ -414,7 +414,10 @@ describe("add_link", () => {
     });
     expect(changed).toMatchObject({
       ok: false,
-      error: { code: "stale", message: "The Entry's words at that span have changed." },
+      error: {
+        code: "stale",
+        message: "The Entry's words at that span have changed: read the Entry again.",
+      },
     });
 
     const { record } = value(
@@ -425,6 +428,29 @@ describe("add_link", () => {
       }),
     );
     expect(record.links.map((link) => link.anchor)).toEqual([{ start: 4, end: 7 }]);
+  });
+
+  test("given the text its anchor spans, words cut short of the anchor's end since are stale, not malformed", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", { words: "Met Ali today" }),
+    ).record;
+    value(
+      await context.call(hand, "edit_entry", {
+        id: entry.id,
+        words: "Met",
+        version: entry.version,
+      }),
+    );
+
+    const result = await context.call(hand, "add_link", {
+      entry_id: entry.id,
+      to: { kind: "person", id: person.id },
+      anchor: { start: 4, end: 7, text: "Ali" },
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "stale" } });
   });
 
   test("an anchor past the end of the words is invalid input", async () => {

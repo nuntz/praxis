@@ -664,11 +664,11 @@ export function Journal(props: {
    * What the status line's Put back puts back, while the screen holds the Entry's words and they
    * are those its link was removed from (section 8.4): among the Entries the Journal shows, or,
    * while no read afresh since has placed its Entries, on the Entry's page open on it, unless the
-   * Entry was taken away meanwhile. The page's copy may be older than the words now, so Put back
-   * sends the text the link spanned, and is refused, and goes, if the words there have changed. Changed, on its page or by the Agent, the link's span may hold
+   * Entry was taken away meanwhile. Changed, on its page or by the Agent, the link's span may hold
    * other words; not held, as once the Entry is deleted or moved, or not among the Entries a read
    * afresh brought, they are not known to be those. Either way Put back goes, and the line only
-   * says what was removed.
+   * says what was removed. The page's copy may be older than the words now, so Put back sends the
+   * text the link spanned, and is refused as stale, and goes, if the words there have changed.
    */
   const putsBack = (shown: Told) => {
     const back = shown.putsBack;
@@ -719,23 +719,26 @@ export function Journal(props: {
   /**
    * Put back the link a remove took off, at its anchor, so the Entry reads as before. Once it is
    * back the line that said it went empties, unless another change is said meanwhile, and the
-   * focus Put back held goes to the remove of the link it brought back; refused, the focus stays
-   * on Put back.
+   * focus Put back held goes to the remove of the link it brought back. Refused, it stays on Put
+   * back, or goes to the Entry once Put back has gone from the line, as a stale refusal takes it.
    */
   async function putBack(button: HTMLButtonElement, shown: Told, back: PutBack) {
     const hadFocus = focusIn(button);
     const answer = await writeLinks(
       back.entry,
       () => callTool("add_link", linkToolInput(back.entry, back.link, back.words)),
-      // Stale, the words at its span have changed: Put back goes, and the line only says what
-      // was removed.
+      // Stale, the words at its span have changed: Put back goes, the line only saying what was
+      // removed, and the Entry is read again, so the screen shows the words as they are now.
       (code) => {
-        if (code === "stale" && told() === shown) setTold({ text: shown.text });
+        if (code !== "stale") return;
+        if (told() === shown) setTold({ text: shown.text });
+        void readEntry(back.entry);
       },
     );
     if (!answer) {
       if (!hadFocus || !focusInOrLost(button)) return;
-      // Gone from the line meanwhile, as another change was said, it leaves the focus to the Entry.
+      // Gone from the line, as another change was said or a stale refusal took it, it leaves the
+      // focus to the Entry.
       if (button.isConnected) button.focus({ preventScroll: true });
       else
         document.getElementById(recordAnchor("entry", back.entry))?.focus({ preventScroll: true });

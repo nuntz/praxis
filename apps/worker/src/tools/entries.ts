@@ -46,7 +46,7 @@ const STALE =
   "The Entry's words have changed since the version this change was made against: read the Entry again.";
 
 /** Said to a caller linking a span whose text is no longer what it was given. */
-const SPAN_CHANGED = "The Entry's words at that span have changed.";
+const SPAN_CHANGED = "The Entry's words at that span have changed: read the Entry again.";
 
 type EntryRow = AuthorColumns & {
   seq: number;
@@ -209,14 +209,15 @@ export const entryTools: Pick<
     if (!entry) return failure("not_found", NO_SUCH_ENTRY);
     const span = input.anchor && { start: input.anchor.start, end: input.anchor.end };
     const link = { to: input.to, anchor: span ?? undefined };
-    const checked = checkLink(sql, entry.words, link);
-    if (!checked.ok) return checked;
     // Given the text it is to span, as Put back gives what the remove took, words changed since
-    // would have it anchored to other text.
+    // would have it anchored to other text. Asked before the span's bounds, so words cut short
+    // since are stale too, and never malformed.
     const text = input.anchor?.text;
     if (span && text !== undefined && entry.words.slice(span.start, span.end) !== text) {
       return failure("stale", SPAN_CHANGED);
     }
+    const checked = checkLink(sql, entry.words, link);
+    if (!checked.ok) return checked;
     if (alreadyLinks(entry.links, input.to, span)) return success(written(entry, []));
     // A link is kept beside the words: they never change, so no Version is made and nothing is held.
     const made = insertLinks(sql, entry, [link], arrivedAt);

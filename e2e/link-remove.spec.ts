@@ -555,12 +555,17 @@ test.describe("with its answers stood in for", () => {
     await expect(shown.getByTestId("words")).toHaveText(`Met @${nia} today`);
 
     const answer = page.waitForResponse(/\/tools\/add_link$/);
-    await line.getByRole("button", { name: "Put back", exact: true }).click();
+    await line.getByRole("button", { name: "Put back", exact: true }).focus();
+    await page.keyboard.press("Enter");
     expect(await (await answer).json()).toMatchObject({ ok: false, error: { code: "stale" } });
     await expect(journal.getByRole("alert")).toHaveText(
-      "The Entry's words at that span have changed.",
+      "The Entry's words at that span have changed: read the Entry again.",
     );
     await expect(line).toHaveText(`Removed @${nia} from the Entry.`);
+    // Put back gone from the line, the focus it held goes to the Entry, which is read again and
+    // shows the words as they are now.
+    await expect(shown).toBeFocused();
+    await expect(shown.getByTestId("words")).toHaveText(`Met @${ola} today`);
     await expect(pills).toHaveCount(0);
     const { links } = await callContextTool(page, context.id, "get_entry", { id: entry.id });
     expect(links).toEqual([]);

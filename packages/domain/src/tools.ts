@@ -145,19 +145,23 @@ const linkTarget = z.strictObject({ kind: z.enum(["task", "project", "person"]),
 /** What a Task waits on: a Task or Project in its Context, never a Person. */
 const waitTarget = z.strictObject({ kind: z.enum(["task", "project"]), id });
 
+/** The check that a span's end comes after its start, as `refine` takes it. */
+function endsAfterStart() {
+  return [
+    (span: { start: number; end: number }) => span.end > span.start,
+    { message: "An anchor's end comes after its start." },
+  ] as const;
+}
+
 /** A span of the words, in UTF-16 code units as JavaScript counts a string, end not included. */
 const anchor = z
   .strictObject({ start: z.int().min(0), end: z.int().min(1) })
-  .refine((span) => span.end > span.start, {
-    message: "An anchor's end comes after its start.",
-  });
+  .refine(...endsAfterStart());
 
 /** A span of the words as `add_link` takes it, optionally with the text it is to span. */
 const spanned = z
   .strictObject({ start: z.int().min(0), end: z.int().min(1), text: z.string().optional() })
-  .refine((span) => span.end > span.start, {
-    message: "An anchor's end comes after its start.",
-  });
+  .refine(...endsAfterStart());
 
 /** What a new link names: a record there is, or a new Person or Project to make in the call. */
 const newLinkTarget = z.discriminatedUnion("kind", [
