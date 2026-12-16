@@ -5,6 +5,7 @@ import {
   callContextTool,
   contextOfOwn,
   drawn,
+  drawnAt,
   expect,
   makeContext,
   onPhone,
@@ -246,58 +247,107 @@ test("Show earlier Entries puts the focus on the newest of the Entries it loaded
   expect(await outlineCut(shown("Old 5"))).toBe(0);
 });
 
-test("Show earlier Entries puts the focus on an Entry taller than the room its column keeps clear, though not than the column, its ring drawn whole", async ({
-  page,
-}, testInfo) => {
-  const context = await contextOfOwn(page, testInfo, "Earlier tall focus");
-  const tag = crypto.randomUUID().slice(0, 8);
-  // The tall Entry alone on the page before the 50 shown, the newest of which is its twin, there
-  // to measure how tall it is drawn.
-  await callContextTool(page, context.id, "record_entry", { words: tall(`Old tall ${tag}`, 10) });
-  for (let at = 1; at <= 49; at++) {
-    await callContextTool(page, context.id, "record_entry", { words: `Newer ${at} ${tag}` });
-  }
-  await callContextTool(page, context.id, "record_entry", { words: tall(`New tall ${tag}`, 10) });
-  await page.goto("/");
-  const { journal } = await openJournal(page, testInfo);
-  const entries = journal.getByTestId("entry");
-  await expect(entries).toHaveCount(50);
-  const column = journal.locator(".peer-body");
-
-  // The window made as tall as puts the column 20px taller than the Entry: taller than the room
-  // between its edges kept clear, for the ring and the day's caption pinned over its top.
-  const twin = (await boxOf(entries.filter({ hasText: `New tall ${tag}` }))).height;
-  const room = () =>
-    column.evaluate((body) => {
-      const style = getComputedStyle(body);
-      const kept =
-        Number.parseFloat(style.scrollPaddingTop) + Number.parseFloat(style.scrollPaddingBottom);
-      return { column: body.clientHeight, kept: body.clientHeight - kept };
+// The room a column shows an Entry in: between the edges it keeps clear (`scroll-padding`), less the
+// ring's reach on both sides. An Entry just under it, by 1 to 2px, is scrolled to and its ring seen
+// whole; one just over it is left where it came, nothing in view moving (CODING_STANDARDS.md, the
+// smallest step both sides of a threshold).
+for (const [side, under] of [
+  ["just under", 1.5],
+  ["just over", -1.5],
+] as const) {
+  test(`Show earlier Entries puts the focus on an Entry ${side} the room its column shows it in, ${under > 0 ? "its ring scrolled to and seen whole" : "with nothing in view moved"}`, async ({
+    page,
+  }, testInfo) => {
+    const context = await contextOfOwn(page, testInfo, `Earlier ${side}`);
+    const tag = crypto.randomUUID().slice(0, 8);
+    // The tall Entry on the page before the 50 shown, the newest of it, under an Entry of its day,
+    // so its day's caption, drawn over the column's top, is not what stands just above it.
+    await callContextTool(page, context.id, "record_entry", { words: `Oldest ${tag}` });
+    await callContextTool(page, context.id, "record_entry", {
+      words: tall(`Old tall ${tag}`, 10),
     });
-  const size = page.viewportSize();
-  if (!size) throw new Error("The journey's window has a size");
-  await page.setViewportSize({
-    width: size.width,
-    height: size.height + Math.round(twin + 20 - (await room()).column),
-  });
-  await drawn(page);
-  const resized = await room();
-  expect(twin, "the Entry, against the column").toBeLessThan(resized.column);
-  expect(twin, "the Entry, against the room kept clear").toBeGreaterThan(resized.kept);
+    for (let at = 1; at <= 50; at++) {
+      await callContextTool(page, context.id, "record_entry", { words: `Newer ${at} ${tag}` });
+    }
+    const opened = async () => {
+      await page.goto("/");
+      const { journal } = await openJournal(page, testInfo);
+      const entries = journal.getByTestId("entry");
+      await expect(entries).toHaveCount(50);
+      const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+      await earlier.scrollIntoViewIfNeeded();
+      await drawn(page);
+      return { journal, entries, earlier, old: entries.filter({ hasText: `Old tall ${tag}` }) };
+    };
+    const room = (journal: Locator) =>
+      journal.locator(".peer-body").evaluate((body) => {
+        const kept = getComputedStyle(body);
+        return {
+          kept:
+            body.clientHeight -
+            Number.parseFloat(kept.scrollPaddingTop) -
+            Number.parseFloat(kept.scrollPaddingBottom),
+        };
+      });
 
-  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
-  await earlier.scrollIntoViewIfNeeded();
-  await earlier.focus();
-  await page.keyboard.press("Enter");
-  await expect(entries).toHaveCount(51);
-  const old = entries.filter({ hasText: `Old tall ${tag}` });
-  await expect(old).toBeFocused();
-  await drawn(page);
-  const brought = (await boxOf(old)).height;
-  expect(brought, "the Entry brought, against the column").toBeLessThan(resized.column);
-  expect(brought, "the Entry brought, against the room kept clear").toBeGreaterThan(resized.kept);
-  expect(await outlineCut(old)).toBe(0);
-});
+    // Brought once, to read how tall the Entry is drawn and how far its ring reaches.
+    const first = await opened();
+    await first.earlier.focus();
+    await page.keyboard.press("Enter");
+    await expect(first.old).toBeFocused();
+    const height = (await boxOf(first.old)).height;
+    const reach = await first.old.evaluate((entry) => {
+      const style = getComputedStyle(entry);
+      return Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+    });
+
+    // The window made as tall as leaves the room that much over or under the Entry.
+    const size = page.viewportSize();
+    if (!size) throw new Error("The journey's window has a size");
+    const { kept } = await room(first.journal);
+    await page.setViewportSize({
+      width: size.width,
+      height: size.height + Math.round(height + 2 * reach + under - kept),
+    });
+    const { journal, entries, earlier, old } = await opened();
+    const shown = (await room(journal)).kept - 2 * reach - height;
+    expect(shown, "the room the column shows the Entry in, less the Entry").toBeGreaterThanOrEqual(
+      under > 0 ? 1 : -2,
+    );
+    expect(shown, "the room the column shows the Entry in, less the Entry").toBeLessThanOrEqual(
+      under > 0 ? 2 : -1,
+    );
+
+    const inView = entries.filter({ hasText: `Newer 1 ${tag}` });
+    const before = (await boxOf(inView)).y;
+    await earlier.focus();
+    await page.keyboard.press("Enter");
+    await expect(entries).toHaveCount(52);
+    await expect(old).toBeFocused();
+    await drawn(page);
+    expect((await boxOf(old)).height, "the Entry brought, as tall as it was").toBe(height);
+    if (under > 0) {
+      // Seen whole: its ring uncut, and the Entry itself drawn on top at its top and bottom
+      // edges, with the day's caption pinned over the column above its ring.
+      expect(await outlineCut(old)).toBe(0);
+      const box = await boxOf(old);
+      const x = box.x + box.width / 2;
+      expect(await drawnAt(page, x, box.y + 1), "at the Entry's top").toContain(`Old tall ${tag}`);
+      expect(await drawnAt(page, x, box.y + box.height - 1), "at the Entry's bottom").toContain(
+        `Old tall ${tag}`,
+      );
+      const caption = await boxOf(journal.locator(".entry-day > .day").first());
+      expect(caption.y + caption.height, "the day's caption, above the ring").toBeLessThanOrEqual(
+        box.y - reach + 0.5,
+      );
+    } else {
+      expect(
+        Math.abs((await boxOf(inView)).y - before),
+        "the Entry in view, moved",
+      ).toBeLessThanOrEqual(1);
+    }
+  });
+}
 
 test("an Entry's page closed once its Entry has gone elsewhere puts the focus on the Entry now in its place, else the one before it", async ({
   page,

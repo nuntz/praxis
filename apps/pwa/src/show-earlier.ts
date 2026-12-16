@@ -31,31 +31,25 @@ export async function showEarlier(earlier: {
 
 /**
  * Scroll the column holding `item` only as far as its focus ring needs to be drawn whole: to the
- * edge the column keeps clear for the ring, and for a day's caption pinned over it
- * (`scroll-padding`); taller than the room those leave, to the column's own edges, its ring just
- * inside them. One taller than the column is left where it came, as no scroll draws it whole, and a
- * browser's own scroll to it would take what is in view away.
+ * edges the column keeps clear for the ring, and for a day's caption pinned over it
+ * (`scroll-padding`). One taller than the room the column shows it in, those edges less the ring's
+ * reach on both sides, is left where it came, as no scroll shows its whole ring, and a browser's
+ * own scroll to it would take what is in view away.
  */
 function ringInView(item: HTMLElement) {
   const column = scrollerOf(item);
   if (!column) return;
-  const own = item.getBoundingClientRect();
-  if (own.height > column.clientHeight) return;
-  const style = getComputedStyle(column);
+  const kept = getComputedStyle(column);
   const inside = column.getBoundingClientRect().top + column.clientTop;
-  const kept = {
-    top: inside + (Number.parseFloat(style.scrollPaddingTop) || 0),
-    bottom: inside + column.clientHeight - (Number.parseFloat(style.scrollPaddingBottom) || 0),
-  };
-  const ring = getComputedStyle(item);
+  const top = inside + (Number.parseFloat(kept.scrollPaddingTop) || 0);
+  const bottom = inside + column.clientHeight - (Number.parseFloat(kept.scrollPaddingBottom) || 0);
+  const style = getComputedStyle(item);
   const reach =
-    ring.outlineStyle === "none"
+    style.outlineStyle === "none"
       ? 0
-      : Number.parseFloat(ring.outlineWidth) + Number.parseFloat(ring.outlineOffset);
-  const room =
-    own.height <= kept.bottom - kept.top
-      ? kept
-      : { top: inside + reach, bottom: inside + column.clientHeight - reach };
-  if (own.top < room.top) column.scrollTop -= room.top - own.top;
-  else if (own.bottom > room.bottom) column.scrollTop += own.bottom - room.bottom;
+      : Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+  const own = item.getBoundingClientRect();
+  if (own.height > bottom - top - 2 * reach) return;
+  if (own.top < top) column.scrollTop -= top - own.top;
+  else if (own.bottom > bottom) column.scrollTop += own.bottom - bottom;
 }

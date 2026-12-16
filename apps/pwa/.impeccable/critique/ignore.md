@@ -63,6 +63,7 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - "Agent working" sits under an "Agent" line, so the word is said twice: DESIGN.md, Conversation, "under a `meta` line naming who spoke", and "'Agent working' sits where the answer will appear".
 - A failed Run's Notice takes the bubble's radius and right edge, so it can read as a faded Message: DESIGN.md, A Notice in the Conversation, "a `rule`-bordered box with `radius-lg` … outside its bubble and aligned to its right edge".
 - With no network a phone says so three times, in the top bar, in the Conversation's foot and under the Call button: SPEC 8.8 and 8.5 each give their line, the Call button "shown but cannot be pressed, and says why".
+- At a full column's top, with a mouse, "Show earlier Messages" and "Show earlier Entries" can be pressed over 36px of their 40px target: DESIGN.md, the 44px Rule, "grown round its line, so nothing moves".
 - From another tab on a phone, a Call shows only as the Agent tab's 12px mark, with no time and no "Muted": SPEC 8.5, "the Call's mark … named in words: 'Agent, on a Call'".
 - The Call bar's tint is about 1:1 against a phone's ground in light: DESIGN.md, Conversation, "a bar on the accent's tint"; its words say it is a Call.
 - Only the newest Message's failed Run can be tried again: SPEC 4, `retry_run`, "Only the newest Message's: one sent since has moved the Conversation on."
