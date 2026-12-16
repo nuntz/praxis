@@ -382,8 +382,7 @@ test.describe("with its answers stood in for", () => {
       { name: jan, kind: "person", at: 0 },
     ]);
     await accepted(page, "remove_link", () => remove(`@${jan}`).click());
-    // Found hidden too, since the Entry's page may cover the line.
-    const putBack = journal.locator(".moved button", { hasText: "Put back" });
+    const putBack = putBackFoundHidden(journal);
     await expect(putBack).toHaveCount(1);
 
     await (await entryAction(shown, "Edit", testInfo)).click();
@@ -397,6 +396,7 @@ test.describe("with its answers stood in for", () => {
       route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
     );
     const newest = await holdNext(page, /\/tools\/list_entries$/);
+    expect(channel, "the live channel, routed").toBeDefined();
     await channel?.close();
     await newest.asked();
     await expect(journal.getByTestId("entry")).toHaveCount(0);
@@ -409,6 +409,38 @@ test.describe("with its answers stood in for", () => {
     await expect(putBack, "Put back, the words edited").toHaveCount(0);
     await newest.release();
     await expect(shown.getByTestId("words")).toHaveText(`Then ${words}`);
+    await expect(putBack).toHaveCount(0);
+  });
+
+  test("with the Entry's page open, Put back goes as soon as the Entry is deleted, before the page learns where it went", async ({
+    page,
+  }, testInfo) => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const kai = `Kai ${tag}`;
+    const words = `Met @${kai}`;
+    const { context, entry, journal, shown, remove } = await entryLinking(
+      page,
+      testInfo,
+      "Deleted, page open",
+      words,
+      [{ name: kai, kind: "person", at: 0 }],
+    );
+    await accepted(page, "remove_link", () => remove(`@${kai}`).click());
+    const putBack = putBackFoundHidden(journal);
+    await expect(putBack).toHaveCount(1);
+    await (await entryAction(shown, "Edit", testInfo)).click();
+    const opened = page.getByRole("dialog", { name: /^The Entry of / });
+    await expect(
+      opened.getByRole("textbox", { name: "The Entry's words", exact: true }),
+    ).toHaveValue(words);
+
+    // Deleted as the Agent would, the page asks the Trash where it went, its answer held.
+    const trash = await holdNext(page, /\/tools\/list_trash$/);
+    await callContextTool(page, context.id, "delete_entry", { id: entry.id });
+    await trash.asked();
+    await expect(shown).toHaveCount(0);
+    await expect(putBack, "Put back, the Entry deleted").toHaveCount(0);
+    await trash.release();
     await expect(putBack).toHaveCount(0);
   });
 
@@ -527,6 +559,14 @@ test.describe("with its answers stood in for", () => {
     await expect(remove(`@${dee}`)).toBeEnabled();
   });
 });
+
+/** The status line's Put back, found hidden too, since the Entry's page may cover the line. */
+function putBackFoundHidden(journal: Locator): Locator {
+  return journal
+    .getByRole("status", { includeHidden: true })
+    .filter({ hasText: /^Removed / })
+    .getByRole("button", { name: "Put back", exact: true, includeHidden: true });
+}
 
 /** What a pill draws round its words, to see that nothing round them moves. */
 function placed(pill: Locator) {

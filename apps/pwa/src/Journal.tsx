@@ -362,15 +362,26 @@ export function Journal(props: {
     await refreshTasksNaming(effect.id, among);
   }
 
+  // Whether the Journal is read afresh, its Entries gone until the newest page is in.
+  const [readingAfresh, setReadingAfresh] = createSignal(false);
+  // The Entries taken away as gone from the Context, whose copy on a page open no longer holds
+  // their words for the screen, until one is shown again.
+  const [dropped, setDropped] = createSignal<ReadonlySet<string>>(new Set());
+
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
   async function readAfresh() {
     const wasFromCopy = fromCopy();
+    setReadingAfresh(true);
     changeEntries(() => []);
     setEarlierCursor(null);
     setFromCopy(false);
     setEarlierUnreached(false);
     setNewestRead(false);
-    await pages.read();
+    try {
+      await pages.read();
+    } finally {
+      setReadingAfresh(false);
+    }
     // Read from Praxis again, the Journal is no longer the copy's.
     if (wasFromCopy && !fromCopy()) readingCopy(contextId, false);
     // An Entry's page whose Entry is not shown now is told what became of it.
@@ -479,6 +490,9 @@ export function Journal(props: {
    */
   function showEntry(entry: Entry) {
     pageOut?.meanwhile.push(() => showEntry(entry));
+    if (dropped().has(entry.id)) {
+      setDropped((taken) => new Set([...taken].filter((id) => id !== entry.id)));
+    }
     if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
@@ -533,6 +547,7 @@ export function Journal(props: {
   /** An Entry gone from the Context is no longer shown, now nor over a page being read. */
   function dropEntry(id: string) {
     pageOut?.meanwhile.push(() => dropEntry(id));
+    setDropped((taken) => new Set(taken).add(id));
     changeEntries((shown) => shown.filter((e) => e.id !== id));
   }
 
@@ -645,19 +660,22 @@ export function Journal(props: {
   }
 
   /**
-   * What the status line's Put back puts back, while the screen holds the Entry's words, among
-   * those the Journal shows or else on its page open, and they are those its link was removed from
-   * (section 8.4). Changed, on its page or by the Agent, the link's span may hold other words; not
-   * held, as while the Journal is read afresh or once the Entry is deleted or moved, they are not
-   * known to be those. Either way Put back goes, and the line only says what was removed.
+   * What the status line's Put back puts back, while the screen holds the Entry's words and they
+   * are those its link was removed from (section 8.4): among the Entries the Journal shows, or,
+   * while the Journal is read afresh and shows none, on the Entry's page open on it, unless the
+   * Entry was taken away meanwhile. Changed, on its page or by the Agent, the link's span may hold
+   * other words; not held, as once the Entry is deleted or moved, or not among the Entries a read
+   * afresh brought, they are not known to be those. Either way Put back goes, and the line only
+   * says what was removed.
    */
   const putsBack = (shown: Told) => {
     const back = shown.putsBack;
     if (!back) return undefined;
     const page = entryPage();
+    const onItsPage =
+      readingAfresh() && !dropped().has(back.entry) && page?.id === back.entry && !page.gone;
     const held =
-      entries.find((each) => each.id === back.entry) ??
-      (page?.id === back.entry && !page.gone ? pageEntry() : undefined);
+      entries.find((each) => each.id === back.entry) ?? (onItsPage ? pageEntry() : undefined);
     return held?.words === back.words ? back : undefined;
   };
 
