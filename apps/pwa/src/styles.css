@@ -141,12 +141,13 @@ button:disabled {
  * and `#` offer, a search chip's picker or a record's page, and a Task's round control's, which is
  * a button though drawn as a circle, since the browser's tap box is gone for all of them, but not
  * one that cannot be pressed, nor a link that is a row, such as a section of Settings or an
- * Attention row's open button, which takes its hover tone instead. The words of a button or a
- * choice are not text to select, so a long press on one selects nothing and opens no callout. A
- * choice and a round control are named in `:where()`, so these rules weigh what they did for a
- * button alone, and a later `button.…` rule still takes their place.
+ * Attention row's open button, which takes its hover tone instead. The words of a button, a
+ * choice or a fold, a Run's or a change's Effects', quiet buttons in all but name, are not text to
+ * select, so a long press on one selects nothing and opens no callout. A choice and a round
+ * control are named in `:where()`, so these rules weigh what they did for a button alone, and a
+ * later `button.…` rule still takes their place.
  */
-:is(button, :where([role="option"])) {
+:is(button, summary, :where([role="option"])) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;

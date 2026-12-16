@@ -275,6 +275,16 @@ export function drawnOn(target: Locator): Promise<boolean> {
 }
 
 /**
+ * What a triple-click on `target` selects, as a long press on a phone selects a word and its line:
+ * the words of a button are not text to select, so it selects none of them. Each of its three
+ * clicks presses the target, so a fold is left open after it.
+ */
+export async function tripleClickSelects(target: Locator): Promise<string> {
+  await target.click({ clickCount: 3 });
+  return target.page().evaluate(() => getSelection()?.toString() ?? "");
+}
+
+/**
  * How far below the top of Attention's column its first section starts, read while its said line
  * says nothing: the room the line is given while it says something comes on top of it.
  */

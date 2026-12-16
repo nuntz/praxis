@@ -7,13 +7,16 @@ import {
   heard,
   lastShown,
   makeContext,
+  onPhone,
   showTab,
   test,
+  tripleClickSelects,
 } from "./fixtures.ts";
 
 // A Run's fold (section 8.5): each change leads to its record, a deleted one to the Trash, where
 // its Restore is; its tools and their answers are said in words, calls of one tool in a row one
-// line; and its list is never named as calls, since a Call is spoken (GLOSSARY.md). The Run is
+// line; its list is never named as calls, since a Call is spoken (GLOSSARY.md); and its words are
+// not text to select, as a button's are not (DESIGN.md, the 44px Rule). The Run is
 // given through the server's answer, its changes made for real first, so each link has a record.
 
 /** The Conversation read with one Message of the person's and the Agent's answer, made these calls. */
@@ -193,4 +196,54 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
   await expect(
     journal.getByRole("searchbox", { name: "Search this Context", exact: true }),
   ).toBeFocused();
+});
+
+test("a Run's fold's words are not text to select, and it still opens and closes by a click, a tap, Return and Space", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Unselected ${tag}`,
+    time_zone: "UTC",
+    accent: "slate",
+  });
+  await answeredWith(page, [{ tool: "search", result: "ok", effects: [] }]);
+  await lastShown(page, context.id);
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const answer = page
+    .getByRole("region", { name: "Conversation" })
+    .getByRole("list", { name: "Messages" })
+    .getByTestId("message")
+    .last();
+  const summary = answer.getByText("1 tool used", { exact: true });
+  const tools = answer.getByRole("list", { name: "Tools used", exact: true });
+  await expect(summary).toBeVisible();
+
+  // A selection made across its words, as a triple-click or a long press makes, holds none of
+  // them: it answers as the button it is. Its three clicks leave it open.
+  const selected = await tripleClickSelects(summary);
+  for (const word of ["tool", "used"]) expect(selected).not.toContain(word);
+  await expect(tools).toBeVisible();
+
+  // Each way of pressing it still closes and opens it.
+  await summary.click();
+  await expect(tools).toBeHidden();
+  await summary.click();
+  await expect(tools).toBeVisible();
+  if (onPhone(testInfo)) {
+    await summary.tap();
+    await expect(tools).toBeHidden();
+    await summary.tap();
+    await expect(tools).toBeVisible();
+  }
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(tools).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(tools).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(tools).toBeHidden();
+  await page.keyboard.press("Space");
+  await expect(tools).toBeVisible();
 });
