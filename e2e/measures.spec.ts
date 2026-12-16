@@ -14,6 +14,7 @@ import {
   openJournal,
   opensPage,
   settled,
+  showTab,
   test,
 } from "./fixtures.ts";
 
@@ -21,8 +22,9 @@ import {
 // Rule in the phone's top bar and Attention, the focus outline on the search field, the type
 // scale on a tab's badge, the Tracking Rule, the hairlines asked for with more contrast, the
 // 16px a field under a finger takes so the page never zooms, Attention's rows, their marks, their
-// grounds and what a page draws in which colour, and an Entry's hairline, corners, head and
-// toolbar. And the focus outline drawn whole at a column's edges and the screen's.
+// grounds and what a page draws in which colour, what the person's Message and code in an answer
+// and in an Entry are drawn on, and an Entry's hairline, corners, head and toolbar. And the focus
+// outline drawn whole at a column's edges and the screen's.
 
 /** Ink, the focus outline's colour, in light. */
 const INK = "rgb(26, 29, 35)";
@@ -34,6 +36,10 @@ const GROUND = "rgb(236, 238, 242)";
 const SURFACE = "rgb(255, 255, 255)";
 /** Inset, in light: what sits inside a panel. */
 const INSET = "rgb(244, 245, 248)";
+/** Surface, inset and edge in each theme, as the browser gives a colour (design/tokens.ts). */
+const SURFACE_IN = { light: SURFACE, dark: "rgb(27, 30, 36)" };
+const INSET_IN = { light: INSET, dark: "rgb(37, 41, 49)" };
+const EDGE_IN = { light: "rgb(127, 134, 149)", dark: "rgb(108, 115, 130)" };
 
 test("on a phone, the top bar shows the mark alone, still named Praxis, and Settings stays a 44px circle beside a long Context name", async ({
   page,
@@ -387,6 +393,71 @@ test("on a phone, Attention's rows sit on surface, a step off the ground", async
     .filter({ hasText: title });
   await expect(row).toBeVisible();
   await expect(row).toHaveCSS("background-color", SURFACE);
+});
+
+test("on a phone, the person's Message and code in an answer sit on surface, from 720px up on inset, and the Journal's code on inset at every width", async ({
+  page,
+}, testInfo) => {
+  const { id, name } = await contextOfOwn(page, testInfo, "Code grounds");
+  const wide = "make all && make install && make check && make clean && make dist && make tags";
+  const code = `Ran \`make clean\` for the shed\n\n\`\`\`\n${wide}\n\`\`\``;
+  await callContextTool(page, id, "record_entry", { words: code });
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  const asked = `Say: ${code}`;
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
+    .fill(asked);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  await expect(messages).toHaveCount(2);
+  // The box the person's words are drawn on, and the code in the Agent's answer.
+  const mine = messages.first().getByText("Say: Ran").locator("..");
+  const answer = messages.last();
+  const inline = answer.getByRole("code").filter({ hasText: /^make clean$/ });
+  const block = answer.getByRole("region", { name: "Code", exact: true });
+  await expect(block).toBeVisible();
+  await page.mouse.move(0, 0);
+
+  const widths = onPhone(testInfo) ? [null] : [1024, 1280];
+  for (const width of widths) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      const ground = onPhone(testInfo) ? SURFACE_IN[theme] : INSET_IN[theme];
+      for (const [named, box] of [
+        ["the person's Message", mine],
+        ["inline code", inline],
+        ["a code block", block],
+      ] as const) {
+        await expect
+          .soft(box, `${named}, ${width ?? "phone"} in ${theme}`)
+          .toHaveCSS("background-color", ground);
+      }
+      // A cut code block still shows its edge where more lies beyond.
+      await expect(block).toHaveCSS("border-right-color", EDGE_IN[theme]);
+    }
+  }
+
+  // The Journal's code, inline and in a block, is on inset at every width, on its Entry's card.
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.getByTestId("entry").filter({ hasText: "make clean" });
+  const entryInline = entry.getByRole("code").filter({ hasText: /^make clean$/ });
+  const entryBlock = entry.getByRole("region", { name: "Code", exact: true });
+  await expect(entryBlock).toBeVisible();
+  for (const width of widths) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const box of [entryInline, entryBlock]) {
+        await expect(box, `${width ?? "phone"} in ${theme}`).toHaveCSS(
+          "background-color",
+          INSET_IN[theme],
+        );
+      }
+    }
+  }
 });
 
 test("Attention's rows in a section are space-1 apart, as the weeks ahead's are", async ({

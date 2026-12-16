@@ -6053,6 +6053,12 @@ a.entry-mark.held-mark {
     background: var(--surface);
   }
 
+  /* So do the person's Message and code in an answer, as the Conversation sits on the ground here. */
+  .message-bubble,
+  .message .words :is(.code-span, pre) {
+    background: var(--surface);
+  }
+
   /* So does the weeks ahead's toggle while they are open, as its rows do. */
   button.weeks-ahead-toggle[aria-expanded="true"] {
     background: var(--surface);
