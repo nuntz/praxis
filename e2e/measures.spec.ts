@@ -13,7 +13,9 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  outlineCut,
   settled,
+  showTab,
   test,
 } from "./fixtures.ts";
 
@@ -21,8 +23,9 @@ import {
 // Rule in the phone's top bar and Attention, the focus outline on the search field, the type
 // scale on a tab's badge, the Tracking Rule, the hairlines asked for with more contrast, the
 // 16px a field under a finger takes so the page never zooms, Attention's rows, their marks, their
-// grounds and what a page draws in which colour, and an Entry's hairline, corners, head and
-// toolbar. And the focus outline drawn whole at a column's edges and the screen's.
+// grounds and what a page draws in which colour, what the person's Message and code in an answer
+// and in an Entry are drawn on, and an Entry's hairline, corners, head and toolbar. And the focus
+// outline drawn whole at a column's edges and the screen's.
 
 /** Ink, the focus outline's colour, in light. */
 const INK = "rgb(26, 29, 35)";
@@ -34,6 +37,10 @@ const GROUND = "rgb(236, 238, 242)";
 const SURFACE = "rgb(255, 255, 255)";
 /** Inset, in light: what sits inside a panel. */
 const INSET = "rgb(244, 245, 248)";
+/** Surface, inset and edge in each theme, as the browser gives a colour (design/tokens.ts). */
+const SURFACE_IN = { light: SURFACE, dark: "rgb(27, 30, 36)" };
+const INSET_IN = { light: INSET, dark: "rgb(37, 41, 49)" };
+const EDGE_IN = { light: "rgb(127, 134, 149)", dark: "rgb(108, 115, 130)" };
 
 test("on a phone, the top bar shows the mark alone, still named Praxis, and Settings stays a 44px circle beside a long Context name", async ({
   page,
@@ -389,6 +396,71 @@ test("on a phone, Attention's rows sit on surface, a step off the ground", async
   await expect(row).toHaveCSS("background-color", SURFACE);
 });
 
+test("on a phone, the person's Message and code in an answer sit on surface, from 720px up on inset, and the Journal's code on inset at every width", async ({
+  page,
+}, testInfo) => {
+  const { id, name } = await contextOfOwn(page, testInfo, "Code grounds");
+  const wide = "make all && make install && make check && make clean && make dist && make tags";
+  const code = `Ran \`make clean\` for the shed\n\n\`\`\`\n${wide}\n\`\`\``;
+  await callContextTool(page, id, "record_entry", { words: code });
+  await page.goto("/");
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  const asked = `Say: ${code}`;
+  await conversation
+    .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
+    .fill(asked);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  await expect(messages).toHaveCount(2);
+  // The box the person's words are drawn on, and the code in the Agent's answer.
+  const mine = messages.first().getByText("Say: Ran").locator("..");
+  const answer = messages.last();
+  const inline = answer.getByRole("code").filter({ hasText: /^make clean$/ });
+  const block = answer.getByRole("region", { name: "Code", exact: true });
+  await expect(block).toBeVisible();
+  await page.mouse.move(0, 0);
+
+  const widths = onPhone(testInfo) ? [null] : [1024, 1280];
+  for (const width of widths) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      const ground = onPhone(testInfo) ? SURFACE_IN[theme] : INSET_IN[theme];
+      for (const [named, box] of [
+        ["the person's Message", mine],
+        ["inline code", inline],
+        ["a code block", block],
+      ] as const) {
+        await expect
+          .soft(box, `${named}, ${width ?? "phone"} in ${theme}`)
+          .toHaveCSS("background-color", ground);
+      }
+      // A cut code block still shows its edge where more lies beyond.
+      await expect(block).toHaveCSS("border-right-color", EDGE_IN[theme]);
+    }
+  }
+
+  // The Journal's code, inline and in a block, is on inset at every width, on its Entry's card.
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.getByTestId("entry").filter({ hasText: "make clean" });
+  const entryInline = entry.getByRole("code").filter({ hasText: /^make clean$/ });
+  const entryBlock = entry.getByRole("region", { name: "Code", exact: true });
+  await expect(entryBlock).toBeVisible();
+  for (const width of widths) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const box of [entryInline, entryBlock]) {
+        await expect(box, `${width ?? "phone"} in ${theme}`).toHaveCSS(
+          "background-color",
+          INSET_IN[theme],
+        );
+      }
+    }
+  }
+});
+
 test("Attention's rows in a section are space-1 apart, as the weeks ahead's are", async ({
   page,
 }, testInfo) => {
@@ -619,65 +691,6 @@ test("inline code in an Entry's words takes the small radius of the scale", asyn
   await expect(code).toBeVisible();
   await expect(code).toHaveCSS("border-top-left-radius", "10px");
 });
-
-/**
- * How much of a focused control's outline is cut, on its most cut side, in whole pixels: by any
- * box round it that clips or scrolls what it holds, or by the window's edge. The outline is drawn
- * first, so a control that draws none fails here rather than measuring nothing. A Task's round
- * control wider than its circle draws it on the circle, after it (`::after`), 2px off.
- */
-async function outlineCut(control: Locator): Promise<number> {
-  await expect(control).toBeFocused();
-  return control.evaluate((element) => {
-    const style = getComputedStyle(element);
-    const own = element.getBoundingClientRect();
-    const after = getComputedStyle(element, "::after");
-    const onCircle = style.outlineStyle === "none" && after.outlineStyle !== "none";
-    const ring = onCircle ? after : style;
-    if (ring.outlineStyle === "none") throw new Error("The control draws its outline");
-    const reach = Number.parseFloat(ring.outlineWidth) + Number.parseFloat(ring.outlineOffset);
-    const box = onCircle
-      ? new DOMRect(
-          own.x + Number.parseFloat(after.left),
-          own.y + Number.parseFloat(after.top),
-          Number.parseFloat(after.width),
-          Number.parseFloat(after.height),
-        )
-      : own;
-    const outline = {
-      top: box.top - reach,
-      right: box.right + reach,
-      bottom: box.bottom + reach,
-      left: box.left - reach,
-    };
-    const edges = [{ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth }];
-    // A box placed absolutely is held by its nearest positioned ancestor, and one fixed by the
-    // window: a box between them and it does not cut it, as a column's body does not cut the page
-    // laid over the whole column.
-    let placed = style.position;
-    for (let at = element.parentElement; at; at = at.parentElement) {
-      const held = getComputedStyle(at);
-      if (placed === "fixed" || (placed === "absolute" && held.position === "static")) continue;
-      placed = held.position;
-      if (held.overflowX === "visible" && held.overflowY === "visible") continue;
-      // What it holds is cut at its padding's edge, inside its border.
-      const { top, left } = at.getBoundingClientRect();
-      const inside = { top: top + at.clientTop, left: left + at.clientLeft };
-      edges.push({
-        ...inside,
-        bottom: inside.top + at.clientHeight,
-        right: inside.left + at.clientWidth,
-      });
-    }
-    const cuts = edges.flatMap((edge) => [
-      edge.top - outline.top,
-      outline.right - edge.right,
-      outline.bottom - edge.bottom,
-      edge.left - outline.left,
-    ]);
-    return Math.max(0, Math.round(Math.max(...cuts)));
-  });
-}
 
 test("on a phone, a control focused at a column's top, a page's Back in Attention and a focused skip link show their whole outline", async ({
   page,

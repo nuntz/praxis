@@ -650,7 +650,7 @@ test("in between, Escape in Attention puts Attention away and leaves the search 
   await page.keyboard.press("Escape");
   await expect(taskPage).toBeVisible();
   await expect(button).toHaveAttribute("aria-expanded", "true");
-  dropping.send();
+  dropping.letGo();
   await expect(taskPage).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(button).toHaveAttribute("aria-expanded", "false");

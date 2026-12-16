@@ -47,12 +47,13 @@ Record a run of this table's cases below, replacing the last one: the date, the 
 
 ## The last run
 
-Recorded before a check of one change went in its pull request: its last row, #263's, would now go there.
-
-2026-11-29, iOS 27, in Safari and from the Home Screen: the Conversation after its second review (#263), commit cd978ac, its page built as `index-B5Z0ugL0.js`, with made-up records only (three Entries and three Tasks), the Agent on its own key and Calls on the voice key. The table's cases above were not run one by one: the run checked what #263 changed in the Conversation, and the person found each as it should be.
+2026-12-16, iOS 27.2, in Safari only: the Conversation after its third review (#498, checked as #513), commit a3e48b5, its page built as `index-BPcgSQaz.js`, through the real-phone loop with `--scripted` and a seed of made-up records only (two Entries, six Tasks, and 30 Messages to the scripted Agent with their answers, a Run's fold and code among them), with no model key and no voice key. The person checked the cases #498 changed and found each as it should be; Praxis from the Home Screen and the phone held sideways were not run.
 
 | Case | Result |
 |---|---|
-| The screen draws | Pass, through the real-phone loop counting Messages: no load froze. Its two silences were the phone taken off the network, after which the same load went on beating. |
-| A composer's words | Pass in the Agent's tab. The loop read the composer `in view, keyboard up` each time the keyboard settled (its field 187–239 of 0–416 shown), and one beat `COVERED` while it moved, the next with no field focused. |
-| The Conversation (#263) | Pass: a table wrapping and drawn cut, a long answer from its top as it streams, a Run's fold in words with 44px links, Messages sent in quick succession each answered under its own, words typed during a send and a draft across the network and a Call kept, and with VoiceOver the answers, "Agent working" and a Call's start and end said. |
+| The screen draws | Pass, counting Messages: two loads drew 50 within a second, the first page, and neither froze. The Agent's tab opened at its newest, beside its composer. |
+| A composer's words | Pass in the Agent's tab, in a Conversation that fills its column and in one of one exchange: the loop read the composer `in view, keyboard up` each time the keyboard settled (its field 187–239 of 0–416 shown), never `COVERED`. The open composer kept to its least size above the keyboard. |
+| The keyboard and the screen | Pass in the Agent's tab: once the keyboard closed, the top bar, the Conversation's header and the tabs were back, and a short Conversation stood at its column's bottom again. |
+| A phone held sideways | Not run. |
+| The bounce | Pass in the Conversation's column, short and full. |
+| The Conversation (#498) | Pass: a short Conversation at its column's bottom with "Agent working" and its answer just above the composer, the empty line centred; the person's Messages and code in an answer on `surface` in light and dark, a cut block showing its edge; a long press on a Run's fold selecting nothing and opening no callout; and with VoiceOver, "Show earlier Messages" reading the newest Message it brought, the column still. |

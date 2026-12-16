@@ -1,17 +1,24 @@
 import type { Locator, Page } from "@playwright/test";
-import type { MessagesPage, Spend } from "@praxis/domain";
+import type { Effect, Message, MessagesPage, RunCall } from "@praxis/domain";
 import {
   boxOf,
   callContextTool,
+  capStandIn,
   contextOfOwn,
+  drawn,
   expect,
   grownRoundItsLine,
   onPhone,
   openJournal,
+  outlineCut,
   showTab,
   targetsApart,
   test,
 } from "./fixtures.ts";
+
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
 
 // What the Conversation's second review found too small for a finger or cut on a phone: a
 // Run's fold's links and the cap's link are 44px targets on a touch screen (DESIGN.md, the 44px
@@ -84,6 +91,115 @@ test("on a touch screen, each change's link in a Run's fold is a 44px target, ap
   await stackedApart(links, "a change's link on a phone held sideways");
 });
 
+test("with a mouse, each change's link in a Run's fold is a 40px target grown round its line, apart from the next", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  const { id } = await contextOfOwn(page, testInfo, "Fold link targets");
+  // Three records made for real, so each link leads somewhere, and given through the server's
+  // answer as one Run's: two Entries under one tool, a Task under the next.
+  const first = await callContextTool(page, id, "record_entry", { words: "Errands" });
+  const second = await callContextTool(page, id, "record_entry", { words: "Parcels" });
+  const task = await callContextTool(page, id, "add_task", {
+    entry_id: second.record.id,
+    title: "Post the parcels",
+  });
+  const calls: RunCall[] = [
+    { tool: "record_entry", result: "ok", effects: first.effects as Effect[] },
+    { tool: "record_entry", result: "ok", effects: second.effects as Effect[] },
+    { tool: "add_task", result: "ok", effects: task.effects as Effect[] },
+  ];
+  await page.route(/\/tools\/list_messages$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    const items = [
+      {
+        id: "agent-message",
+        from: "agent",
+        words: "Done.",
+        run: { id: "run", calls, ended: "answered", cost: 0.01 },
+        answers: "person-message",
+        clock: null,
+      },
+      {
+        id: "person-message",
+        from: "person",
+        words: "Sort the errands.",
+        at: new Date().toISOString(),
+        spoken: false,
+        notice: null,
+      },
+    ];
+    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
+  });
+  await page.goto("/");
+  const conversation = await conversationOf(page, testInfo);
+  const answer = conversation.getByRole("list", { name: "Messages" }).getByTestId("message").last();
+  await answer.locator("summary").click();
+  const tools = answer.getByRole("list", { name: "Tools used", exact: true });
+  const links = tools.getByRole("link");
+  await expect(links).toHaveCount(3);
+  await stackedApart(links, "a change's link with a mouse", 40);
+  // Neighbouring targets meet, so the gap between two lines grows only as far as they need.
+  const boxes = await Promise.all((await links.all()).map(boxOf));
+  for (const [at, box] of boxes.entries()) {
+    const before = boxes[at - 1];
+    if (before)
+      expect(box.y, `a change's link ${at + 1} meets the one over it`).toBeCloseTo(
+        before.y + before.height,
+        0,
+      );
+  }
+  // A press anywhere in a link's target, at its edges too, lands on that link.
+  for (const [at, link] of (await links.all()).entries()) {
+    const landed = await link.evaluate((shown) => {
+      const box = shown.getBoundingClientRect();
+      const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      return [
+        { x: middle.x, y: box.top + 1 },
+        { x: middle.x, y: box.bottom - 1 },
+        { x: box.left + 1, y: middle.y },
+        { x: box.right - 1, y: middle.y },
+      ].every(({ x, y }) => {
+        const drawn = document.elementFromPoint(x, y);
+        return drawn !== null && shown.contains(drawn);
+      });
+    });
+    expect(landed, `a press in change's link ${at + 1}'s target`).toBe(true);
+  }
+  // The fold's lines are where they were round the links: a tool's first change follows its line
+  // with no room between, as a list's plain lines do, and the next tool's line follows the last
+  // change over it, its own change 4px down, so the targets on either side of it only meet; and
+  // the cost stands space-1 under the last change. Only the lines of one tool's changes move
+  // apart, so their targets only meet.
+  const cost = await boxOf(answer.getByText(/^Cost /));
+  const lines = await tools.evaluate((list) => {
+    const line = Number.parseFloat(getComputedStyle(list).lineHeight);
+    /** The line a piece of text is drawn on, from its words' centre, as the font sets them in it. */
+    const lineOf = (text: Node) => {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const words = range.getBoundingClientRect();
+      const centre = (words.top + words.bottom) / 2;
+      return { top: centre - line / 2, bottom: centre + line / 2 };
+    };
+    return [...list.querySelectorAll(":scope > li > span, a")].map(lineOf);
+  });
+  // Top to bottom: "Recorded an Entry · 2 times", its two Entries, "Added a Task", its Task.
+  expect(lines.length, "the fold's lines").toBe(5);
+  const gaps = lines.slice(1).map((each, at) => each.top - (lines[at]?.bottom ?? Number.NaN));
+  for (const [at, expected] of [0, 22, 0, 4].entries()) {
+    expect(
+      Math.abs((gaps[at] ?? Number.NaN) - expected),
+      `the fold's line ${at + 2} under the one over it`,
+    ).toBeLessThanOrEqual(1);
+  }
+  const last = lines.at(-1)?.bottom ?? Number.NaN;
+  expect(Math.abs(cost.y - last - 4), "the Run's cost under the last change").toBeLessThanOrEqual(
+    1,
+  );
+});
+
 test("with a mouse, each of an Entry's six Follow-ups is a 40px target grown round its line, apart from the next", async ({
   page,
 }, testInfo) => {
@@ -128,15 +244,8 @@ test("on a touch screen, the Conversation's Raise the cap in settings is a 44px 
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
   await contextOfOwn(page, testInfo, "Cap target");
-  // The shared Deployment is never at the cap, so this screen is told it is (e2e/spend.spec.ts).
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    await route.fulfill({
-      response: answer,
-      json: { ok: true, value: { ...value, spent: value.cap, notice: "cap_reached" } },
-    });
-  });
+  // The shared Deployment is never at the cap, so this screen is told it is.
+  await capStandIn(page);
   await page.goto("/");
   const conversation = await conversationOf(page, testInfo);
   const link = conversation.getByRole("link", { name: "Raise the cap in settings", exact: true });
@@ -230,6 +339,124 @@ test("with a mouse, a Run's fold is a 40px target grown round its line", async (
   const fold = answer.locator("summary");
   await expect(fold).toBeVisible();
   await grownRoundItsLine(fold, "A Run's fold");
+});
+
+/**
+ * A column's Show earlier, focused, its column scrolled to the top, as a 40px target with a mouse
+ * grown round its line (DESIGN.md, the 44px Rule): its words where they are with its target drawn
+ * at its old 24px, as are those of what is under it, and in the middle of its target, which falls
+ * short of what is under it, so it covers none of it. Its ring, drawn round its words' line, is
+ * whole: the column's top, which its target reaches past, cuts none of it.
+ */
+async function earlierAtTop(page: Page, column: Locator, earlier: Locator, named: string) {
+  await earlier.focus();
+  await column.evaluate((body) => {
+    body.scrollTop = 0;
+  });
+  await drawn(page);
+  expect((await boxOf(earlier)).height, `${named}'s target`).toBe(40);
+  const [grown, before] = await earlier.evaluate((button) => {
+    const placed = () => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const words = range.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      const under = button.nextElementSibling?.getBoundingClientRect();
+      if (!under) throw new Error("Something is under Show earlier");
+      return {
+        words: Math.round(words.top),
+        under: Math.round(under.top),
+        above: Math.round(words.top - box.top),
+        below: Math.round(box.bottom - words.bottom),
+        clear: Math.round(under.top - box.bottom),
+      };
+    };
+    const asGrown = placed();
+    try {
+      button.style.setProperty("--quiet-grown", "0px", "important");
+      button.style.setProperty("min-height", "24px", "important");
+      return [asGrown, placed()];
+    } finally {
+      button.style.removeProperty("--quiet-grown");
+      button.style.removeProperty("min-height");
+    }
+  });
+  expect(grown.words, `${named}'s words, where they were`).toBe(before.words);
+  expect(grown.under, `what is under ${named}, where it was`).toBe(before.under);
+  expect(grown.above, `${named}'s words, in the middle of its target`).toBe(grown.below);
+  expect(grown.clear, `${named}'s target, short of what is under it`).toBeGreaterThanOrEqual(0);
+  expect(await outlineCut(earlier), `${named}'s ring, at the column's top`).toBe(0);
+}
+
+for (const [shown, exchanges] of [
+  ["a full Conversation's top", 30],
+  ["a short Conversation, just above its first Message", 1],
+] as const) {
+  test(`with a mouse, Show earlier Messages is a 40px target grown round its line at ${shown}, nothing moved and nothing under it covered, its ring whole`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+    await contextOfOwn(page, testInfo, "Earlier target");
+    // The newest page is the journey's, with an earlier page to read, never read here.
+    const start = Date.now() - 24 * 60 * 60 * 1000;
+    const said = Array.from({ length: exchanges }, (_, at) => at + 1).flatMap((at): Message[] => [
+      {
+        id: `asked-${at}`,
+        from: "person",
+        words: `Question ${at}`,
+        at: new Date(start + at * 60 * 1000).toISOString(),
+        spoken: false,
+        notice: null,
+      },
+      {
+        id: `answered-${at}`,
+        from: "agent",
+        words: `Answer ${at}`,
+        run: { id: `run-${at}`, calls: [], ended: "answered", cost: 0 },
+        answers: `asked-${at}`,
+        clock: null,
+      },
+    ]);
+    await page.route(/\/tools\/list_messages$/, async (route) => {
+      const answer = await route.fetch();
+      const { value } = (await answer.json()) as { value: MessagesPage };
+      const items = said.toReversed();
+      await route.fulfill({
+        response: answer,
+        json: { ok: true, value: { ...value, items, next_cursor: "before" } },
+      });
+    });
+    await page.goto("/");
+    const conversation = await conversationOf(page, testInfo);
+    const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+    await expect(messages).toHaveCount(2 * exchanges);
+    await earlierAtTop(
+      page,
+      conversation.locator(".peer-body"),
+      conversation.getByRole("button", { name: "Show earlier Messages" }),
+      "Show earlier Messages",
+    );
+  });
+}
+
+test("with a mouse, Show earlier Entries is a 40px target grown round its line at a full Journal's top, nothing moved and nothing under it covered, its ring whole", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  const { id } = await contextOfOwn(page, testInfo, "Earlier Entries target");
+  // A page is 50 Entries, so the first is on the page before.
+  for (let at = 1; at <= 51; at++) {
+    await callContextTool(page, id, "record_entry", { words: `Entry ${at}` });
+  }
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expect(journal.getByTestId("entry")).toHaveCount(50);
+  await earlierAtTop(
+    page,
+    journal.locator(".peer-body"),
+    journal.getByRole("button", { name: "Show earlier Entries", exact: true }),
+    "Show earlier Entries",
+  );
 });
 
 /** A four-column table, its first column words that wrap, then a number, an amount and a date. */

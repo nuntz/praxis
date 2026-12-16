@@ -8,6 +8,7 @@ import {
   makeContext,
   openSettings,
   test,
+  tripleClickSelects,
 } from "./fixtures.ts";
 
 // The Changes (section 8.6): what changed in a Context and who changed it, narrowed by caller,
@@ -131,4 +132,10 @@ test("the person sees what a delete and a restore did in words, with what a rule
   for (const title of titles) await expect(deleted.getByText(title)).toBeHidden();
   await fold.click();
   for (const title of titles) await expect(deleted.getByText(title)).toBeVisible();
+
+  // Its words are not text to select, as a button's are not: a selection made across them, as a
+  // triple-click or a long press makes, holds none of them. Its three clicks leave it closed.
+  const selected = await tripleClickSelects(fold);
+  for (const word of ["Tasks", "rule"]) expect(selected).not.toContain(word);
+  for (const title of titles) await expect(deleted.getByText(title)).toBeHidden();
 });

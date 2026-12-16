@@ -130,8 +130,21 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
-  opacity: 0.5;
+/*
+ * A control that cannot be pressed is at half strength by a filter, not by its opacity, which is
+ * the press's alone: the press's fade back takes the opacity, so a control that can be pressed again
+ * is at full strength at once, with no fade (DESIGN.md, Motion). So is every button said to be
+ * disabled, so it keeps the focus: a Trash item's while a restore is out, the Move form's while a
+ * move is out or it cannot be confirmed, the Call button shown but not pressable, offline or at the
+ * cap, so its reason is heard, and a Version's and a Held Change's while a restore or a tap is out.
+ */
+button:disabled,
+.trash-item button[aria-disabled="true"],
+.move-record button[aria-disabled="true"],
+button.call-button[aria-disabled="true"],
+.versions button[aria-disabled="true"],
+.held-change button[aria-disabled="true"] {
+  filter: opacity(0.5);
   cursor: default;
 }
 
@@ -141,12 +154,13 @@ button:disabled {
  * and `#` offer, a search chip's picker or a record's page, and a Task's round control's, which is
  * a button though drawn as a circle, since the browser's tap box is gone for all of them, but not
  * one that cannot be pressed, nor a link that is a row, such as a section of Settings or an
- * Attention row's open button, which takes its hover tone instead. The words of a button or a
- * choice are not text to select, so a long press on one selects nothing and opens no callout. A
- * choice and a round control are named in `:where()`, so these rules weigh what they did for a
- * button alone, and a later `button.…` rule still takes their place.
+ * Attention row's open button, which takes its hover tone instead. The words of a button, a
+ * choice or a fold, a Run's or a change's Effects', quiet buttons in all but name, are not text to
+ * select, so a long press on one selects nothing and opens no callout. A choice and a round
+ * control are named in `:where()`, so these rules weigh what they did for a button alone, and a
+ * later `button.…` rule still takes their place.
  */
-:is(button, :where([role="option"])) {
+:is(button, summary, :where([role="option"])) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -191,7 +205,7 @@ button:disabled {
  */
 button.record-button[data-nothing-to-send],
 button.send-button[data-nothing-to-send] {
-  opacity: 1;
+  filter: none;
   background: none;
   color: var(--accent);
 }
@@ -1050,16 +1064,6 @@ button.accent-swatch[aria-pressed="true"] {
   margin: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-/*
- * Said to be disabled, so it keeps the focus, and dimmed as one is: a Trash item's while a restore
- * is out, and the Move form's while a move is out or it cannot be confirmed.
- */
-.trash-item button[aria-disabled="true"],
-.move-record button[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: default;
 }
 
 @media (width >= 720px) {
@@ -2893,12 +2897,6 @@ button.release-button {
   color: var(--ink);
 }
 
-/* Shown but not pressable, offline or at the cap: it stays focusable, so its reason is heard. */
-button.call-button[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /*
  * Starting a Call it is busy, not unavailable: at full strength, as a Call that can start is. So is
  * the Release button reloading.
@@ -3183,6 +3181,19 @@ button.call-control {
 /* With no network nothing of the Conversation shows (section 8.8): its display would show it. */
 .message-list[hidden] {
   display: none;
+}
+
+/*
+ * A Conversation too short to fill its column stands at its bottom, the newest just above the
+ * composer (DESIGN.md, the Newest Beside the Composer Rule), as a few Entries do: Show earlier
+ * Messages, or else the list, takes the room above, so the button stays above the first Message,
+ * and "Agent working" and an answer being written, at the list's end, stand where the newest does.
+ * An auto margin gives up its room once the Messages fill the column, so they scroll as before. The
+ * empty Conversation's line keeps its room either side, centred.
+ */
+.conversation-earlier,
+.message-list:not(:is(.conversation-earlier, .peer-empty) ~ *) {
+  margin-top: auto;
 }
 
 .message {
@@ -4879,13 +4890,6 @@ button.entry-page-add-button {
   font: var(--type-meta);
 }
 
-/* Said to be disabled while a restore or a tap is out, so it keeps the focus, and dimmed as one is. */
-.versions button[aria-disabled="true"],
-.held-change button[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /*
  * The words now compared with those a tap brings, as typed: what goes struck and muted, what comes
  * by weight on the accent's tint, never underlined, which is a quiet button's mark. A space stands
@@ -5404,6 +5408,35 @@ a.entry-mark.held-mark {
   }
 
   /*
+   * Show earlier Messages and Show earlier Entries keep the room above them that stands a short
+   * column at its bottom, an auto margin, which no margin of their growth can take back: drawn
+   * that much up instead, with the margin under them taking back twice as much, they and all under
+   * them stand where they were, at a full column's top as in a short one, and cover nothing of the
+   * first under them. Their ring is drawn round their words' line, not round the whole target, as
+   * a Task's is drawn on its circle, so the column's top, which the target reaches past, cuts none
+   * of it.
+   */
+  button.quiet:is(.conversation-earlier, .journal-earlier) {
+    position: relative;
+    margin-top: auto;
+    margin-bottom: calc(-2 * var(--quiet-grown));
+    translate: 0 calc(-1 * var(--quiet-grown));
+  }
+
+  button.quiet:is(.conversation-earlier, .journal-earlier):focus-visible {
+    outline: none;
+  }
+
+  button.quiet:is(.conversation-earlier, .journal-earlier):focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: var(--quiet-grown) 0;
+    border-radius: inherit;
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  /*
    * Where two targets would reach into each other, the gap between them grows so they only meet,
    * 16px for the 8px each grows into it: Try again over Save this Run's transcript, a Version's
    * Restore under a fold its words end on, and a composer's follow-up line over the next one. Over
@@ -5444,8 +5477,8 @@ a.entry-mark.held-mark {
  * It is square, so a press in its corners is on it, and its focus ring is drawn 2px off the circle.
  * Where it meets a row's open button, as in Attention's rows and under its Entry, the button begins
  * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, "From its
- * Entry" and an Entry's Follow-ups, is a 40px target grown round its line the same way, and so is
- * an Entry's Held Change mark, as the Edited mark beside it is.
+ * Entry", an Entry's Follow-ups and each change's in a Run's fold, is a 40px target grown round its
+ * line the same way, and so is an Entry's Held Change mark, as the Edited mark beside it is.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   /*
@@ -5547,6 +5580,38 @@ a.entry-mark.held-mark {
     display: flex;
     align-items: center;
     min-height: 40px;
+  }
+
+  /*
+   * So is each change's link in a Run's fold, as on a touch screen: its line is the 40px target's,
+   * the words before it set on the link's own line. A tool's list of changes takes back what its
+   * first link grows over its words and its last under them, so the first's words keep their place
+   * under the tool's line and what follows stands where it did. A tool's line between two links is
+   * too short for both targets to grow into: the gap under it grows, so they only meet.
+   */
+  .run-calls li:has(> a) {
+    display: flex;
+    align-items: baseline;
+  }
+
+  /* The space after "Recorded:", which a flex line drops, and nothing before a comma after it. */
+  .run-calls li > a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    margin-inline-start: 0.3em;
+  }
+
+  .run-call ul:has(> li:first-child > a) {
+    margin-top: calc((1lh - 40px) / 2);
+  }
+
+  .run-call ul:has(> li:last-child > a) {
+    margin-bottom: calc((1lh - 40px) / 2);
+  }
+
+  .run-call:has(> ul > li:last-child > a) + .run-call > ul:has(> li:first-child > a) {
+    margin-top: max((1lh - 40px) / 2, (40px - 3lh) / 2);
   }
 }
 
@@ -6017,6 +6082,12 @@ a.entry-mark.held-mark {
    * surface, and step to inset while hovered. An Occurrence still to come keeps its open look.
    */
   .attention-list .task:not(.future-occurrence) {
+    background: var(--surface);
+  }
+
+  /* So do the person's Message and code in an answer, as the Conversation sits on the ground here. */
+  .message-bubble,
+  .message .words :is(.code-span, pre) {
     background: var(--surface);
   }
 

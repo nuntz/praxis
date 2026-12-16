@@ -40,6 +40,7 @@ import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-co
 import { online } from "./online.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { createSearch } from "./Search.tsx";
+import { showEarlier } from "./show-earlier.ts";
 import type { UnsentEntry } from "./stored.ts";
 import { TaskItem } from "./TaskItem.tsx";
 import { Unanswered, Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -780,22 +781,6 @@ export function Journal(props: {
     );
   }
 
-  /**
-   * Show the page of Entries before the earliest shown. Pressed with the focus on it, the focus goes
-   * to the newest of those it brought, with no scroll, so the next Tab goes on through them, and
-   * not from where the button was, as it goes once the earliest Entry is shown.
-   */
-  async function showEarlier(button: HTMLElement, cursor: string) {
-    const oldest = entries[0]?.id;
-    await pages.read(cursor);
-    if (!focusInOrLost(button)) return;
-    const at = entries.findIndex((shown) => shown.id === oldest);
-    const newest = at > 0 ? entries[at - 1] : undefined;
-    if (newest) {
-      document.getElementById(recordAnchor("entry", newest.id))?.focus({ preventScroll: true });
-    }
-  }
-
   const [restoring, setRestoring] = createSignal(false);
   /**
    * Bring an Entry back from the Trash, with what went with it, and show what that changed, from
@@ -911,7 +896,14 @@ export function Journal(props: {
             <button
               type="button"
               class="quiet journal-earlier"
-              onClick={(event) => void showEarlier(event.currentTarget, cursor())}
+              onClick={(event) =>
+                void showEarlier({
+                  button: event.currentTarget,
+                  shown: () => entries,
+                  read: () => pages.read(cursor()),
+                  itemOf: (id) => document.getElementById(recordAnchor("entry", id)),
+                })
+              }
             >
               Show earlier Entries
             </button>

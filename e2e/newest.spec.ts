@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import type { MessagesPage, RunCall } from "@praxis/domain";
 import {
+  boxOf,
   callContextTool,
   entryAction,
   expect,
@@ -12,6 +13,10 @@ import {
   showTab,
   test,
 } from "./fixtures.ts";
+
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
 
 // The Journal and the Conversation open at their newest, beside their composer, and stay there as
 // more arrives; scrolled away, a column keeps its place and a pill takes the person back; their own
@@ -386,6 +391,45 @@ test("a double-click on a word of an Entry above the open composer selects that 
   await expect(frame).toHaveAttribute("data-folded");
 });
 
+test("with a mouse, a few Entries with an earlier page to read stand at the column's bottom, Show earlier Entries just above them", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "Only the desktop's Device has a mouse alone.");
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, { name: `Few ${tag}`, time_zone: "UTC", accent: "teal" });
+  for (let at = 1; at <= 2; at++) {
+    await callContextTool(page, context.id, "record_entry", { words: `Few ${at} ${tag}` });
+  }
+  // The newest page read gives a cursor to read on from, as one of 50 Entries would; it is never
+  // pressed here.
+  await page.route(new RegExp(`/api/contexts/${context.id}/tools/list_entries$`), async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: Record<string, unknown> };
+    await route.fulfill({
+      response: answer,
+      json: { ok: true, value: { ...value, next_cursor: "before" } },
+    });
+  });
+  await lastShown(page, context.id);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expect(journal.getByTestId("entry")).toHaveCount(2);
+  const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
+  await expect(earlier).toBeVisible();
+
+  // The Entries stand at the column's bottom, the newest just above the composer, and the button
+  // just above them, parted by the column's gap, `space-3` (12px): the room is above the button.
+  const column = await boxOf(journal.locator(".peer-body"));
+  const days = await boxOf(journal.locator(".entry-days"));
+  const button = await boxOf(earlier);
+  expect(days.y - (button.y + button.height), "from the button to the Entries").toBeLessThanOrEqual(
+    12 + 1,
+  );
+  const roomAbove = button.y - column.y;
+  const roomBelow = column.y + column.height - (days.y + days.height);
+  expect(roomAbove, "the room above the button").toBeGreaterThan(roomBelow);
+});
+
 test("Show earlier adds older Entries above and keeps the Entry in view where it was", async ({
   page,
 }, testInfo) => {
@@ -561,6 +605,99 @@ async function openConversation(page: Page, testInfo: TestInfo, name: string) {
     send: conversation.getByRole("button", { name: "Send", exact: true }),
   };
 }
+
+test("a Conversation of one exchange stands beside its composer, as one that fills its column does", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const name = `Short ${tag}`;
+  const context = await makeContext(page, { name, time_zone: "UTC", accent: "plum" });
+  await lastShown(page, context.id);
+  // The live channel as it goes: the journey writes the answer itself, and the Agent's whole
+  // Message is held until it lets it through, so "Agent working" and the answer being written
+  // each stand long enough to be measured.
+  let toScreen: ((message: string) => void) | undefined;
+  const held: string[] = [];
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    const server = socket.connectToServer();
+    toScreen = (message) => socket.send(message);
+    server.onMessage((message) => {
+      const heard = JSON.parse(String(message));
+      if (heard.kind === "answer") return;
+      if (heard.kind === "message" && heard.message.from === "agent") held.push(String(message));
+      else socket.send(message);
+    });
+  });
+  await page.goto("/");
+  const { conversation, list, messages, body, field, send } = await openConversation(
+    page,
+    testInfo,
+    name,
+  );
+  await expect(
+    conversation.getByText(`Nothing said to the Agent in ${name} yet.`, { exact: true }),
+  ).toBeVisible();
+  const composer = field.locator("xpath=ancestor::form");
+  /** How far above the composer's top this ends. */
+  const aboveComposer = async (shown: Locator) => (await topOf(composer)) - (await bottomOf(shown));
+
+  const words = `Answer ${tag}`;
+  await field.fill(`Say: ${words}`);
+  await send.click();
+  await expect.poll(() => held.length).toBe(1);
+  const working = list
+    .getByRole("listitem")
+    .filter({ has: page.getByText("Agent working", { exact: true }) });
+  await expect(working).toBeVisible();
+  const workingAbove = await aboveComposer(working);
+
+  toScreen?.(JSON.stringify({ kind: "answer", words, from: 0 }));
+  const writing = list.locator("li[aria-busy=true]");
+  await expect(writing).toContainText(words);
+  await expect(working).toHaveCount(0);
+  const writingAbove = await aboveComposer(writing);
+
+  for (const message of held.splice(0)) toScreen?.(message);
+  await expect(writing).toHaveCount(0);
+  await expect(messages).toHaveCount(2);
+  await expect(messages.last()).toContainText(words);
+  const answerAbove = await aboveComposer(messages.last());
+  // The room the two Messages leave in the column is above them, not between them and the composer.
+  const column = await boxOf(body);
+  const roomAbove = (await topOf(messages.first())) - column.y;
+  const roomBelow = column.y + column.height - (await bottomOf(messages.last()));
+  expect(roomAbove, "the room above the Messages").toBeGreaterThan(roomBelow);
+
+  // The same Conversation, once it fills its column, opened again at its newest.
+  for (let at = 1; at <= 4; at++) {
+    await callContextTool(page, context.id, "send_message", {
+      words: `Say: ${tall(`Filling ${at} ${tag}`, 6)}`,
+    });
+  }
+  await page.reload();
+  const full = await openConversation(page, testInfo, name);
+  await expect(full.messages).toHaveCount(10);
+  await expect(full.messages.first()).not.toBeInViewport();
+  await expect
+    .poll(() => full.body.evaluate((it) => it.scrollHeight - it.scrollTop - it.clientHeight))
+    .toBeLessThanOrEqual(1);
+  const fullAbove = await aboveComposer(full.messages.last());
+
+  // The one exchange's newest stood as far above the composer as a full column's does, and so did
+  // "Agent working" and the answer being written before it.
+  expect(
+    Math.abs(answerAbove - fullAbove),
+    "the answer, against a full column",
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(workingAbove - fullAbove),
+    "Agent working, against a full column",
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(writingAbove - fullAbove),
+    "the answer being written, against a full column",
+  ).toBeLessThanOrEqual(1);
+});
 
 test("opening and closing a Run's fold keeps the Conversation where it is", async ({
   page,

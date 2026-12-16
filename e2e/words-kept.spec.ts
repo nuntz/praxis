@@ -387,7 +387,7 @@ test("after a save refused as stale, Save is off and the words stay, never saved
     version: entry.version,
   });
   const answered = page.waitForResponse(/\/tools\/edit_entry$/);
-  held.send();
+  held.letGo();
   expect((await (await answered).json()).error.code).toBe("stale");
 
   await expect(opened.getByRole("alert")).toContainText("changed elsewhere");

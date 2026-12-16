@@ -48,6 +48,7 @@ import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { CapLink } from "./SettingsLink.tsx";
 import { CapNotice, readSpend, spend } from "./Spend.tsx";
+import { showEarlier } from "./show-earlier.ts";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
 import { spokenWords, Words, WordsBeingWritten } from "./Words.tsx";
 
@@ -91,6 +92,44 @@ const [said, setSaid] = createSignal<{ text: string } | null>(null);
 
 export { said as conversationSaid };
 
+/** Say these words through the screen's one region, once, as the Conversation says anything. */
+const say = (text: string) => setSaid({ text });
+
+/**
+ * A problem shown on a line that is no live region of its own, and said through the screen's one
+ * region as it comes (section 8.11), as the Conversation's other words are. Offline the line is
+ * hidden with all of the Conversation but its Notice on the network, which says what it would: the
+ * problem is said once its line shows again, should it still be the problem then.
+ */
+function problemLine() {
+  const [problem, setProblem] = createSignal<string | null>(null);
+  // Shown while its line was hidden, and not said.
+  let unsaid: string | null = null;
+  createEffect(
+    on(
+      () => (online() ? problem() : null),
+      (shown) => {
+        if (problem() !== unsaid) unsaid = null;
+        if (shown === null || shown !== unsaid) return;
+        unsaid = null;
+        say(shown);
+      },
+      { defer: true },
+    ),
+  );
+  return {
+    problem,
+    /** Show it, or none, and say nothing: as a Call's voice says its own. */
+    setProblem,
+    /** Show it, and say it as it comes, or once its line shows again. */
+    showProblem(words: string) {
+      setProblem(words);
+      unsaid = online() ? null : words;
+      if (unsaid === null) say(words);
+    },
+  };
+}
+
 /**
  * The Conversation with the Agent in the current Context (section 8.5): every Message, scrollable
  * to the start, and the composer that sends one. The Agent's answer is shown as it is written, and
@@ -125,7 +164,7 @@ export function Conversation(props: {
   const [writing, setWriting] = createSignal<string | null>(null);
   // How many tool calls the Run going now has made, with the person's Message it answers.
   const [toolsSoFar, setToolsSoFar] = createSignal<LiveTools | null>(null);
-  const [problem, setProblem] = createSignal<string | null>(null);
+  const { problem, setProblem, showProblem } = problemLine();
   const [voice, setVoice] = createSignal<MessagesPage["voice"]>("no_key");
   // The Call going on this Device in this Context, and while one is being set up.
   const [call, setCall] = createSignal<DeviceCall | null>(null);
@@ -148,7 +187,6 @@ export function Conversation(props: {
         }
       : null,
   );
-  const say = (text: string) => setSaid({ text });
   onCleanup(() => setSaid(null));
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
   // Message, outside a Call.
@@ -162,6 +200,8 @@ export function Conversation(props: {
   let muteButton: HTMLButtonElement | undefined;
   let callButton: HTMLButtonElement | undefined;
   let callControls: HTMLElement | undefined;
+  // The list of Messages, whose items "Show earlier Messages" hands the focus to.
+  let messageList: HTMLOListElement | undefined;
   // The Messages open at their newest, beside the composer (section 8.1). With no network none
   // is shown, and the column is back where it was once one is. Jump to latest says how many
   // arrived and hands the focus it held to the composer, as the Journal's does.
@@ -246,14 +286,15 @@ export function Conversation(props: {
       const asked = from;
       const page = await readPage(() => current() && earlierCursor() === asked, asked);
       if (page !== null) {
-        // An earlier page goes above, keeping what is in view where it was.
-        column.keepPlace(() =>
+        // An earlier page goes above, keeping what is in view where it was, as the button above
+        // it goes once there is nothing earlier.
+        column.keepPlace(() => {
           setMessages((shown) => [
             ...page.messages.filter((read) => !shown.some((message) => message.id === read.id)),
             ...shown,
-          ]),
-        );
-        setEarlierCursor(page.next_cursor);
+          ]);
+          setEarlierCursor(page.next_cursor);
+        });
         return;
       }
       // Overtaken by a later read or a change, which reads it again itself, or not read, which the
@@ -274,15 +315,17 @@ export function Conversation(props: {
     try {
       const result = await callTool("list_messages", cursor === undefined ? {} : { cursor });
       if (!current()) return null;
+      // Said once: refused afresh in the same words while they still show, nothing more is said.
       if (!result.ok) {
-        setProblem(result.error.message);
+        if (problem() !== result.error.message) showProblem(result.error.message);
         return null;
       }
       setAgent(result.value.agent);
       setVoice(result.value.voice);
       return { messages: result.value.items.toReversed(), next_cursor: result.value.next_cursor };
     } catch (error) {
-      if (current()) setProblem(unreachableMessage(error));
+      const why = unreachableMessage(error);
+      if (current() && problem() !== why) showProblem(why);
       return null;
     }
   }
@@ -443,14 +486,16 @@ export function Conversation(props: {
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
-        setProblem(readSpendAndNoticesIfRefusedAtCap(result.error) ? null : result.error.message);
+        // Refused at the cap, the cap's Notice alone says so.
+        if (readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(null);
+        else showProblem(result.error.message);
         return false;
       }
       setProblem(null);
       placeAnswered(result.value.message, failed);
       return true;
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
       return false;
     }
   }
@@ -495,7 +540,7 @@ export function Conversation(props: {
       const result = await callTool("send_message", { words });
       if (!result.ok) {
         // Refused at the cap, the draft waits whole for the composer's return as the cap is raised.
-        if (!readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(result.error.message);
+        if (!readSpendAndNoticesIfRefusedAtCap(result.error)) showProblem(result.error.message);
         return;
       }
       if (sent) takeOut(sent);
@@ -507,7 +552,7 @@ export function Conversation(props: {
       const message = result.value.message.id;
       if (waiting().some((waits) => waits.id === message)) say(AGENT_WORKING);
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
     } finally {
       sent = null;
       setSending(false);
@@ -606,7 +651,8 @@ export function Conversation(props: {
           try {
             const result = await callTool("send_message", { words, spoken: true });
             if (!result.ok) {
-              // The voice says why under its handover; on the screen, the cap's Notice alone does.
+              // The voice says why under its handover, so the screen's region does not; on the
+              // screen, the cap's Notice alone does.
               if (!readSpendAndNoticesIfRefusedAtCap(result.error))
                 setProblem(result.error.message);
               return { refused: result.error.message };
@@ -651,11 +697,11 @@ export function Conversation(props: {
         // Switched away while it was being set up: it ended with the Context it was started in.
         void started.switchedAway();
       } else if (typeof started === "string") {
-        setProblem(started);
+        showProblem(started);
       } else if (!(started instanceof DeviceCall)) {
         // Refused at the cap, whose Notice alone says so, or for the voice key, whose standing
         // Notice the Deployment now holds.
-        if (!readSpendAndNoticesIfRefusedAtCap(started)) setProblem(started.message);
+        if (!readSpendAndNoticesIfRefusedAtCap(started)) showProblem(started.message);
         void readNotices();
       } else {
         // Read before the Call's controls take the button's place: the focus may have moved on.
@@ -665,7 +711,7 @@ export function Conversation(props: {
         say(onACall(props.contextName));
       }
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
     } finally {
       setCalling(false);
     }
@@ -776,19 +822,26 @@ export function Conversation(props: {
       </Show>
       <PeerBody ref={column.scroller} reachedAs="Messages">
         <Show when={online() && earlierCursor()}>
-          <button type="button" class="quiet" onClick={() => void earlier.read()}>
+          <button
+            type="button"
+            class="quiet conversation-earlier"
+            onClick={(event) =>
+              void showEarlier({
+                button: event.currentTarget,
+                shown: () => messages,
+                read: earlier.read,
+                itemOf: (id) =>
+                  messageList?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`),
+              })
+            }
+          >
             Show earlier Messages
           </button>
         </Show>
-        {/* Read and holding nothing, it says so; one that cannot be opened is not known to be empty. */}
+        {/* Read with an Agent and holding nothing, it says so. With none, the Worker answers no
+            Message whatever the Conversation keeps, so it is not known to be empty (section 5.8). */}
         <Show
-          when={
-            online() &&
-            agent() !== null &&
-            agent() !== "unavailable" &&
-            messages.length === 0 &&
-            writing() === null
-          }
+          when={online() && agent() === "available" && messages.length === 0 && writing() === null}
         >
           <p class="peer-empty">
             Nothing said to the Agent in {props.contextName ?? "this Context"} yet.
@@ -801,7 +854,10 @@ export function Conversation(props: {
           role="list"
           aria-label="Messages"
           hidden={!online()}
-          ref={column.content}
+          ref={(element) => {
+            messageList = element;
+            column.content(element);
+          }}
         >
           <For each={messages}>
             {(message, index) => (
@@ -866,27 +922,24 @@ export function Conversation(props: {
       >
         <column.JumpToLatest />
         {/* With no network the notice below says what a call that could not be made would. */}
+        {/* Said through the screen's region as it came, so it is no live region of its own. */}
         <Show when={foot() !== "offline" && problem()}>
-          {(message) => (
-            <p class="problem" role="alert">
-              {message()}
-            </p>
-          )}
+          {(message) => <p class="problem">{message()}</p>}
         </Show>
         <Show when={foot() === "no_key"}>
-          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration gives no key for its model. The
             Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "model_has_no_price"}>
-          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
             There is no Agent here: this Deployment's configuration names a model Praxis ships no
             price for. The Journal works as ever.
           </p>
         </Show>
         <Show when={foot() === "unavailable"}>
-          <p class="notice" role="status" tabIndex={-1} ref={holdNotice}>
+          <p class="notice" tabIndex={-1} ref={holdNotice}>
             This Conversation cannot be opened under this release of Praxis, so the Agent answers
             nothing here. Nothing in the Journal is touched, and it works as ever. Clearing the
             Conversation in this Context's settings starts it afresh.
@@ -1049,7 +1102,8 @@ function timeSoFar(milliseconds: number): string {
 /**
  * The status bar that takes the Conversation's header's place on the Device in a Call (section
  * 8.5): on a Call in this Context, the time so far, counted on this Device's clock, and what holds:
- * the microphone off, the Agent at work on what was handed over, or else that what is said is kept.
+ * the microphone off, then the Agent at work on what was handed over, or with neither, that what
+ * is said is kept.
  */
 function CallBar(props: {
   contextName: string | undefined;
@@ -1061,6 +1115,14 @@ function CallBar(props: {
   const [now, setNow] = createSignal(Date.now());
   const tick = setInterval(() => setNow(Date.now()), 1000);
   onCleanup(() => clearInterval(tick));
+  /** Each thing that holds, in turn; only with none, that what is said is kept as Messages. */
+  const holds = () => {
+    const held = [
+      ...(props.muted ? ["Muted"] : []),
+      ...(props.workingWords === null ? [] : [props.workingWords]),
+    ];
+    return held.length > 0 ? held : ["what you say is kept as Messages"];
+  };
   return (
     <div class="call-bar">
       <span class="call-dot" aria-hidden="true" />
@@ -1068,8 +1130,7 @@ function CallBar(props: {
         <p class="call-bar-title">{onACall(props.contextName)}</p>
         <p class="call-bar-meta">
           {/* A timer is not read out as it changes, so the second hand says nothing. */}
-          <span role="timer">{timeSoFar(now() - props.since)}</span> ·{" "}
-          {props.muted ? "Muted" : (props.workingWords ?? "what you say is kept as Messages")}
+          <span role="timer">{timeSoFar(now() - props.since)}</span> · {holds().join(" · ")}
         </p>
       </div>
     </div>
@@ -1194,7 +1255,13 @@ function PersonMessageItem(props: {
 }) {
   const [retrying, setRetrying] = createSignal(false);
   return (
-    <li class="message from-person" data-item={props.message.id} data-testid="message">
+    <li
+      class="message from-person"
+      data-item={props.message.id}
+      data-testid="message"
+      // Focusable by script alone, as "Show earlier Messages" hands it on: no Tab stop of its own.
+      tabIndex={-1}
+    >
       <div class="message-bubble">
         <span class="message-from">
           You
@@ -1359,6 +1426,8 @@ function AgentMessageItem(props: {
       classList={{ unread: props.message.clock?.read === false }}
       data-item={props.message.id}
       data-testid="message"
+      // Focusable by script alone, as "Show earlier Messages" hands it on: no Tab stop of its own.
+      tabIndex={-1}
     >
       <span class="message-from">Agent</span>
       <Show when={props.message.clock}>
@@ -1400,7 +1469,7 @@ function AgentMessageItem(props: {
  */
 function SaveTranscript(props: { contextId: string; run: string }) {
   const [saving, setSaving] = createSignal(false);
-  const [problem, setProblem] = createSignal<string | null>(null);
+  const { problem, setProblem, showProblem } = problemLine();
 
   async function save() {
     setSaving(true);
@@ -1409,14 +1478,14 @@ function SaveTranscript(props: { contextId: string; run: string }) {
         context_id: props.contextId,
         run_id: props.run,
       });
-      if (!result.ok) return setProblem(result.error.message);
+      if (!result.ok) return showProblem(result.error.message);
       setProblem(null);
       download(
         new Blob([JSON.stringify(result.value, null, 2)], { type: "application/json" }),
         runTranscriptName(result.value),
       );
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
     } finally {
       setSaving(false);
     }
@@ -1427,13 +1496,8 @@ function SaveTranscript(props: { contextId: string; run: string }) {
       <button type="button" class="quiet" disabled={saving()} onClick={() => void save()}>
         {saving() ? "Saving the transcript…" : "Save this Run's transcript"}
       </button>
-      <Show when={problem()}>
-        {(message) => (
-          <p class="problem" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      {/* Said through the screen's region as it came, so it is no live region of its own. */}
+      <Show when={problem()}>{(message) => <p class="problem">{message()}</p>}</Show>
     </div>
   );
 }

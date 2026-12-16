@@ -1,56 +1,40 @@
-import type { Page, TestInfo, WebSocketRoute } from "@playwright/test";
-import type { Spend } from "@praxis/domain";
+import type { Page, Route, TestInfo, WebSocketRoute } from "@playwright/test";
 import {
   callContextTool,
+  capStandIn,
+  conversationOfOwn,
+  drawn,
   entryAction,
   expect,
   heard,
   holdAgentMessages,
-  lastShown,
-  makeContext,
+  holdCall,
   onPhone,
   openJournal,
   showTab,
   test,
+  timesSaid,
 } from "./fixtures.ts";
+
+// Its routes stand in for the server's answers, which a service worker that claims the page would
+// take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
 
 // What the Conversation shows it also says (section 8.11), once, through one region at the
 // screen's level that is there all along, outside the Conversation's column: "Agent working" as a
 // Message is sent, an answer once whole, with a pause after each block and cell, and as its
-// opening when long, a failed Run, the network gone and the cap reached. Each journey has a
-// Context of its own, so what it hears is its own. A Call's start and ends are in
-// e2e/call.spec.ts, a Run's fold in e2e/run-fold.spec.ts.
+// opening when long, a failed Run, a problem its foot shows, shown offline once its line shows, a
+// Run's transcript not saved, the network gone and the cap reached, the same words again each time
+// they come. Each journey has a Context of its own, so what it hears is its own. A Call's start and
+// ends are in e2e/call.spec.ts, a Run's fold in e2e/run-fold.spec.ts.
 
-/** A Context of the journey's own, its Conversation in view: on a phone, by its tab. */
-async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) {
-  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `${named} ${tag}`;
-  const context = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
-  await lastShown(page, context.id);
-  return {
-    tag,
-    id: context.id,
-    open: async () => {
-      await page.goto("/");
-      await showTab(page, testInfo, "Agent");
-      const conversation = page.getByRole("region", { name: "Conversation" });
-      const composer = conversation.getByRole("textbox", {
-        name: `Message the Agent in ${name}`,
-        exact: true,
-      });
-      const send = async (words: string) => {
-        await composer.fill(words);
-        await conversation.getByRole("button", { name: "Send", exact: true }).click();
-      };
-      return { conversation, composer, send };
-    },
-  };
-}
-
-/** Two frames, so what a read changed is drawn. */
-function drawn(page: Page) {
-  return page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+/**
+ * Refuse the next call to a tool, with `words` as its refusal, as a refusal not at the cap: once
+ * let go, so the journey can move the screen while it is out.
+ */
+function refuseNext(page: Page, tool: string, words: string) {
+  return holdCall(page, new RegExp(`/tools/${tool}$`), (route: Route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
   );
 }
 
@@ -196,6 +180,92 @@ test("an answer and a failed Run are each said once, and not again when the newe
   expect(await (await saidAgainOnRejoining(page, failed))(channel)).toBe(0);
 });
 
+test("a Message refused while the Conversation is behind another tab, or under Attention in between, is said once, and not again as its problem line shows", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Refused");
+  if (!onPhone(testInfo)) await page.setViewportSize({ width: 900, height: 800 });
+  const { conversation, send } = await open();
+  const words = `Made up for the journey: not sent ${tag}.`;
+  const refusal = await refuseNext(page, "send_message", words);
+  const said = await timesSaid(page, words);
+  await send(`Say: Out of sight ${tag}.`);
+  await refusal.asked();
+
+  const attention = page.getByRole("button", { name: /^Attention/ });
+  if (onPhone(testInfo)) {
+    await showTab(page, testInfo, "Journal");
+    await expect(conversation).toBeHidden();
+  } else {
+    await attention.click();
+    await expect(page.locator("#conversation")).toHaveAttribute("inert", "");
+  }
+  refusal.letGo();
+  await expect(heard(page, words)).toBeVisible();
+  expect(await said()).toBe(1);
+
+  // Shown again, the Conversation draws the problem, which is no live region of its own: it is
+  // not said again.
+  if (onPhone(testInfo)) await showTab(page, testInfo, "Agent");
+  else await attention.click();
+  const problem = conversation.getByText(words, { exact: true });
+  await expect(problem).toBeVisible();
+  await expect(conversation.getByRole("alert")).toHaveCount(0);
+  await expect(conversation.locator("[aria-live]").filter({ hasText: words })).toHaveCount(0);
+  await drawn(page);
+  expect(await said()).toBe(1);
+});
+
+test("a Try again refused is said once", async ({ page }, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Retried");
+  const { conversation, send } = await open();
+  await send(`Unreachable once: is the hall free ${tag}`);
+  const tryAgain = conversation.getByRole("button", { name: "Try again", exact: true });
+  await expect(tryAgain).toBeVisible();
+
+  const words = `Made up for the journey: not tried again ${tag}.`;
+  const refusal = await refuseNext(page, "retry_run", words);
+  const said = await timesSaid(page, words);
+  refusal.letGo();
+  await tryAgain.click();
+  await expect(conversation.getByText(words, { exact: true })).toBeVisible();
+  await expect(heard(page, words)).toBeVisible();
+  await drawn(page);
+  expect(await said()).toBe(1);
+});
+
+test("the newest Messages' read refused is said once, and not again as it is refused afresh", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Unread");
+  let channel: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    socket.connectToServer();
+    channel = socket;
+  });
+  const { conversation } = await open();
+  await expect(
+    conversation.getByText(`Nothing said to the Agent in Unread ${tag} yet.`, { exact: true }),
+  ).toBeVisible();
+
+  // Every read of the newest page refused from here on, each time the live channel rejoins.
+  const words = `Made up for the journey: not read ${tag}.`;
+  await page.route(/\/tools\/list_messages$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
+  );
+  const said = await timesSaid(page, words);
+  for (const _ of [1, 2]) {
+    const readAfresh = page.waitForResponse(/\/tools\/list_messages$/);
+    await channel?.close();
+    await readAfresh;
+    await expect(conversation.getByText(words, { exact: true })).toBeVisible();
+    await expect(conversation.getByRole("alert")).toHaveCount(0);
+    await drawn(page);
+    expect(await said()).toBe(1);
+  }
+  await expect(heard(page, words)).toBeVisible();
+});
+
 test("the network gone is said once: by the Notice that takes the focus the composer held, else through the screen's region", async ({
   page,
 }, testInfo) => {
@@ -227,21 +297,141 @@ test("the cap reached as a Run ends is said through the screen's region", async 
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Capped");
   // The shared Deployment is never at the cap, so the screen is told the Run reached it.
-  let capped = false;
-  await page.route(/\/get_spend$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: Spend };
-    const shown = capped ? { ...value, spent: value.cap, notice: "cap_reached" } : value;
-    await route.fulfill({ response: answer, json: { ok: true, value: shown } });
-  });
+  const cap = await capStandIn(page, false);
   const agent = await holdAgentMessages(page);
   const { conversation, send } = await open();
   await send(`Say: The last one this month ${tag}.`);
   await expect.poll(agent.held).toBe(1);
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  capped = true;
+  cap.reached = true;
   agent.release();
   await expect(conversation.getByTestId("spend-notice")).toBeVisible();
   await expect(heard(page, /^This month's spend has reached its cap of /)).toBeVisible();
+});
+
+test("a problem that comes while the network is gone is said once its line shows again, and not again as it is refused afresh", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Unplugged read");
+  let channel: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    socket.connectToServer();
+    channel = socket;
+  });
+  const { conversation } = await open();
+  await expect(
+    conversation.getByText(`Nothing said to the Agent in Unplugged read ${tag} yet.`, {
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  // Every read of the newest page refused from here on, the first held till the network is gone.
+  const words = `Made up for the journey: not read while unplugged ${tag}.`;
+  const refused = (route: Route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } });
+  await page.route(/\/tools\/list_messages$/, refused);
+  const read = await holdCall(page, /\/tools\/list_messages$/, refused);
+  const said = await timesSaid(page, words);
+  await channel?.close();
+  await read.asked();
+
+  // The network gone, the foot's Notice stands in for the problem's line, and says what it would.
+  await page.context().setOffline(true);
+  await expect(conversation.getByText(/^No network: the Conversation needs one\./)).toBeVisible();
+  const answered = page.waitForResponse(/\/tools\/list_messages$/);
+  read.letGo();
+  await answered;
+  await drawn(page);
+  expect(await said()).toBe(0);
+
+  // Back, its line shows the problem, which is said then, once, though the read as the live
+  // channel rejoins is refused in the same words.
+  await page.context().setOffline(false);
+  await expect(conversation.getByText(words, { exact: true })).toBeVisible();
+  await expect(heard(page, words)).toBeVisible();
+  await drawn(page);
+  expect(await said()).toBe(1);
+  const readAgain = page.waitForResponse(/\/tools\/list_messages$/);
+  await channel?.close();
+  await readAgain;
+  await drawn(page);
+  expect(await said()).toBe(1);
+});
+
+/**
+ * A failed Run's Save this Run's transcript, in a Conversation of the journey's own, its save
+ * refused from now on in words of the journey's.
+ */
+async function transcriptRefused(page: Page, testInfo: TestInfo) {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Unsaved");
+  const { conversation, send } = await open();
+  await send(`Unreachable once: is the hall free ${tag}`);
+  const save = conversation.getByRole("button", {
+    name: "Save this Run's transcript",
+    exact: true,
+  });
+  await expect(save).toBeVisible();
+  const words = `Made up for the journey: not saved ${tag}.`;
+  await page.route(/\/tools\/save_run_transcript$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
+  );
+  return { conversation, save, words };
+}
+
+test("Save this Run's transcript refused is said through the screen's region, once, its line no alert of its own", async ({
+  page,
+}, testInfo) => {
+  const { conversation, save, words } = await transcriptRefused(page, testInfo);
+  const said = await timesSaid(page, words);
+  await save.click();
+  await expect(conversation.getByText(words, { exact: true })).toBeVisible();
+  await expect(conversation.getByRole("alert")).toHaveCount(0);
+  await expect(conversation.locator("[aria-live]").filter({ hasText: words })).toHaveCount(0);
+  await expect(heard(page, words)).toBeVisible();
+  await drawn(page);
+  expect(await said()).toBe(1);
+});
+
+test("the same words said again are heard again: Save this Run's transcript refused twice alike is said twice", async ({
+  page,
+}, testInfo) => {
+  const { conversation, save, words } = await transcriptRefused(page, testInfo);
+  const said = await timesSaid(page, words);
+  await save.click();
+  await expect(heard(page, words)).toBeVisible();
+  await expect.poll(said).toBe(1);
+
+  await save.click();
+  await expect.poll(said).toBe(2);
+  await expect(conversation.getByText(words, { exact: true })).toHaveCount(1);
+});
+
+test("Save this Run's transcript refused while the network is gone is said once its line shows again", async ({
+  page,
+}, testInfo) => {
+  const { conversation, save, words } = await transcriptRefused(page, testInfo);
+  // The save held until the network is gone, then refused as every save here is.
+  const saving = await holdCall(page, /\/tools\/save_run_transcript$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
+  );
+  const said = await timesSaid(page, words);
+  await save.click();
+  await saving.asked();
+
+  // The network gone, nothing of the Conversation shows but its Notice, which says what it would.
+  await page.context().setOffline(true);
+  await expect(conversation.getByText(/^No network: the Conversation needs one\./)).toBeVisible();
+  const answered = page.waitForResponse(/\/tools\/save_run_transcript$/);
+  saving.letGo();
+  await answered;
+  await drawn(page);
+  expect(await said()).toBe(0);
+
+  // Back, its line shows the refusal, which is said then, once.
+  await page.context().setOffline(false);
+  await expect(conversation.getByText(words, { exact: true })).toBeVisible();
+  await expect(heard(page, words)).toBeVisible();
+  await drawn(page);
+  expect(await said()).toBe(1);
 });

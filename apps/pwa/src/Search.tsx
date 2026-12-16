@@ -52,6 +52,7 @@ import {
   type NarrowsTo,
 } from "./SearchHit.tsx";
 import { CapLink } from "./SettingsLink.tsx";
+import { scrollerOf } from "./scroller-of.ts";
 import { useCallTool } from "./tools.ts";
 import { askOnPause } from "./typing-pause.ts";
 
@@ -1018,15 +1019,6 @@ export function createSearch(props: {
     Field,
     Found,
   };
-}
-
-/** What scrolls `element`: its nearest ancestor that scrolls. */
-function scrollerOf(element: Element | undefined): HTMLElement | null {
-  let scroller = element?.parentElement ?? null;
-  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
-    scroller = scroller.parentElement;
-  }
-  return scroller;
 }
 
 /**

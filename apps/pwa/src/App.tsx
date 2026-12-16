@@ -866,8 +866,7 @@ export function App() {
                         <TabButton tab="conversation" shown={tab()} onShow={showTab}>
                           <MessageCircle size={20} aria-hidden="true" />
                           Agent
-                          <UnreadMark kinds={unreadBriefs()} />
-                          <CallMark going={conversationCallGoing()} />
+                          <AgentMarks kinds={unreadBriefs()} callGoing={conversationCallGoing()} />
                         </TabButton>
                       </nav>
                     </CurrentMoveTargets.Provider>
@@ -905,31 +904,30 @@ function TabButton(props: {
 }
 
 /**
- * A dot on the Agent tab while a Brief or a Review is unread, read out as which (section 8.5).
+ * The Agent tab's marks (section 8.5): a dot while a Brief or a Review is unread, and while a Call
+ * goes on its phone at the icon's other shoulder, so the two are never taken for each other. Both
+ * are read out in words, in one piece: the browser puts a space before each piece hidden for a
+ * screen reader, which a second piece would put before its comma.
  */
-function UnreadMark(props: { kinds: ClockFold["kind"][] }) {
+function AgentMarks(props: { kinds: ClockFold["kind"][]; callGoing: boolean }) {
   const named = () =>
     props.kinds.map((kind) => (kind === "brief" ? "Brief" : "Review")).join(" and ");
+  const words = () =>
+    `${props.kinds.length > 0 ? ` ${named()} unread` : ""}${props.callGoing ? ", on a Call" : ""}`;
   return (
-    <Show when={props.kinds.length > 0}>
-      <span class="unread-mark" aria-hidden="true" />
-      <span class="visually-hidden"> {named()} unread</span>
-    </Show>
-  );
-}
-
-/**
- * The Call's mark on the Agent tab while a Call goes on (section 8.5): its phone at the icon's
- * shoulder, so it is not taken for the unread dot, and in words for a screen reader.
- */
-function CallMark(props: { going: boolean }) {
-  return (
-    <Show when={props.going}>
-      <span class="call-mark" aria-hidden="true">
-        <PhoneIcon size={12} />
-      </span>
-      <span class="visually-hidden">, on a Call</span>
-    </Show>
+    <>
+      <Show when={props.kinds.length > 0}>
+        <span class="unread-mark" aria-hidden="true" />
+      </Show>
+      <Show when={props.callGoing}>
+        <span class="call-mark" aria-hidden="true">
+          <PhoneIcon size={12} />
+        </span>
+      </Show>
+      <Show when={words()}>
+        <span class="visually-hidden">{words()}</span>
+      </Show>
+    </>
   );
 }
 
