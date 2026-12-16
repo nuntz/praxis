@@ -1,6 +1,14 @@
 import type { Page, Request, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { Message, MessagesPage } from "@praxis/domain";
-import { callContextTool, expect, lastShown, makeContext, showTab, test } from "./fixtures.ts";
+import {
+  boxOf,
+  callContextTool,
+  expect,
+  lastShown,
+  makeContext,
+  showTab,
+  test,
+} from "./fixtures.ts";
 
 // The Conversation's pages (section 8.1): the newest, read afresh, and each earlier one, read on
 // from where the Conversation left off, while the other's read is out (CODING_STANDARDS.md, Reads
@@ -123,6 +131,44 @@ async function conversationOfOwn(page: Page, testInfo: TestInfo, named: string) 
 function wordsOf(messages: Message[]): RegExp[] {
   return messages.map((message) => new RegExp(message.words));
 }
+
+test("with an earlier page to read and too few Messages to fill the column, Show earlier Messages stands just above them", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Few");
+  const all = said(tag, [1, 2]);
+  await pages(page, async (cursor) => {
+    if (cursor === undefined) return { messages: exchanges(all, 2, 2), next_cursor: "before-2" };
+    if (cursor === "before-2") return { messages: exchanges(all, 1, 1), next_cursor: null };
+    return null;
+  });
+  const { conversation, messages, earlier } = await open();
+  await expect(messages).toHaveText(wordsOf(exchanges(all, 2, 2)));
+  await expect(earlier).toBeVisible();
+
+  // The Messages stand at the column's bottom, and the button just above them, parted by the
+  // column's gap, `space-3` (12px): the room is above the button, not at its top.
+  const column = await boxOf(conversation.locator(".peer-body"));
+  const list = await boxOf(conversation.getByRole("list", { name: "Messages" }));
+  const button = await boxOf(earlier);
+  expect(
+    list.y - (button.y + button.height),
+    "from the button to the Messages",
+  ).toBeLessThanOrEqual(12 + 1);
+  const roomAbove = button.y - column.y;
+  const roomBelow = column.y + column.height - (list.y + list.height);
+  expect(roomAbove, "the room above the button").toBeGreaterThan(roomBelow);
+
+  // Pressed, the earlier page's Messages come in above, and still stand at the bottom.
+  await earlier.click();
+  await expect(messages).toHaveText(wordsOf(all));
+  await expect(earlier).toHaveCount(0);
+  const shown = await boxOf(conversation.getByRole("list", { name: "Messages" }));
+  const after = await boxOf(conversation.locator(".peer-body"));
+  expect(shown.y - after.y, "the room above the Messages").toBeGreaterThan(
+    after.y + after.height - (shown.y + shown.height),
+  );
+});
 
 test("an earlier page whose cursor the newest page's read moved meanwhile is read on from the new one", async ({
   page,

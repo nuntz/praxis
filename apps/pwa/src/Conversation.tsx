@@ -776,7 +776,11 @@ export function Conversation(props: {
       </Show>
       <PeerBody ref={column.scroller} reachedAs="Messages">
         <Show when={online() && earlierCursor()}>
-          <button type="button" class="quiet" onClick={() => void earlier.read()}>
+          <button
+            type="button"
+            class="quiet conversation-earlier"
+            onClick={() => void earlier.read()}
+          >
             Show earlier Messages
           </button>
         </Show>

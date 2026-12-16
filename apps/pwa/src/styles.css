@@ -3186,6 +3186,19 @@ button.call-control {
   display: none;
 }
 
+/*
+ * A Conversation too short to fill its column stands at its bottom, the newest just above the
+ * composer (DESIGN.md, the Newest Beside the Composer Rule), as a few Entries do: Show earlier
+ * Messages, or else the list, takes the room above, so the button stays above the first Message,
+ * and "Agent working" and an answer being written, at the list's end, stand where the newest does.
+ * An auto margin gives up its room once the Messages fill the column, so they scroll as before. The
+ * empty Conversation's line keeps its room either side, centred.
+ */
+.conversation-earlier,
+.message-list:not(:is(.conversation-earlier, .peer-empty) ~ *) {
+  margin-top: auto;
+}
+
 .message {
   display: flex;
   flex-direction: column;
@@ -5402,6 +5415,11 @@ a.entry-mark.held-mark {
 
   .settings-rows > :is(.settings-box, .settings-none) ~ button.quiet {
     margin-top: calc(var(--space-2) - var(--quiet-grown));
+  }
+
+  /* Show earlier Messages keeps the room above it that stands a short Conversation at its bottom. */
+  button.quiet.conversation-earlier {
+    margin-top: auto;
   }
 
   /*

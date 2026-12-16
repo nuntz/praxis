@@ -516,11 +516,18 @@ test("in a Context with nothing in it, the Journal and the Conversation each say
   expect(Math.abs(above - below), "between the room above and below").toBeLessThan(2 * 20);
 
   await showTab(page, testInfo, "Agent");
-  await expect(
-    column(page, "Conversation").getByText(`Nothing said to the Agent in ${context.name} yet.`, {
-      exact: true,
-    }),
-  ).toBeVisible();
+  const conversation = column(page, "Conversation");
+  const nothingSaid = conversation.getByText(`Nothing said to the Agent in ${context.name} yet.`, {
+    exact: true,
+  });
+  await expect(nothingSaid).toBeVisible();
+  // Centred too, not stood at its bottom as a few Messages are.
+  const talkedIn = await boxOf(conversation.locator(".peer-body"));
+  const said = await boxOf(nothingSaid);
+  expect(
+    Math.abs(said.y - talkedIn.y - (talkedIn.y + talkedIn.height - (said.y + said.height))),
+    "between the room above and below the Conversation's line",
+  ).toBeLessThan(2 * 20);
 
   // A search that finds nothing says so, and not that the Journal holds nothing.
   await showTab(page, testInfo, "Journal");
