@@ -150,6 +150,15 @@ export function Conversation(props: {
   );
   const say = (text: string) => setSaid({ text });
   onCleanup(() => setSaid(null));
+  /**
+   * Show a problem on the foot's line, which is no live region of its own, and say it as it comes
+   * through the screen's region (section 8.11), as the Conversation's other words are. Offline the
+   * foot's Notice stands in its place and says what it would.
+   */
+  function showProblem(words: string) {
+    setProblem(words);
+    if (online()) say(words);
+  }
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
   // Message, outside a Call.
   const [toAnnounce, setToAnnounce] = createSignal<string | null>(null);
@@ -274,15 +283,17 @@ export function Conversation(props: {
     try {
       const result = await callTool("list_messages", cursor === undefined ? {} : { cursor });
       if (!current()) return null;
+      // Said once: refused afresh in the same words while they still show, nothing more is said.
       if (!result.ok) {
-        setProblem(result.error.message);
+        if (problem() !== result.error.message) showProblem(result.error.message);
         return null;
       }
       setAgent(result.value.agent);
       setVoice(result.value.voice);
       return { messages: result.value.items.toReversed(), next_cursor: result.value.next_cursor };
     } catch (error) {
-      if (current()) setProblem(unreachableMessage(error));
+      const why = unreachableMessage(error);
+      if (current() && problem() !== why) showProblem(why);
       return null;
     }
   }
@@ -443,14 +454,16 @@ export function Conversation(props: {
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
-        setProblem(readSpendAndNoticesIfRefusedAtCap(result.error) ? null : result.error.message);
+        // Refused at the cap, the cap's Notice alone says so.
+        if (readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(null);
+        else showProblem(result.error.message);
         return false;
       }
       setProblem(null);
       placeAnswered(result.value.message, failed);
       return true;
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
       return false;
     }
   }
@@ -495,7 +508,7 @@ export function Conversation(props: {
       const result = await callTool("send_message", { words });
       if (!result.ok) {
         // Refused at the cap, the draft waits whole for the composer's return as the cap is raised.
-        if (!readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(result.error.message);
+        if (!readSpendAndNoticesIfRefusedAtCap(result.error)) showProblem(result.error.message);
         return;
       }
       if (sent) takeOut(sent);
@@ -507,7 +520,7 @@ export function Conversation(props: {
       const message = result.value.message.id;
       if (waiting().some((waits) => waits.id === message)) say(AGENT_WORKING);
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
     } finally {
       sent = null;
       setSending(false);
@@ -606,7 +619,8 @@ export function Conversation(props: {
           try {
             const result = await callTool("send_message", { words, spoken: true });
             if (!result.ok) {
-              // The voice says why under its handover; on the screen, the cap's Notice alone does.
+              // The voice says why under its handover, so the screen's region does not; on the
+              // screen, the cap's Notice alone does.
               if (!readSpendAndNoticesIfRefusedAtCap(result.error))
                 setProblem(result.error.message);
               return { refused: result.error.message };
@@ -651,11 +665,11 @@ export function Conversation(props: {
         // Switched away while it was being set up: it ended with the Context it was started in.
         void started.switchedAway();
       } else if (typeof started === "string") {
-        setProblem(started);
+        showProblem(started);
       } else if (!(started instanceof DeviceCall)) {
         // Refused at the cap, whose Notice alone says so, or for the voice key, whose standing
         // Notice the Deployment now holds.
-        if (!readSpendAndNoticesIfRefusedAtCap(started)) setProblem(started.message);
+        if (!readSpendAndNoticesIfRefusedAtCap(started)) showProblem(started.message);
         void readNotices();
       } else {
         // Read before the Call's controls take the button's place: the focus may have moved on.
@@ -665,7 +679,7 @@ export function Conversation(props: {
         say(onACall(props.contextName));
       }
     } catch (error) {
-      setProblem(unreachableMessage(error));
+      showProblem(unreachableMessage(error));
     } finally {
       setCalling(false);
     }
@@ -865,12 +879,9 @@ export function Conversation(props: {
       >
         <column.JumpToLatest />
         {/* With no network the notice below says what a call that could not be made would. */}
+        {/* Said through the screen's region as it came, so it is no live region of its own. */}
         <Show when={foot() !== "offline" && problem()}>
-          {(message) => (
-            <p class="problem" role="alert">
-              {message()}
-            </p>
-          )}
+          {(message) => <p class="problem">{message()}</p>}
         </Show>
         <Show when={foot() === "no_key"}>
           <p class="notice" tabIndex={-1} ref={holdNotice}>

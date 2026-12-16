@@ -2,6 +2,7 @@ import { capInTheWay, dollars, type Spend, type StandingNotice } from "@praxis/d
 import {
   closeSettings,
   expect,
+  heard,
   lastShown,
   makeContext,
   openSettings,
@@ -216,10 +217,12 @@ test("a Message refused at the cap is said once, by the cap's Notice in the comp
   await conversation.getByRole("button", { name: "Send", exact: true }).click();
 
   // The cap's Notice takes the composer's place, and nothing else says it: no red problem line,
-  // nor the refusal's own words, in their other way of writing an amount.
+  // nor the refusal's own words, in their other way of writing an amount, shown or said through
+  // the screen's region.
   await expect(conversation.getByTestId("spend-notice")).toHaveText(capReached);
   await expect(conversation.getByRole("textbox", { name: /^Message the Agent/ })).toHaveCount(0);
-  await expect(conversation.getByRole("alert")).toHaveCount(0);
+  await expect(conversation.getByText(/so no new Run starts/)).toHaveCount(0);
+  await expect(heard(page, /so no new Run starts/)).toHaveCount(0);
   await expect(conversation.getByText(/US dollars/)).toHaveCount(0);
   await expect(conversation.getByText(capReached)).toHaveCount(1);
 

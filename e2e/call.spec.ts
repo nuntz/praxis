@@ -562,6 +562,27 @@ test("when a Run fails in a Call, the voice says so and the usual Notice sits un
   expect(await voice.faults()).toEqual([]);
 });
 
+test("when a spoken Message is refused in a Call, the voice says why and the screen's region does not", async ({
+  page,
+}, testInfo) => {
+  const voice = await fakeVoice(page);
+  const { tag, name, conversation } = await inContext(page, testInfo, "Turned away");
+  await startCall(page, conversation, name);
+  const words = `Made up for the journey: not sent ${tag}.`;
+  await page.route(
+    /\/tools\/send_message$/,
+    (route) => route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
+    { times: 1 },
+  );
+
+  const handover = await voice.say(`Say: Turned away ${tag}`);
+
+  await expect.poll(voice.spoken).toEqual([{ delegation_id: handover, content: words }]);
+  await expect(conversation.getByText(words, { exact: true })).toBeVisible();
+  await expect(heard(page, words)).toHaveCount(0);
+  expect(await voice.faults()).toEqual([]);
+});
+
 test("a Message typed elsewhere during a Call is answered in writing only", async ({
   page,
 }, testInfo) => {
