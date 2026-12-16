@@ -288,6 +288,43 @@ test("while a remove is on its way the Entry's other removes are disabled, and t
   await expect(remove(`@${kim}`)).toBeEnabled();
 });
 
+test("a remove answered after a change the live channel already showed never puts back the Entry as it was", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const lou = `Lou ${tag}`;
+  const words = `Met @${lou}`;
+  const { context, entry, shown, pills, remove } = await entryLinking(
+    page,
+    testInfo,
+    "Remove answered late",
+    words,
+    [{ name: lou, kind: "person", at: 0 }],
+  );
+  const answer = await holdNext(page, /\/tools\/remove_link$/);
+  await remove(`@${lou}`).click();
+  await answer.asked();
+  // The remove is in on the server, its answer held with the words as they were then.
+  await expect
+    .poll(async () => {
+      const read = await callContextTool(page, context.id, "get_entry", { id: entry.id });
+      return read.links.length;
+    })
+    .toBe(0);
+
+  // Edited as the Agent would, and shown from the live channel before the remove's answer is in.
+  await callContextTool(page, context.id, "edit_entry", {
+    id: entry.id,
+    words: `${words} today`,
+    version: entry.version,
+  });
+  await expect(shown.getByTestId("words")).toHaveText(`${words} today`);
+
+  await answer.release();
+  await expect(pills).toHaveCount(0);
+  await expect(shown.getByTestId("words")).toHaveText(`${words} today`);
+});
+
 test("a remove hands the focus it held to the next link, else the one before, else the Entry, and a press that gave none moves none", async ({
   page,
 }, testInfo) => {

@@ -485,11 +485,21 @@ export function Journal(props: {
   }
 
   /**
+   * How many times each Entry has been shown or dropped. A link write's answer, read on the server
+   * before a change the screen has shown since, would put back the older Entry: one that counts a
+   * change since the write began is read again rather than shown.
+   */
+  const placings = new Map<string, number>();
+  const placed = (id: string) => placings.get(id) ?? 0;
+  const place = (id: string) => placings.set(id, placed(id) + 1);
+
+  /**
    * Show an Entry as a read or a write gave it, now and over a page being read: in place, or in
    * time order. Its page, if open, has it too, though it is not shown, as an Entry older than those
    * read is not.
    */
   function showEntry(entry: Entry) {
+    place(entry.id);
     pageOut?.meanwhile.push(() => showEntry(entry));
     if (dropped().has(entry.id)) {
       setDropped((taken) => new Set([...taken].filter((id) => id !== entry.id)));
@@ -547,6 +557,7 @@ export function Journal(props: {
 
   /** An Entry gone from the Context is no longer shown, now nor over a page being read. */
   function dropEntry(id: string) {
+    place(id);
     pageOut?.meanwhile.push(() => dropEntry(id));
     setDropped((taken) => new Set(taken).add(id));
     changeEntries((shown) => shown.filter((e) => e.id !== id));
@@ -698,6 +709,7 @@ export function Journal(props: {
     onRefused?: (code: string) => Promise<void> | void,
   ): Promise<Written<Entry> | null> {
     const problemBefore = problem();
+    const placedBefore = placed(entry);
     setWritingLinks((out) => new Set(out).add(entry));
     try {
       const result = await write();
@@ -707,6 +719,14 @@ export function Journal(props: {
         return null;
       }
       if (problem() === problemBefore) setProblem(null);
+      if (placed(entry) !== placedBefore) {
+        // Shown or dropped since the write began, as the live channel heard a change: the answer
+        // may be from before it, so the Entry is read again rather than put back as it was. The
+        // read is awaited inside the write, so no other link write on the Entry starts while it is
+        // out; one that fails leaves what is shown, and the next change heard mends it.
+        await readEntry(entry).catch(() => undefined);
+        return result.value;
+      }
       // A read of the Entry still out, the live channel's or a Put back's, answers from before the
       // write, and would bring back a link it took off: it is sent again.
       readEntry.changed(entry);
@@ -1491,6 +1511,7 @@ function LinkItem(props: {
         type="button"
         class="link-remove"
         aria-label={`Remove ${linkName(props.link)}`}
+        title={`Remove ${linkName(props.link)}`}
         disabled={props.removing}
         onClick={(event) => props.onRemove(event.currentTarget)}
       >
