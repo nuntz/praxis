@@ -209,6 +209,7 @@ export function Journal(props: {
       if (cursor === undefined) {
         show();
         setNewestRead(true);
+        setReadingAfresh(false);
       } else column.keepPlace(show);
       void readReferringIn(new Set(result.value.items.map((entry) => entry.id)), out.heard);
     } catch (error) {
@@ -229,6 +230,7 @@ export function Journal(props: {
       const held = error instanceof Unreachable && contextCopy(contextId);
       if (!held) return setProblem(unreachableMessage(error));
       changeEntries(() => held.entries.toReversed());
+      setReadingAfresh(false);
       setEarlierCursor(null);
       setFromCopy(true);
       readingCopy(contextId, true);
@@ -362,7 +364,9 @@ export function Journal(props: {
     await refreshTasksNaming(effect.id, among);
   }
 
-  // Whether the Journal is read afresh, its Entries gone until the newest page is in.
+  // Whether the Journal has placed no newest page since a read afresh began, its Entries gone: set
+  // as one begins, and ended only by the read still asked as it places its Entries, so a read
+  // overtaken or failed leaves it set, as nothing about the Entries is known since.
   const [readingAfresh, setReadingAfresh] = createSignal(false);
   // The Entries taken away as gone from the Context, whose copy on a page open no longer holds
   // their words for the screen, until one is shown again.
@@ -377,11 +381,7 @@ export function Journal(props: {
     setFromCopy(false);
     setEarlierUnreached(false);
     setNewestRead(false);
-    try {
-      await pages.read();
-    } finally {
-      setReadingAfresh(false);
-    }
+    await pages.read();
     // Read from Praxis again, the Journal is no longer the copy's.
     if (wasFromCopy && !fromCopy()) readingCopy(contextId, false);
     // An Entry's page whose Entry is not shown now is told what became of it.

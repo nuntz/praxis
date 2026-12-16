@@ -1,12 +1,14 @@
-import type { Locator, Page, TestInfo, WebSocketRoute } from "@playwright/test";
+import type { Locator, Page, Route, TestInfo, WebSocketRoute } from "@playwright/test";
 import {
   accepted,
   boxOf,
   callContextTool,
+  closeSettings,
   contextOfOwn,
   entryAction,
   expect,
   holdNext,
+  keepCopyHere,
   onPhone,
   openJournal,
   test,
@@ -410,6 +412,114 @@ test.describe("with its answers stood in for", () => {
     await newest.release();
     await expect(shown.getByTestId("words")).toHaveText(`Then ${words}`);
     await expect(putBack).toHaveCount(0);
+  });
+
+  test("Put back stays on the Entry's page while two reads afresh overlap, the first overtaken as the network comes back", async ({
+    page,
+  }, testInfo) => {
+    test.slow();
+    const sockets: WebSocketRoute[] = [];
+    await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+      socket.connectToServer();
+      sockets.push(socket);
+    });
+    const tag = crypto.randomUUID().slice(0, 8);
+    const lev = `Lev ${tag}`;
+    const words = `Met @${lev}`;
+    const { context, journal, shown, remove } = await entryLinking(
+      page,
+      testInfo,
+      "Two afresh",
+      words,
+      [{ name: lev, kind: "person", at: 0 }],
+    );
+    await keepCopyHere(page, [context.id]);
+    await closeSettings(page);
+    await accepted(page, "remove_link", () => remove(`@${lev}`).click());
+    const putBack = putBackFoundHidden(journal);
+    await expect(putBack).toHaveCount(1);
+    await (await entryAction(shown, "Edit", testInfo)).click();
+    const opened = page.getByRole("dialog", { name: /^The Entry of / });
+    await expect(
+      opened.getByRole("textbox", { name: "The Entry's words", exact: true }),
+    ).toHaveValue(words);
+
+    // Changes gone from the log as the live channel rejoins, and the read afresh it asks finds no
+    // network: the Journal is the Offline Copy's, which holds the Entry.
+    await page.route(/\/tools\/list_changes$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
+    );
+    // Only this Context's newest page, never the copy's fetch of every journey's Contexts.
+    const newestHere = new RegExp(`/contexts/${context.id}/tools/list_entries$`);
+    await page.route(newestHere, (route) => route.abort("internetdisconnected"), { times: 1 });
+    expect(sockets, "the live channel, routed").toHaveLength(1);
+    await sockets[0]?.close();
+    await expect(page.getByText(/^Shown from the Offline Copy, as fetched /)).toBeVisible();
+    await expect(putBack).toHaveCount(1);
+
+    // The network back, the Journal is read afresh; the channel drops and rejoins meanwhile, and
+    // reads it afresh again. The route registered last takes the first read, the other the second.
+    // The copy, fetched again as the network comes back, is kept from reading this Context's page
+    // in between: it asks first whether it is on here, and is refused.
+    await page.route(/\/tools\/list_devices$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
+    );
+    const second = await holdNext(page, newestHere);
+    const first = await holdNext(page, newestHere);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await first.asked();
+    await expect.poll(() => sockets.length, "the live channel, rejoined").toBe(2);
+    await sockets[1]?.close();
+    await second.asked();
+
+    // The first, overtaken, lands while the second is out: Put back stays on the page's words.
+    await first.release();
+    await expect(journal.getByTestId("entry")).toHaveCount(0);
+    await expect(putBack, "Put back, the first read in").toHaveCount(1);
+    await second.release();
+    await expect(shown.getByTestId("words")).toHaveText(words);
+    await expect(putBack).toHaveCount(1);
+  });
+
+  test("a read afresh refused leaves Put back on the Entry's page, as nothing about the Entry is known to have changed", async ({
+    page,
+  }, testInfo) => {
+    let channel: WebSocketRoute | undefined;
+    await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+      socket.connectToServer();
+      channel = socket;
+    });
+    const tag = crypto.randomUUID().slice(0, 8);
+    const mo = `Mo ${tag}`;
+    const words = `Met @${mo}`;
+    const { journal, shown, remove } = await entryLinking(page, testInfo, "Afresh refused", words, [
+      { name: mo, kind: "person", at: 0 },
+    ]);
+    await accepted(page, "remove_link", () => remove(`@${mo}`).click());
+    const putBack = putBackFoundHidden(journal);
+    await (await entryAction(shown, "Edit", testInfo)).click();
+    const opened = page.getByRole("dialog", { name: /^The Entry of / });
+    await expect(
+      opened.getByRole("textbox", { name: "The Entry's words", exact: true }),
+    ).toHaveValue(words);
+
+    // Changes gone from the log as the live channel rejoins, and the Journal's read afresh refused,
+    // as is its read of the page's Entry after it.
+    await page.route(/\/tools\/list_changes$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
+    );
+    const refuse = (message: string) => (route: Route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message } } });
+    await page.route(/\/tools\/list_entries$/, refuse("Not read, for this journey."), {
+      times: 1,
+    });
+    const entryRead = page.waitForResponse(/\/tools\/get_entry$/);
+    await page.route(/\/tools\/get_entry$/, refuse("Not read either."), { times: 1 });
+    expect(channel, "the live channel, routed").toBeDefined();
+    await channel?.close();
+    await entryRead;
+    await expect(journal.getByTestId("entry")).toHaveCount(0);
+    await expect(putBack, "Put back, the read refused").toHaveCount(1);
   });
 
   test("with the Entry's page open, Put back goes as soon as the Entry is deleted, before the page learns where it went", async ({
