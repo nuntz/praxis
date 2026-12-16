@@ -284,6 +284,81 @@ describe("add_link", () => {
     }
   });
 
+  test("given no anchor, `null`, links the record with none beside a link at a span, once", async () => {
+    const context = newContext();
+    const { task } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words: marked("Signed it"),
+        links: [{ to: { kind: "task", id: task.id }, anchor: { start: 0, end: 6 } }],
+      }),
+    ).record;
+    const input = { entry_id: entry.id, to: { kind: "task", id: task.id }, anchor: null };
+
+    const { record } = value(await context.call(hand, "add_link", input));
+
+    expect(record.links.map((link) => link.anchor)).toEqual([{ start: 0, end: 6 }, null]);
+    expect(value(await context.call(hand, "add_link", input))).toEqual({
+      record,
+      effects: [],
+      changed: false,
+    });
+  });
+
+  test("links a record in the Trash dormant: shown as deleted, and back with it on restore", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const words = marked("Ali called");
+    const entry = value(await context.call(hand, "record_entry", { words })).record;
+    value(await context.call(hand, "delete_person", { id: person.id }));
+
+    const { record, effects } = value(
+      await context.call(connection, "add_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+        anchor: { start: 0, end: 3 },
+      }),
+    );
+
+    const dormant = {
+      kind: "mention",
+      to: { kind: "person", id: person.id, summary: person.name },
+      anchor: { start: 0, end: 3 },
+    };
+    expect(record.links).toEqual([{ ...dormant, to: { ...dormant.to, deleted: true } }]);
+    // The Entry changed: a dormant link is no Effect on the record it names (section 3.8).
+    expect(effects).toEqual([
+      { kind: "entry", id: entry.id, what: "changed", summary: words, by: "call" },
+    ]);
+    value(await context.call(hand, "restore", { id: person.id }));
+    expect(value(await context.call(hand, "get_entry", { id: entry.id })).links).toEqual([dormant]);
+  });
+
+  test("a dormant link it made goes as its record is removed for good, the Entry changed by rule", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const words = marked("Ali called");
+    const entry = value(await context.call(hand, "record_entry", { words })).record;
+    value(await context.call(hand, "delete_person", { id: person.id }));
+    value(
+      await context.call(hand, "add_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+      }),
+    );
+
+    const { effects } = value(await context.call(hand, "remove_for_good", { id: person.id }));
+
+    expect(effects).toContainEqual({
+      kind: "entry",
+      id: entry.id,
+      what: "changed",
+      summary: words,
+      by: "rule",
+    });
+    expect(value(await context.call(hand, "get_entry", { id: entry.id })).links).toEqual([]);
+  });
+
   test("the same record can be linked again at another span", async () => {
     const context = newContext();
     const { person } = await someRecords(context);
@@ -322,6 +397,76 @@ describe("add_link", () => {
       const result = await context.call(hand, "add_link", input);
       expect(result).toMatchObject({ ok: false, error: { code: "not_found" } });
     }
+  });
+
+  test("given the text its anchor spans, links only while the words hold that text there, and is stale once they do not", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", { words: "Met Ali today" }),
+    ).record;
+    const to = { kind: "person", id: person.id } as const;
+
+    const changed = await context.call(hand, "add_link", {
+      entry_id: entry.id,
+      to,
+      anchor: { start: 4, end: 7, text: "Bea" },
+    });
+    expect(changed).toMatchObject({
+      ok: false,
+      error: {
+        code: "stale",
+        message: "The Entry's words at that span have changed: read the Entry again.",
+      },
+    });
+
+    const { record } = value(
+      await context.call(hand, "add_link", {
+        entry_id: entry.id,
+        to,
+        anchor: { start: 4, end: 7, text: "Ali" },
+      }),
+    );
+    expect(record.links.map((link) => link.anchor)).toEqual([{ start: 4, end: 7 }]);
+  });
+
+  test("given the text its anchor spans, words cut short of the anchor's end since are stale, not malformed", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", { words: "Met Ali today" }),
+    ).record;
+    value(
+      await context.call(hand, "edit_entry", {
+        id: entry.id,
+        words: "Met",
+        version: entry.version,
+      }),
+    );
+
+    const result = await context.call(hand, "add_link", {
+      entry_id: entry.id,
+      to: { kind: "person", id: person.id },
+      anchor: { start: 4, end: 7, text: "Ali" },
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "stale" } });
+  });
+
+  test("an anchor's text not as long as its span is invalid input, not stale, as no words could hold it there", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", { words: "Met Ali today" }),
+    ).record;
+
+    const result = await context.call(hand, "add_link", {
+      entry_id: entry.id,
+      to: { kind: "person", id: person.id },
+      anchor: { start: 4, end: 7, text: "Alia" },
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   });
 
   test("an anchor past the end of the words is invalid input", async () => {
@@ -393,6 +538,100 @@ describe("remove_link", () => {
     );
 
     expect(record.links).toEqual([entry.links[0]]);
+  });
+
+  test("given no anchor, `null`, removes only the link with none, and those at a span stay", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words: marked("Ali and Ali"),
+        links: [
+          { to: { kind: "person", id: person.id }, anchor: { start: 0, end: 3 } },
+          { to: { kind: "person", id: person.id } },
+          { to: { kind: "person", id: person.id }, anchor: { start: 8, end: 11 } },
+        ],
+      }),
+    ).record;
+
+    const { record } = value(
+      await context.call(hand, "remove_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+        anchor: null,
+      }),
+    );
+
+    expect(record.links).toEqual([entry.links[0], entry.links[2]]);
+    // Asked again, there is none with no anchor left to remove.
+    expect(
+      value(
+        await context.call(hand, "remove_link", {
+          entry_id: entry.id,
+          to: { kind: "person", id: person.id },
+          anchor: null,
+        }),
+      ),
+    ).toEqual({ record, effects: [], changed: false });
+  });
+
+  test("two links alike, to one record at one span or both with none, read as one, and given that anchor or `null` go together; added again, one is back", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const to = { kind: "person", id: person.id } as const;
+    const span = { start: 0, end: 3 };
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words: marked("Ali and Ali"),
+        links: [{ to, anchor: span }, { to }, { to, anchor: span }, { to }],
+      }),
+    ).record;
+    const anchors = async () =>
+      value(await context.call(hand, "get_entry", { id: entry.id })).links.map(
+        (link) => link.anchor,
+      );
+
+    expect(entry.links.map((link) => link.anchor)).toEqual([span, null]);
+    expect(await anchors()).toEqual([span, null]);
+
+    for (const anchor of [span, null]) {
+      value(await context.call(hand, "remove_link", { entry_id: entry.id, to, anchor }));
+    }
+    expect(await anchors()).toEqual([]);
+
+    // Put back as the screen does, one add_link for the one link read.
+    const { record } = value(
+      await context.call(hand, "add_link", { entry_id: entry.id, to, anchor: span }),
+    );
+    expect(record.links.map((link) => link.anchor)).toEqual([span]);
+  });
+
+  test("removes a link to a record in the Trash, which no restore brings back to the Entry", async () => {
+    const context = newContext();
+    const { person } = await someRecords(context);
+    const words = marked("Ali called");
+    const entry = value(
+      await context.call(hand, "record_entry", {
+        words,
+        links: [{ to: { kind: "person", id: person.id }, anchor: { start: 0, end: 3 } }],
+      }),
+    ).record;
+    value(await context.call(hand, "delete_person", { id: person.id }));
+
+    const { record, effects } = value(
+      await context.call(hand, "remove_link", {
+        entry_id: entry.id,
+        to: { kind: "person", id: person.id },
+        anchor: { start: 0, end: 3 },
+      }),
+    );
+
+    expect(record).toEqual({ ...entry, links: [] });
+    expect(effects).toEqual([
+      { kind: "entry", id: entry.id, what: "changed", summary: words, by: "call" },
+    ]);
+    value(await context.call(hand, "restore", { id: person.id }));
+    expect(value(await context.call(hand, "get_entry", { id: entry.id })).links).toEqual([]);
   });
 
   test("removing a link the Entry does not have changes nothing", async () => {

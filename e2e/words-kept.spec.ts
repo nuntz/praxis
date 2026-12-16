@@ -154,12 +154,12 @@ test("an Entry refused once the person has switched Context comes back to its ow
   await answered;
 
   // Back in its own Context, the words are in the composer ahead of the draft brought along, the
-  // Follow-up with them, and the refusal is said.
+  // Follow-up and its link with them, and the refusal is said.
   await switchTo(page, here.name);
   ({ journal, composer } = await openJournal(page, testInfo));
   await expect(journal.getByRole("alert")).toHaveText("Praxis refused it.");
   await expect(composer).toHaveValue(`Met @${cy} \n\nThen the van`);
-  await expect(composer).toHaveAccessibleDescription(`Following up “Earlier ${tag}”`);
+  await expect(composer).toHaveAccessibleDescription(`Following up “Earlier ${tag}” Links @${cy}`);
 
   // Sent again, it keeps its link and its Follow-up.
   await composer.press("ControlOrMeta+Enter");

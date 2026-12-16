@@ -254,7 +254,7 @@ describe("delete_task", () => {
     expect(value(await context.call(hand, "get_task", { id: buy?.id })).state.is).toBe("finished");
   });
 
-  test("a Task in the Trash cannot be changed, deleted again or linked to", async () => {
+  test("a Task in the Trash cannot be changed or deleted again", async () => {
     const context = newContext();
     const entry = await anEntry(context, marked("House"), [marked("Call the plumber")]);
     const task = entry.tasks[0];
@@ -264,7 +264,6 @@ describe("delete_task", () => {
       ["finish_task", { id: task?.id }],
       ["rename_task", { id: task?.id, title: marked("Renamed") }],
       ["delete_task", { id: task?.id }],
-      ["add_link", { entry_id: entry.id, to: { kind: "task", id: task?.id } }],
     ] as const) {
       expect(await context.call(connection, tool, input)).toMatchObject({
         ok: false,

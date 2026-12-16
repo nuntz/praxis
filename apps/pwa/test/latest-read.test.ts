@@ -85,6 +85,22 @@ describe("latestReadEach()", () => {
     expect(reads.shown).toEqual([["task-1"], ["task-2"]]);
   });
 
+  test("a change to one record sends its read still out again, and leaves another's", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    void each("entry-1");
+    void each("entry-2");
+    each.changed("entry-1");
+    each.changed("entry-3");
+    expect(reads.sent[0]?.current()).toBe(false);
+    expect(reads.sent[1]?.current()).toBe(true);
+    await reads.sent[0]?.land();
+    await reads.sent[1]?.land();
+    expect(reads.sent.map((sent) => sent.args)).toEqual([["entry-1"], ["entry-2"], ["entry-1"]]);
+    await reads.sent[2]?.land();
+    expect(reads.shown).toEqual([["entry-2"], ["entry-1"]]);
+  });
+
   test("forgets a record once no read of it is out", async () => {
     const reads = heldReads<[string]>();
     const each = latestReadEach(reads.read);

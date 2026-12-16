@@ -6,6 +6,8 @@ import {
   type Link,
   summarizeWords,
   type Task,
+  type ToolResult,
+  type Written,
 } from "@praxis/domain";
 import { imageLoadingIn } from "@praxis/domain/markdown";
 import ArrowRightLeft from "lucide-solid/icons/arrow-right-left";
@@ -14,6 +16,7 @@ import ListPlus from "lucide-solid/icons/list-plus";
 import Pencil from "lucide-solid/icons/pencil";
 import Pin from "lucide-solid/icons/pin";
 import Trash from "lucide-solid/icons/trash";
+import X from "lucide-solid/icons/x";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
@@ -26,10 +29,11 @@ import { EntryPage, type Gone, type PageStart, type Restored } from "./EntryPage
 import { stepAlongEntries } from "./entry-steps.ts";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
-import { focusInOrLost, handFocus } from "./hand-focus.ts";
+import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { type Current, latestRead, latestReadEach } from "./latest-read.ts";
+import { copyLink, inTheirPlace, linkName, linkToolInput, sameLink } from "./links.ts";
 import { useLive } from "./live-context.ts";
 import { MoveRecord } from "./Move.tsx";
 import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-copy.ts";
@@ -97,7 +101,8 @@ export function Journal(props: {
   };
   // What the screen last told the person under the Journal, until another change replaces it: what
   // a move did, once its Entry has left the Journal (section 3.9), an Entry in the Trash, with
-  // Restore, or what an Entry kept Unsent left off (section 8.8).
+  // Restore, a link removed from an Entry, with Put back, or what an Entry kept Unsent left off
+  // (section 8.8).
   const [told, setTold] = createSignal<Told | null>(null);
   // The status line, always in the page so a screen reader announces each change of its words.
   let line!: HTMLParagraphElement;
@@ -204,6 +209,7 @@ export function Journal(props: {
       if (cursor === undefined) {
         show();
         setNewestRead(true);
+        setReadingAfresh(false);
       } else column.keepPlace(show);
       void readReferringIn(new Set(result.value.items.map((entry) => entry.id)), out.heard);
     } catch (error) {
@@ -224,6 +230,7 @@ export function Journal(props: {
       const held = error instanceof Unreachable && contextCopy(contextId);
       if (!held) return setProblem(unreachableMessage(error));
       changeEntries(() => held.entries.toReversed());
+      setReadingAfresh(false);
       setEarlierCursor(null);
       setFromCopy(true);
       readingCopy(contextId, true);
@@ -357,9 +364,19 @@ export function Journal(props: {
     await refreshTasksNaming(effect.id, among);
   }
 
+  // Whether no read afresh has placed its Entries, the newest page or the Offline Copy's, since one
+  // began and took away those the Journal showed: set as one begins, and ended only by the read
+  // still asked as it places them, so a read overtaken or failed leaves it set, though the Journal
+  // may show an Entry read on its own meanwhile.
+  const [readingAfresh, setReadingAfresh] = createSignal(false);
+  // The Entries taken away as gone from the Context, whose copy on a page open no longer holds
+  // their words for the screen, until one is shown again.
+  const [dropped, setDropped] = createSignal<ReadonlySet<string>>(new Set());
+
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
   async function readAfresh() {
     const wasFromCopy = fromCopy();
+    setReadingAfresh(true);
     changeEntries(() => []);
     setEarlierCursor(null);
     setFromCopy(false);
@@ -468,12 +485,25 @@ export function Journal(props: {
   }
 
   /**
+   * How many times each Entry has been shown or dropped. A link write's answer, read on the server
+   * before a change the screen has shown since, would put back the older Entry: one that counts a
+   * change since the write began is read again rather than shown.
+   */
+  const placings = new Map<string, number>();
+  const placed = (id: string) => placings.get(id) ?? 0;
+  const place = (id: string) => placings.set(id, placed(id) + 1);
+
+  /**
    * Show an Entry as a read or a write gave it, now and over a page being read: in place, or in
    * time order. Its page, if open, has it too, though it is not shown, as an Entry older than those
    * read is not.
    */
   function showEntry(entry: Entry) {
+    place(entry.id);
     pageOut?.meanwhile.push(() => showEntry(entry));
+    if (dropped().has(entry.id)) {
+      setDropped((taken) => new Set([...taken].filter((id) => id !== entry.id)));
+    }
     if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
@@ -527,7 +557,9 @@ export function Journal(props: {
 
   /** An Entry gone from the Context is no longer shown, now nor over a page being read. */
   function dropEntry(id: string) {
+    place(id);
     pageOut?.meanwhile.push(() => dropEntry(id));
+    setDropped((taken) => new Set(taken).add(id));
     changeEntries((shown) => shown.filter((e) => e.id !== id));
   }
 
@@ -625,6 +657,127 @@ export function Journal(props: {
     const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: said });
     if (focused) line.focus();
+  }
+
+  /**
+   * A link removed from an Entry under it is said on the status line, with Put back, which is undo
+   * and not a question (PRODUCT.md, principle 3). It puts back a link to a record in the Trash too,
+   * dormant as it was.
+   */
+  function linkRemoved(gone: Link, from: Entry) {
+    setTold({
+      text: `Removed ${linkName(gone)} from the Entry.`,
+      putsBack: { entry: from.id, link: gone, words: from.words },
+    });
+  }
+
+  /**
+   * What the status line's Put back puts back, while the screen holds the Entry's words and they
+   * are those its link was removed from (section 8.4): among the Entries the Journal shows, or,
+   * while no read afresh since has placed its Entries, on the Entry's page open on it, unless the
+   * Entry was taken away meanwhile. Changed, on its page or by the Agent, the link's span may hold
+   * other words; not held, as once the Entry is deleted or moved, or not among the Entries a read
+   * afresh brought, they are not known to be those. Either way Put back goes, and the line only
+   * says what was removed. The page's copy may be older than the words now, so Put back sends the
+   * text the link spanned, and is refused as stale, and goes, if the words there have changed.
+   */
+  const putsBack = (shown: Told) => {
+    const back = shown.putsBack;
+    if (!back) return undefined;
+    const page = entryPage();
+    const onItsPage =
+      readingAfresh() && !dropped().has(back.entry) && page?.id === back.entry && !page.gone;
+    const held =
+      entries.find((each) => each.id === back.entry) ?? (onItsPage ? pageEntry() : undefined);
+    return held?.words === back.words ? back : undefined;
+  };
+
+  // The Entries with a write to their links on its way, a remove or a Put back.
+  const [writingLinks, setWritingLinks] = createSignal<ReadonlySet<string>>(new Set());
+  /**
+   * Send a write to an Entry's links, one at a time on each Entry: while it is out the Entry's
+   * removes and a Put back for it are disabled, since nothing orders two answers about one Entry's
+   * links, which make no Version, and an answer read before the other's could show a link the
+   * server no longer has. Accepted, the Entry is shown as answered and the problem line cleared,
+   * unless another change said a problem meanwhile; refused or unreached, the problem line says
+   * why, and it gives nothing, a refusal's code told to `onRefused`, whose work the write waits
+   * on before the next may start.
+   */
+  async function writeLinks(
+    entry: string,
+    write: () => Promise<ToolResult<Written<Entry>>>,
+    onRefused?: (code: string) => Promise<void> | void,
+  ): Promise<Written<Entry> | null> {
+    const problemBefore = problem();
+    const placedBefore = placed(entry);
+    setWritingLinks((out) => new Set(out).add(entry));
+    try {
+      const result = await write();
+      if (!result.ok) {
+        setProblem(result.error.message);
+        await onRefused?.(result.error.code);
+        return null;
+      }
+      if (problem() === problemBefore) setProblem(null);
+      if (placed(entry) !== placedBefore) {
+        // Shown or dropped since the write began, as the live channel heard a change: the answer
+        // may be from before it, so the Entry is read again rather than put back as it was. The
+        // read is awaited inside the write, so no other link write on the Entry starts while it is
+        // out; one that fails leaves what is shown, and the next change heard mends it.
+        await readEntry(entry).catch(() => undefined);
+        return result.value;
+      }
+      // A read of the Entry still out, the live channel's or a Put back's, answers from before the
+      // write, and would bring back a link it took off: it is sent again.
+      readEntry.changed(entry);
+      showEntry(result.value.record);
+      return result.value;
+    } catch (error) {
+      setProblem(unreachableMessage(error));
+      return null;
+    } finally {
+      setWritingLinks((out) => new Set([...out].filter((each) => each !== entry)));
+    }
+  }
+
+  /**
+   * Put back the link a remove took off, at its anchor, so the Entry reads as before. Once it is
+   * back the line that said it went empties, unless another change is said meanwhile, and the
+   * focus Put back held goes to the remove of the link it brought back. Refused, it stays on Put
+   * back, or goes to the Entry once Put back has gone from the line, as a stale refusal takes it.
+   */
+  async function putBack(button: HTMLButtonElement, shown: Told, back: PutBack) {
+    const hadFocus = focusIn(button);
+    const answer = await writeLinks(
+      back.entry,
+      () => callTool("add_link", linkToolInput(back.entry, back.link, back.words)),
+      // Stale, the words at its span have changed: Put back goes, the line only saying what was
+      // removed, and the Entry is read again, so the screen shows the words as they are now. The
+      // read is awaited inside the write, so no other link write on the Entry starts while it is
+      // out. A read that fails leaves the words shown, and the problem line on the refusal, which
+      // is what the person can mend: the focus still goes on to the Entry.
+      async (code) => {
+        if (code !== "stale") return;
+        if (told() === shown) setTold({ text: shown.text });
+        await readEntry(back.entry).catch(() => undefined);
+      },
+    );
+    if (!answer) {
+      if (!hadFocus || !focusInOrLost(button)) return;
+      // Gone from the line, as another change was said or a stale refusal took it, it leaves the
+      // focus to the Entry.
+      if (button.isConnected) button.focus({ preventScroll: true });
+      else
+        document.getElementById(recordAnchor("entry", back.entry))?.focus({ preventScroll: true });
+      return;
+    }
+    if (told() === shown) setTold(null);
+    const row = document.getElementById(recordAnchor("entry", back.entry));
+    if (!row || !hadFocus || !focusInOrLost(button)) return;
+    focusLinkRemove(
+      row,
+      inTheirPlace(answer.record.links).findIndex((each) => sameLink(each, back.link)),
+    );
   }
 
   /**
@@ -833,6 +986,9 @@ export function Journal(props: {
                           onShowHeldChange={props.onShowHeldChange}
                           onDeleted={(effects) => deleted(entry, effects)}
                           onMoved={(said) => moved(entry, said)}
+                          writingLinks={writingLinks().has(entry.id)}
+                          onWriteLinks={(write) => writeLinks(entry.id, write)}
+                          onLinkRemoved={linkRemoved}
                           onProblem={setProblem}
                         />
                       )
@@ -888,6 +1044,21 @@ export function Journal(props: {
                         onClick={(event) => void restoreTold(event.currentTarget, said(), id())}
                       >
                         Restore
+                      </button>
+                    </>
+                  )}
+                </Show>
+                <Show when={putsBack(said())}>
+                  {(back) => (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        class="quiet"
+                        disabled={writingLinks().has(back().entry)}
+                        onClick={(event) => void putBack(event.currentTarget, said(), back())}
+                      >
+                        Put back
                       </button>
                     </>
                   )}
@@ -951,8 +1122,14 @@ type EntryPageShown = {
   gone: Gone | null;
 };
 
-/** What the Journal's status line says, and the Entry its Restore brings back, where it has one. */
-type Told = { text: string; restores?: string };
+/**
+ * What the Journal's status line says, and the Entry its Restore brings back, or the link its Put
+ * back puts back, where it has one.
+ */
+type Told = { text: string; restores?: string; putsBack?: PutBack };
+
+/** The link a remove took off an Entry, as it was, and the words it was removed from. */
+type PutBack = { entry: string; link: Link; words: string };
 
 /**
  * A page of Entries being read: whether it is the newest; each step that showed something
@@ -1034,6 +1211,14 @@ function EntryItem(props: {
   onDeleted: (effects: Effect[]) => void;
   /** The Entry moved to another Context, with its unit, as said. */
   onMoved: (said: string) => void;
+  /** A write to its links is on its way, so its removes are disabled. */
+  writingLinks: boolean;
+  /** Send a write to its links, one at a time: its answer, or nothing if it failed, as said. */
+  onWriteLinks: (
+    write: () => Promise<ToolResult<Written<Entry>>>,
+  ) => Promise<Written<Entry> | null>;
+  /** A link was removed from under it, as it was before it went, and the Entry as it is after. */
+  onLinkRemoved: (gone: Link, from: Entry) => void;
   onProblem: (message: string) => void;
 }) {
   const callTool = useCallTool();
@@ -1069,6 +1254,36 @@ function EntryItem(props: {
     } finally {
       setMarking(false);
     }
+  }
+
+  // Its links in their place in the words, so one put back is where it was.
+  const links = createMemo(() => inTheirPlace(props.entry.links));
+  /**
+   * Remove one link from under the Entry, at its anchor or as the one with none, so only that one
+   * goes and the words stay as they are. No asking first: the line says what went, with Put back.
+   * The focus the press held goes to the next link's remove, else the one before's, else the
+   * Entry; refused, it stays on the remove.
+   */
+  async function removeLink(link: Link, button: HTMLButtonElement) {
+    const hadFocus = focusIn(button);
+    const at = links().indexOf(link);
+    // As it is now, since the store patches each link in place as the Entry changes.
+    const going = copyLink(link);
+    const entry = props.entry.id;
+    const answer = await props.onWriteLinks(() =>
+      callTool("remove_link", linkToolInput(entry, going)),
+    );
+    // Disabled while it was out, the remove lost the focus it held: it has it back.
+    if (!answer) {
+      if (!hadFocus || !focusInOrLost(button)) return;
+      // Its pill gone meanwhile, as the live channel brought the Entry without it, the focus goes
+      // where a remove's would.
+      if (button.isConnected) button.focus({ preventScroll: true });
+      else focusLinkRemove(row, at);
+      return;
+    }
+    if (answer.effects.length > 0) props.onLinkRemoved(going, answer.record);
+    if (hadFocus && focusInOrLost(button)) focusLinkRemove(row, at);
   }
 
   // No asking first: what is deleted is put back from the Trash.
@@ -1223,7 +1438,15 @@ function EntryItem(props: {
       </Show>
       <Show when={props.entry.links.length > 0}>
         <ul class="link-list" aria-label="Mentions and References">
-          <For each={props.entry.links}>{(link) => <LinkItem link={link} />}</For>
+          <For each={links()}>
+            {(link) => (
+              <LinkItem
+                link={link}
+                removing={props.writingLinks}
+                onRemove={(button) => void removeLink(link, button)}
+              />
+            )}
+          </For>
         </ul>
       </Show>
       <Show when={props.entry.tasks.length > 0}>
@@ -1263,22 +1486,47 @@ function EntryItem(props: {
 
 /**
  * A Mention, a tinted pill, or a Reference, an inset pill, kept beside the Entry's words. One to a
- * record in the Trash is dormant, and says it is deleted.
+ * record in the Trash is dormant, and says it is deleted. Each ends in its remove, an x in the
+ * pill's own ink, named for the link (section 8.4).
  */
-function LinkItem(props: { link: Link }) {
+function LinkItem(props: {
+  link: Link;
+  /** A write to the Entry's links is on its way, so this remove is disabled. */
+  removing: boolean;
+  onRemove: (button: HTMLButtonElement) => void;
+}) {
   return (
     <li
-      class="link"
+      class="link removable"
       classList={{
         [props.link.kind]: !props.link.to.deleted,
         deleted: !!props.link.to.deleted,
       }}
     >
-      {props.link.kind === "mention" ? "@" : "#"}
-      {props.link.to.summary}
+      {linkName(props.link)}
       <Show when={props.link.to.deleted}>
         <span class="link-deleted">, deleted</span>
       </Show>
+      <button
+        type="button"
+        class="link-remove"
+        aria-label={`Remove ${linkName(props.link)}`}
+        title={`Remove ${linkName(props.link)}`}
+        disabled={props.removing}
+        onClick={(event) => props.onRemove(event.currentTarget)}
+      >
+        <X class="link-remove-x" size={14} aria-hidden="true" />
+      </button>
     </li>
   );
+}
+
+/**
+ * Hand the focus to the remove of an Entry's link at this place under it, else the last one before
+ * it, else the Entry, keeping the scroll: it takes the place of what is in view, and the Journal's
+ * scroller counts its foot as covered (CODING_STANDARDS.md, The screen).
+ */
+function focusLinkRemove(row: HTMLElement, at: number) {
+  const removes = row.querySelectorAll<HTMLElement>(".link-list button.link-remove");
+  (removes[Math.min(at, removes.length - 1)] ?? row).focus({ preventScroll: true });
 }

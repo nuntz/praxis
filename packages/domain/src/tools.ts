@@ -145,11 +145,27 @@ const linkTarget = z.strictObject({ kind: z.enum(["task", "project", "person"]),
 /** What a Task waits on: a Task or Project in its Context, never a Person. */
 const waitTarget = z.strictObject({ kind: z.enum(["task", "project"]), id });
 
+/** The check that a span's end comes after its start, as `refine` takes it. */
+function endsAfterStart() {
+  return [
+    (span: { start: number; end: number }) => span.end > span.start,
+    { message: "An anchor's end comes after its start." },
+  ] as const;
+}
+
 /** A span of the words, in UTF-16 code units as JavaScript counts a string, end not included. */
 const anchor = z
   .strictObject({ start: z.int().min(0), end: z.int().min(1) })
-  .refine((span) => span.end > span.start, {
-    message: "An anchor's end comes after its start.",
+  .refine(...endsAfterStart());
+
+/** A span of the words as `add_link` takes it, optionally with the text it is to span. */
+const spanned = z
+  .strictObject({ start: z.int().min(0), end: z.int().min(1), text: z.string().optional() })
+  .refine(...endsAfterStart())
+  // Text of another length could never be the words at the span, changed or not, so it is
+  // malformed, not stale: a caller told to read the Entry again would only be refused again.
+  .refine((span) => span.text === undefined || span.text.length === span.end - span.start, {
+    message: "An anchor's text is as long as its span.",
   });
 
 /** What a new link names: a record there is, or a new Person or Project to make in the call. */
@@ -246,16 +262,16 @@ export const tools = {
     kind: "write",
     destructive: false,
     description:
-      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make. Linking what the Entry already links, at that span or with none, changes nothing.",
-    input: writeInput({ entry_id: id, to: newLinkTarget, anchor: anchor.optional() }),
+      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make, and may name one in the Trash, which is linked dormant: shown as deleted, back with it on restore, and gone once it is removed for good. An anchor given its `text` links only while the words hold that text at its span, and is refused as stale otherwise. Linking what the Entry already links changes nothing, as two links alike, to one record at one span or both with none, are one link: with no anchor given, any link to that record; given an anchor, a link at that span; given `anchor: null`, a link with no anchor.",
+    input: writeInput({ entry_id: id, to: newLinkTarget, anchor: spanned.nullable().optional() }),
     offered: toEveryWriter,
   },
   remove_link: {
     kind: "write",
     destructive: true,
     description:
-      "Remove the links from an Entry to a Task, Project or Person: every one, or given an anchor only the one at that span. The words never change, so this is never held, and the record itself stays.",
-    input: writeInput({ entry_id: id, to: linkTarget, anchor: anchor.optional() }),
+      "Remove the links from an Entry to a Task, Project or Person: every one with no anchor given, the one at that span given an anchor, and the one with no anchor given `anchor: null`. Two links alike, to one record at one span or both with none, are one link. The words never change, so this is never held, and the record itself stays.",
+    input: writeInput({ entry_id: id, to: linkTarget, anchor: anchor.nullable().optional() }),
     offered: toEveryWriter,
   },
   mark_standing: {

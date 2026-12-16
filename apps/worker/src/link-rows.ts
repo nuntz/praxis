@@ -16,7 +16,7 @@ import {
 } from "@praxis/domain";
 import { insertPerson, personEffect } from "./person-rows.ts";
 import { insertProject, projectEffect } from "./project-rows.ts";
-import { tableOf, untrashed } from "./record-tables.ts";
+import { tableOf } from "./record-tables.ts";
 
 type LinkRow = {
   entry: string;
@@ -36,8 +36,8 @@ type EntryWords = Pick<Entry, "id" | "words">;
 
 /**
  * Whether a link can be added to an Entry with these words: its anchor lies within them, and the
- * record it names is in this Context and not in the Trash, which nothing is linked to. Checked before anything is written, since a failed call
- * changes nothing.
+ * record it names is in this Context. One in the Trash is linked dormant, as `keepableLinks` keeps
+ * it (section 4.8). Checked before anything is written, since a failed call changes nothing.
  */
 export function checkLink(
   sql: SqlStorage,
@@ -50,7 +50,7 @@ export function checkLink(
       `An anchor is a span of the words, which end at ${words.length}.`,
     );
   }
-  if (!isNew(to) && !untrashed(sql, to)) {
+  if (!isNew(to) && !kept(sql, to)) {
     return failure("not_found", `No such ${to.kind} in this Context.`);
   }
   return { ok: true, value: null };
@@ -102,31 +102,56 @@ export function insertLinks(
 }
 
 /**
- * Remove the links from an Entry to a record: every one, or given an anchor only the one at that
- * span of its words now. Returns whether there was one.
+ * Remove the links from an Entry to a record: every one, or given an anchor the one at that span
+ * of its words now, and given `null` the one with no anchor, each as a read shows it, so two alike
+ * that it reads as one go together. Returns whether there was one.
  */
 export function deleteLinks(
   sql: SqlStorage,
   entry: EntryWords,
   to: LinkTarget,
-  anchor: Anchor | undefined,
+  anchor: Anchor | null | undefined,
 ): boolean {
-  return (
-    sql.exec(
-      `DELETE FROM entry_links WHERE entry = ? AND to_kind = ? AND to_id = ?
-         AND (? IS NULL OR (anchor_start = ? AND anchor_end = ? AND anchor_text = ?))`,
+  if (anchor === undefined) {
+    return (
+      sql.exec(
+        `DELETE FROM entry_links WHERE entry = ? AND to_kind = ? AND to_id = ?`,
+        entry.id,
+        to.kind,
+        to.id,
+      ).rowsWritten > 0
+    );
+  }
+  // Every row alike goes, as a read shows them as one link.
+  const alike = sql
+    .exec<Pick<LinkRow, "anchor_start" | "anchor_end" | "anchor_text"> & { seq: number }>(
+      `SELECT seq, anchor_start, anchor_end, anchor_text FROM entry_links
+       WHERE entry = ? AND to_kind = ? AND to_id = ?`,
       entry.id,
       to.kind,
       to.id,
-      anchor ? 1 : null,
-      anchor?.start ?? null,
-      anchor?.end ?? null,
-      anchor ? entry.words.slice(anchor.start, anchor.end) : null,
-    ).rowsWritten > 0
+    )
+    .toArray()
+    .filter((row) => sameSpan(anchorAsRead(row, entry.words), anchor))
+    .map(({ seq }) => seq);
+  sql.exec(
+    `DELETE FROM entry_links WHERE seq IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(alike),
   );
+  return alike.length > 0;
 }
 
-/** The links of each of these Entries, in the order they were added, read against their words. */
+/** Whether two anchors are the same span, or both none. */
+export function sameSpan(one: Anchor | null, other: Anchor | null): boolean {
+  return one === null || other === null
+    ? one === other
+    : one.start === other.start && one.end === other.end;
+}
+
+/**
+ * The links of each of these Entries, in the order they were added, read against their words. Two
+ * alike, to one record at one span or both with none, are read as one, where it was first added.
+ */
 export function linksOf(sql: SqlStorage, entries: EntryWords[]): Map<string, Link[]> {
   const words = new Map(entries.map((entry) => [entry.id, entry.words]));
   const rows = sql
@@ -144,20 +169,31 @@ export function linksOf(sql: SqlStorage, entries: EntryWords[]): Map<string, Lin
     .toArray();
   const links = new Map<string, Link[]>();
   for (const row of rows) {
-    links.set(row.entry, [
-      ...(links.get(row.entry) ?? []),
-      toLink(row, words.get(row.entry) ?? ""),
-    ]);
+    const link = toLink(row, words.get(row.entry) ?? "");
+    const kept = links.get(row.entry) ?? [];
+    const alike = kept.some(
+      (each) =>
+        each.to.kind === link.to.kind &&
+        each.to.id === link.to.id &&
+        sameSpan(each.anchor, link.anchor),
+    );
+    if (!alike) links.set(row.entry, [...kept, link]);
   }
   return links;
 }
 
+/** A link's anchor as a read shows it: none where its kept span no longer holds its text. */
+function anchorAsRead(
+  row: Pick<LinkRow, "anchor_start" | "anchor_end" | "anchor_text">,
+  words: string,
+): Anchor | null {
+  return row.anchor_start === null || row.anchor_end === null || row.anchor_text === null
+    ? null
+    : anchorIn(words, { start: row.anchor_start, end: row.anchor_end, text: row.anchor_text });
+}
+
 function toLink(row: LinkRow, words: string): Link {
   const to = { kind: row.to_kind, id: row.to_id };
-  const kept =
-    row.anchor_start === null || row.anchor_end === null || row.anchor_text === null
-      ? null
-      : { start: row.anchor_start, end: row.anchor_end, text: row.anchor_text };
   return {
     kind: linkKind(to),
     to: {
@@ -165,7 +201,7 @@ function toLink(row: LinkRow, words: string): Link {
       summary: summarizeWords(row.target_name),
       ...(row.dormant === 1 ? { deleted: true as const } : {}),
     },
-    anchor: kept && anchorIn(words, kept),
+    anchor: anchorAsRead(row, words),
   };
 }
 

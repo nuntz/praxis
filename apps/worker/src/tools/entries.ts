@@ -1,4 +1,5 @@
 import {
+  type Anchor,
   type Author,
   authorOf,
   type Caller,
@@ -31,6 +32,7 @@ import {
   insertLinks,
   keepableLinks,
   linksOf,
+  sameSpan,
 } from "../link-rows.ts";
 import { newestFirst } from "../newest-first.ts";
 import { type Handlers, madeAt } from "../registry.ts";
@@ -42,6 +44,9 @@ export const NO_SUCH_ENTRY = "No such Entry in this Context.";
 /** Said to a caller whose change to the words was made against a Version no longer current. */
 const STALE =
   "The Entry's words have changed since the version this change was made against: read the Entry again.";
+
+/** Said to a caller linking a span whose text is no longer what it was given. */
+const SPAN_CHANGED = "The Entry's words at that span have changed: read the Entry again.";
 
 type EntryRow = AuthorColumns & {
   seq: number;
@@ -202,10 +207,18 @@ export const entryTools: Pick<
   add_link({ input, arrivedAt, today, sql }) {
     const entry = readEntry(sql, input.entry_id, today);
     if (!entry) return failure("not_found", NO_SUCH_ENTRY);
-    const link = { to: input.to, anchor: input.anchor };
+    const span = input.anchor && { start: input.anchor.start, end: input.anchor.end };
+    const link = { to: input.to, anchor: span ?? undefined };
+    // Given the text it is to span, as Put back gives what the remove took, words changed since
+    // would have it anchored to other text. Asked before the span's bounds, so words cut short
+    // since are stale too, and never malformed.
+    const text = input.anchor?.text;
+    if (span && text !== undefined && entry.words.slice(span.start, span.end) !== text) {
+      return failure("stale", SPAN_CHANGED);
+    }
     const checked = checkLink(sql, entry.words, link);
     if (!checked.ok) return checked;
-    if (alreadyLinks(entry.links, link)) return success(written(entry, []));
+    if (alreadyLinks(entry.links, input.to, span)) return success(written(entry, []));
     // A link is kept beside the words: they never change, so no Version is made and nothing is held.
     const made = insertLinks(sql, entry, [link], arrivedAt);
     const linked = readEntry(sql, entry.id, today) as Entry;
@@ -395,17 +408,20 @@ function toVersion(row: VersionRow): Version {
 }
 
 /**
- * Whether an Entry already links what a new link names: at that span, or at all when it has no
- * anchor. A new record is never already linked.
+ * Whether an Entry already links what a new link names: at all when no anchor is given, at that
+ * span given one, and with no anchor given `null`. A new record is never already linked.
  */
-function alreadyLinks(links: Link[], { to, anchor }: NewLink): boolean {
+function alreadyLinks(
+  links: Link[],
+  to: NewLink["to"],
+  anchor: Anchor | null | undefined,
+): boolean {
   if (!("id" in to)) return false;
   return links.some(
     (each) =>
       each.to.kind === to.kind &&
       each.to.id === to.id &&
-      (anchor === undefined ||
-        (each.anchor?.start === anchor.start && each.anchor?.end === anchor.end)),
+      (anchor === undefined || sameSpan(each.anchor, anchor)),
   );
 }
 

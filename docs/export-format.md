@@ -57,7 +57,7 @@ An **author** is `{ "kind": "person" }`, `{ "kind": "agent" }` or `{ "kind": "co
 | `id`, `words`, `at`, `author` | |
 | `through_conversation` | Whether it came through the Conversation |
 | `follow_up_to` | The id of the one earlier Entry it is a Follow-up to, or `null` |
-| `links` | Its References and Mentions in the order added: `to` names a Task, Project or Person, and `anchor` is `{ start, end, text }` or `null`. `start` and `end` count UTF-16 code units, as JavaScript does, and `text` is what the span held, which the anchor follows through a change to the words. A span whose text has gone from the words is kept as it was, and reads as no anchor. |
+| `links` | Its References and Mentions in the order added: `to` names a Task, Project or Person, and `anchor` is `{ start, end, text }` or `null`. `start` and `end` count UTF-16 code units, as JavaScript does, and `text` is what the span held, which the anchor follows through a change to the words. A span whose text has gone from the words is kept as it was, and reads as no anchor. Each link kept is in the file, and two alike, to one record at one span or both with no anchor, are read as one. |
 | `standing` | Whether it is a Standing Entry |
 | `versions` | Every earlier state of its words, oldest first: `version`, the `words` it had then, and `changed`, the `by` and `at` of the change that replaced them. The Entry's version is how many there are. |
 
