@@ -707,6 +707,9 @@ export function Journal(props: {
         return null;
       }
       if (problem() === problemBefore) setProblem(null);
+      // A read of the Entry still out, the live channel's or a Put back's, answers from before the
+      // write, and would bring back a link it took off: it is sent again.
+      readEntry.changed(entry);
       showEntry(result.value.record);
       return result.value;
     } catch (error) {
@@ -731,11 +734,12 @@ export function Journal(props: {
       // Stale, the words at its span have changed: Put back goes, the line only saying what was
       // removed, and the Entry is read again, so the screen shows the words as they are now. The
       // read is awaited inside the write, so no other link write on the Entry starts while it is
-      // out and has its answer taken back by the older read's.
+      // out. A read that fails leaves the words shown, and the problem line on the refusal, which
+      // is what the person can mend: the focus still goes on to the Entry.
       async (code) => {
         if (code !== "stale") return;
         if (told() === shown) setTold({ text: shown.text });
-        await readEntry(back.entry);
+        await readEntry(back.entry).catch(() => undefined);
       },
     );
     if (!answer) {

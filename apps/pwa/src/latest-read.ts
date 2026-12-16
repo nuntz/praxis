@@ -42,6 +42,15 @@ export function latestRead<A extends unknown[] = []>(
   };
 }
 
+/** Reads of one record at a time, and what tells them a record changed. */
+export type LatestReadEach = ((id: string) => Promise<void>) & {
+  /**
+   * The record changed, by a write of the screen's own: a read of it still out answers from
+   * before, so it is sent again, as `changed()` has it for one read.
+   */
+  changed: (id: string) => void;
+};
+
 /**
  * A read of one record at a time, as the Journal reads an Entry or a Task a change named: the last
  * read of a record wins, as `latestRead()` has it, and a read of another record drops nothing. A
@@ -49,9 +58,9 @@ export function latestRead<A extends unknown[] = []>(
  */
 export function latestReadEach(
   read: (current: Current, id: string) => Promise<unknown>,
-): (id: string) => Promise<void> {
+): LatestReadEach {
   const each = new Map<string, { latest: LatestRead<[]>; out: number }>();
-  return async (id) => {
+  const readOne = async (id: string) => {
     let reads = each.get(id);
     if (!reads) {
       reads = { latest: latestRead((current) => read(current, id)), out: 0 };
@@ -65,4 +74,5 @@ export function latestReadEach(
       if (reads.out === 0) each.delete(id);
     }
   };
+  return Object.assign(readOne, { changed: (id: string) => each.get(id)?.latest.changed() });
 }

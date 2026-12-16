@@ -545,11 +545,13 @@ test.describe("with its answers stood in for", () => {
         { name: kim, kind: "person", at: 0 },
       ],
     );
+    // Muted before the remove: its own echo's read of the Entry, out as it is answered, would be
+    // sent again, and could read the edit below.
+    muted = true;
     await accepted(page, "remove_link", () => remove(`@${nia}`).click());
     await expect(line).toHaveText(`Removed @${nia} from the Entry. Put back`);
 
     // Edited elsewhere, as the Agent would, the name the link spanned now another; unheard here.
-    muted = true;
     await callContextTool(page, context.id, "edit_entry", {
       id: entry.id,
       words: `Met @${ola} and @${kim} today`,
@@ -579,6 +581,91 @@ test.describe("with its answers stood in for", () => {
     await expect(pills).toHaveCount(1);
     const { links } = await callContextTool(page, context.id, "get_entry", { id: entry.id });
     expect(links).toHaveLength(1);
+  });
+
+  test("refused as stale, Put back's read of the Entry again unreached keeps the refusal said, and the focus goes to the Entry", async ({
+    page,
+  }, testInfo) => {
+    let muted = false;
+    await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (!muted) socket.send(message);
+      });
+    });
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [nia, ola] = [`Nia ${tag}`, `Ola ${tag}`];
+    const { context, entry, journal, shown, remove, line } = await entryLinking(
+      page,
+      testInfo,
+      "Unheard edit, unreached read",
+      `Met @${nia} today`,
+      [{ name: nia, kind: "person", at: 0 }],
+    );
+    muted = true;
+    await accepted(page, "remove_link", () => remove(`@${nia}`).click());
+    await expect(line).toHaveText(`Removed @${nia} from the Entry. Put back`);
+    await callContextTool(page, context.id, "edit_entry", {
+      id: entry.id,
+      words: `Met @${ola} today`,
+      version: entry.version,
+    });
+    const reread = page.waitForRequest(/\/tools\/get_entry$/);
+    await page.route(/\/tools\/get_entry$/, (route) => route.abort("internetdisconnected"), {
+      times: 1,
+    });
+
+    await line.getByRole("button", { name: "Put back", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await reread;
+    await expect(shown).toBeFocused();
+    await expect(journal.getByRole("alert")).toHaveText(
+      "The Entry's words at that span have changed: read the Entry again.",
+    );
+    await expect(line).toHaveText(`Removed @${nia} from the Entry.`);
+  });
+
+  test("a read of the Entry out while a remove is answered is sent again, and never brings the link back", async ({
+    page,
+  }, testInfo) => {
+    let muted = false;
+    await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (!muted) socket.send(message);
+      });
+    });
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [nia, kim] = [`Nia ${tag}`, `Kim ${tag}`];
+    const words = `Met @${nia} and @${kim}`;
+    const { context, entry, shown, pills, remove } = await entryLinking(
+      page,
+      testInfo,
+      "Read out, remove answered",
+      words,
+      [
+        { name: nia, kind: "person", at: 0 },
+        { name: kim, kind: "person", at: 0 },
+      ],
+    );
+
+    // Changed elsewhere, the live channel has the Entry read; that read is held with its answer,
+    // both links, and the channel muted, so no later read mends what the held one shows.
+    const read = await holdNext(page, /\/tools\/get_entry$/);
+    await callContextTool(page, context.id, "edit_entry", {
+      id: entry.id,
+      words: `${words} today`,
+      version: entry.version,
+    });
+    await read.asked();
+    muted = true;
+    await accepted(page, "remove_link", () => remove(`@${nia}`).click());
+    await expect(pills).toHaveCount(1);
+
+    await read.release();
+    await expect(shown.getByTestId("words")).toHaveText(`${words} today`);
+    await expect(pills).toHaveCount(1);
+    await expect(remove(`@${kim}`)).toBeVisible();
   });
 
   test("with the Entry's page open, Put back goes as soon as the Entry is deleted, before the page learns where it went", async ({
