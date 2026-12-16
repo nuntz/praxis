@@ -1,9 +1,10 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import {
   accepted,
   boxOf,
   callContextTool,
   contextOfOwn,
+  entryAction,
   expect,
   holdNext,
   onPhone,
@@ -238,6 +239,28 @@ test("once the Entry's words change, Put back goes, and the line still says what
   await expect(pills).toHaveCount(0);
 });
 
+test("once the Entry is deleted elsewhere, Put back goes, and the line still says what was removed", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const ivo = `Ivo ${tag}`;
+  const { context, entry, shown, remove, line } = await entryLinking(
+    page,
+    testInfo,
+    "Entry deleted",
+    `Met @${ivo}`,
+    [{ name: ivo, kind: "person", at: 0 }],
+  );
+  await accepted(page, "remove_link", () => remove(`@${ivo}`).click());
+  await expect(line).toHaveText(`Removed @${ivo} from the Entry. Put back`);
+
+  // Deleted as the Agent would, and heard over the live channel.
+  await callContextTool(page, context.id, "delete_entry", { id: entry.id });
+  await expect(shown).toHaveCount(0);
+  await expect(line).toHaveText(`Removed @${ivo} from the Entry.`);
+  await expect(line.getByRole("button")).toHaveCount(0);
+});
+
 test("while a remove is on its way the Entry's other removes are disabled, and turned on again once it is in", async ({
   page,
 }, testInfo) => {
@@ -343,6 +366,51 @@ test.describe("with its answers stood in for", () => {
   // The routes stand in for the server's answers, which a service worker claiming the page
   // mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
   test.use({ serviceWorkers: "block" });
+
+  test("while the Journal is read afresh, Put back stays as long as the Entry's page holds its words, and goes once they are edited there", async ({
+    page,
+  }, testInfo) => {
+    let channel: WebSocketRoute | undefined;
+    await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+      socket.connectToServer();
+      channel = socket;
+    });
+    const tag = crypto.randomUUID().slice(0, 8);
+    const jan = `Jan ${tag}`;
+    const words = `Met @${jan}`;
+    const { journal, shown, remove } = await entryLinking(page, testInfo, "Read afresh", words, [
+      { name: jan, kind: "person", at: 0 },
+    ]);
+    await accepted(page, "remove_link", () => remove(`@${jan}`).click());
+    // Found hidden too, since the Entry's page may cover the line.
+    const putBack = journal.locator(".moved button", { hasText: "Put back" });
+    await expect(putBack).toHaveCount(1);
+
+    await (await entryAction(shown, "Edit", testInfo)).click();
+    const opened = page.getByRole("dialog", { name: /^The Entry of / });
+    const editor = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
+    await expect(editor).toHaveValue(words);
+
+    // Changes gone from the log as the live channel rejoins: the Journal is read afresh, and its
+    // newest page held, so it shows no Entry while the page is open on its own copy.
+    await page.route(/\/tools\/list_changes$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
+    );
+    const newest = await holdNext(page, /\/tools\/list_entries$/);
+    await channel?.close();
+    await newest.asked();
+    await expect(journal.getByTestId("entry")).toHaveCount(0);
+    await expect(putBack, "Put back, the words on the Entry's page").toHaveCount(1);
+
+    await editor.fill(`Then ${words}`);
+    await accepted(page, "edit_entry", () =>
+      opened.getByRole("button", { name: "Save", exact: true }).click(),
+    );
+    await expect(putBack, "Put back, the words edited").toHaveCount(0);
+    await newest.release();
+    await expect(shown.getByTestId("words")).toHaveText(`Then ${words}`);
+    await expect(putBack).toHaveCount(0);
+  });
 
   test("refused, a remove and Put back pressed from the keyboard keep the focus, though disabled while out it may be dropped", async ({
     page,

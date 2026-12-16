@@ -505,7 +505,7 @@ describe("remove_link", () => {
     ).toEqual({ record, effects: [], changed: false });
   });
 
-  test("of two links to one record at one span, or two with no anchor, given that anchor or `null` removes one", async () => {
+  test("two links alike, to one record at one span or both with none, read as one, and given that anchor or `null` go together; added again, one is back", async () => {
     const context = newContext();
     const { person } = await someRecords(context);
     const to = { kind: "person", id: person.id } as const;
@@ -516,14 +516,24 @@ describe("remove_link", () => {
         links: [{ to, anchor: span }, { to }, { to, anchor: span }, { to }],
       }),
     ).record;
+    const anchors = async () =>
+      value(await context.call(hand, "get_entry", { id: entry.id })).links.map(
+        (link) => link.anchor,
+      );
+
+    expect(entry.links.map((link) => link.anchor)).toEqual([span, null]);
+    expect(await anchors()).toEqual([span, null]);
 
     for (const anchor of [span, null]) {
       value(await context.call(hand, "remove_link", { entry_id: entry.id, to, anchor }));
     }
+    expect(await anchors()).toEqual([]);
 
-    const { links } = value(await context.call(hand, "get_entry", { id: entry.id }));
-    // One of each is left, as added: the one at the span, then the one with none.
-    expect(links.map((link) => link.anchor)).toEqual([span, null]);
+    // Put back as the screen does, one add_link for the one link read.
+    const { record } = value(
+      await context.call(hand, "add_link", { entry_id: entry.id, to, anchor: span }),
+    );
+    expect(record.links.map((link) => link.anchor)).toEqual([span]);
   });
 
   test("removes a link to a record in the Trash, which no restore brings back to the Entry", async () => {

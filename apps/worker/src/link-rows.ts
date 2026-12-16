@@ -103,8 +103,8 @@ export function insertLinks(
 
 /**
  * Remove the links from an Entry to a record: every one, or given an anchor the one at that span
- * of its words now, and given `null` the one with no anchor, each as a read shows it. Of two such,
- * the one added first goes, which a read shows first. Returns whether there was one.
+ * of its words now, and given `null` the one with no anchor, each as a read shows it, so two alike
+ * that it reads as one go together. Returns whether there was one.
  */
 export function deleteLinks(
   sql: SqlStorage,
@@ -122,18 +122,23 @@ export function deleteLinks(
       ).rowsWritten > 0
     );
   }
-  const one = sql
+  // Every row alike goes, as a read shows them as one link.
+  const alike = sql
     .exec<Pick<LinkRow, "anchor_start" | "anchor_end" | "anchor_text"> & { seq: number }>(
       `SELECT seq, anchor_start, anchor_end, anchor_text FROM entry_links
-       WHERE entry = ? AND to_kind = ? AND to_id = ? ORDER BY seq`,
+       WHERE entry = ? AND to_kind = ? AND to_id = ?`,
       entry.id,
       to.kind,
       to.id,
     )
     .toArray()
-    .find((row) => sameSpan(anchorAsRead(row, entry.words), anchor));
-  if (one) sql.exec(`DELETE FROM entry_links WHERE seq = ?`, one.seq);
-  return one !== undefined;
+    .filter((row) => sameSpan(anchorAsRead(row, entry.words), anchor))
+    .map(({ seq }) => seq);
+  sql.exec(
+    `DELETE FROM entry_links WHERE seq IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(alike),
+  );
+  return alike.length > 0;
 }
 
 /** Whether two anchors are the same span, or both none. */
@@ -143,7 +148,10 @@ export function sameSpan(one: Anchor | null, other: Anchor | null): boolean {
     : one.start === other.start && one.end === other.end;
 }
 
-/** The links of each of these Entries, in the order they were added, read against their words. */
+/**
+ * The links of each of these Entries, in the order they were added, read against their words. Two
+ * alike, to one record at one span or both with none, are read as one, where it was first added.
+ */
 export function linksOf(sql: SqlStorage, entries: EntryWords[]): Map<string, Link[]> {
   const words = new Map(entries.map((entry) => [entry.id, entry.words]));
   const rows = sql
@@ -161,10 +169,15 @@ export function linksOf(sql: SqlStorage, entries: EntryWords[]): Map<string, Lin
     .toArray();
   const links = new Map<string, Link[]>();
   for (const row of rows) {
-    links.set(row.entry, [
-      ...(links.get(row.entry) ?? []),
-      toLink(row, words.get(row.entry) ?? ""),
-    ]);
+    const link = toLink(row, words.get(row.entry) ?? "");
+    const kept = links.get(row.entry) ?? [];
+    const alike = kept.some(
+      (each) =>
+        each.to.kind === link.to.kind &&
+        each.to.id === link.to.id &&
+        sameSpan(each.anchor, link.anchor),
+    );
+    if (!alike) links.set(row.entry, [...kept, link]);
   }
   return links;
 }

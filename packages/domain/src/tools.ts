@@ -246,7 +246,7 @@ export const tools = {
     kind: "write",
     destructive: false,
     description:
-      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make, and may name one in the Trash, which is linked dormant: shown as deleted, back with it on restore, and gone once it is removed for good. Linking what the Entry already links changes nothing: with no anchor given, any link to that record; given an anchor, a link at that span; given `anchor: null`, a link with no anchor.",
+      "Link an Entry to a Task or Project (a Reference) or to a Person (a Mention), optionally anchored to a span of its words. The words never change, so this is never held. `to` may name a new Person or Project to make, and may name one in the Trash, which is linked dormant: shown as deleted, back with it on restore, and gone once it is removed for good. Linking what the Entry already links changes nothing, as two links alike, to one record at one span or both with none, are one link: with no anchor given, any link to that record; given an anchor, a link at that span; given `anchor: null`, a link with no anchor.",
     input: writeInput({ entry_id: id, to: newLinkTarget, anchor: anchor.nullable().optional() }),
     offered: toEveryWriter,
   },
@@ -254,7 +254,7 @@ export const tools = {
     kind: "write",
     destructive: true,
     description:
-      "Remove the links from an Entry to a Task, Project or Person: every one with no anchor given, one at that span given an anchor, and one with no anchor given `anchor: null`, the first added of two alike. The words never change, so this is never held, and the record itself stays.",
+      "Remove the links from an Entry to a Task, Project or Person: every one with no anchor given, the one at that span given an anchor, and the one with no anchor given `anchor: null`. Two links alike, to one record at one span or both with none, are one link. The words never change, so this is never held, and the record itself stays.",
     input: writeInput({ entry_id: id, to: linkTarget, anchor: anchor.nullable().optional() }),
     offered: toEveryWriter,
   },

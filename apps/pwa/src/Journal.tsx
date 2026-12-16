@@ -645,15 +645,20 @@ export function Journal(props: {
   }
 
   /**
-   * What the status line's Put back puts back, unless the Entry's words are known to have changed
-   * from those its link was removed from: on its page or by the Agent, the link's span may then
-   * hold other words, so Put back goes and the line only says what was removed. An Entry no longer
-   * shown, as one an earlier page took away, keeps it.
+   * What the status line's Put back puts back, while the screen holds the Entry's words, among
+   * those the Journal shows or else on its page open, and they are those its link was removed from
+   * (section 8.4). Changed, on its page or by the Agent, the link's span may hold other words; not
+   * held, as while the Journal is read afresh or once the Entry is deleted or moved, they are not
+   * known to be those. Either way Put back goes, and the line only says what was removed.
    */
   const putsBack = (shown: Told) => {
     const back = shown.putsBack;
-    const entry = back && entries.find((each) => each.id === back.entry);
-    return back && (!entry || entry.words === back.words) ? back : undefined;
+    if (!back) return undefined;
+    const page = entryPage();
+    const held =
+      entries.find((each) => each.id === back.entry) ??
+      (page?.id === back.entry && !page.gone ? pageEntry() : undefined);
+    return held?.words === back.words ? back : undefined;
   };
 
   // The Entries with a write to their links on its way, a remove or a Put back.
@@ -701,7 +706,11 @@ export function Journal(props: {
       callTool("add_link", linkToolInput(back.entry, back.link)),
     );
     if (!answer) {
-      if (hadFocus && focusInOrLost(button)) button.focus({ preventScroll: true });
+      if (!hadFocus || !focusInOrLost(button)) return;
+      // Gone from the line meanwhile, as another change was said, it leaves the focus to the Entry.
+      if (button.isConnected) button.focus({ preventScroll: true });
+      else
+        document.getElementById(recordAnchor("entry", back.entry))?.focus({ preventScroll: true });
       return;
     }
     if (told() === shown) setTold(null);
@@ -1208,7 +1217,11 @@ function EntryItem(props: {
     );
     // Disabled while it was out, the remove lost the focus it held: it has it back.
     if (!answer) {
-      if (hadFocus && focusInOrLost(button)) button.focus({ preventScroll: true });
+      if (!hadFocus || !focusInOrLost(button)) return;
+      // Its pill gone meanwhile, as the live channel brought the Entry without it, the focus goes
+      // where a remove's would.
+      if (button.isConnected) button.focus({ preventScroll: true });
+      else focusLinkRemove(row, at);
       return;
     }
     if (answer.effects.length > 0) props.onLinkRemoved(going, answer.record);
