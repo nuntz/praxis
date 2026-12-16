@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review and its third (#471), for the Conversation and the Call in theirs (#263), for Search in its second review (#292), for the main screen's shell in its third (#440), and for Attention in its third pass (#448). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review and its third (#471), for the Conversation and the Call in theirs (#263) and their third (#498), for Search in its second review (#292), for the main screen's shell in its third (#440), and for Attention in its third pass (#448). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
 
 ## Attention in between, and the keys
 
@@ -71,6 +71,14 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - A press from the keyboard fades back over 160ms as a tap does: DESIGN.md, Buttons, Pressed, "back over 160ms on `ease-out` once it lifts".
 - Below 320 CSS px, as a phone at 200% zoom is, the Call button is cut at the header's edge and the open switcher scrolls sideways: SPEC 8.11, "WCAG 2.2 AA", whose reflow is held at 320 CSS px.
 - A 1280px window at 200% zoom leaves about 135px for the Messages: SPEC 8.2, a screen scrolls as a page only "under 370px tall".
+- As an answer's first words take the place of "Agent working", the "Agent" line over it rises a few pixels: DESIGN.md, Conversation, "'Agent working' sits where the answer will appear, in `meta` and `muted`, still".
+- Focusing the Conversation's composer at the newest moves the Messages up by its second line: SPEC 8.2, "Focused, it opens to its two lines at once"; DESIGN.md, the Newest Beside the Composer Rule.
+- The Conversation's open composer folds a moment after a press elsewhere, and the foot moves then: SPEC 8.2, "after a press, only once no further press of a double-click could follow".
+- The Call bar's line of what holds takes a second line once it holds the time, "Muted" and "Agent working" with its count: DESIGN.md, the One Line Rule, "Anything else wraps where it would run past".
+- A person's Message keeps its leading and trailing spaces and its blank lines: SPEC 8.5, "The person's own Messages show as typed."
+- An answer of characters that draw nothing shows as an empty answer: SPEC 8.5, a Message from the Agent "is rendered as an Entry's words are"; SPEC 3.2, words "kept exactly as typed".
+- With a mouse, a Run's fold focused draws its ring round its 40px target, over the line above it: DESIGN.md, the 44px Rule, "its target is 40px with a mouse, grown round its line, so nothing moves"; Buttons, Focus, "a 2px `ink` outline, 2px off, on everything".
+- A second tab of the same browser shows no Call going in the first, and a Call started there ends it: SPEC 6, "A Call is carried by the tab that started it".
 
 ## Search
 
