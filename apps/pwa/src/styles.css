@@ -6051,6 +6051,14 @@ a.entry-mark.held-mark {
   }
 
   /*
+   * Offline, while its chips cannot be used, it does not scroll, so nothing on the screen scrolls
+   * with nothing in it the keyboard can reach. Cut at its edge, it still fades there below.
+   */
+  .search-chips:disabled {
+    overflow-x: clip;
+  }
+
+  /*
    * Where a chip lies past an edge of the row, that edge fades across the gutter and as far again
    * (SearchChips.tsx), so the row is seen to go on; scrolled to it, it fades no more. An open
    * picker, drawn from inside the row, is never faded with it.

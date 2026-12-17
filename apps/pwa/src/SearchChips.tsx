@@ -25,7 +25,7 @@ import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
  * Author, each setting or lifting one field of the search's narrowing. Its days are the Context's.
  * On a phone, where it scrolls sideways, it is scrolled back to its start as a chip is set or
  * lifted, scrolled to a chip the keyboard brings the focus to, and marks each edge past which a
- * chip lies.
+ * chip lies. Offline, while its chips cannot be used, it does not scroll.
  */
 export function SearchChips(props: {
   narrowing: Narrowing;
@@ -48,6 +48,15 @@ export function SearchChips(props: {
         row.scrollLeft = 0;
         markCut();
       },
+      { defer: true },
+    ),
+  );
+  // Offline it does not scroll and is shown from its start (styles.css), with no scroll to say so,
+  // so its edges are marked again, and again as it scrolls once more.
+  createEffect(
+    on(
+      () => props.disabled,
+      () => markCut(),
       { defer: true },
     ),
   );
