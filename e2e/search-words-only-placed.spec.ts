@@ -14,6 +14,10 @@ import {
 // with hits, and in Nothing found right under its line, above its offers (SPEC 8.4: "the line saying
 // why stays under the count").
 
+// Each journey's route stands in for the server's answers, which a service worker claiming the page
+// mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 const LINE =
   "Found by words only: this month's spend has reached the cap, and search by meaning stops there.";
 

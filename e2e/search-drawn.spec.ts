@@ -18,6 +18,10 @@ import {
 // line leading to the cap, a finger's size for the range's fields on a phone, the note under the
 // field aligned with the chips, and none of its notes ending on one word.
 
+// The cap's journeys route stand-ins for the server's answers, which a service worker claiming the
+// page mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 /** The words this run records, its own since other runs share the screen. */
 function tagOf(testInfo: TestInfo): string {
   return `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;

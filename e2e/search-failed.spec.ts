@@ -4,6 +4,7 @@ import {
   contextOfOwn,
   enterSearch,
   expect,
+  holdAnswers,
   openJournal,
   pickTime,
   test,
@@ -11,8 +12,13 @@ import {
 
 // A search Praxis answers with an error, the network up, says it could not be done, with Try again
 // (section 8.4): what was shown before stays dimmed and busy, its count not said for the newer
-// words, until Try again's answer or the answer to the person's next change. One that failed for
+// words, until Try again's answer, and the line goes with that answer or with the person's next
+// change. One the tool refuses says why in the tool's words, with no Try again. One that failed for
 // want of the network says so and waits for the network, as `search-help.spec.ts` holds.
+
+// Each journey's routes stand in for the server's answers, which a service worker claiming the
+// page mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
 
 const SEARCH = /\/tools\/search$/;
 
@@ -118,5 +124,86 @@ test("after a search Praxis could not do, a change of the words or of a chip ask
   await expect(problem).toHaveText("The search could not be done. Try again");
   await expect(again).toBeVisible();
   await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(status).not.toContainText("Found");
+});
+
+test("after a search Praxis could not do, the person's next change of the words or of a chip takes the line away while the newer search is out", async ({
+  page,
+}, testInfo) => {
+  const { tag, field, status, excerpts, shown, problem } = await searchedTwo(page, testInfo);
+
+  // The words changed: the line goes as the newer search is sent, what is shown dimmed and busy
+  // for it, its count not said for the newer words, until its answer comes.
+  let lift = await praxisErrs(page);
+  await field.fill(`wick ${tag}`);
+  await expect(problem).toHaveText("The search could not be done. Try again");
+  await lift();
+  let held = await holdAnswers(page, "search");
+  await field.fill(`oil ${tag}`);
+  await held.sent({ words: `oil ${tag}` });
+  await expect(problem).toHaveCount(0);
+  await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(status).not.toContainText("Found");
+  await held.stop();
+  await expect(status).toHaveText("Found 1");
+  await expect(excerpts).toHaveText([`Lantern oil ${tag}`]);
+
+  // A chip set: so too.
+  lift = await praxisErrs(page);
+  await field.fill(`wick ${tag}`);
+  await expect(problem).toHaveText("The search could not be done. Try again");
+  await lift();
+  held = await holdAnswers(page, "search");
+  await pickTime(page, "Last 7 days");
+  await held.sent({ words: `wick ${tag}` });
+  await expect(problem).toHaveCount(0);
+  await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(status).not.toContainText("Found");
+  await held.stop();
+  await expect(status).toContainText("Found 1");
+  await expect(excerpts).toHaveText([`Lantern wick ${tag}`]);
+});
+
+test("a search the tool refuses says why in the tool's own words, with no Try again, and what is shown stays dimmed but not busy", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "Refused search");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  const garden = (await call("create_project", { name: `Garden ${tag}` })).record;
+  await call("record_entry", {
+    words: `Seeds sown ${tag}`,
+    links: [{ to: { kind: "project", id: garden.id } }],
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const field = await enterSearch(page);
+  const found = journal.getByRole("region", { name: "Found" });
+  const status = found.getByRole("status");
+  const excerpts = found.getByTestId("search-excerpt");
+  const shown = found.locator(".search-shown");
+  const problem = found.getByRole("alert");
+  await journal
+    .getByRole("group", { name: "Narrow the search" })
+    .getByRole("button", { name: "Project", exact: true })
+    .click();
+  await journal
+    .getByRole("dialog", { name: "Project" })
+    .getByRole("option", { name: garden.name })
+    .click();
+  await expect(status).toHaveText(`Everything in ${garden.name}, newest first`);
+  await expect(excerpts).toHaveText([`Seeds sown ${tag}`]);
+
+  // The Project sent to the Trash elsewhere, a newer search with it is refused, and says why as
+  // the tool says it: the same words asked again would be refused again, so there is no Try again.
+  await call("delete_project", { id: garden.id });
+  await field.fill(`seeds ${tag}`);
+  await expect(problem).toHaveText("No such Project in this Context.");
+  await expect(problem.getByRole("button")).toHaveCount(0);
+  // Nothing is out or asked again: what is shown stays for the search before, dimmed, but is not
+  // said to be busy.
+  await expect(excerpts).toHaveCount(1);
+  await expect(excerpts.first()).toHaveCSS("color", await field.evaluate(mutedOf));
+  await expect(shown).toHaveAttribute("aria-busy", "false");
   await expect(status).not.toContainText("Found");
 });

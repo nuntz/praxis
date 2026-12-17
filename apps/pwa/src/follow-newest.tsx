@@ -1,14 +1,12 @@
 import ArrowDownIcon from "lucide-solid/icons/arrow-down";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { countFormat } from "./design/count.ts";
 import { Said } from "./design/Said.tsx";
 import { handFocus } from "./hand-focus.ts";
 import type { ScrollAnchor } from "./stored.ts";
 
 /** Within this many pixels of its end, a column is at its newest. */
 const NEAR_THE_END = 40;
-
-/** A count as the Device's locale writes it. */
-const countFormat = new Intl.NumberFormat();
 
 /** Where an element's top is in its scroller: the `scrollTop` that puts it at the column's top. */
 function topIn(scroller: HTMLElement, element: HTMLElement): number {

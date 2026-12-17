@@ -3,6 +3,7 @@ import ChevronDown from "lucide-solid/icons/chevron-down";
 import X from "lucide-solid/icons/x";
 import { createEffect, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { followRoom, roomBelowNow } from "../above-keyboard.ts";
 import { onPhone } from "../media.ts";
 
 /** What a chip holds once set: as it says it, and as a screen reader hears it before "remove". */
@@ -68,30 +69,32 @@ export function Chip(props: {
   }
 
   /**
-   * The room on the screen below the picker's top, which its styles keep it within, a gutter short
-   * of the edge, so a phone held sideways or many choices scroll the picker and never the page.
-   * Measured as it opens, before it takes the focus, and again as the screen turns or resizes.
+   * The room shown below the picker's top, in the column that clips it, which its styles keep it
+   * within, a gutter short of the edge, so a phone held sideways, its keyboard up for the find
+   * field, or many choices scroll the picker and never the page (`roomBelowNow()`). Measured as it
+   * opens, before it takes the focus, and again as the screen turns or resizes and as the keyboard
+   * comes or goes.
    */
   function measureRoom(picker: HTMLElement) {
-    const below = document.documentElement.clientHeight - picker.getBoundingClientRect().top;
-    picker.style.setProperty("--chip-picker-below", `${Math.max(below, 0)}px`);
+    const column = wrapper.closest(".peer") ?? undefined;
+    const room = roomBelowNow(picker.getBoundingClientRect().top, column);
+    picker.style.setProperty("--chip-picker-below", `${room}px`);
   }
 
-  // Placed again as the screen resizes, and as the picker does, as the Author's once its
-  // Connections come and it widens to the longest name.
+  // Placed and measured again as the screen resizes or the keyboard moves, and placed again as the
+  // picker resizes, as the Author's once its Connections come and it widens to the longest name.
   createEffect(() => {
     if (!shown() || !panel) return;
     const picker = panel;
-    const resized = () => {
-      placeWithin(picker);
-      measureRoom(picker);
-    };
     const grown = new ResizeObserver(() => placeWithin(picker));
     grown.observe(picker);
-    window.addEventListener("resize", resized);
+    const stopFollowing = followRoom(() => {
+      placeWithin(picker);
+      measureRoom(picker);
+    });
     onCleanup(() => {
       grown.disconnect();
-      window.removeEventListener("resize", resized);
+      stopFollowing();
     });
   });
 

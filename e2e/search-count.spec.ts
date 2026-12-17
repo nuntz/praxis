@@ -14,6 +14,10 @@ import {
 // Devices are launched in an English locale (playwright.config.ts), which groups a thousand
 // "1,000".
 
+// The journey's route stands in for the server's answer, which a service worker claiming the page
+// mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 /** The words this run records, its own since other runs share the screen. */
 function tagOf(testInfo: TestInfo): string {
   return `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;

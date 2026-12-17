@@ -26,7 +26,7 @@ import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
 import { fieldUnderTitle } from "./field-under-title.ts";
-import { followedRead, type PageFrom } from "./followed-read.ts";
+import { followedRead, type PageFrom, type ReadFailure } from "./followed-read.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { screenKey } from "./keys.tsx";
 import { useLive } from "./live-context.ts";
@@ -61,7 +61,7 @@ import { askOnPause } from "./typing-pause.ts";
 /** Search runs on the server, over the whole Journal, so it needs the network (section 8.8). */
 const SEARCH_NEEDS_NETWORK = "Search needs the network.";
 
-/** A search that failed but for want of the network, said with Try again (section 8.4). */
+/** A search Praxis answered with no tool's answer, said with Try again (section 8.4). */
 const SEARCH_NOT_DONE = "The search could not be done.";
 
 /** How long a search asked waits for its answer before the status says it is searching. */
@@ -194,7 +194,7 @@ export function createSearch(props: {
     // Task finished anywhere says so. Suspended, it is read again only once it is back.
     followsNow: () => reading !== null && !suspended(),
     unreachedSaid: SEARCH_NEEDS_NETWORK,
-    failedSaid: SEARCH_NOT_DONE,
+    unansweredSaid: SEARCH_NOT_DONE,
     onShown() {
       settled();
       // Show more's page is in the list now shown, read alone or with a change's read: whether its
@@ -207,12 +207,12 @@ export function createSearch(props: {
         queueMicrotask(() => focusBrought(pressed.button, held, before));
       }
     },
-    onFailed(awaitsNetwork) {
+    onFailed(failure) {
       moreAsked = null;
-      // Failed for want of the network, it is asked again once the network is back; failed
-      // otherwise, its Try again asks it.
+      // Failed for want of the network, it is asked again once the network is back; Praxis
+      // answering with no tool's answer, its Try again asks it; refused, nothing asks it again.
       stopWaiting();
-      if (reading !== null) setFailed({ asked: reading, askAgainOnline: awaitsNetwork });
+      if (reading !== null) setFailed({ asked: reading, failure });
     },
   });
   // What the hits shown answer, which a newer search still out has not yet replaced.
@@ -246,7 +246,12 @@ export function createSearch(props: {
   function askFailedAgain() {
     const failure = failed();
     // Suspended, its hits are kept as last read: it is read again once it is back.
-    if (failure === null || !failure.askAgainOnline || failure.asked !== query() || suspended()) {
+    if (
+      failure === null ||
+      failure.failure !== "unreached" ||
+      failure.asked !== query() ||
+      suspended()
+    ) {
       return;
     }
     // Out again, not failed: the network's return and the live channel's both say so, and only the
@@ -319,6 +324,9 @@ export function createSearch(props: {
   const searchingSaid = () => slow() && out();
   // Whether what is shown is not the answer to what is asked, which failed, so nothing counts it.
   const newerFailed = () => out() && failed()?.asked === query();
+  // Whether what is shown is said to be busy: while a newer search is out, unless it was refused, so
+  // nothing is out or will be asked again, and what is shown stays dimmed but is not busy.
+  const busy = () => out() && !(newerFailed() && failed()?.failure === "refused");
   // The words and chips of what is shown, which the count and Nothing found say.
   const shownWords = () => answered()?.words ?? words();
   const shownNarrowing = () => answered()?.narrowing ?? narrowing();
@@ -354,6 +362,8 @@ export function createSearch(props: {
    */
   function askAgain(): Promise<void> {
     listed.endRefusal();
+    // What Praxis could not do goes with the person's change: the newer search is out in its place.
+    if (listed.failure() === "unanswered") listed.endFailure();
     // Show more's press ends: the list its page would join goes.
     moreAsked = null;
     if (!asking()) {
@@ -939,7 +949,7 @@ export function createSearch(props: {
         <button
           type="button"
           class="quiet search-lift"
-          aria-busy={nothingBefore()}
+          aria-busy={nothingBefore() && busy()}
           style={{ "grid-row": String(keptFrom() + 1 + 2 * at()) }}
           onClick={() => {
             narrow(lifted(narrowing(), said.chip));
@@ -978,7 +988,7 @@ export function createSearch(props: {
         >
           {/* Nothing found for the search before, on the status's rows, busy outside the status. */}
           <Show when={nothingBefore()}>
-            <div class="search-nothing-before" aria-busy="true">
+            <div class="search-nothing-before" aria-busy={busy()}>
               <NothingLines />
             </div>
           </Show>
@@ -993,11 +1003,14 @@ export function createSearch(props: {
         <Show when={!nothingFound() && wordsOnlyShown()}>
           {(why) => <WordsOnlyLine why={why()} />}
         </Show>
-        {/* A search failed but for want of the network is asked again by its Try again. */}
+        {/*
+         * A search Praxis answered with no tool's answer is asked again by its Try again; one the
+         * tool refused, or that failed for want of the network, says why alone.
+         */}
         <Show when={listed.problem()}>
           {(message) => (
             <Show
-              when={message() === SEARCH_NOT_DONE}
+              when={listed.failure() === "unanswered"}
               fallback={
                 <p class="problem" role="alert">
                   {message()}
@@ -1016,7 +1029,7 @@ export function createSearch(props: {
         <Show when={hits()}>
           {(found) => (
             // While a newer search is out, what is shown is for the words before, and says so.
-            <div class="search-shown" classList={{ stale: out() }} aria-busy={out()}>
+            <div class="search-shown" classList={{ stale: out() }} aria-busy={busy()}>
               <SearchGroups
                 hits={found()}
                 words={shownWords()}
@@ -1115,8 +1128,8 @@ type Query = { words: string; narrowing: Narrowing };
  */
 type Suspended = { opened: string; scrolled: number; leaveHistory: () => void };
 
-/** A search that failed: what it asked, and whether to ask it again once the network is back. */
-type Failed = { asked: Query; askAgainOnline: boolean };
+/** A search that failed: what it asked, and how it failed, which says what asks it again. */
+type Failed = { asked: Query; failure: ReadFailure };
 
 /**
  * What a list read says of itself: what it was asked with, why it is from words alone, and which

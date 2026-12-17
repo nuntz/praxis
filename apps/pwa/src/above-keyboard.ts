@@ -31,11 +31,15 @@ export function shownAboveKeyboard(column: Stretch, view: ViewportReading): Stre
  * itself by and the composers grow by. A browser with no visual viewport has the column shown whole.
  */
 export function shownAboveKeyboardNow(column: Element): Stretch {
-  const box = column.getBoundingClientRect();
+  return shownNow(column.getBoundingClientRect());
+}
+
+/** The part of a stretch of the screen shown above the keyboard now, as `shownAboveKeyboardNow()`. */
+function shownNow(stretch: Stretch): Stretch {
   const view = window.visualViewport;
-  if (!view) return { top: box.top, bottom: box.bottom };
+  if (!view) return { top: stretch.top, bottom: stretch.bottom };
   const { pageTop, height, scale } = view;
-  return shownAboveKeyboard(box, { pageTop, scrollY: window.scrollY, height, scale });
+  return shownAboveKeyboard(stretch, { pageTop, scrollY: window.scrollY, height, scale });
 }
 
 /** How long after the keyboard moves iOS's readings may still change. */
@@ -46,8 +50,8 @@ const SETTLE_MS = 600;
  * viewport resized or scrolled, or the page scrolled under it, as the keyboard opens, changes to
  * emoji or dictation, or its predictive bar comes or goes. While the keyboard moves, iOS's readings
  * disagree for a moment, and once they settle it says nothing more, so each change is measured
- * again on every frame for a while after. The one way an Entry's page and the composers listen for
- * the keyboard. Gives what stops it.
+ * again on every frame for a while after. The one way an Entry's page, the composers and the lists
+ * opened under something (`followRoom()`) listen for the keyboard. Gives what stops it.
  */
 export function followKeyboard(measure: () => void): () => void {
   let settling = 0;
@@ -71,5 +75,38 @@ export function followKeyboard(measure: () => void): () => void {
     window.visualViewport?.removeEventListener("resize", moved);
     window.visualViewport?.removeEventListener("scroll", moved);
     window.removeEventListener("scroll", moved);
+  };
+}
+
+/**
+ * The room shown below `top`, a place read from a box as the layout viewport has it: down to the
+ * bottom of the screen, or of the column `within` that clips it where it opens in one, as a chip's
+ * picker in the Journal above a phone's tabs, or to a phone's on-screen keyboard, which iOS lays
+ * over the page without resizing it, by the same reckoning as the composers. None for a place
+ * below what is shown. The one measure a list opened under something, as a chip's picker or the
+ * Context list, keeps to, so it scrolls inside itself and never runs under the keyboard or out of
+ * sight.
+ */
+export function roomBelowNow(top: number, within?: Element): number {
+  const screen = { top: 0, bottom: document.documentElement.clientHeight };
+  const box = within?.getBoundingClientRect() ?? screen;
+  const shown = shownNow({
+    top: Math.max(box.top, screen.top),
+    bottom: Math.min(box.bottom, screen.bottom),
+  });
+  return Math.max(shown.bottom - top, 0);
+}
+
+/**
+ * Measures at once, and again as the screen turns or resizes and as a phone's on-screen keyboard
+ * comes, goes or moves (`followKeyboard()`), as a list opened under something is held to the room
+ * below it (`roomBelowNow()`). Gives what stops it.
+ */
+export function followRoom(measure: () => void): () => void {
+  window.addEventListener("resize", measure);
+  const stopFollowing = followKeyboard(measure);
+  return () => {
+    stopFollowing();
+    window.removeEventListener("resize", measure);
   };
 }

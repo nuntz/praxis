@@ -157,3 +157,88 @@ test("with many Connections, the Author picker scrolls inside itself within the 
   await page.keyboard.press("Enter");
   await expect(chips.getByRole("button", { name: `By ${lastName}, remove` })).toBeFocused();
 });
+
+test("on a phone, with its keyboard up for the find field, the Project picker ends above the keyboard, a gutter short of it, its field shown", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone's keyboard lies over the page.");
+  const tag = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  const context = await contextOfOwn(page, testInfo, "Picker over keyboard");
+  // As many Projects as the picker offers, the last of them made first, so offered last.
+  const projects = Array.from({ length: 8 }, (_, at) => `Shelf ${at + 1} ${tag}`);
+  for (const name of projects.toReversed()) {
+    await callContextTool(page, context.id, "create_project", { name });
+  }
+  const { journal, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Project", exact: true }).click();
+  const picker = journal.getByRole("dialog", { name: "Project" });
+  const field = picker.getByRole("combobox", { name: "Find a Project" });
+  await expect(picker.getByRole("option")).toHaveText(projects);
+  await expect(field).toBeFocused();
+
+  // The keyboard comes up as iOS draws it: over the page, which keeps its size, so only the visual
+  // viewport is the shorter, and says so as it resizes. A stand-in for the browser's own reading.
+  const keyboardTop = await page.evaluate(() => {
+    const view = window.visualViewport;
+    if (!view) throw new Error("No visual viewport to stand the keyboard in.");
+    const top = Math.round(document.documentElement.clientHeight * 0.55);
+    Object.defineProperty(view, "height", { configurable: true, get: () => top });
+    view.dispatchEvent(new Event("resize"));
+    return top;
+  });
+  await expect
+    .poll(async () => {
+      const box = await boxOf(picker);
+      return box.y + box.height;
+    })
+    .toBeLessThanOrEqual(keyboardTop - GUTTER + 1);
+  // Its last Project is reached by the arrows, scrolled to inside it, above the keyboard with its
+  // field.
+  for (let down = 1; down < projects.length; down += 1) await page.keyboard.press("ArrowDown");
+  const last = picker.getByRole("option").last();
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  for (const shown of [field, last]) {
+    await expect
+      .poll(async () => {
+        const box = await boxOf(shown);
+        return box.y >= 0 && box.y + box.height <= keyboardTop;
+      })
+      .toBe(true);
+  }
+});
+
+test("on a phone, a picker measured again as the screen resizes still ends inside the Journal's column, above its tabs", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone's Journal ends above its tabs.");
+  const tag = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  const context = await contextOfOwn(page, testInfo, "Picker in column");
+  for (let made = 1; made <= 25; made += 1) {
+    await callDeploymentTool(page, "create_connection", {
+      name: `Helper ${made} ${tag}`,
+      context_id: context.id,
+      reading_only: false,
+    });
+  }
+  const { journal, chips } = await openSearch(page, testInfo);
+  await chips.getByRole("button", { name: "Author", exact: true }).click();
+  const picker = journal.getByRole("dialog", { name: "Author" });
+  await expect(picker.getByRole("button")).toHaveCount(3 + 25);
+
+  // The screen a little shorter, as a phone's toolbar going: the picker is measured again, and
+  // still ends a gutter short of the column's end, the tabs under it.
+  const { width, height } = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  await page.setViewportSize({ width, height: height - 40 });
+  await expect
+    .poll(
+      async () => {
+        const [shown, column] = [await boxOf(picker), await boxOf(journal)];
+        return shown.y + shown.height - (column.y + column.height - GUTTER);
+      },
+      { message: "how far the picker runs past the column's end, a gutter short of it" },
+    )
+    .toBeLessThanOrEqual(1);
+});

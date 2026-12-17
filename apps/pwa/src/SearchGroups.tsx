@@ -9,12 +9,10 @@ import Folder from "lucide-solid/icons/folder";
 import User from "lucide-solid/icons/user";
 import { For, Index, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { countFormat } from "./design/count.ts";
 import { SectionTitle } from "./design/SectionTitle.tsx";
 import { Hit, type HitActions } from "./SearchHit.tsx";
 import { type FoundGroup, groupByKind } from "./search-groups.ts";
-
-/** A count as the Device's locale writes it, as the groups' headings write theirs. */
-const countFormat = new Intl.NumberFormat();
 
 /** Each group's icon beside its label, as Attention's headings have; Close in meaning's is ≈. */
 const ICON: Record<FoundGroup["kind"], LucideIcon> = {

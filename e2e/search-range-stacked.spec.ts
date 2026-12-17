@@ -62,10 +62,10 @@ test("at 320px the range's From and To are each on one line, and at twice the te
 
   // At twice the text size, each field under its words, both whole inside the picker and the
   // screen.
-  const size = await ends[0]?.field.evaluate((input) =>
-    Number.parseFloat(getComputedStyle(input).fontSize),
-  );
-  await atTextSize(time, (size ?? 0) * 2);
+  const size = await range
+    .getByLabel("From", { exact: true })
+    .evaluate((input) => Number.parseFloat(getComputedStyle(input).fontSize));
+  await atTextSize(time, size * 2);
   await expect(async () => {
     const picker = await boxOf(time);
     for (const { name, label, field } of ends) {

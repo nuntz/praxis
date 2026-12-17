@@ -449,12 +449,12 @@ describe("a view's followed read", () => {
     expect(read.problem()).toBeNull();
   });
 
-  test("tells the view of each read's failure it says, and whether it waits on the network", async () => {
+  test("tells the view of each read's failure it says, and how it failed", async () => {
     const channel = fakeLive();
     const tool = fakeTool<string>();
-    const failed: boolean[] = [];
+    const failed: string[] = [];
     const read = within(channel.live, () =>
-      followedRead({ read: () => tool.call(null), onFailed: (awaits) => failed.push(awaits) }),
+      followedRead({ read: () => tool.call(null), onFailed: (failure) => failed.push(failure) }),
     );
     await channel.ready();
     await tool.last().refuse("The list could not be read.");
@@ -465,37 +465,19 @@ describe("a view's followed read", () => {
     void read.read();
     await overtaken.refuse("Overtaken.");
     read.setProblem("Refused.");
-    expect(failed).toEqual([false, true]);
+    expect(failed).toEqual(["refused", "unreached"]);
     await tool.last().answer("shown");
-    expect(failed).toEqual([false, true]);
-  });
-
-  test("tells a view that says its failures in its own words that one Praxis answered waits on no network", async () => {
-    const channel = fakeLive();
-    const tool = fakeTool<string>();
-    const failed: boolean[] = [];
-    const read = within(channel.live, () =>
-      followedRead({
-        read: () => tool.call(null),
-        failedSaid: "The view could not be read.",
-        onFailed: (awaits) => failed.push(awaits),
-      }),
-    );
-    await channel.ready();
-    await tool.last().unanswered();
-    void read.read();
-    await tool.last().unreachable();
-    expect(failed).toEqual([false, true]);
+    expect(failed).toEqual(["refused", "unreached"]);
   });
 
   test("tells a paged view of an earlier page that never reached the tool", async () => {
     const channel = fakeLive();
     const tool = fakeTool<Page<string>>();
-    const failed: boolean[] = [];
+    const failed: string[] = [];
     const read = within(channel.live, () =>
       followedRead({
         page: (cursor) => tool.call(cursor),
-        onFailed: (awaits) => failed.push(awaits),
+        onFailed: (failure) => failed.push(failure),
       }),
     );
     await channel.ready();
@@ -504,7 +486,7 @@ describe("a view's followed read", () => {
     await tool.last().unreachable();
     void read.readEarlier();
     await tool.last().refuse("The page could not be read.");
-    expect(failed).toEqual([true, false]);
+    expect(failed).toEqual(["unreached", "refused"]);
   });
 
   test("shows the same answer twice as two reads", async () => {

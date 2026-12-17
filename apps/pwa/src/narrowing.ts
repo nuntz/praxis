@@ -1,9 +1,7 @@
 import { addDays, type Day, type ToolInput } from "@praxis/domain";
 import { authorName } from "./authors.ts";
 import { daysSaid } from "./days.tsx";
-
-/** A count as the Device's locale writes it. */
-const countFormat = new Intl.NumberFormat();
+import { countFormat } from "./design/count.ts";
 
 /**
  * What the chips under the search field narrow a search to (section 8.4), each chip one field, and

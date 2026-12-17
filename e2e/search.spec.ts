@@ -747,13 +747,12 @@ test("a change refused from a hit stays said as reads land and fail, until the p
   await expect(finishPost(`${titles.post} again`)).toBeVisible();
   await expect(alert).toHaveText(refused);
 
-  // A read that fails says so, in Search's words with its Try again; the next read shown ends what
-  // it said, and the refusal is said again.
-  const failedRead = "The search could not be done. Try again";
-  const notRead = "Not read, for this journey.";
+  // A read that fails says so; the next read shown ends what it said, and the refusal is said again.
+  const failedRead = "Not read, for this journey.";
   await page.route(
     /\/tools\/search$/,
-    (route) => route.fulfill({ json: { ok: false, error: { code: "refused", message: notRead } } }),
+    (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: failedRead } } }),
     { times: 1 },
   );
   await call("rename_task", { id: post, title: `${titles.post} once more` });
