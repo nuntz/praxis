@@ -42,6 +42,7 @@ import {
 import { online } from "./online.ts";
 import { suspendSearch } from "./place.ts";
 import { afterPress } from "./press.ts";
+import { ReadFailed } from "./ReadFailed.tsx";
 import { SearchChips } from "./SearchChips.tsx";
 import { SearchGroups } from "./SearchGroups.tsx";
 import {
@@ -58,6 +59,9 @@ import { askOnPause } from "./typing-pause.ts";
 
 /** Search runs on the server, over the whole Journal, so it needs the network (section 8.8). */
 const SEARCH_NEEDS_NETWORK = "Search needs the network.";
+
+/** A search that failed but for want of the network, said with Try again (section 8.4). */
+const SEARCH_NOT_DONE = "The search could not be done.";
 
 /** How long a search asked waits for its answer before the status says it is searching. */
 const SEARCHING_AFTER = 300;
@@ -189,6 +193,7 @@ export function createSearch(props: {
     // Task finished anywhere says so. Suspended, it is read again only once it is back.
     followsNow: () => reading !== null && !suspended(),
     unreachedSaid: SEARCH_NEEDS_NETWORK,
+    failedSaid: SEARCH_NOT_DONE,
     onShown() {
       settled();
       // Show more's page is in the list now shown, read alone or with a change's read: whether its
@@ -201,11 +206,12 @@ export function createSearch(props: {
         queueMicrotask(() => focusBrought(pressed.button, held, before));
       }
     },
-    onFailed(reached) {
+    onFailed(awaitsNetwork) {
       moreAsked = null;
-      // Failed for want of the network, it is asked again once the network is back.
+      // Failed for want of the network, it is asked again once the network is back; failed
+      // otherwise, its Try again asks it.
       stopWaiting();
-      if (reading !== null) setFailed({ asked: reading, askAgainOnline: !reached });
+      if (reading !== null) setFailed({ asked: reading, askAgainOnline: awaitsNetwork });
     },
   });
   // What the hits shown answer, which a newer search still out has not yet replaced.
@@ -233,8 +239,8 @@ export function createSearch(props: {
   );
 
   // A search that failed: what is shown is not its answer. Failed for want of the network, it is
-  // asked again once the network is back, as far as it was to read, and its answer takes the
-  // problem away.
+  // asked again once the network is back, as far as it was to read; failed otherwise, by its Try
+  // again. Its answer takes the problem away.
   const [failed, setFailed] = createSignal<Failed | null>(null);
   function askFailedAgain() {
     const failure = failed();
@@ -244,9 +250,13 @@ export function createSearch(props: {
     }
     // Out again, not failed: the network's return and the live channel's both say so, and only the
     // first asks.
+    readFailedAgain();
+  }
+  /** The search failed asked again, as far as it was to read: out again, not failed. */
+  function readFailedAgain(): Promise<void> {
     setFailed(null);
     sent();
-    void listed.read();
+    return listed.read();
   }
   createEffect(
     on(
@@ -308,9 +318,6 @@ export function createSearch(props: {
   const searchingSaid = () => slow() && out();
   // Whether what is shown is not the answer to what is asked, which failed, so nothing counts it.
   const newerFailed = () => out() && failed()?.asked === query();
-  // Whether what is asked was refused, so nothing is out or will be asked again: what is shown stays
-  // dimmed, but is not said to be busy.
-  const newerRefused = () => newerFailed() && failed()?.askAgainOnline === false;
   // The words and chips of what is shown, which the count and Nothing found say.
   const shownWords = () => answered()?.words ?? words();
   const shownNarrowing = () => answered()?.narrowing ?? narrowing();
@@ -946,21 +953,30 @@ export function createSearch(props: {
             </div>
           )}
         </Show>
+        {/* A search failed but for want of the network is asked again by its Try again. */}
         <Show when={listed.problem()}>
           {(message) => (
-            <p class="problem" role="alert">
-              {message()}
-            </p>
+            <Show
+              when={message() === SEARCH_NOT_DONE}
+              fallback={
+                <p class="problem" role="alert">
+                  {message()}
+                </p>
+              }
+            >
+              <ReadFailed
+                message={message()}
+                failures={listed.failures()}
+                read={readFailedAgain}
+                focusAfter={() => statusElement}
+              />
+            </Show>
           )}
         </Show>
         <Show when={hits()}>
           {(found) => (
             // While a newer search is out, what is shown is for the words before, and says so.
-            <div
-              class="search-shown"
-              classList={{ stale: out() }}
-              aria-busy={out() && !newerRefused()}
-            >
+            <div class="search-shown" classList={{ stale: out() }} aria-busy={out()}>
               <SearchGroups
                 hits={found()}
                 words={shownWords()}
