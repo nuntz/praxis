@@ -6,16 +6,25 @@ import { type Current, latestRead, latestReadEach } from "../src/latest-read.ts"
 
 /** A read whose every send is held, recording what it was asked and what it showed. */
 function heldReads<A extends unknown[]>() {
-  const sent: { args: A; current: Current; land: () => Promise<void> }[] = [];
+  const sent: {
+    args: A;
+    current: Current;
+    land: () => Promise<void>;
+    fail: () => Promise<void>;
+  }[] = [];
   const shown: A[] = [];
   const read = (current: Current, ...args: A) =>
-    new Promise<void>((done) => {
+    new Promise<void>((done, failed) => {
       sent.push({
         args,
         current,
         land: async () => {
           if (current()) shown.push(args);
           done();
+          await settle();
+        },
+        fail: async () => {
+          failed(new Error("Unreached"));
           await settle();
         },
       });
@@ -99,6 +108,38 @@ describe("latestReadEach()", () => {
     expect(reads.sent.map((sent) => sent.args)).toEqual([["entry-1"], ["entry-2"], ["entry-1"]]);
     await reads.sent[2]?.land();
     expect(reads.shown).toEqual([["entry-2"], ["entry-1"]]);
+  });
+
+  test("a read waited on ends once the record is shown: overtaken, once the read that overtook it lands", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    let ended = false;
+    void each("entry-1").then(() => {
+      ended = true;
+    });
+    void each("entry-1");
+    await reads.sent[0]?.land();
+    expect(reads.shown).toEqual([]);
+    expect(ended).toBe(false);
+    await reads.sent[1]?.land();
+    expect(reads.shown).toEqual([["entry-1"]]);
+    expect(ended).toBe(true);
+  });
+
+  test("a read overtaken ends with no throw once the read that overtook it fails, which throws to its own caller", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    const ended = (read: Promise<void>) =>
+      read.then(
+        () => "ended",
+        (error: Error) => error.message,
+      );
+    const first = ended(each("entry-1"));
+    const second = ended(each("entry-1"));
+    await reads.sent[0]?.land();
+    await reads.sent[1]?.fail();
+    expect(await first).toBe("ended");
+    expect(await second).toBe("Unreached");
   });
 
   test("forgets a record once no read of it is out", async () => {

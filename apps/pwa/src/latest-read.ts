@@ -54,21 +54,36 @@ export type LatestReadEach = ((id: string) => Promise<void>) & {
 /**
  * A read of one record at a time, as the Journal reads an Entry or a Task a change named: the last
  * read of a record wins, as `latestRead()` has it, and a read of another record drops nothing. A
- * record is forgotten once no read of it is out.
+ * read waited on ends once the record is shown as it was read: one overtaken, its answer dropped,
+ * once the read that overtook it ends, failed or not, as what waits on it acts on what is shown: a
+ * remove's focus is handed on over the Entry as it is, not one still showing the link it took off.
+ * A record is forgotten once no read of it is out.
  */
 export function latestReadEach(
   read: (current: Current, id: string) => Promise<unknown>,
 ): LatestReadEach {
-  const each = new Map<string, { latest: LatestRead<[]>; out: number }>();
+  const each = new Map<
+    string,
+    { latest: LatestRead<[]>; out: number; last: Promise<void> | null }
+  >();
   const readOne = async (id: string) => {
     let reads = each.get(id);
     if (!reads) {
-      reads = { latest: latestRead((current) => read(current, id)), out: 0 };
+      reads = { latest: latestRead((current) => read(current, id)), out: 0, last: null };
       each.set(id, reads);
     }
     reads.out += 1;
     try {
-      await reads.latest.read();
+      const mine = reads.latest.read();
+      reads.last = mine;
+      await mine;
+      // Overtaken, the read that overtook it is waited on, and any that overtook that one: its
+      // failure is its own caller's.
+      let waited: Promise<void> | null = mine;
+      while (reads.last !== waited) {
+        waited = reads.last;
+        await waited?.catch(() => undefined);
+      }
     } finally {
       reads.out -= 1;
       if (reads.out === 0) each.delete(id);
