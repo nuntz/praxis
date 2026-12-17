@@ -4,6 +4,7 @@ import BookOpen from "lucide-solid/icons/book-open";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import ChevronUp from "lucide-solid/icons/chevron-up";
 import Circle from "lucide-solid/icons/circle";
+import EqualApproximately from "lucide-solid/icons/equal-approximately";
 import Folder from "lucide-solid/icons/folder";
 import User from "lucide-solid/icons/user";
 import { For, Index, Show } from "solid-js";
@@ -12,13 +13,13 @@ import { SectionTitle } from "./design/SectionTitle.tsx";
 import { Hit, type HitActions } from "./SearchHit.tsx";
 import { type FoundGroup, groupByKind } from "./search-groups.ts";
 
-/** Each group's icon, as Attention's headings have; Close in meaning has none, set apart by its hairline and its line. */
-const ICON: Record<FoundGroup["kind"], LucideIcon | undefined> = {
+/** Each group's icon beside its label, as Attention's headings have; Close in meaning's is ≈. */
+const ICON: Record<FoundGroup["kind"], LucideIcon> = {
   project: Folder,
   person: User,
   task: Circle,
   entry: BookOpen,
-  meaning: undefined,
+  meaning: EqualApproximately,
 };
 
 /**

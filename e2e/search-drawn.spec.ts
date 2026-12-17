@@ -128,6 +128,36 @@ test("Close in meaning alone has no hairline above it", async ({ page }, testInf
   expect(await hairlineAbove(close)).toBe("0px");
 });
 
+test("Close in meaning's heading has its icon beside its label, as the Entries' heading has", async ({
+  page,
+}, testInfo) => {
+  const { found, close } = await closeInMeaning(page, testInfo);
+  /** Where a heading's icon sits against its label, and whether a screen reader is told of it. */
+  const iconOf = (heading: Locator) =>
+    heading.evaluate((element) => {
+      const icon = element.querySelector("svg");
+      if (!icon) return null;
+      const label = document.createRange();
+      label.selectNodeContents(element);
+      label.setStartAfter(icon);
+      const [drawn, words] = [icon.getBoundingClientRect(), label.getBoundingClientRect()];
+      return {
+        hidden: icon.getAttribute("aria-hidden"),
+        size: [drawn.width, drawn.height],
+        before: drawn.right <= words.left,
+        centred: Math.abs(drawn.top + drawn.height / 2 - (words.top + words.height / 2)) <= 2,
+      };
+    });
+  const heading = close.getByRole("heading");
+  // The icon is drawn and not said: the heading is named by its words and count alone.
+  await expect(heading).toHaveAccessibleName("Close in meaning 2");
+  const entries = await iconOf(
+    found.getByRole("region", { name: /^Entries / }).getByRole("heading"),
+  );
+  expect(entries).toEqual({ hidden: "true", size: [16, 16], before: true, centred: true });
+  expect(await iconOf(heading)).toEqual(entries);
+});
+
 /** A search answered from words alone at the cap, and the line saying so, with its link. */
 async function answeredAtCap(page: Page, testInfo: TestInfo) {
   const tag = tagOf(testInfo);
