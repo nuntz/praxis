@@ -16,7 +16,8 @@ export type ChipHeld = { shown: string; named: string };
  * its name says the whole of it, and on a desktop its tooltip too. The picker takes the focus as it
  * opens, and goes on Escape, on a tap outside it or once the focus leaves it, the focus back on the
  * chip. It opens inside its column: where it would run past the column's end, it is aligned to the
- * chip's end instead, and it is never wider than the column.
+ * chip's end instead, and it is never wider than the column. It fits the room below the chip, as
+ * the Context list does: past that it scrolls inside itself, never the page.
  */
 export function Chip(props: {
   /** What the chip narrows by, which names its picker: "Time", "Project". */
@@ -42,7 +43,10 @@ export function Chip(props: {
 
   function show() {
     setShown(true);
-    if (panel) placeWithin(panel);
+    if (panel) {
+      placeWithin(panel);
+      measureRoom(panel);
+    }
     panel?.querySelector<HTMLElement>("button, input, select, [tabindex]")?.focus();
   }
 
@@ -52,6 +56,25 @@ export function Chip(props: {
     picker.style.maxWidth = `${column.width}px`;
     picker.classList.toggle("from-end", picker.getBoundingClientRect().right > column.right);
   }
+
+  /**
+   * The room on the screen below the picker's top, which its styles keep it within, a gutter short
+   * of the edge, so a phone held sideways or many choices scroll the picker and never the page.
+   * Measured as it opens, before it takes the focus, and again as the screen turns or resizes.
+   */
+  function measureRoom(picker: HTMLElement) {
+    const below = document.documentElement.clientHeight - picker.getBoundingClientRect().top;
+    picker.style.setProperty("--chip-picker-below", `${Math.max(below, 0)}px`);
+  }
+
+  createEffect(() => {
+    if (!shown()) return;
+    const resized = () => {
+      if (panel) measureRoom(panel);
+    };
+    window.addEventListener("resize", resized);
+    onCleanup(() => window.removeEventListener("resize", resized));
+  });
 
   function putAway() {
     button.focus();

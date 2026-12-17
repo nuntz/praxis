@@ -3659,6 +3659,10 @@ button.chip.set .chip-end {
   color: var(--surface);
 }
 
+/*
+ * Inside the room below its chip, measured as it opens (Chip.tsx), a gutter short of the screen's
+ * edge, as the Context list is; past that it scrolls, never the page.
+ */
 .chip-picker {
   position: absolute;
   top: calc(100% + var(--space-1));
@@ -3668,6 +3672,9 @@ button.chip.set .chip-end {
   flex-direction: column;
   gap: var(--space-2);
   min-width: 220px;
+  max-height: calc(var(--chip-picker-below, 100dvh) - var(--space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
@@ -3677,6 +3684,13 @@ button.chip.set .chip-end {
 .chip-picker.from-end {
   right: 0;
   left: auto;
+}
+
+/* A picker typed into gives up the height of its list of choices first, which scrolls. */
+.chip-picker .link-picker {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* A chip's picker highlights its choice on inset, as hovered; the composer's keep the tint. */
@@ -3769,6 +3783,11 @@ button.chip.set .chip-end {
 
 .choice-picker .link-picker:empty {
   display: none;
+}
+
+/* In a chip's picker, held to the room below the chip, as its list of choices gives it up. */
+.chip-picker > .choice-picker {
+  min-height: 0;
 }
 
 /*
