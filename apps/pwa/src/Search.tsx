@@ -29,7 +29,7 @@ import { followedRead, type PageFrom } from "./followed-read.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { screenKey } from "./keys.tsx";
 import { useLive } from "./live-context.ts";
-import { onPhone } from "./media.ts";
+import { onPhone, pointerHovers } from "./media.ts";
 import {
   chipsSaid,
   everythingSaid,
@@ -658,6 +658,10 @@ export function createSearch(props: {
   document.addEventListener("keydown", onSlash);
   onCleanup(() => document.removeEventListener("keydown", onSlash));
 
+  // Where the field's keys are drawn: online, wider than a phone, where `/` reaches the field, and
+  // where there is hover, by a composer key's test, as a touch screen has no keyboard to press them.
+  const keyCapsShown = () => online() && !onPhone() && pointerHovers();
+
   // What the field is described by: why it cannot be used, or, empty, what it searches.
   const describedBy = () => {
     if (!online()) return "journal-search-offline";
@@ -787,8 +791,11 @@ export function createSearch(props: {
                   <X size={16} aria-hidden="true" />
                 </button>
               </Show>
-              <Show when={!askingShown() && words() === "" && !onPhone() && online()}>
-                {/* Drawn as a key; the field's own name says it is reached by `/`. */}
+              {/*
+               * Drawn as a key, as a composer's is, only where there is hover, so never on a touch
+               * screen, however wide (section 8.11); the field's own name says it is reached by `/`.
+               */}
+              <Show when={!askingShown() && words() === "" && keyCapsShown()}>
                 <span class="search-key" aria-hidden="true">
                   /
                 </span>
@@ -798,7 +805,7 @@ export function createSearch(props: {
                * the `/` is, in its place while the field is empty, after the clear button once it
                * holds words, and named by the field's shortcuts.
                */}
-              <Show when={askingShown() && !onPhone() && online()}>
+              <Show when={askingShown() && keyCapsShown()}>
                 <span class="search-escape-key" aria-hidden="true">
                   Esc
                 </span>
