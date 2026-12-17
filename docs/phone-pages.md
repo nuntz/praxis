@@ -47,13 +47,17 @@ Record a run of this table's cases below, replacing the last one: the date, the 
 
 ## The last run
 
-2026-12-16, iOS 27.2, in Safari only: the Conversation after its third review (#498, checked as #513), commit a3e48b5, its page built as `index-BPcgSQaz.js`, through the real-phone loop with `--scripted` and a seed of made-up records only (two Entries, six Tasks, and 30 Messages to the scripted Agent with their answers, a Run's fold and code among them), with no model key and no voice key. The person checked the cases #498 changed and found each as it should be; Praxis from the Home Screen and the phone held sideways were not run.
+2026-12-16, iOS 27.2, from the Home Screen: Search after its third review (#515, checked as #539), commit 75e4baf, its page built as `index-DI-1LCJi.js`, through the real-phone loop with `--scripted`, `--count .search-found` and a seed of made-up records only (12 Projects, one named with no space, 6 Persons, an Entry naming each, and 72 Entries holding "garden"), with no model key and no voice key. The person checked the cases #515's tickets changed; the loop's `--watch .search-row` and `--watch .search-chips` runs were not made.
 
 | Case | Result |
 |---|---|
-| The screen draws | Pass, counting Messages: two loads drew 50 within a second, the first page, and neither froze. The Agent's tab opened at its newest, beside its composer. |
-| A composer's words | Pass in the Agent's tab, in a Conversation that fills its column and in one of one exchange: the loop read the composer `in view, keyboard up` each time the keyboard settled (its field 187–239 of 0–416 shown), never `COVERED`. The open composer kept to its least size above the keyboard. |
-| The keyboard and the screen | Pass in the Agent's tab: once the keyboard closed, the top bar, the Conversation's header and the tabs were back, and a short Conversation stood at its column's bottom again. |
-| A phone held sideways | Not run. |
-| The bounce | Pass in the Conversation's column, short and full. |
-| The Conversation (#498) | Pass: a short Conversation at its column's bottom with "Agent working" and its answer just above the composer, the empty line centred; the person's Messages and code in an answer on `surface` in light and dark, a cut block showing its edge; a long press on a Run's fold selecting nothing and opening no callout; and with VoiceOver, "Show earlier Messages" reading the newest Message it brought, the column still. |
+| The screen draws | Pass, counting what is found: each load counted it within a second of the words typed, and none froze. |
+| The keyboard and the screen | Pass on the search's screen: once the keyboard closed, the back arrow, the field, the chips and the tabs were back, nothing left scrolled. |
+| A phone held sideways | Pass on the search's screen: the field and the chips above the keyboard, the page not zoomed, the Project chip's picker within the room above it. |
+| A tap on the field | Pass: the field focused from the header's button, `in view, keyboard up`, the page not zoomed. |
+| A chip's picker and the keyboard (#517) | Pass: the Project picker's find field `in view, keyboard up` (its box 129–173 of 0–416 shown), its choices scrolling inside it; a Project named with no space set, the count wrapping inside the screen. |
+| The chips' row (#521, #530) | Pass: the fade over the gutter, the row back at its start once a chip was set or lifted; offline, the row did not scroll. |
+| The way back (#536) | Pass: "Back to the search" read by VoiceOver with a hit open; a tap brought the search back as it was. |
+| The keyboard's key (#538) | Pass: the key under the field reads Search. |
+| A long press on a hit | iOS opens its link callout, with a preview of Attention, the hits' address: the person decided it goes (#542). |
+| Opening a hit | Fail: after a fresh load, an Entry found older than the Journal's first page takes the focus but the Journal shows its newest Entries; on master too (#541). |
