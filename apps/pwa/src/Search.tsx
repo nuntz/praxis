@@ -850,6 +850,10 @@ export function createSearch(props: {
   // Whether Nothing found is for the search before, a newer one out or failed.
   const nothingBefore = () => nothingFound() && out();
   const chipsKept = () => chipsSaid(shownNarrowing(), todayIn(props.timeZone));
+  // Why what is shown is from words alone, said under the count, or under Nothing found's line.
+  const wordsOnlyShown = () => (hits() ? wordsOnly() : null);
+  // The row in Nothing found where its chips' lines start: after its line, and the line saying why.
+  const keptFrom = () => (wordsOnlyShown() ? 3 : 2);
 
   /** Nothing found's lines: the words named, so a typo shows, and what each chip set keeps out. */
   const NothingLines = () => (
@@ -861,12 +865,22 @@ export function createSearch(props: {
       </p>
       <For each={chipsKept()}>
         {(said, at) => (
-          <p class="search-nothing-kept" style={{ "grid-row": String(2 + 2 * at()) }}>
+          <p class="search-nothing-kept" style={{ "grid-row": String(keptFrom() + 2 * at()) }}>
             {said.kept}
           </p>
         )}
       </For>
     </>
+  );
+
+  /** Why the list is from words alone; at the cap, the line leads to it, as the cap's Notices do. */
+  const WordsOnlyLine = (line: { why: WordsOnly }) => (
+    <div class="search-words-only">
+      <p>{wordsOnlySaying(line.why)}</p>
+      <Show when={line.why === "cap_reached"}>
+        <CapLink />
+      </Show>
+    </div>
   );
 
   /**
@@ -916,7 +930,7 @@ export function createSearch(props: {
           type="button"
           class="quiet search-lift"
           aria-busy={nothingBefore()}
-          style={{ "grid-row": String(3 + 2 * at()) }}
+          style={{ "grid-row": String(keptFrom() + 1 + 2 * at()) }}
           onClick={() => {
             narrow(lifted(narrowing(), said.chip));
             field?.focus();
@@ -948,7 +962,9 @@ export function createSearch(props: {
         <div
           class="search-said"
           classList={{ "search-nothing": nothingFound(), stale: nothingBefore() }}
-          style={{ "--said-rows": String(nothingFound() ? 1 + 2 * chipsKept().length : 1) }}
+          style={{
+            "--said-rows": String(nothingFound() ? keptFrom() - 1 + 2 * chipsKept().length : 1),
+          }}
         >
           {/* Nothing found for the search before, on the status's rows, busy outside the status. */}
           <Show when={nothingBefore()}>
@@ -958,20 +974,14 @@ export function createSearch(props: {
           </Show>
           <Status />
           <Show when={nothingFound()}>
+            {/* Under Nothing found's line, on the row the status leaves empty, above the offers. */}
+            <Show when={wordsOnlyShown()}>{(why) => <WordsOnlyLine why={why()} />}</Show>
             <Offers />
           </Show>
         </div>
         <Said words={said()} />
-        {/* At the cap, the line leads to it, as the cap's Notices do. */}
-        <Show when={hits() && wordsOnly()}>
-          {(why) => (
-            <div class="search-words-only">
-              <p>{wordsOnlySaying(why())}</p>
-              <Show when={why() === "cap_reached"}>
-                <CapLink />
-              </Show>
-            </div>
-          )}
+        <Show when={!nothingFound() && wordsOnlyShown()}>
+          {(why) => <WordsOnlyLine why={why()} />}
         </Show>
         {/* A search failed but for want of the network is asked again by its Try again. */}
         <Show when={listed.problem()}>

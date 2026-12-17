@@ -3974,8 +3974,13 @@ button.chip.set .chip-end {
 }
 
 /* In the status's one column, on a row of the status's own left empty for it. */
-.search-said > .search-lift {
+.search-said > :is(.search-lift, .search-words-only) {
   grid-column: 1;
+}
+
+/* In Nothing found, the line saying why is right under its line, above what each chip keeps out. */
+.search-said > .search-words-only {
+  grid-row: 2;
 }
 
 /*
