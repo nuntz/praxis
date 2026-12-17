@@ -25,11 +25,12 @@ import { createArrowList, plainKey } from "./arrow-list.ts";
 import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
-import { followedRead, type PageFrom } from "./followed-read.ts";
+import { fieldUnderTitle } from "./field-under-title.ts";
+import { followedRead, type PageFrom, type ReadFailure } from "./followed-read.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { screenKey } from "./keys.tsx";
 import { useLive } from "./live-context.ts";
-import { onPhone } from "./media.ts";
+import { onPhone, pointerHovers } from "./media.ts";
 import {
   chipsSaid,
   everythingSaid,
@@ -42,6 +43,7 @@ import {
 import { online } from "./online.ts";
 import { suspendSearch } from "./place.ts";
 import { afterPress } from "./press.ts";
+import { ReadFailed } from "./ReadFailed.tsx";
 import { SearchChips } from "./SearchChips.tsx";
 import { SearchGroups } from "./SearchGroups.tsx";
 import {
@@ -58,6 +60,9 @@ import { askOnPause } from "./typing-pause.ts";
 
 /** Search runs on the server, over the whole Journal, so it needs the network (section 8.8). */
 const SEARCH_NEEDS_NETWORK = "Search needs the network.";
+
+/** A search Praxis answered with no tool's answer, said with Try again (section 8.4). */
+const SEARCH_NOT_DONE = "The search could not be done.";
 
 /** How long a search asked waits for its answer before the status says it is searching. */
 const SEARCHING_AFTER = 300;
@@ -189,6 +194,7 @@ export function createSearch(props: {
     // Task finished anywhere says so. Suspended, it is read again only once it is back.
     followsNow: () => reading !== null && !suspended(),
     unreachedSaid: SEARCH_NEEDS_NETWORK,
+    unansweredSaid: SEARCH_NOT_DONE,
     onShown() {
       settled();
       // Show more's page is in the list now shown, read alone or with a change's read: whether its
@@ -196,16 +202,20 @@ export function createSearch(props: {
       const pressed = moreAsked;
       moreAsked = null;
       if (pressed) {
-        const held = focusIn(pressed.button);
+        // Try again asking it held the focus, which goes as its line does.
+        const held = pressed.pressed || focusIn(pressed.button);
         const before = new Set(hitRows(foundElement));
         queueMicrotask(() => focusBrought(pressed.button, held, before));
       }
     },
-    onFailed(reached) {
+    onFailed(failure) {
+      // Show more's page failed with it is asked again with the search that failed.
+      moreFailed = moreAsked;
       moreAsked = null;
-      // Failed for want of the network, it is asked again once the network is back.
+      // Failed for want of the network, it is asked again once the network is back; Praxis
+      // answering with no tool's answer, its Try again asks it; refused, nothing asks it again.
       stopWaiting();
-      if (reading !== null) setFailed({ asked: reading, askAgainOnline: !reached });
+      if (reading !== null) setFailed({ asked: reading, how: failure });
     },
   });
   // What the hits shown answer, which a newer search still out has not yet replaced.
@@ -233,20 +243,43 @@ export function createSearch(props: {
   );
 
   // A search that failed: what is shown is not its answer. Failed for want of the network, it is
-  // asked again once the network is back, as far as it was to read, and its answer takes the
-  // problem away.
+  // asked again once the network is back, as far as it was to read; failed otherwise, by its Try
+  // again. Its answer takes the problem away.
+  //
+  // How it failed is kept here as well as in `listed.failure()`, each for its own while: that one
+  // says how the problem line says it, and is gone once a hit's refused change is said over it or
+  // the person's change ends the line; this one says what the search asked met, which keeps a
+  // refused search not busy and an unreachable one asked again once the network is back, a hit's
+  // refusal said over it or not, until a search is answered or asked again.
   const [failed, setFailed] = createSignal<Failed | null>(null);
   function askFailedAgain() {
     const failure = failed();
     // Suspended, its hits are kept as last read: it is read again once it is back.
-    if (failure === null || !failure.askAgainOnline || failure.asked !== query() || suspended()) {
+    if (
+      failure === null ||
+      failure.how !== "unreachable" ||
+      failure.asked !== query() ||
+      suspended()
+    ) {
       return;
     }
     // Out again, not failed: the network's return and the live channel's both say so, and only the
     // first asks.
+    readFailedAgain();
+  }
+  /**
+   * The search failed asked again, as far as it was to read, with Show more's page if it failed
+   * with it: out again, not failed. That page brought, the focus goes to its first hit as Show
+   * more's press hands it on: from the Try again `pressed`, or from Show more's button.
+   */
+  function readFailedAgain(pressed = false): Promise<void> {
     setFailed(null);
     sent();
-    void listed.read();
+    const more = moreFailed;
+    moreFailed = null;
+    if (more === null) return listed.read();
+    moreAsked = { button: more.button, pressed };
+    return listed.readEarlier();
   }
   createEffect(
     on(
@@ -308,9 +341,9 @@ export function createSearch(props: {
   const searchingSaid = () => slow() && out();
   // Whether what is shown is not the answer to what is asked, which failed, so nothing counts it.
   const newerFailed = () => out() && failed()?.asked === query();
-  // Whether what is asked was refused, so nothing is out or will be asked again: what is shown stays
-  // dimmed, but is not said to be busy.
-  const newerRefused = () => newerFailed() && failed()?.askAgainOnline === false;
+  // Whether what is shown is said to be busy: while a newer search is out, unless it was refused, so
+  // nothing is out or will be asked again, and what is shown stays dimmed but is not busy.
+  const busy = () => out() && !(newerFailed() && failed()?.how === "refused");
   // The words and chips of what is shown, which the count and Nothing found say.
   const shownWords = () => answered()?.words ?? words();
   const shownNarrowing = () => answered()?.narrowing ?? narrowing();
@@ -345,9 +378,14 @@ export function createSearch(props: {
    * read still out answers for words no longer asked, so it is dropped.
    */
   function askAgain(): Promise<void> {
+    // What Praxis could not do, or the tool refused, goes with the person's change, the newer search
+    // out in its place; for want of the network, it stays until a read is shown. Each ends its own,
+    // whatever is said over it, so neither order matters.
     listed.endRefusal();
-    // Show more's press ends: the list its page would join goes.
+    listed.endFailure();
+    // Show more's press ends, and its page that failed is owed no more: the list it would join goes.
     moreAsked = null;
+    moreFailed = null;
     if (!asking()) {
       reading = null;
       settled();
@@ -359,32 +397,38 @@ export function createSearch(props: {
   }
 
   /**
-   * The next page, joined to its kinds' groups. The last one takes the button away, so the focus it
-   * held as the page came goes to the first hit it brought, in the list's order, and the next Tab
-   * goes on from there. A change read meanwhile reads it with the list, which hands the focus on as
-   * it comes; a search asked meanwhile drops it: the list it would join is gone.
+   * The next page, joined to its kinds' groups. Whether the button stays for a page after it or the
+   * last one takes it away, the focus it held as the page came goes to the first hit it brought, in
+   * the list's order, and the next Tab goes on from there, never from a button the page pushed below
+   * the view. A change read meanwhile reads it with the list, which hands the focus on as it comes;
+   * a search asked meanwhile drops it: the list it would join is gone.
    */
-  let moreAsked: { button: HTMLElement } | null = null;
+  let moreAsked: { button: HTMLElement; pressed: boolean } | null = null;
+  // Show more's page asked as a read failed, owed to the Try again or the network's return.
+  let moreFailed: { button: HTMLElement } | null = null;
   function showMore(button: HTMLElement) {
-    moreAsked = { button };
+    moreAsked = { button, pressed: false };
     void listed.readEarlier();
   }
 
   /**
    * The list with Show more's page is drawn: the focus its button held, `held`, goes to the first
-   * hit not drawn `before`. While more remain, the button stays, the focus on it.
+   * hit not drawn `before`, whether the button stays or goes.
    */
   function focusBrought(button: HTMLElement, held: boolean, before: Set<Element>) {
-    if (listed.more() || !held || !focusInOrLost(button)) return;
+    if (!held || !focusInOrLost(button)) return;
     const rows = hitRows(foundElement);
     const shownRows = rows.filter((row) => row.checkVisibility());
     const brought = shownRows.find((row) => !before.has(row));
+    const broughtAny = rows.some((row) => !before.has(row));
+    // Bringing none while more remain, the button stays, the focus on it.
+    if (!broughtAny && listed.more()) return;
     const last = shownRows.at(-1);
     // Bringing only Entries folded under Close in meaning, the fold that holds them has it; and
     // bringing none, as when what was left was deleted meanwhile, the last hit shown.
     const to = brought
       ? hitOpener(brought)
-      : rows.some((row) => !before.has(row))
+      : broughtAny
         ? foundElement?.querySelector<HTMLElement>(".search-fold")
         : last && hitOpener(last);
     if (!to) return;
@@ -644,6 +688,10 @@ export function createSearch(props: {
     field?.focus();
   }
 
+  // What the button that enters the search on a phone says: that the search is waiting, while one is
+  // suspended (section 8.4).
+  const openName = () => (suspended() ? "Back to the search" : "Open the search");
+
   // Wider than a phone, `/` puts the cursor in the field, unless it is typed where it is a `/`, or
   // the field is out of reach, under Attention opened in between.
   const onSlash = (event: KeyboardEvent) => {
@@ -654,6 +702,10 @@ export function createSearch(props: {
   document.addEventListener("keydown", onSlash);
   onCleanup(() => document.removeEventListener("keydown", onSlash));
 
+  // Where the field's keys are drawn: online, wider than a phone, where `/` reaches the field, and
+  // where there is hover, by a composer key's test, as a touch screen has no keyboard to press them.
+  const keyCapsShown = () => online() && !onPhone() && pointerHovers();
+
   // What the field is described by: why it cannot be used, or, empty, what it searches.
   const describedBy = () => {
     if (!online()) return "journal-search-offline";
@@ -662,14 +714,17 @@ export function createSearch(props: {
 
   const Field = () => (
     <>
-      {/* On a phone the field waits behind this button beside the Journal's title (section 8.4). */}
+      {/*
+       * On a phone the field waits behind this button beside the Journal's title (section 8.4),
+       * named for the search it brings back while one is suspended.
+       */}
       <Show when={onPhone() && !shown()}>
         <button
           ref={openButton}
           type="button"
           class="icon-button search-open"
-          aria-label="Open the search"
-          title="Open the search"
+          aria-label={openName()}
+          title={openName()}
           onClick={enter}
         >
           <SearchIcon size={20} aria-hidden="true" />
@@ -690,7 +745,7 @@ export function createSearch(props: {
             endOnEscape(event);
           }}
         >
-          <div class="search-row">
+          <div class="search-row" ref={fieldUnderTitle}>
             <Show when={onPhone() && shown()}>
               <button
                 type="button"
@@ -737,6 +792,8 @@ export function createSearch(props: {
                   narrowing().project ? "Search within this Project" : `Search ${context()}`
                 }
                 autocomplete="off"
+                // A phone's keyboard says Search under the field, not Return.
+                enterkeyhint="search"
                 aria-keyshortcuts={onPhone() ? undefined : "/ Escape"}
                 aria-describedby={describedBy()}
                 disabled={!online()}
@@ -774,6 +831,7 @@ export function createSearch(props: {
                   type="button"
                   class="search-clear"
                   aria-label="Clear the words"
+                  title="Clear the words"
                   disabled={!online()}
                   onClick={() => {
                     ask("");
@@ -783,8 +841,11 @@ export function createSearch(props: {
                   <X size={16} aria-hidden="true" />
                 </button>
               </Show>
-              <Show when={!askingShown() && words() === "" && !onPhone() && online()}>
-                {/* Drawn as a key; the field's own name says it is reached by `/`. */}
+              {/*
+               * Drawn as a key, as a composer's is, only where there is hover, so never on a touch
+               * screen, however wide (section 8.11); the field's own name says it is reached by `/`.
+               */}
+              <Show when={!askingShown() && words() === "" && keyCapsShown()}>
                 <span class="search-key" aria-hidden="true">
                   /
                 </span>
@@ -794,7 +855,7 @@ export function createSearch(props: {
                * the `/` is, in its place while the field is empty, after the clear button once it
                * holds words, and named by the field's shortcuts.
                */}
-              <Show when={askingShown() && !onPhone() && online()}>
+              <Show when={askingShown() && keyCapsShown()}>
                 <span class="search-escape-key" aria-hidden="true">
                   Esc
                 </span>
@@ -824,16 +885,53 @@ export function createSearch(props: {
     </>
   );
 
-  // Whether what is shown found nothing, so Nothing found says so and offers to lift each chip.
-  const nothingFound = () => !searchingSaid() && !newerFailed() && hits()?.length === 0;
+  // Whether what is shown found nothing, so Nothing found says so and offers to lift each chip:
+  // for the search before too while a newer one is out, dimmed and busy as hits are, so nothing
+  // moves and an offer never leaves from under the finger.
+  const nothingFound = () => hits()?.length === 0;
+  // Whether Nothing found is for the search before, a newer one out or failed.
+  const nothingBefore = () => nothingFound() && out();
   const chipsKept = () => chipsSaid(shownNarrowing(), todayIn(props.timeZone));
+  // Why what is shown is from words alone, said under the count, or under Nothing found's line.
+  const wordsOnlyShown = () => (hits() ? wordsOnly() : null);
+  // The row in Nothing found where its chips' lines start: after its line, and the line saying why.
+  const keptFrom = () => (wordsOnlyShown() ? 3 : 2);
+
+  /** Nothing found's lines: the words named, so a typo shows, and what each chip set keeps out. */
+  const NothingLines = () => (
+    <>
+      <p class="search-nothing-title">
+        {hasWords({ words: shownWords() })
+          ? ["Nothing found for “", <bdi>{shownWords().trim()}</bdi>, "”"]
+          : "Nothing found"}
+      </p>
+      <For each={chipsKept()}>
+        {(said, at) => (
+          <p class="search-nothing-kept" style={{ "grid-row": String(keptFrom() + 2 * at()) }}>
+            {said.kept}
+          </p>
+        )}
+      </For>
+    </>
+  );
+
+  /** Why the list is from words alone; at the cap, the line leads to it, as the cap's Notices do. */
+  const WordsOnlyLine = (line: { why: WordsOnly }) => (
+    <div class="search-words-only">
+      <p>{wordsOnlySaying(line.why)}</p>
+      <Show when={line.why === "cap_reached"}>
+        <CapLink />
+      </Show>
+    </div>
+  );
 
   /**
-   * The status: Searching… while an answer is slow, the count, or Nothing found, the words named,
-   * so a typo shows, and for each chip set what it keeps out; nothing while what is asked failed,
-   * as the list shown is not its answer and the problem says why. Its offers to lift each chip follow
-   * it, outside it, so a screen reader hears no button's word read into a sentence; each is drawn
-   * beside what it lifts, on the row after it (styles.css, `.search-said`).
+   * The status: Searching… while an answer is slow, the count, or Nothing found's lines; nothing
+   * while what is asked failed, as the list shown is not its answer and the problem says why. Nothing
+   * found for the search before is drawn where it was, outside it, busy, so the status's Searching…
+   * is heard; Searching… then sits above it, where it sits over hits. Nothing found's offers to lift
+   * each chip follow it, outside it, so a screen reader hears no button's word read into a sentence;
+   * each is drawn beside what it lifts, on the row after it (styles.css, `.search-said`).
    */
   const Status = () => (
     // Given the focus as the search comes back, if the hit opened is no longer found.
@@ -844,20 +942,9 @@ export function createSearch(props: {
             <Show
               when={found().length > 0}
               fallback={
-                <>
-                  <p class="search-nothing-title">
-                    {hasWords({ words: shownWords() })
-                      ? ["Nothing found for “", <bdi>{shownWords().trim()}</bdi>, "”"]
-                      : "Nothing found"}
-                  </p>
-                  <For each={chipsKept()}>
-                    {(said, at) => (
-                      <p class="search-nothing-kept" style={{ "grid-row": String(2 + 2 * at()) }}>
-                        {said.kept}
-                      </p>
-                    )}
-                  </For>
-                </>
+                <Show when={!out()}>
+                  <NothingLines />
+                </Show>
               }
             >
               <p class="search-count">
@@ -877,14 +964,15 @@ export function createSearch(props: {
     </div>
   );
 
-  /** Each chip set, offered lifted, which reads the list again. */
+  /** Each chip set, offered lifted, which reads the list again; busy while Nothing found is. */
   const Offers = () => (
     <For each={chipsKept()}>
       {(said, at) => (
         <button
           type="button"
           class="quiet search-lift"
-          style={{ "grid-row": String(3 + 2 * at()) }}
+          aria-busy={nothingBefore() && busy()}
+          style={{ "grid-row": String(keptFrom() + 1 + 2 * at()) }}
           onClick={() => {
             narrow(lifted(narrowing(), said.chip));
             field?.focus();
@@ -915,41 +1003,55 @@ export function createSearch(props: {
         {/* There from the first words, so each count and Nothing found is announced as it comes. */}
         <div
           class="search-said"
-          classList={{ "search-nothing": nothingFound() }}
-          style={{ "--said-rows": String(nothingFound() ? 1 + 2 * chipsKept().length : 1) }}
+          classList={{ "search-nothing": nothingFound(), stale: nothingBefore() }}
+          style={{
+            "--said-rows": String(nothingFound() ? keptFrom() - 1 + 2 * chipsKept().length : 1),
+          }}
         >
+          {/* Nothing found for the search before, on the status's rows, busy outside the status. */}
+          <Show when={nothingBefore()}>
+            <div class="search-nothing-before" aria-busy={busy()}>
+              <NothingLines />
+            </div>
+          </Show>
           <Status />
           <Show when={nothingFound()}>
+            {/* Under Nothing found's line, on the row the status leaves empty, above the offers. */}
+            <Show when={wordsOnlyShown()}>{(why) => <WordsOnlyLine why={why()} />}</Show>
             <Offers />
           </Show>
         </div>
         <Said words={said()} />
-        {/* At the cap, the line leads to it, as the cap's Notices do. */}
-        <Show when={hits() && wordsOnly()}>
-          {(why) => (
-            <div class="search-words-only">
-              <p>{wordsOnlySaying(why())}</p>
-              <Show when={why() === "cap_reached"}>
-                <CapLink />
-              </Show>
-            </div>
-          )}
+        <Show when={!nothingFound() && wordsOnlyShown()}>
+          {(why) => <WordsOnlyLine why={why()} />}
         </Show>
+        {/*
+         * A search Praxis answered with no tool's answer is asked again by its Try again; one the
+         * tool refused, or that failed for want of the network, says why alone.
+         */}
         <Show when={listed.problem()}>
           {(message) => (
-            <p class="problem" role="alert">
-              {message()}
-            </p>
+            <Show
+              when={listed.failure() === "unanswered"}
+              fallback={
+                <p class="problem" role="alert">
+                  {message()}
+                </p>
+              }
+            >
+              <ReadFailed
+                message={message()}
+                failures={listed.failures()}
+                read={() => readFailedAgain(true)}
+                focusAfter={() => statusElement}
+              />
+            </Show>
           )}
         </Show>
         <Show when={hits()}>
           {(found) => (
             // While a newer search is out, what is shown is for the words before, and says so.
-            <div
-              class="search-shown"
-              classList={{ stale: out() }}
-              aria-busy={out() && !newerRefused()}
-            >
+            <div class="search-shown" classList={{ stale: out() }} aria-busy={busy()}>
               <SearchGroups
                 hits={found()}
                 words={shownWords()}
@@ -1048,8 +1150,8 @@ type Query = { words: string; narrowing: Narrowing };
  */
 type Suspended = { opened: string; scrolled: number; leaveHistory: () => void };
 
-/** A search that failed: what it asked, and whether to ask it again once the network is back. */
-type Failed = { asked: Query; askAgainOnline: boolean };
+/** A search that failed: what it asked, and how it failed, which says what asks it again. */
+type Failed = { asked: Query; how: ReadFailure };
 
 /**
  * What a list read says of itself: what it was asked with, why it is from words alone, and which

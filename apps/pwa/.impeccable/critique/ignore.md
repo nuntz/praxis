@@ -98,6 +98,13 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - Offline on a desktop the field's × and the chips cannot be used, so Escape is the way out: SPEC 8.4, "Offline, the field is shown but cannot be used".
 - Text covered by an open chip's picker (`text-occlusion` under `div.chip-picker`): DESIGN.md, Chips, "Its picker is a `surface` box … It opens inside its column".
 - With many pages shown, each change reads every page shown again, ten `search` calls with five hundred found: SPEC 8.4, what is found "follows each change as the Journal does", and "what it brings joins its kind's group, so no group is cut short".
+- On a phone, a set chip can lie past the row's edge once the row is back at its start: SPEC 8.4, the chips "back at its start once a chip is set or lifted" (#292).
+- A Task found's line gives its time before Overdue, Waiting or Delegated: SPEC 8.4, "Its line says where it stands with Attention's marks after its time and Author".
+- Offline with a search asking, "Search needs the network." is said both under the chips and as the red line: SPEC 8.4, "Offline, the field is shown but cannot be used, and says "Search needs the network."", and a read that fails is "said there in its place until a read is shown".
+- A count on two lines moves the list by a line as "Searching…" takes its place and gives it back, and a failed newer search, recovered, moves it in three steps: SPEC 8.4, "With no answer 300ms after a search is asked, the status says "Searching…""; DESIGN.md, Search field, "A newer search that failed leaves it dimmed and busy, the status empty, with the red problem line saying why".
+- The line saying search answered from words alone moves the list as it comes or goes, and may come with no input, once meaning can be asked again: SPEC 8.4, "the line saying why stays under the count".
+- The empty field's note goes with the first letter typed and comes back with the last one deleted: SPEC 8.4, "The field empty and focused says it searches the Entries, Tasks, Projects and Persons of the Context".
+- An unset chip's `rule` edge is about 1.4:1 on its ground: DESIGN.md, Chips, "`surface` with a `rule` border"; Rule, "When the Device asks for more contrast, it takes `muted`'s value, so every edge stands out at 3:1 or more".
 
 ## Type
 

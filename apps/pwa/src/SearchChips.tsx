@@ -3,9 +3,11 @@ import type { LucideIcon } from "lucide-solid";
 import Folder from "lucide-solid/icons/folder";
 import User from "lucide-solid/icons/user";
 import { createEffect, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
+import { plainKey } from "./arrow-list.ts";
 import { showCut } from "./cut.ts";
 import { todayIn } from "./days.tsx";
 import { Chip } from "./design/Chip.tsx";
+import { moveInMenu } from "./design/Menu.tsx";
 import {
   type AuthorNarrowing,
   CHIPS,
@@ -24,7 +26,8 @@ import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
  * The chips under the search field (section 8.4), in the narrowing's order, time, Project, Person,
  * Author, each setting or lifting one field of the search's narrowing. Its days are the Context's.
  * On a phone, where it scrolls sideways, it is scrolled back to its start as a chip is set or
- * lifted, and marks each edge past which a chip lies.
+ * lifted, scrolled to a chip the keyboard brings the focus to, and marks each edge past which a
+ * chip lies. Offline, while its chips cannot be used, it does not scroll.
  */
 export function SearchChips(props: {
   narrowing: Narrowing;
@@ -50,6 +53,15 @@ export function SearchChips(props: {
       { defer: true },
     ),
   );
+  // Offline it does not scroll and is shown from its start (styles.css), with no scroll to say so,
+  // so its edges are marked again, and again as it scrolls once more.
+  createEffect(
+    on(
+      () => props.disabled,
+      () => markCut(),
+      { defer: true },
+    ),
+  );
   return (
     <fieldset
       ref={(element) => {
@@ -59,6 +71,7 @@ export function SearchChips(props: {
       class="search-chips"
       aria-label="Narrow the search"
       disabled={props.disabled}
+      onFocusIn={(event) => scrollWhole(row, event.target as HTMLElement)}
     >
       <For each={CHIPS}>
         {(chip) => (
@@ -73,6 +86,22 @@ export function SearchChips(props: {
       </For>
     </fieldset>
   );
+}
+
+/**
+ * Scroll the row, where it scrolls, to a chip the keyboard brings the focus to, as far as its ring
+ * needs to be clear of the fade at the row's edge: the row's scroll padding (styles.css). The
+ * browser would scroll it only to the edge, or not at all with part of it shown. A chip set or
+ * lifted after is still back at the start, as the row goes back there once the narrowing changes.
+ */
+function scrollWhole(row: HTMLElement, focused: HTMLElement) {
+  if (!focused.matches(".chip:focus-visible") || row.scrollWidth <= row.clientWidth) return;
+  const style = getComputedStyle(row);
+  const [port, box] = [row.getBoundingClientRect(), focused.getBoundingClientRect()];
+  const past = box.right - (port.right - Number.parseFloat(style.scrollPaddingInlineEnd));
+  const before = port.left + Number.parseFloat(style.scrollPaddingInlineStart) - box.left;
+  if (past > 0) row.scrollLeft += past;
+  else if (before > 0) row.scrollLeft -= before;
 }
 
 /** What a chip's picker is given: today in the Context, its zone, and what to do with a pick. */
@@ -151,7 +180,10 @@ type NamedConnection = { name: string; ended: boolean };
 /**
  * The Author chip's picker: you, the Agent, any Connection, and each Connection of this Context by
  * its name, in the order they were made, an ended one too, marked so, since its name stays on what
- * it made. A name two Connections share is offered once, as the search finds it by its name.
+ * it made. A name two Connections share is offered once, as the search finds it by its name. Up
+ * and Down, Home and End move along its choices as a menu's keys (`moveInMenu`), and Tab still
+ * reaches each one. It is as wide as its longest name, from its least up to the column, so a name
+ * breaks only past that (DESIGN.md, Chips).
  */
 function AuthorPicker(props: PickerProps<"author">) {
   const contextId = useContextId();
@@ -172,7 +204,14 @@ function AuthorPicker(props: PickerProps<"author">) {
     </li>
   );
   return (
-    <ul class="chip-choices">
+    <ul
+      class="chip-choices author-choices"
+      // Its choices are moved along as a menu's are (section 8.11); Tab still reaches each one.
+      onKeyDown={(event) => {
+        if (!plainKey(event)) return;
+        moveInMenu(event, [...event.currentTarget.querySelectorAll<HTMLElement>("button")]);
+      }}
+    >
       {choice("You", { kind: "person" })}
       {choice("The Agent", { kind: "agent" })}
       {choice("Any Connection", { kind: "connection" })}
@@ -280,6 +319,7 @@ function TimePicker(props: PickerProps<"time">) {
             required
             max={to() || props.today}
             value={from()}
+            classList={{ empty: from() === "" }}
             onInput={(event) => setFrom(event.currentTarget.value)}
           />
         </label>
@@ -291,6 +331,7 @@ function TimePicker(props: PickerProps<"time">) {
             min={from() || undefined}
             max={props.today}
             value={to()}
+            classList={{ empty: to() === "" }}
             onInput={(event) => setTo(event.currentTarget.value)}
           />
         </label>

@@ -18,6 +18,10 @@ import {
 // line leading to the cap, a finger's size for the range's fields on a phone, the note under the
 // field aligned with the chips, and none of its notes ending on one word.
 
+// The cap's journeys route stand-ins for the server's answers, which a service worker claiming the
+// page mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 /** The words this run records, its own since other runs share the screen. */
 function tagOf(testInfo: TestInfo): string {
   return `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
@@ -128,6 +132,36 @@ test("Close in meaning alone has no hairline above it", async ({ page }, testInf
   expect(await hairlineAbove(close)).toBe("0px");
 });
 
+test("Close in meaning's heading has its icon beside its label, as the Entries' heading has", async ({
+  page,
+}, testInfo) => {
+  const { found, close } = await closeInMeaning(page, testInfo);
+  /** Where a heading's icon sits against its label, and whether a screen reader is told of it. */
+  const iconOf = (heading: Locator) =>
+    heading.evaluate((element) => {
+      const icon = element.querySelector("svg");
+      if (!icon) return null;
+      const label = document.createRange();
+      label.selectNodeContents(element);
+      label.setStartAfter(icon);
+      const [drawn, words] = [icon.getBoundingClientRect(), label.getBoundingClientRect()];
+      return {
+        hidden: icon.getAttribute("aria-hidden"),
+        size: [drawn.width, drawn.height],
+        before: drawn.right <= words.left,
+        centred: Math.abs(drawn.top + drawn.height / 2 - (words.top + words.height / 2)) <= 2,
+      };
+    });
+  const heading = close.getByRole("heading");
+  // The icon is drawn and not said: the heading is named by its words and count alone.
+  await expect(heading).toHaveAccessibleName("Close in meaning 2");
+  const entries = await iconOf(
+    found.getByRole("region", { name: /^Entries / }).getByRole("heading"),
+  );
+  expect(entries).toEqual({ hidden: "true", size: [16, 16], before: true, centred: true });
+  expect(await iconOf(heading)).toEqual(entries);
+});
+
 /** A search answered from words alone at the cap, and the line saying so, with its link. */
 async function answeredAtCap(page: Page, testInfo: TestInfo) {
   const tag = tagOf(testInfo);
@@ -162,6 +196,25 @@ test("answered from words alone at the cap, a line says so, with a link to the c
   );
   await expect(link).toBeVisible();
   if (onPhone(testInfo)) expect((await boxOf(link)).height).toBeGreaterThanOrEqual(44);
+  else {
+    // With a mouse, a 40px target grown round its line, as a standing Notice's link is: its words
+    // 5px under the line saying why and 2px over the end of what holds them, as they were drawn
+    // before it grew, so nothing under them moves.
+    const placed = await link.evaluate((shown) => {
+      const block = shown.parentElement;
+      const why = block?.querySelector("p");
+      if (!block || !why) throw new Error("The cap's link is under the line saying why");
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      const words = range.getBoundingClientRect();
+      return {
+        under: Math.round(words.top - why.getBoundingClientRect().bottom),
+        above: Math.round(block.getBoundingClientRect().bottom - words.bottom),
+      };
+    });
+    expect(placed, "The cap's link's words").toEqual({ under: 5, above: 2 });
+    expect((await boxOf(link)).height, "The cap's link's target").toBeCloseTo(40, 0);
+  }
 });
 
 test("the cap's line leads to the cap in settings", async ({ page }, testInfo) => {

@@ -28,14 +28,22 @@ export function shownAboveKeyboard(column: Stretch, view: ViewportReading): Stre
 
 /**
  * The part of the column shown above the keyboard now: the one reckoning an Entry's page fits
- * itself by and the composers grow by. A browser with no visual viewport has the column shown whole.
+ * itself by and the composers grow by (`shownNow()`).
  */
 export function shownAboveKeyboardNow(column: Element): Stretch {
-  const box = column.getBoundingClientRect();
+  return shownNow(column.getBoundingClientRect());
+}
+
+/**
+ * The part of a stretch of the screen shown above the keyboard now, as a column's, or the room the
+ * lists opened under something keep to (room-shown.ts). A browser with no visual viewport has it
+ * shown whole.
+ */
+export function shownNow(stretch: Stretch): Stretch {
   const view = window.visualViewport;
-  if (!view) return { top: box.top, bottom: box.bottom };
+  if (!view) return { top: stretch.top, bottom: stretch.bottom };
   const { pageTop, height, scale } = view;
-  return shownAboveKeyboard(box, { pageTop, scrollY: window.scrollY, height, scale });
+  return shownAboveKeyboard(stretch, { pageTop, scrollY: window.scrollY, height, scale });
 }
 
 /** How long after the keyboard moves iOS's readings may still change. */
@@ -46,8 +54,8 @@ const SETTLE_MS = 600;
  * viewport resized or scrolled, or the page scrolled under it, as the keyboard opens, changes to
  * emoji or dictation, or its predictive bar comes or goes. While the keyboard moves, iOS's readings
  * disagree for a moment, and once they settle it says nothing more, so each change is measured
- * again on every frame for a while after. The one way an Entry's page and the composers listen for
- * the keyboard. Gives what stops it.
+ * again on every frame for a while after. The one way an Entry's page, the composers and the lists
+ * opened under something (room-shown.ts) listen for the keyboard. Gives what stops it.
  */
 export function followKeyboard(measure: () => void): () => void {
   let settling = 0;

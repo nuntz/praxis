@@ -1,9 +1,7 @@
 import type { LucideIcon } from "lucide-solid";
 import { Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-
-/** A count as the Device's locale writes it. */
-const countFormat = new Intl.NumberFormat();
+import { countFormat } from "./count.ts";
 
 /**
  * The heading of a section in a column, as Attention's are drawn (section 8.11): `muted`, its icon

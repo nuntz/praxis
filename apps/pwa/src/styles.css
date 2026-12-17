@@ -3448,6 +3448,21 @@ button.call-control {
     width: min(300px, calc(100% - 150px));
   }
 
+  /*
+   * When the title and the field do not both fit on the header's line, as at twice the text size,
+   * the field goes to a line of its own under the title, starting where it does, as wide as beside
+   * it: the column's width it is reckoned from is this box's and its inset either side
+   * (field-under-title.ts). The inset under it keeps the field's focus outline whole.
+   */
+  .journal-search[data-under] {
+    padding-bottom: var(--space-3);
+  }
+
+  .journal-search[data-under] .search-row {
+    position: static;
+    width: min(300px, calc(100% + 2 * var(--space-5) - 150px));
+  }
+
   .journal-search:not(.in-use) .search-chips {
     display: none;
   }
@@ -3531,10 +3546,11 @@ button.call-control {
   appearance: none;
 }
 
+/* 36px with a mouse, as a field's own icon button, and 44px on a touch screen (the 44px Rule). */
 button.search-clear {
   flex: none;
-  width: 32px;
-  min-height: 32px;
+  width: 36px;
+  min-height: 36px;
   padding: 0;
   background: transparent;
   color: var(--muted);
@@ -3644,6 +3660,10 @@ button.chip.set .chip-end {
   color: var(--surface);
 }
 
+/*
+ * Inside the room below its chip, measured as it opens (Chip.tsx), a gutter short of the screen's
+ * edge, as the Context list is; past that it scrolls, never the page.
+ */
 .chip-picker {
   position: absolute;
   top: calc(100% + var(--space-1));
@@ -3653,6 +3673,9 @@ button.chip.set .chip-end {
   flex-direction: column;
   gap: var(--space-2);
   min-width: 220px;
+  max-height: calc(var(--chip-picker-below, 100dvh) - var(--space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
@@ -3662,6 +3685,29 @@ button.chip.set .chip-end {
 .chip-picker.from-end {
   right: 0;
   left: auto;
+}
+
+/*
+ * The Author's picker is as wide as its longest name, from its least up to the column (Chip.tsx
+ * holds it there), so a long Connection's name breaks only past that. A phone's is across the
+ * screen already.
+ */
+@media (width >= 720px) {
+  .chip-picker:has(> .author-choices) {
+    width: max-content;
+  }
+}
+
+/*
+ * A picker typed into gives up the height of its list of choices first, which scrolls inside the
+ * picker, so the find field stays put above it as the arrows move down a long list. The picker's
+ * own scroll is then left for a room too short for even the field, and for what holds no such
+ * list, as the time's choices and range.
+ */
+.chip-picker .link-picker {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* A chip's picker highlights its choice on inset, as hovered; the composer's keep the tint. */
@@ -3699,7 +3745,11 @@ button.chip.set .chip-end {
   }
 }
 
-/* A range of days: its two ends, each a named field, then the button that searches them. */
+/*
+ * A range of days: its two ends, each a named field, then the button that searches them. Each end
+ * has its words and its field on one line, the field stacked under its words when both do not fit
+ * side by side, as at twice the text size on a 320px screen.
+ */
 .chip-range {
   display: flex;
   flex-direction: column;
@@ -3710,6 +3760,7 @@ button.chip.set .chip-end {
 
 .chip-range label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -3717,9 +3768,9 @@ button.chip.set .chip-end {
   font: var(--type-meta);
 }
 
+/* Sized and edged with the find field, below. */
 .chip-range input {
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
@@ -3747,6 +3798,31 @@ button.chip.set .chip-end {
   font: var(--type-body);
 }
 
+/*
+ * In a chip's picker, with a mouse or a trackpad alone, the range's two days and the find field are
+ * 40px, a full-size control, and 44px on a phone or a touch screen (the 44px Rule). A Task's page's
+ * pickers keep theirs.
+ */
+@media (width >= 720px) and (not (any-pointer: coarse)) {
+  .chip-range input,
+  .chip-picker .choice-field {
+    min-height: 40px;
+  }
+}
+
+/*
+ * A chip's picker's fields, the range's two days and the find field, are edged by a 1px inset ring
+ * in edge, as a date field on a Task's or a Project's page is, so an empty one shows where it is:
+ * 3:1 on surface, where `rule` is not. Their border stays, transparent, for the colours a Device
+ * forces, so each keeps its size. A Task's page's pickers keep their `rule` border.
+ */
+.chip-range input,
+.chip-picker .choice-field {
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
 .choice-picker .link-picker {
   padding: 0;
   border: 0;
@@ -3754,6 +3830,11 @@ button.chip.set .chip-end {
 
 .choice-picker .link-picker:empty {
   display: none;
+}
+
+/* In a chip's picker, held to the room below the chip, as its list of choices gives it up. */
+.chip-picker > .choice-picker {
+  min-height: 0;
 }
 
 /*
@@ -3852,6 +3933,16 @@ button.chip.set .chip-end {
   text-wrap: pretty;
 }
 
+/*
+ * The count, Nothing found's lines and the line saying why name a Project or a Person, whose name
+ * may hold no space: a word breaks anywhere it would run past the column (the One Line Rule).
+ */
+.search-count,
+.search-words-only,
+.search-nothing-kept {
+  overflow-wrap: anywhere;
+}
+
 /* Why the list is from words alone, and at the cap the way to it under the line. */
 .search-words-only {
   display: flex;
@@ -3910,7 +4001,8 @@ button.chip.set .chip-end {
   gap: var(--space-2);
 }
 
-.search-status {
+.search-status,
+.search-nothing-before {
   display: grid;
   grid-row: 1 / -1;
   grid-column: 1;
@@ -3918,18 +4010,44 @@ button.chip.set .chip-end {
   justify-items: start;
 }
 
-.search-status > p {
+.search-status > p,
+.search-nothing-before > p {
   margin: 0;
 }
 
 /* In the status's one column, on a row of the status's own left empty for it. */
-.search-said > .search-lift {
+.search-said > :is(.search-lift, .search-words-only) {
   grid-column: 1;
 }
 
-/* Nothing found: the words named, then for each chip set what it keeps out and its offer. */
+/* In Nothing found, the line saying why is right under its line, above what each chip keeps out. */
+.search-said > .search-words-only {
+  grid-row: 2;
+}
+
+/*
+ * Nothing found: the words named, then for each chip set what it keeps out and its offer. The room
+ * above it holds a line of `meta` at any text size, its `lh`, so Searching… fits there.
+ */
 .search-nothing {
-  padding: var(--space-5) 0;
+  position: relative;
+  padding: max(var(--space-5), 1lh) 0 var(--space-5);
+  font: var(--type-meta);
+}
+
+/*
+ * Nothing found for the search before, while a newer search is out: where it was, dimmed as hits
+ * are, its words `muted`, and Searching… drawn above it, where it is drawn over hits, so nothing
+ * moves and an offer never leaves from under the finger.
+ */
+.search-nothing.stale :is(.search-nothing-title, .search-lift) {
+  color: var(--muted);
+}
+
+.search-nothing.stale .search-status > .search-count {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
 }
 
 /* What is shown while a newer search is out, for the words before. */
@@ -4026,9 +4144,12 @@ button.chip.set .chip-end {
 
 /*
  * Drawn with a space's width after it, Figtree's 0.25em, since a space would be dropped at the box's
- * end; heard with plain spaces.
+ * end; heard with plain spaces. The dot after a time and its Author ends the last of the two, inside
+ * its box, so it is held to the word before it: drawn after their box, it fell alone onto a line of
+ * its own when that box filled the line, as at twice the text size.
  */
-.search-hit-meta > :not(:last-child)::after,
+.search-hit-meta > :not(:last-child, .search-made)::after,
+.search-hit-meta > .search-made:not(:last-child) > :last-child::after,
 .search-made > :not(:last-child)::after {
   content: "\00a0·" / " · ";
   margin-inline-end: 0.25em;
@@ -4185,9 +4306,12 @@ button.quiet.search-fold {
   font-weight: 600;
 }
 
+/* Unmarked, it is drawn as its words are: no background, no padding, their colour and weight. */
 .search-shown.stale .search-excerpt mark {
+  padding: 0;
   background: none;
   color: inherit;
+  font-weight: inherit;
 }
 
 /*
@@ -5476,9 +5600,10 @@ a.entry-mark.held-mark {
  * circle sat, and its margins taking back what it adds, so nothing round it moves (the 44px Rule).
  * It is square, so a press in its corners is on it, and its focus ring is drawn 2px off the circle.
  * Where it meets a row's open button, as in Attention's rows and under its Entry, the button begins
- * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, "From its
- * Entry", an Entry's Follow-ups and each change's in a Run's fold, is a 40px target grown round its
- * line the same way, and so is an Entry's Held Change mark, as the Edited mark beside it is.
+ * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, search's
+ * to the cap, "From its Entry", an Entry's Follow-ups and each change's in a Run's fold, is a 40px
+ * target grown round its line the same way, and so is an Entry's Held Change mark, as the Edited
+ * mark beside it is.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   /*
@@ -5555,6 +5680,7 @@ a.entry-mark.held-mark {
 
   /* A standing Notice's link keeps the space-1 over it its own rule gives it. */
   .standing-notice .settings-link,
+  .search-words-only .settings-link,
   .inspector-origin-link,
   a.entry-mark.held-mark {
     display: inline-flex;
@@ -5987,7 +6113,8 @@ a.entry-mark.held-mark {
   /*
    * Its sideways scroll clips it above and below too, so the row is 4px taller on each side than
    * its chips, and as much closer to what is around it, and a chip's focus outline, 2px drawn 2px
-   * off, is whole.
+   * off, is whole. A chip focused is scrolled in as far as that outline is clear of the fade below
+   * (SearchChips.tsx).
    */
   .search-chips {
     --fade-start: 0px;
@@ -5996,6 +6123,15 @@ a.entry-mark.held-mark {
     margin-block: calc(10px - var(--space-1)) calc(-1 * var(--space-1));
     padding: var(--space-1) var(--space-4);
     overflow-x: auto;
+    scroll-padding-inline: calc(2 * var(--space-4) + var(--space-1));
+  }
+
+  /*
+   * Offline, while its chips cannot be used, it does not scroll, so nothing on the screen scrolls
+   * with nothing in it the keyboard can reach. Cut at its edge, it still fades there below.
+   */
+  .search-chips:disabled {
+    overflow-x: clip;
   }
 
   /*

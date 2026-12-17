@@ -4,6 +4,7 @@ import ChevronDown from "lucide-solid/icons/chevron-down";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { plainKey } from "./arrow-list.ts";
 import { moveInMenu } from "./design/Menu.tsx";
+import { followRoom, roomBelowNow, roomBesideNow } from "./room-shown.ts";
 
 /** The id of the Context list, which is in the page only while it is open. */
 const CONTEXT_LIST = "context-list";
@@ -89,29 +90,22 @@ export function ContextSwitcher(props: {
   });
 
   /**
-   * The room on the screen under the switcher and beside it, which the list's styles keep within, a
-   * gutter short of each edge, so many Contexts or a phone held sideways scroll the list and never
-   * the page, and a long name wraps inside the screen. Measured from the switcher, before the list
-   * opens: a list past the edge would widen a phone's page, and the room read with it.
+   * The room shown under the switcher and beside it (room-shown.ts), which the
+   * list's styles keep within, a gutter short of each edge, so many Contexts, a phone held sideways
+   * or its keyboard up scroll the list and never the page, and a long name wraps inside the screen.
+   * Measured from the switcher, before the list opens: a list past the edge would widen a phone's
+   * page, and the room read with it.
    */
   function measureRoom() {
     const at = switcher.getBoundingClientRect();
-    const screen = document.documentElement;
-    switcher.style.setProperty(
-      "--context-list-below",
-      `${Math.max(screen.clientHeight - at.bottom, 0)}px`,
-    );
-    switcher.style.setProperty(
-      "--context-list-beside",
-      `${Math.max(screen.clientWidth - at.left, 0)}px`,
-    );
+    switcher.style.setProperty("--context-list-below", `${roomBelowNow(at.bottom)}px`);
+    switcher.style.setProperty("--context-list-beside", `${roomBesideNow(at.left)}px`);
   }
 
-  // Again as the screen turns or resizes while it is open.
+  // Again as the screen turns or resizes, or the keyboard moves, while it is open.
   createEffect(() => {
     if (!open()) return;
-    window.addEventListener("resize", measureRoom);
-    onCleanup(() => window.removeEventListener("resize", measureRoom));
+    onCleanup(followRoom(measureRoom));
   });
 
   function pick(id: string) {

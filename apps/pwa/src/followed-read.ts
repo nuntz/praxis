@@ -19,6 +19,12 @@ export type FollowedRead<V> = {
    */
   problem: Accessor<string | null>;
   /**
+   * How a read failed, while `problem` says so: null while `problem` says what a write was refused,
+   * said after the read's failure, or says nothing, so a view never offers to read again what a
+   * write was refused.
+   */
+  failure: Accessor<ReadFailure | null>;
+  /**
    * How many times a read, or a write made from the view, has said something went wrong: changed
    * by each, the same words as the last included, so each reaches what follows it.
    */
@@ -32,7 +38,24 @@ export type FollowedRead<V> = {
    * Nothing is read: a change in reads the view itself.
    */
   endRefusal: () => void;
+  /**
+   * What a read the tool refused, or Praxis answered with no tool's answer, met is said no more,
+   * though no read is shown, as a search the person changed after it failed so: whatever is said
+   * over it, so it may be called before or after `endRefusal`. One unreachable stays said until a
+   * read is shown, since only the network's return mends it. Nothing is read.
+   */
+  endFailure: () => void;
 };
+
+/**
+ * How a read's failure is said, and so what the view is told: as unreachable (`unreachable`), in the
+ * view's words for want of the network or Praxis's, what it keeps offline shown in its place; as a
+ * read Praxis answered with no tool's answer (`unanswered`), in the view's own words for it; or as
+ * the tool refused it (`refused`). Praxis answering with no tool's answer is unreachable all the
+ * same (`Unanswered` is an `Unreachable`), and is said and told so, unless the view has its own
+ * words for it (`unansweredSaid`, `failedSaid`).
+ */
+export type ReadFailure = "unreachable" | "unanswered" | "refused";
 
 /** A view read in one answer through `followedRead()`, and how to show a write's answer in it. */
 export type FollowedAnswer<V> = FollowedRead<V> & {
@@ -115,6 +138,13 @@ type ViewOptions<V> = {
    */
   failedSaid?: string;
   /**
+   * The words said when Praxis answered a read with no tool's answer, as a server error, in a view
+   * that says what the tool refused in the tool's own words, as Search says it could not be done.
+   * As with `failedSaid`, which says both, such a read is no want of the network. A view setting
+   * both says these words for such a read, and `failedSaid`'s for what the tool refused.
+   */
+  unansweredSaid?: string;
+  /**
    * Where a failure the tool answered a read with is said, when not as the view's `problem`: an
    * Entry's Versions hand it to the Entry's page. Counted among the failures all the same.
    */
@@ -122,10 +152,10 @@ type ViewOptions<V> = {
   /** Each answer shown, and whether it was the one `offline` gave. */
   onShown?: (offline: boolean) => void;
   /**
-   * Each read's failure said, and whether the read reached the tool, as Search asks again once the
-   * network is back what never reached it. Told with the failure counted.
+   * Each read's failure said, and how it failed, as Search asks again once the network is back
+   * what never reached the tool for want of it. Told with the failure counted.
    */
-  onFailed?: (reached: boolean) => void;
+  onFailed?: (failure: ReadFailure) => void;
 };
 
 /** What a view read in one answer gives `followedRead()`. */
@@ -165,8 +195,8 @@ export type Paged<T, C = string, W = never> = ViewOptions<T[]> & {
  *   Deployment's view, which no Context's channel moves, reads at once (`followsLive`).
  * - A read's failure is kept apart from a write's refusal, and each is counted. A read that never
  *   reached the tool is said in the view's words (`unreachedSaid`), and a failure the tool answered
- *   where the view says (`failureSaidBy`); the view is told of each, and whether it reached the
- *   tool (`onFailed`).
+ *   where the view says (`failureSaidBy`); the view is told of each, and how it failed
+ *   (`onFailed`).
  * - A view read in one answer shows a write's answer in place of a read (`amend`), and a read
  *   still out is sent again. One that reads another record says no more what the reads of the one
  *   before met (`readAnother`).
@@ -274,7 +304,7 @@ function followPages<T, C, W>(options: Paged<T, C, W>): FollowedPages<T, C, W> {
           if (!current()) throw error;
           earlierOwed = false;
           if (afresh) throw error;
-          failed(unreached(options, error));
+          failed(error);
           return false;
         }
         if (!current()) return false;
@@ -324,14 +354,14 @@ function followPages<T, C, W>(options: Paged<T, C, W>): FollowedPages<T, C, W> {
 /**
  * What `followedRead()` keeps for any view. `readWith` reads the view, afresh or the next page of
  * earlier ones, and hands `shown` its tool's answer, or a failed page's, only while `current()`;
- * what never reached the tool it throws, for what the view shows offline, or says by `failed`.
+ * what never reached the tool it throws, for what the view shows offline, or hands to `failed`.
  */
 function follow<V>(
   options: ViewOptions<V>,
   readWith: (
     current: Current,
     shown: (result: ToolResult<V>) => void,
-    failed: (message: string) => void,
+    failed: (error: unknown) => void,
     earlier: boolean,
   ) => Promise<void>,
 ): FollowedAnswer<V> & { readEarlier: () => Promise<void>; forget: () => void } {
@@ -339,15 +369,20 @@ function follow<V>(
   const follows = () => options.followsNow?.() ?? true;
   const [answered, setAnswered] = createSignal<V | null>(null, { equals: false });
   // What the last read found wrong and what the last write was refused, each with its place among
-  // the failures, so the one said last shows, and each goes on its own.
+  // the failures, so the one said last shows, and each goes on its own; a read's with how it failed.
   type Fault = { message: string; at: number };
-  const [readFault, setReadFault] = createSignal<Fault | null>(null);
+  const [readFault, setReadFault] = createSignal<(Fault & { failure: ReadFailure }) | null>(null);
   const [refusal, setRefusal] = createSignal<Fault | null>(null);
   const [failures, setFailures] = createSignal(0);
-  const problem = () => {
+  /** The fault said last, so the one shown. */
+  const lastSaid = () => {
     const [read, write] = [readFault(), refusal()];
-    const last = read && write ? (read.at > write.at ? read : write) : (read ?? write);
-    return last?.message ?? null;
+    return read && write ? (read.at > write.at ? read : write) : (read ?? write);
+  };
+  const problem = () => lastSaid()?.message ?? null;
+  const failure = () => {
+    const read = readFault();
+    return read !== null && lastSaid() === read ? read.failure : null;
   };
 
   /**
@@ -364,16 +399,25 @@ function follow<V>(
   const setProblem = (message: string | null) =>
     message === null ? setRefusal(null) : faultNow(setRefusal, message);
   /**
-   * A read's failure, told to the view (`onFailed`): the view's to say, unless it hands on one the
-   * tool answered.
+   * A read's failure, told to the view (`onFailed`) with how it failed: the view's to say, unless
+   * it hands on one the tool refused (`failureSaidBy`).
    */
-  function readFailed(message: string, reached: boolean) {
-    const saidBy = reached ? options.failureSaidBy : undefined;
+  function readFailed(message: string, failure: ReadFailure) {
+    const saidBy = failure === "refused" ? options.failureSaidBy : undefined;
     batch(() => {
-      faultNow(saidBy ? () => saidBy(message) : setReadFault, message);
-      options.onFailed?.(reached);
+      faultNow(
+        saidBy ? () => saidBy(message) : (fault) => setReadFault({ ...fault, failure }),
+        message,
+      );
+      options.onFailed?.(failure);
     });
   }
+  /** A read that never reached the tool: for want of the network, unless Praxis answered it. */
+  const unreachedFailed = (error: unknown) =>
+    readFailed(
+      unreached(options, error),
+      failedOtherwise(options, error) ? "unanswered" : "unreachable",
+    );
 
   /** Show a view, what the view keeps beside it changed with it (`onShown`). */
   function show(view: V, offline: boolean) {
@@ -391,19 +435,18 @@ function follow<V>(
         (result) =>
           result.ok
             ? show(result.value, false)
-            : readFailed(options.failedSaid ?? result.error.message, true),
-        (message) => readFailed(message, false),
+            : readFailed(options.failedSaid ?? result.error.message, "refused"),
+        unreachedFailed,
         earlier,
       );
     } catch (error) {
       if (!current()) return;
-      // In a view that says its failures in its own words (`failedSaid`), what it keeps offline
-      // stands in for a read only for want of the network: Praxis answering with no tool's answer
-      // is a read that failed.
-      const failed = error instanceof Unanswered && options.failedSaid !== undefined;
-      const offline = error instanceof Unreachable && !failed;
+      // In a view that says in its own words that Praxis answered with no tool's answer
+      // (`unansweredSaid`, `failedSaid`), what it keeps offline stands in for a read only for want
+      // of the network: such an answer is a read that failed.
+      const offline = error instanceof Unreachable && !failedOtherwise(options, error);
       const held = offline ? (options.offline?.() ?? null) : null;
-      if (held === null) return readFailed(unreached(options, error), false);
+      if (held === null) return unreachedFailed(error);
       show(held, true);
     }
   });
@@ -429,10 +472,12 @@ function follow<V>(
   return {
     answered,
     problem,
+    failure,
     failures,
     setProblem,
     read,
     endRefusal: () => setRefusal(null),
+    endFailure: () => setReadFault((fault) => (fault?.failure === "unreachable" ? fault : null)),
     amend(update) {
       latest.changed();
       setAnswered((shown) => update(shown));
@@ -449,10 +494,25 @@ function follow<V>(
 
 /**
  * What a view says of a read that never reached the tool: in its own words for want of the network,
- * and in its words for a read that failed (`failedSaid`) where Praxis answered with no tool's answer.
+ * and in its words for a read that failed (`unansweredSaid`, `failedSaid`) where Praxis answered
+ * with no tool's answer.
  */
 function unreached(options: ViewOptions<unknown>, error: unknown): string {
-  if (error instanceof Unanswered && options.failedSaid !== undefined) return options.failedSaid;
+  const failed = unansweredSaid(options);
+  if (error instanceof Unanswered && failed !== undefined) return failed;
   const said = options.unreachedSaid;
   return said === undefined ? unreachableMessage(error) : needsNetwork(error, said);
+}
+
+/**
+ * Whether a read that never reached the tool failed but for want of the network: Praxis answered it
+ * with no tool's answer, in a view that says so in its own words.
+ */
+function failedOtherwise(options: ViewOptions<unknown>, error: unknown): boolean {
+  return error instanceof Unanswered && unansweredSaid(options) !== undefined;
+}
+
+/** The view's words for a read Praxis answered with no tool's answer, if it has its own. */
+function unansweredSaid(options: ViewOptions<unknown>): string | undefined {
+  return options.unansweredSaid ?? options.failedSaid;
 }

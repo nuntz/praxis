@@ -4,6 +4,7 @@ import X from "lucide-solid/icons/x";
 import { createEffect, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { onPhone } from "../media.ts";
+import { followRoom, roomBelowNow } from "../room-shown.ts";
 
 /** What a chip holds once set: as it says it, and as a screen reader hears it before "remove". */
 export type ChipHeld = { shown: string; named: string };
@@ -16,7 +17,9 @@ export type ChipHeld = { shown: string; named: string };
  * its name says the whole of it, and on a desktop its tooltip too. The picker takes the focus as it
  * opens, and goes on Escape, on a tap outside it or once the focus leaves it, the focus back on the
  * chip. It opens inside its column: where it would run past the column's end, it is aligned to the
- * chip's end instead, and it is never wider than the column.
+ * chip's end instead, or wider than the room on either side, to the column's start, and it is never
+ * wider than the column. It fits the room below the chip, as the Context list does: past that it
+ * scrolls inside itself, never the page.
  */
 export function Chip(props: {
   /** What the chip narrows by, which names its picker: "Time", "Project". */
@@ -42,16 +45,62 @@ export function Chip(props: {
 
   function show() {
     setShown(true);
-    if (panel) placeWithin(panel);
+    if (panel) fit(panel);
     panel?.querySelector<HTMLElement>("button, input, select, [tabindex]")?.focus();
   }
 
-  /** The picker inside the column it opens in, which would clip it. */
-  function placeWithin(picker: HTMLElement) {
-    const column = (wrapper.closest(".peer") ?? document.documentElement).getBoundingClientRect();
-    picker.style.maxWidth = `${column.width}px`;
-    picker.classList.toggle("from-end", picker.getBoundingClientRect().right > column.right);
+  /** The column the chip's picker opens in, which would clip it: none outside one. */
+  const columnOf = () => wrapper.closest(".peer") ?? undefined;
+
+  /** The picker placed and measured in the column it opens in. */
+  function fit(picker: HTMLElement) {
+    const column = columnOf();
+    placeWithin(picker, column);
+    measureRoom(picker, column);
   }
+
+  /**
+   * The picker inside `column`, the screen if none: from the chip's start where it fits, else from
+   * its end, and wider than either side of the chip, as the Author's can grow, from the column's
+   * start. A phone's is across the screen whatever its chip (styles.css).
+   */
+  function placeWithin(picker: HTMLElement, within: Element | undefined) {
+    const column = (within ?? document.documentElement).getBoundingClientRect();
+    const chip = wrapper.getBoundingClientRect();
+    picker.style.maxWidth = `${column.width}px`;
+    const width = picker.getBoundingClientRect().width;
+    const fromStart = width <= column.right - chip.left;
+    const fromEnd = !fromStart && width <= chip.right - column.left;
+    picker.classList.toggle("from-end", fromEnd);
+    picker.style.left = fromStart || fromEnd || onPhone() ? "" : `${column.left - chip.left}px`;
+  }
+
+  /**
+   * The room shown below the picker's top, in the column that clips it, which its styles keep it
+   * within, a gutter short of the edge, so a phone held sideways, its keyboard up for the find
+   * field, or many choices scroll the picker and never the page (`roomBelowNow()`). Measured as it
+   * opens, before it takes the focus, and again as the screen turns or resizes and as the keyboard
+   * comes or goes.
+   */
+  function measureRoom(picker: HTMLElement, column: Element | undefined) {
+    const room = roomBelowNow(picker.getBoundingClientRect().top, column);
+    picker.style.setProperty("--chip-picker-below", `${room}px`);
+  }
+
+  // Placed and measured again as the screen resizes or the keyboard moves, and placed again as the
+  // picker resizes, as the Author's once its Connections come and it widens to the longest name.
+  // Its own size never moves its top, under the chip, so the room below it stays as measured.
+  createEffect(() => {
+    if (!shown() || !panel) return;
+    const picker = panel;
+    const grown = new ResizeObserver(() => placeWithin(picker, columnOf()));
+    grown.observe(picker);
+    const stopFollowing = followRoom(() => fit(picker));
+    onCleanup(() => {
+      grown.disconnect();
+      stopFollowing();
+    });
+  });
 
   function putAway() {
     button.focus();
