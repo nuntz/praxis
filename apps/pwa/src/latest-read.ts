@@ -54,35 +54,30 @@ export type LatestReadEach = ((id: string) => Promise<void>) & {
 /**
  * A read of one record at a time, as the Journal reads an Entry or a Task a change named: the last
  * read of a record wins, as `latestRead()` has it, and a read of another record drops nothing. A
- * read waited on ends once the record is shown as it was read: one overtaken, its answer dropped,
- * once the read that overtook it ends, failed or not, as what waits on it acts on what is shown: a
- * remove's focus is handed on over the Entry as it is, not one still showing the link it took off.
- * A record is forgotten once no read of it is out.
+ * read waited on ends once the last read of its record has. Overtaken, its answer dropped, it waits
+ * on the read that overtook it, which shows the record or fails, so what waits on it acts on the
+ * record as now shown, not as it was. A record is forgotten once no read of it is out.
  */
 export function latestReadEach(
   read: (current: Current, id: string) => Promise<unknown>,
 ): LatestReadEach {
-  const each = new Map<
-    string,
-    { latest: LatestRead<[]>; out: number; last: Promise<void> | null }
-  >();
+  const each = new Map<string, RecordReads>();
   const readOne = async (id: string) => {
-    let reads = each.get(id);
-    if (!reads) {
-      reads = { latest: latestRead((current) => read(current, id)), out: 0, last: null };
-      each.set(id, reads);
-    }
+    const known = each.get(id);
+    const latest = known?.latest ?? latestRead((current) => read(current, id));
+    const mine = latest.read();
+    const reads = known ?? { latest, out: 0, last: mine };
+    reads.last = mine;
     reads.out += 1;
+    each.set(id, reads);
     try {
-      const mine = reads.latest.read();
-      reads.last = mine;
       await mine;
-      // Overtaken, the read that overtook it is waited on, and any that overtook that one: its
-      // failure is its own caller's.
-      let waited: Promise<void> | null = mine;
+      // Overtaken, the read that overtook it is waited on, and any sent while it is: a failure is
+      // its own caller's.
+      let waited = mine;
       while (reads.last !== waited) {
         waited = reads.last;
-        await waited?.catch(() => undefined);
+        await waited.catch(() => undefined);
       }
     } finally {
       reads.out -= 1;
@@ -91,3 +86,6 @@ export function latestReadEach(
   };
   return Object.assign(readOne, { changed: (id: string) => each.get(id)?.latest.changed() });
 }
+
+/** The reads of one record still out: the one that wins, how many are waited on, and the last. */
+type RecordReads = { latest: LatestRead<[]>; out: number; last: Promise<void> };

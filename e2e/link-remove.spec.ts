@@ -356,14 +356,17 @@ test("a remove hands the focus it held to the next link, else the one before, el
   await expect(pills).toHaveText([`@${cy}`, `@${dee}`]);
   await expect(remove(`@${cy}`)).toBeFocused();
 
-  // Raced, as pressed while the read an earlier change sent is out: that read, from before the
-  // remove, lands while the remove is out, and the read the answer then sends again is overtaken by
-  // the read a later change sends, which lands last. The focus goes where it was handed all the
-  // same, not to the remove going, nor dropped as that remove goes.
+  // Raced, as pressed while the read an earlier change sent is out. The held changes go through
+  // oldest first: the first sends a read from before the remove, which lands while the remove is
+  // out; then, the remove's own change held too, the next sends a read that overtakes the one the
+  // answer sends, and lands last. At Dee's remove those are Ali's change and Bea's; at Cy's, Dee's
+  // and Cy's own. The focus goes where it was handed all the same, not to the remove going, nor
+  // dropped as that remove goes.
   const raced = async () => {
     const before = await holdNext(page, /\/tools\/get_entry$/);
     changes.release(1);
     await before.asked();
+    const heldBefore = changes.held();
     const answer = await holdNext(page, /\/tools\/remove_link$/);
     await page.keyboard.press("Enter");
     await answer.asked();
@@ -371,8 +374,8 @@ test("a remove hands the focus it held to the next link, else the one before, el
     const again = await holdNext(page, /\/tools\/get_entry$/);
     await answer.release();
     await again.asked();
+    await expect.poll(() => changes.held(), "the remove's own change, held").toBe(heldBefore + 1);
     const overtaking = await holdNext(page, /\/tools\/get_entry$/);
-    await expect.poll(() => changes.held()).toBeGreaterThan(0);
     changes.release(1);
     await overtaking.asked();
     await again.release();

@@ -126,6 +126,24 @@ describe("latestReadEach()", () => {
     expect(ended).toBe(true);
   });
 
+  test("a read overtaken waits on the last read of the record, one sent while it waits too", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    let ended = false;
+    void each("entry-1").then(() => {
+      ended = true;
+    });
+    void each("entry-1");
+    await reads.sent[0]?.land();
+    void each("entry-1");
+    await reads.sent[1]?.land();
+    expect(reads.shown).toEqual([]);
+    expect(ended).toBe(false);
+    await reads.sent[2]?.land();
+    expect(reads.shown).toEqual([["entry-1"]]);
+    expect(ended).toBe(true);
+  });
+
   test("a read overtaken ends with no throw once the read that overtook it fails, which throws to its own caller", async () => {
     const reads = heldReads<[string]>();
     const each = latestReadEach(reads.read);
