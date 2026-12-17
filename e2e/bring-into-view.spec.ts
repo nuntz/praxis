@@ -1,7 +1,8 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
+  drawn,
   enterSearch,
   expect,
   openJournal,
@@ -26,9 +27,15 @@ async function olderThanTheFirstPage(page: Page, testInfo: TestInfo, named: stri
   return { tag, words, title };
 }
 
-/** Two frames on, by when the column has heard of every change of size the Entries shown made. */
-function nextFrames(): Promise<void> {
-  return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+/**
+ * The Entry opened is in view with the focus on it, and still in view two frames on, once the
+ * column has heard the Entries shown again, its hold on its newest let go.
+ */
+async function broughtIntoView(page: Page, entry: Locator) {
+  await expect(entry).toBeFocused();
+  await expect(entry).toBeInViewport();
+  await drawn(page);
+  await expect(entry).toBeInViewport();
 }
 
 test("an Entry found past the Journal's first page opens in view with the focus on it, its page not read before", async ({
@@ -47,11 +54,7 @@ test("an Entry found past the Journal's first page opens in view with the focus 
   const hit = journal.getByTestId("search-hit");
   await expect(hit).toHaveCount(1);
   await hit.getByRole("link").click();
-  await expect(entry).toBeFocused();
-  await expect(entry).toBeInViewport();
-  // Still in view once the column has heard the Entries shown again, its hold on its newest let go.
-  await page.evaluate(nextFrames);
-  await expect(entry).toBeInViewport();
+  await broughtIntoView(page, entry);
 });
 
 test("“From its Entry” on a Task's page opens its Entry past the Journal's first page in view, with the focus on it", async ({
@@ -75,9 +78,5 @@ test("“From its Entry” on a Task's page opens its Entry past the Journal's f
     .getByRole("dialog", { name: title })
     .getByRole("link", { name: "From its Entry" })
     .click();
-
-  await expect(entry).toBeFocused();
-  await expect(entry).toBeInViewport();
-  await page.evaluate(nextFrames);
-  await expect(entry).toBeInViewport();
+  await broughtIntoView(page, entry);
 });

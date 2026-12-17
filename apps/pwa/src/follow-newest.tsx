@@ -168,10 +168,10 @@ export function followNewest(options: {
     // be near, only a piece past, but the person has not moved, and the answer is still read from
     // its top.
     if (reading && !atNewest() && !moved) return;
-    // Only a scroll that moved the column takes it back to its newest. One heard where the column
-    // was left is its own, as adding earlier pages makes one and letting go of the newest is heard
-    // after it: near its end then, the column is not held there again, or it scrolls back to its
-    // end from what was brought into view.
+    // Only a scroll that moved the column takes it back to its newest. One that left it where it
+    // was is the column's own: adding earlier pages makes one, heard only after the column let go
+    // of its newest to bring an older Entry into view, and held to its newest again there, it
+    // would scroll back to its end.
     const near =
       moved && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= NEAR_THE_END;
     // Left at an answer's top, the person scrolled on from it, up or to the end: what they read is
