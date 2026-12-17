@@ -4185,9 +4185,12 @@ button.quiet.search-fold {
   font-weight: 600;
 }
 
+/* Unmarked, it is drawn as its words are: no background, no padding, their colour and weight. */
 .search-shown.stale .search-excerpt mark {
+  padding: 0;
   background: none;
   color: inherit;
+  font-weight: inherit;
 }
 
 /*
