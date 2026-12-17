@@ -359,10 +359,11 @@ export function createSearch(props: {
   }
 
   /**
-   * The next page, joined to its kinds' groups. The last one takes the button away, so the focus it
-   * held as the page came goes to the first hit it brought, in the list's order, and the next Tab
-   * goes on from there. A change read meanwhile reads it with the list, which hands the focus on as
-   * it comes; a search asked meanwhile drops it: the list it would join is gone.
+   * The next page, joined to its kinds' groups. Whether the button stays for a page after it or the
+   * last one takes it away, the focus it held as the page came goes to the first hit it brought, in
+   * the list's order, and the next Tab goes on from there, never from a button the page pushed below
+   * the view. A change read meanwhile reads it with the list, which hands the focus on as it comes;
+   * a search asked meanwhile drops it: the list it would join is gone.
    */
   let moreAsked: { button: HTMLElement } | null = null;
   function showMore(button: HTMLElement) {
@@ -372,19 +373,22 @@ export function createSearch(props: {
 
   /**
    * The list with Show more's page is drawn: the focus its button held, `held`, goes to the first
-   * hit not drawn `before`. While more remain, the button stays, the focus on it.
+   * hit not drawn `before`, whether the button stays or goes.
    */
   function focusBrought(button: HTMLElement, held: boolean, before: Set<Element>) {
-    if (listed.more() || !held || !focusInOrLost(button)) return;
+    if (!held || !focusInOrLost(button)) return;
     const rows = hitRows(foundElement);
     const shownRows = rows.filter((row) => row.checkVisibility());
     const brought = shownRows.find((row) => !before.has(row));
+    const broughtAny = rows.some((row) => !before.has(row));
+    // Bringing none while more remain, the button stays, the focus on it.
+    if (!broughtAny && listed.more()) return;
     const last = shownRows.at(-1);
     // Bringing only Entries folded under Close in meaning, the fold that holds them has it; and
     // bringing none, as when what was left was deleted meanwhile, the last hit shown.
     const to = brought
       ? hitOpener(brought)
-      : rows.some((row) => !before.has(row))
+      : broughtAny
         ? foundElement?.querySelector<HTMLElement>(".search-fold")
         : last && hitOpener(last);
     if (!to) return;

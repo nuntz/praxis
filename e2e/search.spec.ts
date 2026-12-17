@@ -15,6 +15,7 @@ import {
   MUTED,
   onPhone,
   openJournal,
+  outlineCut,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -390,6 +391,49 @@ test("one Show more found ends the list, and what it brings joins its kind's gro
     found.getByRole("button", { name: `Reopen “${chore} again”`, exact: true }),
   ).toBeVisible();
   await expect(hits).toHaveCount(52);
+});
+
+test("each Show more found, whether it stays for a page after it or goes, hands the focus to the first hit its page brought, its ring drawn whole", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Paged thrice");
+  // A hundred and one Tasks: two pages of fifty, and a third with the last.
+  await callContextTool(page, context.id, "record_entry", {
+    words: "Chores",
+    tasks: Array.from({ length: 101 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hits = found.getByTestId("search-hit");
+  await expect(hits).toHaveCount(50);
+  const more = found.getByRole("button", { name: "Show more found" });
+
+  /** Show more pressed from the keyboard: the first hit its page brought, in the list's order. */
+  const pressMore = async (count: number) => {
+    const before = await found.getByTestId("search-excerpt").allTextContents();
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(hits).toHaveCount(count);
+    const after = await found.getByTestId("search-excerpt").allTextContents();
+    return hits.nth(after.findIndex((excerpt) => !before.includes(excerpt))).getByRole("link");
+  };
+
+  // A page after it remains, so the button stays, pushed below by the hits it brought: the focus
+  // it held is on the first of them, scrolled only as far as its ring needs to be drawn whole.
+  const second = await pressMore(100);
+  await expect(more).toBeVisible();
+  await expect(second).toBeFocused();
+  expect(await outlineCut(second), "the first hit the second page brought, its ring cut").toBe(0);
+
+  // The last page brought, the button goes, and the focus is on the first hit it brought.
+  const third = await pressMore(101);
+  await expect(more).toHaveCount(0);
+  await expect(third).toBeFocused();
+  expect(await outlineCut(third), "the first hit the last page brought, its ring cut").toBe(0);
 });
 
 test("Show more found that brings nothing to show leaves the focus on the last hit shown, never on the page", async ({
