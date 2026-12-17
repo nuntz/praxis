@@ -3763,11 +3763,14 @@ button.chip.set .chip-end {
   font: var(--type-meta);
 }
 
-/* 40px with a mouse, a full-size control, and 44px on a touch screen (the 44px Rule). */
+/*
+ * 40px with a mouse, a full-size control, and 44px on a touch screen (the 44px Rule). Edged in edge
+ * with the find field, below.
+ */
 .chip-range input {
   min-height: 40px;
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--rule);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
@@ -3803,6 +3806,19 @@ button.chip.set .chip-end {
   .chip-picker .choice-field {
     min-height: 40px;
   }
+}
+
+/*
+ * A chip's picker's fields, the range's two days and the find field, are edged by a 1px inset ring
+ * in edge, as a date field on a Task's or a Project's page is, so an empty one shows where it is:
+ * 3:1 on surface, where `rule` is not. Their border stays, transparent, for the colours a Device
+ * forces, so each keeps its size. A Task's page's pickers keep their `rule` border.
+ */
+.chip-range input,
+.chip-picker .choice-field {
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
 .choice-picker .link-picker {
