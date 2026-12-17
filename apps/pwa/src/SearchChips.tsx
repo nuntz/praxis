@@ -318,6 +318,7 @@ function TimePicker(props: PickerProps<"time">) {
             required
             max={to() || props.today}
             value={from()}
+            classList={{ empty: from() === "" }}
             onInput={(event) => setFrom(event.currentTarget.value)}
           />
         </label>
@@ -329,6 +330,7 @@ function TimePicker(props: PickerProps<"time">) {
             min={from() || undefined}
             max={props.today}
             value={to()}
+            classList={{ empty: to() === "" }}
             onInput={(event) => setTo(event.currentTarget.value)}
           />
         </label>
