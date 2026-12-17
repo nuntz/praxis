@@ -388,7 +388,12 @@ test("offline on a desktop, the field's clear button and the chips cannot be use
   await expect(field).toBeDisabled();
   await expect(journal.getByRole("button", { name: "Clear the words" })).toBeDisabled();
   await expect(chips.getByRole("button", { name: "Time: Today, remove" })).toBeDisabled();
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  // The browser moves the focus off a field turned off only at its next frame, which load delays.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement === document.body), {
+      message: "whether the focus fell to the page",
+    })
+    .toBe(true);
   await page.keyboard.press("Escape");
   await expect(found).toHaveCount(0);
   await expect(chips).toBeHidden();
