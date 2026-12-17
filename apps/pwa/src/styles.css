@@ -3728,7 +3728,11 @@ button.chip.set .chip-end {
   }
 }
 
-/* A range of days: its two ends, each a named field, then the button that searches them. */
+/*
+ * A range of days: its two ends, each a named field, then the button that searches them. Each end
+ * has its words and its field on one line, the field stacked under its words when both do not fit
+ * side by side, as at twice the text size on a 320px screen.
+ */
 .chip-range {
   display: flex;
   flex-direction: column;
@@ -3739,6 +3743,7 @@ button.chip.set .chip-end {
 
 .chip-range label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
