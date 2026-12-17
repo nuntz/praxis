@@ -3,9 +3,11 @@ import type { LucideIcon } from "lucide-solid";
 import Folder from "lucide-solid/icons/folder";
 import User from "lucide-solid/icons/user";
 import { createEffect, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
+import { plainKey } from "./arrow-list.ts";
 import { showCut } from "./cut.ts";
 import { todayIn } from "./days.tsx";
 import { Chip } from "./design/Chip.tsx";
+import { moveInMenu } from "./design/Menu.tsx";
 import {
   type AuthorNarrowing,
   CHIPS,
@@ -178,7 +180,9 @@ type NamedConnection = { name: string; ended: boolean };
 /**
  * The Author chip's picker: you, the Agent, any Connection, and each Connection of this Context by
  * its name, in the order they were made, an ended one too, marked so, since its name stays on what
- * it made. A name two Connections share is offered once, as the search finds it by its name.
+ * it made. A name two Connections share is offered once, as the search finds it by its name. Up
+ * and Down, Home and End move along its choices as a menu's keys (`moveInMenu`), and Tab still
+ * reaches each one.
  */
 function AuthorPicker(props: PickerProps<"author">) {
   const contextId = useContextId();
@@ -199,7 +203,14 @@ function AuthorPicker(props: PickerProps<"author">) {
     </li>
   );
   return (
-    <ul class="chip-choices">
+    <ul
+      class="chip-choices"
+      // Its choices are moved along as a menu's are (section 8.11); Tab still reaches each one.
+      onKeyDown={(event) => {
+        if (!plainKey(event)) return;
+        moveInMenu(event, [...event.currentTarget.querySelectorAll<HTMLElement>("button")]);
+      }}
+    >
       {choice("You", { kind: "person" })}
       {choice("The Agent", { kind: "agent" })}
       {choice("Any Connection", { kind: "connection" })}
