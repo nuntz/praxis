@@ -6000,7 +6000,8 @@ a.entry-mark.held-mark {
   /*
    * Its sideways scroll clips it above and below too, so the row is 4px taller on each side than
    * its chips, and as much closer to what is around it, and a chip's focus outline, 2px drawn 2px
-   * off, is whole.
+   * off, is whole. A chip focused is scrolled in as far as that outline is clear of the fade below
+   * (SearchChips.tsx).
    */
   .search-chips {
     --fade-start: 0px;
@@ -6009,6 +6010,7 @@ a.entry-mark.held-mark {
     margin-block: calc(10px - var(--space-1)) calc(-1 * var(--space-1));
     padding: var(--space-1) var(--space-4);
     overflow-x: auto;
+    scroll-padding-inline: calc(2 * var(--space-4) + var(--space-1));
   }
 
   /*

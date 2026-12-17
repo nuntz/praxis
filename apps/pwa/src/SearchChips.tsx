@@ -24,7 +24,8 @@ import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
  * The chips under the search field (section 8.4), in the narrowing's order, time, Project, Person,
  * Author, each setting or lifting one field of the search's narrowing. Its days are the Context's.
  * On a phone, where it scrolls sideways, it is scrolled back to its start as a chip is set or
- * lifted, and marks each edge past which a chip lies.
+ * lifted, scrolled to a chip the keyboard brings the focus to, and marks each edge past which a
+ * chip lies.
  */
 export function SearchChips(props: {
   narrowing: Narrowing;
@@ -59,6 +60,7 @@ export function SearchChips(props: {
       class="search-chips"
       aria-label="Narrow the search"
       disabled={props.disabled}
+      onFocusIn={(event) => scrollWhole(row, event.target as HTMLElement)}
     >
       <For each={CHIPS}>
         {(chip) => (
@@ -73,6 +75,22 @@ export function SearchChips(props: {
       </For>
     </fieldset>
   );
+}
+
+/**
+ * Scroll the row, where it scrolls, to a chip the keyboard brings the focus to, as far as its ring
+ * needs to be clear of the fade at the row's edge: the row's scroll padding (styles.css). The
+ * browser would scroll it only to the edge, or not at all with part of it shown. A chip set or
+ * lifted after is still back at the start, as the row goes back there once the narrowing changes.
+ */
+function scrollWhole(row: HTMLElement, focused: HTMLElement) {
+  if (!focused.matches(".chip:focus-visible") || row.scrollWidth <= row.clientWidth) return;
+  const style = getComputedStyle(row);
+  const [port, box] = [row.getBoundingClientRect(), focused.getBoundingClientRect()];
+  const past = box.right - (port.right - Number.parseFloat(style.scrollPaddingInlineEnd));
+  const before = port.left + Number.parseFloat(style.scrollPaddingInlineStart) - box.left;
+  if (past > 0) row.scrollLeft += past;
+  else if (before > 0) row.scrollLeft -= before;
 }
 
 /** What a chip's picker is given: today in the Context, its zone, and what to do with a pick. */
