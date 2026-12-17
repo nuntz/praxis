@@ -2,6 +2,9 @@ import { addDays, type Day, type ToolInput } from "@praxis/domain";
 import { authorName } from "./authors.ts";
 import { daysSaid } from "./days.tsx";
 
+/** A count as the Device's locale writes it. */
+const countFormat = new Intl.NumberFormat();
+
 /**
  * What the chips under the search field narrow a search to (section 8.4), each chip one field, and
  * null while it is not set. It is the one state the chips hold, and it maps onto the `search`
@@ -205,11 +208,14 @@ export function everythingSaid(narrowing: Narrowing, today: Day): string {
 }
 
 /**
- * What the count of a list found by words says, each chip set named as with no words, in the
- * chips' order: "Found 2 from the last 30 days in Garden", "Found 20 and more".
+ * What the count of a list found by words says, its number as the Device's locale writes it, as
+ * the groups' headings do, each chip set named as with no words, in the chips' order: "Found 2
+ * from the last 30 days in Garden", "Found 1,000", and while a page more can be shown "Found more
+ * than 50".
  */
 export function foundSaid(found: number, more: boolean, narrowing: Narrowing, today: Day): string {
-  return heldSaid(`Found ${found}${more ? " and more" : ""}`, narrowing, today);
+  const count = countFormat.format(found);
+  return heldSaid(more ? `Found more than ${count}` : `Found ${count}`, narrowing, today);
 }
 
 /** A count's start followed by what each chip set holds, in the chips' order. */

@@ -580,7 +580,7 @@ test("a newer search the network drops is left dimmed and uncounted under its re
   const shown = found.locator(".search-shown");
   const more = found.getByRole("button", { name: "Show more found" });
   await field.fill(tag);
-  await expect(status).toHaveText("Found 50 and more");
+  await expect(status).toHaveText("Found more than 50");
   await expect(more).toBeVisible();
 
   // Newer words typed, the network drops before their answer comes.
