@@ -182,7 +182,8 @@ type NamedConnection = { name: string; ended: boolean };
  * its name, in the order they were made, an ended one too, marked so, since its name stays on what
  * it made. A name two Connections share is offered once, as the search finds it by its name. Up
  * and Down, Home and End move along its choices as a menu's keys (`moveInMenu`), and Tab still
- * reaches each one.
+ * reaches each one. It is as wide as its longest name, from its least up to the column, so a name
+ * breaks only past that (DESIGN.md, Chips).
  */
 function AuthorPicker(props: PickerProps<"author">) {
   const contextId = useContextId();
@@ -204,7 +205,7 @@ function AuthorPicker(props: PickerProps<"author">) {
   );
   return (
     <ul
-      class="chip-choices"
+      class="chip-choices author-choices"
       // Its choices are moved along as a menu's are (section 8.11); Tab still reaches each one.
       onKeyDown={(event) => {
         if (!plainKey(event)) return;

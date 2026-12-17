@@ -3686,6 +3686,17 @@ button.chip.set .chip-end {
   left: auto;
 }
 
+/*
+ * The Author's picker is as wide as its longest name, from its least up to the column (Chip.tsx
+ * holds it there), so a long Connection's name breaks only past that. A phone's is across the
+ * screen already.
+ */
+@media (width >= 720px) {
+  .chip-picker:has(> .author-choices) {
+    width: max-content;
+  }
+}
+
 /* A picker typed into gives up the height of its list of choices first, which scrolls. */
 .chip-picker .link-picker {
   min-height: 0;

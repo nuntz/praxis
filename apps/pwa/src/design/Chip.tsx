@@ -16,8 +16,9 @@ export type ChipHeld = { shown: string; named: string };
  * its name says the whole of it, and on a desktop its tooltip too. The picker takes the focus as it
  * opens, and goes on Escape, on a tap outside it or once the focus leaves it, the focus back on the
  * chip. It opens inside its column: where it would run past the column's end, it is aligned to the
- * chip's end instead, and it is never wider than the column. It fits the room below the chip, as
- * the Context list does: past that it scrolls inside itself, never the page.
+ * chip's end instead, or wider than the room on either side, to the column's start, and it is never
+ * wider than the column. It fits the room below the chip, as the Context list does: past that it
+ * scrolls inside itself, never the page.
  */
 export function Chip(props: {
   /** What the chip narrows by, which names its picker: "Time", "Project". */
@@ -50,11 +51,20 @@ export function Chip(props: {
     panel?.querySelector<HTMLElement>("button, input, select, [tabindex]")?.focus();
   }
 
-  /** The picker inside the column it opens in, which would clip it. */
+  /**
+   * The picker inside the column it opens in, which would clip it: from the chip's start where it
+   * fits, else from its end, and wider than either side of the chip, as the Author's can grow, from
+   * the column's start. A phone's is across the screen whatever its chip (styles.css).
+   */
   function placeWithin(picker: HTMLElement) {
     const column = (wrapper.closest(".peer") ?? document.documentElement).getBoundingClientRect();
+    const chip = wrapper.getBoundingClientRect();
     picker.style.maxWidth = `${column.width}px`;
-    picker.classList.toggle("from-end", picker.getBoundingClientRect().right > column.right);
+    const width = picker.getBoundingClientRect().width;
+    const fromStart = width <= column.right - chip.left;
+    const fromEnd = !fromStart && width <= chip.right - column.left;
+    picker.classList.toggle("from-end", fromEnd);
+    picker.style.left = fromStart || fromEnd || onPhone() ? "" : `${column.left - chip.left}px`;
   }
 
   /**
@@ -67,13 +77,22 @@ export function Chip(props: {
     picker.style.setProperty("--chip-picker-below", `${Math.max(below, 0)}px`);
   }
 
+  // Placed again as the screen resizes, and as the picker does, as the Author's once its
+  // Connections come and it widens to the longest name.
   createEffect(() => {
-    if (!shown()) return;
+    if (!shown() || !panel) return;
+    const picker = panel;
     const resized = () => {
-      if (panel) measureRoom(panel);
+      placeWithin(picker);
+      measureRoom(picker);
     };
+    const grown = new ResizeObserver(() => placeWithin(picker));
+    grown.observe(picker);
     window.addEventListener("resize", resized);
-    onCleanup(() => window.removeEventListener("resize", resized));
+    onCleanup(() => {
+      grown.disconnect();
+      window.removeEventListener("resize", resized);
+    });
   });
 
   function putAway() {
