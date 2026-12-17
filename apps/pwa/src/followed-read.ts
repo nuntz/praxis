@@ -19,8 +19,9 @@ export type FollowedRead<V> = {
    */
   problem: Accessor<string | null>;
   /**
-   * How the read's failure `problem` says was said: null while it says what a write was refused,
-   * said after it, or nothing, so a view never offers to read again what a write was refused.
+   * How a read failed, while `problem` says so: null while `problem` says what a write was refused,
+   * said after the read's failure, or says nothing, so a view never offers to read again what a
+   * write was refused.
    */
   failure: Accessor<ReadFailure | null>;
   /**

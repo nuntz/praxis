@@ -399,7 +399,7 @@ test.describe(() => {
       page,
       Array.from({ length: 22 }, (_, at) => `Made up ${at + 1}`),
     );
-    const keyboardTop = await keyboard.raise(0.55);
+    const keyboardTop = await keyboard.raiseToShare(0.55);
     // A gutter short of the keyboard's top, a pixel given for rounding.
     await expect
       .poll(() => list.evaluate((box) => box.getBoundingClientRect().bottom), {

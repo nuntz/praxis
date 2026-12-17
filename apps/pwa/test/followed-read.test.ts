@@ -527,12 +527,17 @@ describe("a view's followed read", () => {
     );
     await channel.ready();
     await tool.last().unanswered();
+    expect(read.problem()).toBe("The view could not be done.");
+    expect(read.failure()).toBe("unanswered");
     read.endFailure();
     expect(read.problem()).toBeNull();
     void read.read();
     await tool.last().refuse("No such Project in this Context.");
+    expect(read.problem()).toBe("No such Project in this Context.");
+    expect(read.failure()).toBe("refused");
     // A write's refusal said over it: ended in either order, both go.
     read.setProblem("That Task is finished already.");
+    expect(read.problem()).toBe("That Task is finished already.");
     read.endFailure();
     read.endRefusal();
     expect(read.problem()).toBeNull();

@@ -1,4 +1,4 @@
-import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
+import { followKeyboard, shownNow } from "./above-keyboard.ts";
 
 // The room a list opened under something keeps to, as a chip's picker or the Context list: what of
 // the screen, of the column that clips it and above a phone's on-screen keyboard is shown below it
@@ -15,7 +15,7 @@ import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
 export function roomBelowNow(top: number, within?: Element): number {
   const screen = { top: 0, bottom: document.documentElement.clientHeight };
   const box = within?.getBoundingClientRect() ?? screen;
-  const shown = shownAboveKeyboardNow({
+  const shown = shownNow({
     top: Math.max(box.top, screen.top),
     bottom: Math.min(box.bottom, screen.bottom),
   });

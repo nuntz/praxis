@@ -49,9 +49,12 @@ export function Chip(props: {
     panel?.querySelector<HTMLElement>("button, input, select, [tabindex]")?.focus();
   }
 
-  /** The picker placed and measured in the column it opens in, which would clip it. */
+  /** The column the chip's picker opens in, which would clip it: none outside one. */
+  const columnOf = () => wrapper.closest(".peer") ?? undefined;
+
+  /** The picker placed and measured in the column it opens in. */
   function fit(picker: HTMLElement) {
-    const column = wrapper.closest(".peer") ?? undefined;
+    const column = columnOf();
     placeWithin(picker, column);
     measureRoom(picker, column);
   }
@@ -84,12 +87,13 @@ export function Chip(props: {
     picker.style.setProperty("--chip-picker-below", `${room}px`);
   }
 
-  // Placed and measured again as the screen resizes or the keyboard moves, and as the picker
-  // resizes, as the Author's once its Connections come and it widens to the longest name.
+  // Placed and measured again as the screen resizes or the keyboard moves, and placed again as the
+  // picker resizes, as the Author's once its Connections come and it widens to the longest name.
+  // Its own size never moves its top, under the chip, so the room below it stays as measured.
   createEffect(() => {
     if (!shown() || !panel) return;
     const picker = panel;
-    const grown = new ResizeObserver(() => fit(picker));
+    const grown = new ResizeObserver(() => placeWithin(picker, columnOf()));
     grown.observe(picker);
     const stopFollowing = followRoom(() => fit(picker));
     onCleanup(() => {

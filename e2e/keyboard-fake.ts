@@ -9,7 +9,7 @@ import type { Page } from "@playwright/test";
 /** The keyboard as a journey raises it, in the page. */
 export type FakeKeyboard = {
   /** The keyboard comes up, its top this far down the screen, in the layout viewport's pixels. */
-  raise(top: number): void;
+  raiseToPixels(top: number): void;
 };
 
 declare global {
@@ -29,7 +29,7 @@ export function installFakeKeyboard(): void {
     get: () => keyboardTop ?? height.call(view),
   });
   window.__keyboardFake = {
-    raise(top) {
+    raiseToPixels(top) {
       keyboardTop = top;
       view.dispatchEvent(new Event("resize"));
     },
@@ -47,11 +47,11 @@ export async function fakeKeyboard(page: Page) {
      * The keyboard comes up, its top this share of the screen's height down from the screen's top:
      * where its top then is, in the layout viewport's pixels.
      */
-    raise: (at: number) =>
-      page.evaluate((share) => {
-        const top = Math.round(document.documentElement.clientHeight * share);
-        window.__keyboardFake.raise(top);
+    raiseToShare: (share: number) =>
+      page.evaluate((at) => {
+        const top = Math.round(document.documentElement.clientHeight * at);
+        window.__keyboardFake.raiseToPixels(top);
         return top;
-      }, at),
+      }, share),
   };
 }

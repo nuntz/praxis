@@ -179,7 +179,7 @@ test("on a phone, with its keyboard up for the find field, the Project picker en
   await expect(field).toBeFocused();
 
   // The keyboard comes up as iOS draws it, over the page, which keeps its size (keyboard-fake.ts).
-  const keyboardTop = await keyboard.raise(0.55);
+  const keyboardTop = await keyboard.raiseToShare(0.55);
   await expect
     .poll(async () => {
       const box = await boxOf(picker);

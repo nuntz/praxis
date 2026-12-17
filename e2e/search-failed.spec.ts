@@ -210,9 +210,9 @@ test("a search the tool refuses says why in the tool's own words, with no Try ag
   await expect(shown).toHaveAttribute("aria-busy", "false");
   await expect(status).not.toContainText("Found");
 
-  // Its line goes as a failure's does: at the person's next change, the newer search out, dimmed
-  // and busy, and refused again with the Project still in the Trash, it says so again.
-  const held = await holdAnswers(page, "search");
+  // Its line goes as a failure's does: at the person's next change of the words, the newer search
+  // out, dimmed and busy, and refused again with the Project still in the Trash, it says so again.
+  let held = await holdAnswers(page, "search");
   await field.fill(`sown ${tag}`);
   await held.sent({ words: `sown ${tag}` });
   await expect(problem).toHaveCount(0);
@@ -220,4 +220,22 @@ test("a search the tool refuses says why in the tool's own words, with no Try ag
   await expect(excerpts.first()).toHaveCSS("color", await field.evaluate(mutedOf));
   await held.stop();
   await expect(problem).toHaveText("No such Project in this Context.");
+
+  // So too at a change of a chip.
+  held = await holdAnswers(page, "search");
+  await pickTime(page, "Last 7 days");
+  await held.sent({ words: `sown ${tag}` });
+  await expect(problem).toHaveCount(0);
+  await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(excerpts.first()).toHaveCSS("color", await field.evaluate(mutedOf));
+  await held.stop();
+  await expect(problem).toHaveText("No such Project in this Context.");
+
+  // And with the answer, with no change of the person's: the Project brought back from the Trash
+  // elsewhere, the search is read again as the change comes, and what it finds is shown.
+  await call("restore", { id: garden.id });
+  await expect(status).toContainText("Found 1");
+  await expect(excerpts).toHaveText([`Seeds sown ${tag}`]);
+  await expect(shown).toHaveAttribute("aria-busy", "false");
+  await expect(problem).toHaveCount(0);
 });

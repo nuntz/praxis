@@ -27,12 +27,19 @@ export function shownAboveKeyboard(column: Stretch, view: ViewportReading): Stre
 }
 
 /**
- * The part of the column, or of a stretch of the screen, shown above the keyboard now: the one
- * reckoning an Entry's page fits itself by, the composers grow by and the lists opened under
- * something keep to (room-shown.ts). A browser with no visual viewport has it shown whole.
+ * The part of the column shown above the keyboard now: the one reckoning an Entry's page fits
+ * itself by and the composers grow by (`shownNow()`).
  */
-export function shownAboveKeyboardNow(column: Element | Stretch): Stretch {
-  const stretch = column instanceof Element ? column.getBoundingClientRect() : column;
+export function shownAboveKeyboardNow(column: Element): Stretch {
+  return shownNow(column.getBoundingClientRect());
+}
+
+/**
+ * The part of a stretch of the screen shown above the keyboard now, as a column's, or the room the
+ * lists opened under something keep to (room-shown.ts). A browser with no visual viewport has it
+ * shown whole.
+ */
+export function shownNow(stretch: Stretch): Stretch {
   const view = window.visualViewport;
   if (!view) return { top: stretch.top, bottom: stretch.bottom };
   const { pageTop, height, scale } = view;
