@@ -99,7 +99,7 @@ async function backToRead(page: Page) {
 async function returnByPress(page: Page, journal: Locator, field: Locator, testInfo: TestInfo) {
   const read = page.waitForResponse(/\/tools\/search$/);
   if (onPhone(testInfo)) {
-    await journal.getByRole("button", { name: "Open the search", exact: true }).click();
+    await journal.getByRole("button", { name: "Back to the search", exact: true }).click();
   } else {
     await expect(field).toHaveValue(/lantern wick/);
     await field.click();
@@ -235,6 +235,32 @@ test("a hit opened and edited on its page before the search comes back shows the
   await expect(setChips).toHaveCount(0);
   await expect(journal.getByRole("button", { name: "Clear the words" })).toHaveCount(0);
   if (!onPhone(testInfo)) await expect(field).toHaveValue(words);
+});
+
+test("on a phone, the search button beside the Journal's title says 'Back to the search' while a search is suspended, and 'Open the search' once it ends", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone keeps the search behind a button.");
+  const { journal, field, hits, entries } = await foundWithChips(page, testInfo);
+  const first = entries[0];
+  if (!first) throw new Error("The Context holds the Entries recorded");
+  const button = journal.getByRole("button", { name: /^(Back to|Open) the search$/ });
+
+  // Suspended by a hit opened, the button says the search is waiting, in its name and its tooltip.
+  await hits.filter({ hasText: first.note }).getByRole("link").click();
+  await expect(journal.getByTestId("entry").filter({ hasText: first.note })).toBeFocused();
+  await expect.soft(button).toHaveAccessibleName("Back to the search");
+  await expect.soft(button).toHaveAttribute("title", "Back to the search");
+
+  // Brought back by it, then ended by the back arrow, there is no search kept: it opens one.
+  const read = page.waitForResponse(/\/tools\/search$/);
+  await button.click();
+  await read;
+  await expect(field).toBeVisible();
+  await journal.getByRole("button", { name: "Back to the Journal", exact: true }).click();
+  await expect(field).toBeHidden();
+  await expect(button).toHaveAccessibleName("Open the search");
+  await expect(button).toHaveAttribute("title", "Open the search");
 });
 
 test("a switch of Context ends a suspended search and takes its entry out of the browser's history", async ({

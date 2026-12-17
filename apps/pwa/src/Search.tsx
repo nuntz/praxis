@@ -656,6 +656,10 @@ export function createSearch(props: {
     field?.focus();
   }
 
+  // What the button that enters the search on a phone says: that the search is waiting, while one is
+  // suspended (section 8.4).
+  const openName = () => (suspended() ? "Back to the search" : "Open the search");
+
   // Wider than a phone, `/` puts the cursor in the field, unless it is typed where it is a `/`, or
   // the field is out of reach, under Attention opened in between.
   const onSlash = (event: KeyboardEvent) => {
@@ -678,14 +682,17 @@ export function createSearch(props: {
 
   const Field = () => (
     <>
-      {/* On a phone the field waits behind this button beside the Journal's title (section 8.4). */}
+      {/*
+       * On a phone the field waits behind this button beside the Journal's title (section 8.4),
+       * named for the search it brings back while one is suspended.
+       */}
       <Show when={onPhone() && !shown()}>
         <button
           ref={openButton}
           type="button"
           class="icon-button search-open"
-          aria-label="Open the search"
-          title="Open the search"
+          aria-label={openName()}
+          title={openName()}
           onClick={enter}
         >
           <SearchIcon size={20} aria-hidden="true" />
