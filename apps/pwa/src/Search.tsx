@@ -760,6 +760,8 @@ export function createSearch(props: {
                   narrowing().project ? "Search within this Project" : `Search ${context()}`
                 }
                 autocomplete="off"
+                // A phone's keyboard says Search under the field, not Return.
+                enterkeyhint="search"
                 aria-keyshortcuts={onPhone() ? undefined : "/ Escape"}
                 aria-describedby={describedBy()}
                 disabled={!online()}
