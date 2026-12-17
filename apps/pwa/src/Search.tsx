@@ -212,7 +212,7 @@ export function createSearch(props: {
       // Failed for want of the network, it is asked again once the network is back; Praxis
       // answering with no tool's answer, its Try again asks it; refused, nothing asks it again.
       stopWaiting();
-      if (reading !== null) setFailed({ asked: reading, failure });
+      if (reading !== null) setFailed({ asked: reading, how: failure });
     },
   });
   // What the hits shown answer, which a newer search still out has not yet replaced.
@@ -242,13 +242,19 @@ export function createSearch(props: {
   // A search that failed: what is shown is not its answer. Failed for want of the network, it is
   // asked again once the network is back, as far as it was to read; failed otherwise, by its Try
   // again. Its answer takes the problem away.
+  //
+  // How it failed is kept here as well as in `listed.failure()`, each for its own while: that one
+  // says how the problem line says it, and is gone once a hit's refused change is said over it or
+  // the person's change ends the line; this one says what the search asked met, which keeps a
+  // refused search not busy and an unreachable one asked again once the network is back, a hit's
+  // refusal said over it or not, until a search is answered or asked again.
   const [failed, setFailed] = createSignal<Failed | null>(null);
   function askFailedAgain() {
     const failure = failed();
     // Suspended, its hits are kept as last read: it is read again once it is back.
     if (
       failure === null ||
-      failure.failure !== "unreached" ||
+      failure.how !== "unreachable" ||
       failure.asked !== query() ||
       suspended()
     ) {
@@ -326,7 +332,7 @@ export function createSearch(props: {
   const newerFailed = () => out() && failed()?.asked === query();
   // Whether what is shown is said to be busy: while a newer search is out, unless it was refused, so
   // nothing is out or will be asked again, and what is shown stays dimmed but is not busy.
-  const busy = () => out() && !(newerFailed() && failed()?.failure === "refused");
+  const busy = () => out() && !(newerFailed() && failed()?.how === "refused");
   // The words and chips of what is shown, which the count and Nothing found say.
   const shownWords = () => answered()?.words ?? words();
   const shownNarrowing = () => answered()?.narrowing ?? narrowing();
@@ -361,9 +367,11 @@ export function createSearch(props: {
    * read still out answers for words no longer asked, so it is dropped.
    */
   function askAgain(): Promise<void> {
+    // What Praxis could not do, or the tool refused, goes with the person's change, the newer search
+    // out in its place; for want of the network, it stays until a read is shown. Each ends its own,
+    // whatever is said over it, so neither order matters.
     listed.endRefusal();
-    // What Praxis could not do goes with the person's change: the newer search is out in its place.
-    if (listed.failure() === "unanswered") listed.endFailure();
+    listed.endFailure();
     // Show more's press ends: the list its page would join goes.
     moreAsked = null;
     if (!asking()) {
@@ -1129,7 +1137,7 @@ type Query = { words: string; narrowing: Narrowing };
 type Suspended = { opened: string; scrolled: number; leaveHistory: () => void };
 
 /** A search that failed: what it asked, and how it failed, which says what asks it again. */
-type Failed = { asked: Query; failure: ReadFailure };
+type Failed = { asked: Query; how: ReadFailure };
 
 /**
  * What a list read says of itself: what it was asked with, why it is from words alone, and which

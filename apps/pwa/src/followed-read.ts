@@ -19,8 +19,8 @@ export type FollowedRead<V> = {
    */
   problem: Accessor<string | null>;
   /**
-   * What kind of read's failure `problem` says: null while it says what a write was refused, or
-   * nothing.
+   * How the read's failure `problem` says was said: null while it says what a write was refused,
+   * said after it, or nothing, so a view never offers to read again what a write was refused.
    */
   failure: Accessor<ReadFailure | null>;
   /**
@@ -38,18 +38,23 @@ export type FollowedRead<V> = {
    */
   endRefusal: () => void;
   /**
-   * What a read met is said no more, though no read is shown, as a search the person changed
-   * after Praxis could not do it. Nothing is read.
+   * What a read the tool refused, or Praxis answered with no tool's answer, met is said no more,
+   * though no read is shown, as a search the person changed after it failed so: whatever is said
+   * over it, so it may be called before or after `endRefusal`. One unreachable stays said until a
+   * read is shown, since only the network's return mends it. Nothing is read.
    */
   endFailure: () => void;
 };
 
 /**
- * How a read failed: for want of the network (`unreached`), as a view that says nothing of its own
- * for it takes Praxis answering with no tool's answer too; Praxis answering with no tool's answer,
- * in a view that says so in its own words (`unanswered`); or refused by the tool (`refused`).
+ * How a read's failure is said, and so what the view is told: as unreachable (`unreachable`), in the
+ * view's words for want of the network or Praxis's, what it keeps offline shown in its place; as a
+ * read Praxis answered with no tool's answer (`unanswered`), in the view's own words for it; or as
+ * the tool refused it (`refused`). Praxis answering with no tool's answer is unreachable all the
+ * same (`Unanswered` is an `Unreachable`), and is said and told so, unless the view has its own
+ * words for it (`unansweredSaid`, `failedSaid`).
  */
-export type ReadFailure = "unreached" | "unanswered" | "refused";
+export type ReadFailure = "unreachable" | "unanswered" | "refused";
 
 /** A view read in one answer through `followedRead()`, and how to show a write's answer in it. */
 export type FollowedAnswer<V> = FollowedRead<V> & {
@@ -134,7 +139,8 @@ type ViewOptions<V> = {
   /**
    * The words said when Praxis answered a read with no tool's answer, as a server error, in a view
    * that says what the tool refused in the tool's own words, as Search says it could not be done.
-   * As with `failedSaid`, which says both, such a read is no want of the network.
+   * As with `failedSaid`, which says both, such a read is no want of the network. A view setting
+   * both says these words for such a read, and `failedSaid`'s for what the tool refused.
    */
   unansweredSaid?: string;
   /**
@@ -409,7 +415,7 @@ function follow<V>(
   const unreachedFailed = (error: unknown) =>
     readFailed(
       unreached(options, error),
-      failedOtherwise(options, error) ? "unanswered" : "unreached",
+      failedOtherwise(options, error) ? "unanswered" : "unreachable",
     );
 
   /** Show a view, what the view keeps beside it changed with it (`onShown`). */
@@ -470,7 +476,7 @@ function follow<V>(
     setProblem,
     read,
     endRefusal: () => setRefusal(null),
-    endFailure: () => setReadFault(null),
+    endFailure: () => setReadFault((fault) => (fault?.failure === "unreachable" ? fault : null)),
     amend(update) {
       latest.changed();
       setAnswered((shown) => update(shown));

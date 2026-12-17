@@ -13,7 +13,8 @@ import {
 // A search Praxis answers with an error, the network up, says it could not be done, with Try again
 // (section 8.4): what was shown before stays dimmed and busy, its count not said for the newer
 // words, until Try again's answer, and the line goes with that answer or with the person's next
-// change. One the tool refuses says why in the tool's words, with no Try again. One that failed for
+// change. One the tool refuses says why in the tool's words, with no Try again, its line going as
+// a failure's does. One that failed for
 // want of the network says so and waits for the network, as `search-help.spec.ts` holds.
 
 // Each journey's routes stand in for the server's answers, which a service worker claiming the
@@ -143,6 +144,7 @@ test("after a search Praxis could not do, the person's next change of the words 
   await held.sent({ words: `oil ${tag}` });
   await expect(problem).toHaveCount(0);
   await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(excerpts.first()).toHaveCSS("color", await field.evaluate(mutedOf));
   await expect(status).not.toContainText("Found");
   await held.stop();
   await expect(status).toHaveText("Found 1");
@@ -158,6 +160,7 @@ test("after a search Praxis could not do, the person's next change of the words 
   await held.sent({ words: `wick ${tag}` });
   await expect(problem).toHaveCount(0);
   await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(excerpts.first()).toHaveCSS("color", await field.evaluate(mutedOf));
   await expect(status).not.toContainText("Found");
   await held.stop();
   await expect(status).toContainText("Found 1");
@@ -206,4 +209,15 @@ test("a search the tool refuses says why in the tool's own words, with no Try ag
   await expect(excerpts.first()).toHaveCSS("color", await field.evaluate(mutedOf));
   await expect(shown).toHaveAttribute("aria-busy", "false");
   await expect(status).not.toContainText("Found");
+
+  // Its line goes as a failure's does: at the person's next change, the newer search out, dimmed
+  // and busy, and refused again with the Project still in the Trash, it says so again.
+  const held = await holdAnswers(page, "search");
+  await field.fill(`sown ${tag}`);
+  await held.sent({ words: `sown ${tag}` });
+  await expect(problem).toHaveCount(0);
+  await expect(shown).toHaveAttribute("aria-busy", "true");
+  await expect(excerpts.first()).toHaveCSS("color", await field.evaluate(mutedOf));
+  await held.stop();
+  await expect(problem).toHaveText("No such Project in this Context.");
 });

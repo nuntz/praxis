@@ -10,6 +10,7 @@ import {
   openJournal,
   test,
 } from "./fixtures.ts";
+import { fakeKeyboard } from "./keyboard-fake.ts";
 
 // Each chip's picker fits the room below its chip, a gutter short of the screen's edge, as the
 // Context list does (section 8.4; DESIGN.md, Chips): past that it scrolls inside itself, never the
@@ -164,6 +165,7 @@ test("on a phone, with its keyboard up for the find field, the Project picker en
   test.skip(!onPhone(testInfo), "Only a phone's keyboard lies over the page.");
   const tag = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
   const context = await contextOfOwn(page, testInfo, "Picker over keyboard");
+  const keyboard = await fakeKeyboard(page);
   // As many Projects as the picker offers, the last of them made first, so offered last.
   const projects = Array.from({ length: 8 }, (_, at) => `Shelf ${at + 1} ${tag}`);
   for (const name of projects.toReversed()) {
@@ -176,16 +178,8 @@ test("on a phone, with its keyboard up for the find field, the Project picker en
   await expect(picker.getByRole("option")).toHaveText(projects);
   await expect(field).toBeFocused();
 
-  // The keyboard comes up as iOS draws it: over the page, which keeps its size, so only the visual
-  // viewport is the shorter, and says so as it resizes. A stand-in for the browser's own reading.
-  const keyboardTop = await page.evaluate(() => {
-    const view = window.visualViewport;
-    if (!view) throw new Error("No visual viewport to stand the keyboard in.");
-    const top = Math.round(document.documentElement.clientHeight * 0.55);
-    Object.defineProperty(view, "height", { configurable: true, get: () => top });
-    view.dispatchEvent(new Event("resize"));
-    return top;
-  });
+  // The keyboard comes up as iOS draws it, over the page, which keeps its size (keyboard-fake.ts).
+  const keyboardTop = await keyboard.raise(0.55);
   await expect
     .poll(async () => {
       const box = await boxOf(picker);

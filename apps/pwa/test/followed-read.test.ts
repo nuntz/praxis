@@ -426,6 +426,128 @@ describe("a view's followed read", () => {
     expect(read.problem()).toBe("The view could not be read.");
   });
 
+  test("a view with its own words for a read Praxis answered with no tool's answer says them, the tool's refusal in the tool's words, and the network's want in its own", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        offline: () => "copy",
+        unreachedSaid: "The view needs the network.",
+        unansweredSaid: "The view could not be done.",
+      }),
+    );
+    await channel.ready();
+    await tool.last().answer("read");
+    void read.read();
+    await tool.last().unanswered();
+    // A failure, not the network's want: what the view keeps offline is not shown in its place.
+    expect(read.answered()).toBe("read");
+    expect(read.problem()).toBe("The view could not be done.");
+    expect(read.failure()).toBe("unanswered");
+    void read.read();
+    await tool.last().refuse("No such Project in this Context.");
+    expect(read.problem()).toBe("No such Project in this Context.");
+    expect(read.failure()).toBe("refused");
+    void read.read();
+    await tool.last().unreachable();
+    expect(read.answered()).toBe("copy");
+    expect(read.problem()).toBeNull();
+    expect(read.failure()).toBeNull();
+  });
+
+  test("a view with no words of its own for a read Praxis answered with no tool's answer says it, and is told it, as unreachable", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const failed: string[] = [];
+    const read = within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        unreachedSaid: "The view needs the network.",
+        onFailed: (failure) => failed.push(failure),
+      }),
+    );
+    await channel.ready();
+    await tool.last().unanswered();
+    expect(read.problem()).toBe("The view needs the network.");
+    expect(read.failure()).toBe("unreachable");
+    expect(failed).toEqual(["unreachable"]);
+  });
+
+  test("a view setting both `unansweredSaid` and `failedSaid` says the first for a read Praxis answered with no tool's answer, the second for the tool's refusal", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({
+        read: () => tool.call(null),
+        unansweredSaid: "The view could not be done.",
+        failedSaid: "The view could not be read.",
+      }),
+    );
+    await channel.ready();
+    await tool.last().unanswered();
+    expect(read.problem()).toBe("The view could not be done.");
+    expect(read.failure()).toBe("unanswered");
+    void read.read();
+    await tool.last().refuse("Something inside went wrong.");
+    expect(read.problem()).toBe("The view could not be read.");
+    expect(read.failure()).toBe("refused");
+  });
+
+  test("how a read failed is told only while its failure is the one said, a refusal said after it hiding it until ended", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), unansweredSaid: "The view could not be done." }),
+    );
+    await channel.ready();
+    await tool.last().unanswered();
+    expect(read.failure()).toBe("unanswered");
+    // A write made from the view refused after it: its words are said, and no read's kind, so the
+    // view never offers to read again what a write was refused.
+    read.setProblem("That Task is finished already.");
+    expect(read.problem()).toBe("That Task is finished already.");
+    expect(read.failure()).toBeNull();
+    read.endRefusal();
+    expect(read.problem()).toBe("The view could not be done.");
+    expect(read.failure()).toBe("unanswered");
+    // A refusal said before the read's failure leaves the read's said, and told.
+    read.setProblem("That Task is finished already.");
+    void read.read();
+    await tool.last().unanswered();
+    expect(read.problem()).toBe("The view could not be done.");
+    expect(read.failure()).toBe("unanswered");
+  });
+
+  test("ending a read's failure ends one the tool refused or Praxis answered with no tool's answer, whatever is said over it, and keeps the network's want", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), unansweredSaid: "The view could not be done." }),
+    );
+    await channel.ready();
+    await tool.last().unanswered();
+    read.endFailure();
+    expect(read.problem()).toBeNull();
+    void read.read();
+    await tool.last().refuse("No such Project in this Context.");
+    // A write's refusal said over it: ended in either order, both go.
+    read.setProblem("That Task is finished already.");
+    read.endFailure();
+    read.endRefusal();
+    expect(read.problem()).toBeNull();
+    expect(read.failure()).toBeNull();
+    // For want of the network, it is said until a read is shown.
+    void read.read();
+    await tool.last().unreachable();
+    read.endFailure();
+    expect(read.problem()).toBe("Praxis could not be reached: this needs the network.");
+    expect(read.failure()).toBe("unreachable");
+    void read.read();
+    await tool.last().answer("read");
+    expect(read.problem()).toBeNull();
+  });
+
   test("hands a failure the tool answered to where the view says, keeping the one no tool answered", async () => {
     const channel = fakeLive();
     const tool = fakeTool<string>();
@@ -465,9 +587,9 @@ describe("a view's followed read", () => {
     void read.read();
     await overtaken.refuse("Overtaken.");
     read.setProblem("Refused.");
-    expect(failed).toEqual(["refused", "unreached"]);
+    expect(failed).toEqual(["refused", "unreachable"]);
     await tool.last().answer("shown");
-    expect(failed).toEqual(["refused", "unreached"]);
+    expect(failed).toEqual(["refused", "unreachable"]);
   });
 
   test("tells a paged view of an earlier page that never reached the tool", async () => {
@@ -486,7 +608,7 @@ describe("a view's followed read", () => {
     await tool.last().unreachable();
     void read.readEarlier();
     await tool.last().refuse("The page could not be read.");
-    expect(failed).toEqual(["unreached", "refused"]);
+    expect(failed).toEqual(["unreachable", "refused"]);
   });
 
   test("shows the same answer twice as two reads", async () => {

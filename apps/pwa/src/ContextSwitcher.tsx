@@ -2,9 +2,9 @@ import type { ContextListing } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import { followRoom, roomBelowNow } from "./above-keyboard.ts";
 import { plainKey } from "./arrow-list.ts";
 import { moveInMenu } from "./design/Menu.tsx";
+import { followRoom, roomBelowNow, roomBesideNow } from "./room-shown.ts";
 
 /** The id of the Context list, which is in the page only while it is open. */
 const CONTEXT_LIST = "context-list";
@@ -90,7 +90,7 @@ export function ContextSwitcher(props: {
   });
 
   /**
-   * The room shown under the switcher (`roomBelowNow()`) and the screen's beside it, which the
+   * The room shown under the switcher and beside it (room-shown.ts), which the
    * list's styles keep within, a gutter short of each edge, so many Contexts, a phone held sideways
    * or its keyboard up scroll the list and never the page, and a long name wraps inside the screen.
    * Measured from the switcher, before the list opens: a list past the edge would widen a phone's
@@ -99,10 +99,7 @@ export function ContextSwitcher(props: {
   function measureRoom() {
     const at = switcher.getBoundingClientRect();
     switcher.style.setProperty("--context-list-below", `${roomBelowNow(at.bottom)}px`);
-    switcher.style.setProperty(
-      "--context-list-beside",
-      `${Math.max(document.documentElement.clientWidth - at.left, 0)}px`,
-    );
+    switcher.style.setProperty("--context-list-beside", `${roomBesideNow(at.left)}px`);
   }
 
   // Again as the screen turns or resizes, or the keyboard moves, while it is open.

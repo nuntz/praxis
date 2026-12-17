@@ -13,6 +13,7 @@ import {
   switchTo,
   test,
 } from "./fixtures.ts";
+import { fakeKeyboard } from "./keyboard-fake.ts";
 
 // The person defines several Contexts and switches between them in the top bar. Each is its own,
 // and nothing is shown from two at once (sections 3.1 and 8.1, ADR 0003).
@@ -387,6 +388,32 @@ test.describe(() => {
     await expect(last).toBeInViewport();
     await expect(page.getByRole("banner")).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
+  });
+
+  test("on a phone, with its keyboard up, the open list ends above the keyboard, a gutter short of it, its last Context reached by the keyboard", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!onPhone(testInfo), "Only a phone's keyboard lies over the page.");
+    const keyboard = await fakeKeyboard(page);
+    const { list } = await listedWith(
+      page,
+      Array.from({ length: 22 }, (_, at) => `Made up ${at + 1}`),
+    );
+    const keyboardTop = await keyboard.raise(0.55);
+    // A gutter short of the keyboard's top, a pixel given for rounding.
+    await expect
+      .poll(() => list.evaluate((box) => box.getBoundingClientRect().bottom), {
+        message: "where the open list ends",
+      })
+      .toBeLessThanOrEqual(keyboardTop - 16 + 1);
+    await page.keyboard.press("End");
+    const last = list.getByRole("menuitemradio", { name: "Made up 22", exact: true });
+    await expect(last).toBeFocused();
+    await expect
+      .poll(() => last.evaluate((item) => item.getBoundingClientRect().bottom), {
+        message: "where the last Context ends, scrolled to inside the list",
+      })
+      .toBeLessThanOrEqual(keyboardTop);
   });
 
   test("the Context list is as wide as its names, its items rows that show the hovered, the focused and the current one", async ({
