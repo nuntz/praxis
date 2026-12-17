@@ -843,16 +843,39 @@ export function createSearch(props: {
     </>
   );
 
-  // Whether what is shown found nothing, so Nothing found says so and offers to lift each chip.
-  const nothingFound = () => !searchingSaid() && !newerFailed() && hits()?.length === 0;
+  // Whether what is shown found nothing, so Nothing found says so and offers to lift each chip:
+  // for the search before too while a newer one is out, dimmed and busy as hits are, so nothing
+  // moves and an offer never leaves from under the finger.
+  const nothingFound = () => hits()?.length === 0;
+  // Whether Nothing found is for the search before, a newer one out or failed.
+  const nothingBefore = () => nothingFound() && out();
   const chipsKept = () => chipsSaid(shownNarrowing(), todayIn(props.timeZone));
 
+  /** Nothing found's lines: the words named, so a typo shows, and what each chip set keeps out. */
+  const NothingLines = () => (
+    <>
+      <p class="search-nothing-title">
+        {hasWords({ words: shownWords() })
+          ? ["Nothing found for “", <bdi>{shownWords().trim()}</bdi>, "”"]
+          : "Nothing found"}
+      </p>
+      <For each={chipsKept()}>
+        {(said, at) => (
+          <p class="search-nothing-kept" style={{ "grid-row": String(2 + 2 * at()) }}>
+            {said.kept}
+          </p>
+        )}
+      </For>
+    </>
+  );
+
   /**
-   * The status: Searching… while an answer is slow, the count, or Nothing found, the words named,
-   * so a typo shows, and for each chip set what it keeps out; nothing while what is asked failed,
-   * as the list shown is not its answer and the problem says why. Its offers to lift each chip follow
-   * it, outside it, so a screen reader hears no button's word read into a sentence; each is drawn
-   * beside what it lifts, on the row after it (styles.css, `.search-said`).
+   * The status: Searching… while an answer is slow, the count, or Nothing found's lines; nothing
+   * while what is asked failed, as the list shown is not its answer and the problem says why. Nothing
+   * found for the search before is drawn where it was, outside it, busy, so the status's Searching…
+   * is heard; Searching… then sits above it, where it sits over hits. Nothing found's offers to lift
+   * each chip follow it, outside it, so a screen reader hears no button's word read into a sentence;
+   * each is drawn beside what it lifts, on the row after it (styles.css, `.search-said`).
    */
   const Status = () => (
     // Given the focus as the search comes back, if the hit opened is no longer found.
@@ -863,20 +886,9 @@ export function createSearch(props: {
             <Show
               when={found().length > 0}
               fallback={
-                <>
-                  <p class="search-nothing-title">
-                    {hasWords({ words: shownWords() })
-                      ? ["Nothing found for “", <bdi>{shownWords().trim()}</bdi>, "”"]
-                      : "Nothing found"}
-                  </p>
-                  <For each={chipsKept()}>
-                    {(said, at) => (
-                      <p class="search-nothing-kept" style={{ "grid-row": String(2 + 2 * at()) }}>
-                        {said.kept}
-                      </p>
-                    )}
-                  </For>
-                </>
+                <Show when={!out()}>
+                  <NothingLines />
+                </Show>
               }
             >
               <p class="search-count">
@@ -896,13 +908,14 @@ export function createSearch(props: {
     </div>
   );
 
-  /** Each chip set, offered lifted, which reads the list again. */
+  /** Each chip set, offered lifted, which reads the list again; busy while Nothing found is. */
   const Offers = () => (
     <For each={chipsKept()}>
       {(said, at) => (
         <button
           type="button"
           class="quiet search-lift"
+          aria-busy={nothingBefore()}
           style={{ "grid-row": String(3 + 2 * at()) }}
           onClick={() => {
             narrow(lifted(narrowing(), said.chip));
@@ -934,9 +947,15 @@ export function createSearch(props: {
         {/* There from the first words, so each count and Nothing found is announced as it comes. */}
         <div
           class="search-said"
-          classList={{ "search-nothing": nothingFound() }}
+          classList={{ "search-nothing": nothingFound(), stale: nothingBefore() }}
           style={{ "--said-rows": String(nothingFound() ? 1 + 2 * chipsKept().length : 1) }}
         >
+          {/* Nothing found for the search before, on the status's rows, busy outside the status. */}
+          <Show when={nothingBefore()}>
+            <div class="search-nothing-before" aria-busy="true">
+              <NothingLines />
+            </div>
+          </Show>
           <Status />
           <Show when={nothingFound()}>
             <Offers />

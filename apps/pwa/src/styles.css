@@ -3954,7 +3954,8 @@ button.chip.set .chip-end {
   gap: var(--space-2);
 }
 
-.search-status {
+.search-status,
+.search-nothing-before {
   display: grid;
   grid-row: 1 / -1;
   grid-column: 1;
@@ -3962,7 +3963,8 @@ button.chip.set .chip-end {
   justify-items: start;
 }
 
-.search-status > p {
+.search-status > p,
+.search-nothing-before > p {
   margin: 0;
 }
 
@@ -3971,9 +3973,29 @@ button.chip.set .chip-end {
   grid-column: 1;
 }
 
-/* Nothing found: the words named, then for each chip set what it keeps out and its offer. */
+/*
+ * Nothing found: the words named, then for each chip set what it keeps out and its offer. The room
+ * above it holds a line of `meta` at any text size, its `lh`, so Searching… fits there.
+ */
 .search-nothing {
-  padding: var(--space-5) 0;
+  position: relative;
+  padding: max(var(--space-5), 1lh) 0 var(--space-5);
+  font: var(--type-meta);
+}
+
+/*
+ * Nothing found for the search before, while a newer search is out: where it was, dimmed as hits
+ * are, its words `muted`, and Searching… drawn above it, where it is drawn over hits, so nothing
+ * moves and an offer never leaves from under the finger.
+ */
+.search-nothing.stale :is(.search-nothing-title, .search-lift) {
+  color: var(--muted);
+}
+
+.search-nothing.stale .search-status > .search-count {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
 }
 
 /* What is shown while a newer search is out, for the words before. */
