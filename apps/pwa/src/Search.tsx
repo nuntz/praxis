@@ -790,6 +790,7 @@ export function createSearch(props: {
                   type="button"
                   class="search-clear"
                   aria-label="Clear the words"
+                  title="Clear the words"
                   disabled={!online()}
                   onClick={() => {
                     ask("");

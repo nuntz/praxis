@@ -3546,10 +3546,11 @@ button.call-control {
   appearance: none;
 }
 
+/* 36px with a mouse, as a field's own icon button, and 44px on a touch screen (the 44px Rule). */
 button.search-clear {
   flex: none;
-  width: 32px;
-  min-height: 32px;
+  width: 36px;
+  min-height: 36px;
   padding: 0;
   background: transparent;
   color: var(--muted);
@@ -3762,7 +3763,9 @@ button.chip.set .chip-end {
   font: var(--type-meta);
 }
 
+/* 40px with a mouse, a full-size control, and 44px on a touch screen (the 44px Rule). */
 .chip-range input {
+  min-height: 40px;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
@@ -3790,6 +3793,16 @@ button.chip.set .chip-end {
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);
+}
+
+/*
+ * In a chip's picker, with a mouse or a trackpad alone, the find field is 40px, a full-size control,
+ * and 44px on a touch screen (the 44px Rule). A Task's page's pickers keep theirs.
+ */
+@media (width >= 720px) and (not (any-pointer: coarse)) {
+  .chip-picker .choice-field {
+    min-height: 40px;
+  }
 }
 
 .choice-picker .link-picker {
@@ -5569,9 +5582,10 @@ a.entry-mark.held-mark {
  * circle sat, and its margins taking back what it adds, so nothing round it moves (the 44px Rule).
  * It is square, so a press in its corners is on it, and its focus ring is drawn 2px off the circle.
  * Where it meets a row's open button, as in Attention's rows and under its Entry, the button begins
- * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, "From its
- * Entry", an Entry's Follow-ups and each change's in a Run's fold, is a 40px target grown round its
- * line the same way, and so is an Entry's Held Change mark, as the Edited mark beside it is.
+ * where the target ends, as on a phone. A link on a line of its own, a standing Notice's, search's
+ * to the cap, "From its Entry", an Entry's Follow-ups and each change's in a Run's fold, is a 40px
+ * target grown round its line the same way, and so is an Entry's Held Change mark, as the Edited
+ * mark beside it is.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   /*
@@ -5648,6 +5662,7 @@ a.entry-mark.held-mark {
 
   /* A standing Notice's link keeps the space-1 over it its own rule gives it. */
   .standing-notice .settings-link,
+  .search-words-only .settings-link,
   .inspector-origin-link,
   a.entry-mark.held-mark {
     display: inline-flex;

@@ -192,6 +192,25 @@ test("answered from words alone at the cap, a line says so, with a link to the c
   );
   await expect(link).toBeVisible();
   if (onPhone(testInfo)) expect((await boxOf(link)).height).toBeGreaterThanOrEqual(44);
+  else {
+    // With a mouse, a 40px target grown round its line, as a standing Notice's link is: its words
+    // 5px under the line saying why and 2px over the end of what holds them, as they were drawn
+    // before it grew, so nothing under them moves.
+    const placed = await link.evaluate((shown) => {
+      const block = shown.parentElement;
+      const why = block?.querySelector("p");
+      if (!block || !why) throw new Error("The cap's link is under the line saying why");
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      const words = range.getBoundingClientRect();
+      return {
+        under: Math.round(words.top - why.getBoundingClientRect().bottom),
+        above: Math.round(block.getBoundingClientRect().bottom - words.bottom),
+      };
+    });
+    expect(placed, "The cap's link's words").toEqual({ under: 5, above: 2 });
+    expect((await boxOf(link)).height, "The cap's link's target").toBeCloseTo(40, 0);
+  }
 });
 
 test("the cap's line leads to the cap in settings", async ({ page }, testInfo) => {
