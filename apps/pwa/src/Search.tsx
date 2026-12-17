@@ -25,6 +25,7 @@ import { createArrowList, plainKey } from "./arrow-list.ts";
 import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { todayIn } from "./days.tsx";
 import { Said } from "./design/Said.tsx";
+import { fieldUnderTitle } from "./field-under-title.ts";
 import { followedRead, type PageFrom } from "./followed-read.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { screenKey } from "./keys.tsx";
@@ -705,7 +706,7 @@ export function createSearch(props: {
             endOnEscape(event);
           }}
         >
-          <div class="search-row">
+          <div class="search-row" ref={fieldUnderTitle}>
             <Show when={onPhone() && shown()}>
               <button
                 type="button"
