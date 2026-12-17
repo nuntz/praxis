@@ -3852,6 +3852,16 @@ button.chip.set .chip-end {
   text-wrap: pretty;
 }
 
+/*
+ * The count, Nothing found's lines and the line saying why name a Project or a Person, whose name
+ * may hold no space: a word breaks anywhere it would run past the column (the One Line Rule).
+ */
+.search-count,
+.search-words-only,
+.search-nothing-kept {
+  overflow-wrap: anywhere;
+}
+
 /* Why the list is from words alone, and at the cap the way to it under the line. */
 .search-words-only {
   display: flex;
