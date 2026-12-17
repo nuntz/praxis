@@ -94,6 +94,43 @@ test("a search Praxis answers with an error says it could not be done, with Try 
   await expect(field).toHaveValue(`wick ${tag}`);
 });
 
+test("Show more found's page Praxis answers with an error is asked again by Try again, and the focus goes to the first hit it brought", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "More not done");
+  // Fifty-one Tasks, one more than a page's fifty, so the list offers more.
+  await callContextTool(page, context.id, "record_entry", {
+    words: "Chores",
+    tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hits = found.getByTestId("search-hit");
+  const more = found.getByRole("button", { name: "Show more found" });
+  const problem = found.getByRole("alert");
+  const again = problem.getByRole("button", { name: "Try again", exact: true });
+  await expect(hits).toHaveCount(50);
+  const before = await found.getByTestId("search-excerpt").allTextContents();
+
+  const lift = await praxisErrs(page);
+  await more.click();
+  await expect(problem).toHaveText("The search could not be done. Try again");
+  await expect(hits).toHaveCount(50);
+
+  // Praxis answering again, Try again asks the page Show more asked, not the first again.
+  await lift();
+  await again.click();
+  await expect(hits).toHaveCount(51);
+  await expect(problem).toHaveCount(0);
+  await expect(more).toHaveCount(0);
+  const after = await found.getByTestId("search-excerpt").allTextContents();
+  const brought = hits.nth(after.findIndex((excerpt) => !before.includes(excerpt)));
+  await expect(brought.getByRole("link")).toBeFocused();
+});
+
 test("after a search Praxis could not do, a change of the words or of a chip asks the new search, and the line goes with its answer", async ({
   page,
 }, testInfo) => {

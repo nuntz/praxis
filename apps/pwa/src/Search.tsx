@@ -202,12 +202,15 @@ export function createSearch(props: {
       const pressed = moreAsked;
       moreAsked = null;
       if (pressed) {
-        const held = focusIn(pressed.button);
+        // Try again asking it held the focus, which goes as its line does.
+        const held = pressed.pressed || focusIn(pressed.button);
         const before = new Set(hitRows(foundElement));
         queueMicrotask(() => focusBrought(pressed.button, held, before));
       }
     },
     onFailed(failure) {
+      // Show more's page failed with it is asked again with the search that failed.
+      moreFailed = moreAsked;
       moreAsked = null;
       // Failed for want of the network, it is asked again once the network is back; Praxis
       // answering with no tool's answer, its Try again asks it; refused, nothing asks it again.
@@ -264,11 +267,19 @@ export function createSearch(props: {
     // first asks.
     readFailedAgain();
   }
-  /** The search failed asked again, as far as it was to read: out again, not failed. */
-  function readFailedAgain(): Promise<void> {
+  /**
+   * The search failed asked again, as far as it was to read, with Show more's page if it failed
+   * with it: out again, not failed. That page brought, the focus goes to its first hit as Show
+   * more's press hands it on: from the Try again `pressed`, or from Show more's button.
+   */
+  function readFailedAgain(pressed = false): Promise<void> {
     setFailed(null);
     sent();
-    return listed.read();
+    const more = moreFailed;
+    moreFailed = null;
+    if (more === null) return listed.read();
+    moreAsked = { button: more.button, pressed };
+    return listed.readEarlier();
   }
   createEffect(
     on(
@@ -372,8 +383,9 @@ export function createSearch(props: {
     // whatever is said over it, so neither order matters.
     listed.endRefusal();
     listed.endFailure();
-    // Show more's press ends: the list its page would join goes.
+    // Show more's press ends, and its page that failed is owed no more: the list it would join goes.
     moreAsked = null;
+    moreFailed = null;
     if (!asking()) {
       reading = null;
       settled();
@@ -391,9 +403,11 @@ export function createSearch(props: {
    * the view. A change read meanwhile reads it with the list, which hands the focus on as it comes;
    * a search asked meanwhile drops it: the list it would join is gone.
    */
-  let moreAsked: { button: HTMLElement } | null = null;
+  let moreAsked: { button: HTMLElement; pressed: boolean } | null = null;
+  // Show more's page asked as a read failed, owed to the Try again or the network's return.
+  let moreFailed: { button: HTMLElement } | null = null;
   function showMore(button: HTMLElement) {
-    moreAsked = { button };
+    moreAsked = { button, pressed: false };
     void listed.readEarlier();
   }
 
@@ -1028,7 +1042,7 @@ export function createSearch(props: {
               <ReadFailed
                 message={message()}
                 failures={listed.failures()}
-                read={readFailedAgain}
+                read={() => readFailedAgain(true)}
                 focusAfter={() => statusElement}
               />
             </Show>

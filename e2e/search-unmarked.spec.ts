@@ -12,6 +12,10 @@ import {
 // it is unmarked: drawn as its words are, at their colour and weight, with no padding or background,
 // so it is not read as matching the newer words (DESIGN.md, Search field).
 
+// The journey's route holds the server's answers, which a service worker claiming the page
+// mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 test("while a newer search is out, what matched in the hits before is drawn as their words are, and marked again once answered", async ({
   page,
 }, testInfo) => {

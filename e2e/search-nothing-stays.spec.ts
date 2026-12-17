@@ -14,6 +14,10 @@ import {
 // "Searching…" (SPEC 8.4: "while a newer search is out, what is shown for the one before is dimmed
 // and busy"). The list does not jump, and an offer never leaves from under the finger.
 
+// The journey's route holds the server's answers, which a service worker claiming the page
+// mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
 test("Nothing found and its offer stay where they were, dimmed and busy, while a newer search is out, and the status says Searching…", async ({
   page,
 }, testInfo) => {
