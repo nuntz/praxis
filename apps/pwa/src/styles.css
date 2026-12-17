@@ -4036,9 +4036,12 @@ button.chip.set .chip-end {
 
 /*
  * Drawn with a space's width after it, Figtree's 0.25em, since a space would be dropped at the box's
- * end; heard with plain spaces.
+ * end; heard with plain spaces. The dot after a time and its Author ends the last of the two, inside
+ * its box, so it is held to the word before it: drawn after their box, it fell alone onto a line of
+ * its own when that box filled the line, as at twice the text size.
  */
-.search-hit-meta > :not(:last-child)::after,
+.search-hit-meta > :not(:last-child, .search-made)::after,
+.search-hit-meta > .search-made:not(:last-child) > :last-child::after,
 .search-made > :not(:last-child)::after {
   content: "\00a0·" / " · ";
   margin-inline-end: 0.25em;
