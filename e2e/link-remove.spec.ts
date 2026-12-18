@@ -7,6 +7,7 @@ import {
   contextOfOwn,
   entryAction,
   expect,
+  holdLiveChanges,
   holdNext,
   keepCopyHere,
   onPhone,
@@ -331,6 +332,7 @@ test("a remove hands the focus it held to the next link, else the one before, el
   const tag = crypto.randomUUID().slice(0, 8);
   const [ali, bea, cy, dee] = [`Ali ${tag}`, `Bea ${tag}`, `Cy ${tag}`, `Dee ${tag}`] as const;
   const words = `@${ali}, @${bea}, @${cy} and @${dee}`;
+  const changes = await holdLiveChanges(page);
   const { shown, pills, remove } = await entryLinking(
     page,
     testInfo,
@@ -338,6 +340,9 @@ test("a remove hands the focus it held to the next link, else the one before, el
     words,
     [ali, bea, cy, dee].map((name) => ({ name, kind: "person" as const, at: 0 })),
   );
+
+  // Each remove's change, as the live channel brings it, held, so a remove below can be raced.
+  changes.hold();
 
   // A press that never gave the focus, as a tap in Safari gives none, leaves it where it was.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -351,13 +356,38 @@ test("a remove hands the focus it held to the next link, else the one before, el
   await expect(pills).toHaveText([`@${cy}`, `@${dee}`]);
   await expect(remove(`@${cy}`)).toBeFocused();
 
+  // Raced, as pressed while the read an earlier change sent is out. The held changes go through
+  // oldest first: the first sends a read from before the remove, which lands while the remove is
+  // out; then, the remove's own change held too, the next sends a read that overtakes the one the
+  // answer sends, and lands last. At Dee's remove those are Ali's change and Bea's; at Cy's, Dee's
+  // and Cy's own. The focus goes where it was handed all the same, not to the remove going, nor
+  // dropped as that remove goes.
+  const raced = async () => {
+    const before = await holdNext(page, /\/tools\/get_entry$/);
+    changes.release(1);
+    await before.asked();
+    const heldBefore = changes.held();
+    const answer = await holdNext(page, /\/tools\/remove_link$/);
+    await page.keyboard.press("Enter");
+    await answer.asked();
+    await before.release();
+    const again = await holdNext(page, /\/tools\/get_entry$/);
+    await answer.release();
+    await again.asked();
+    await expect.poll(() => changes.held(), "the remove's own change, held").toBe(heldBefore + 1);
+    const overtaking = await holdNext(page, /\/tools\/get_entry$/);
+    changes.release(1);
+    await overtaking.asked();
+    await again.release();
+    await overtaking.release();
+  };
   await remove(`@${dee}`).focus();
-  await accepted(page, "remove_link", () => page.keyboard.press("Enter"));
+  await raced();
   await expect(pills).toHaveText([`@${cy}`]);
   await expect(remove(`@${cy}`)).toBeFocused();
 
   // The last link gone, the Entry has it.
-  await accepted(page, "remove_link", () => page.keyboard.press("Enter"));
+  await raced();
   await expect(pills).toHaveCount(0);
   await expect(shown).toBeFocused();
 });

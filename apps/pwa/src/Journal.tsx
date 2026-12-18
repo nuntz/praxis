@@ -724,7 +724,9 @@ export function Journal(props: {
         // Shown or dropped since the write began, as the live channel heard a change: the answer
         // may be from before it, so the Entry is read again rather than put back as it was. The
         // read is awaited inside the write, so no other link write on the Entry starts while it is
-        // out; one that fails leaves what is shown, and the next change heard mends it.
+        // out, and, overtaken, until the read that overtook it lands: the remove's focus is handed
+        // on over the Entry as it now is, not one still showing the link it took off. One that
+        // fails leaves what is shown, and the next change heard mends it.
         await readEntry(entry).catch(() => undefined);
         return result.value;
       }

@@ -1088,10 +1088,15 @@ export async function holdLiveChanges(page: Page) {
     hold: () => {
       holding = true;
     },
-    /** Let the held changes through to the screen, in the order they came, and hold no more. */
-    release: () => {
-      holding = false;
-      live.release();
+    /** How many changes are held. */
+    held: live.held,
+    /**
+     * Let the held changes through to the screen, in the order they came, and hold no more; or as
+     * many as `count` of the first held, holding still.
+     */
+    release: (count?: number) => {
+      if (count === undefined) holding = false;
+      live.release(count);
     },
   };
 }

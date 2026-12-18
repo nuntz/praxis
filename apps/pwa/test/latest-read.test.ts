@@ -6,10 +6,15 @@ import { type Current, latestRead, latestReadEach } from "../src/latest-read.ts"
 
 /** A read whose every send is held, recording what it was asked and what it showed. */
 function heldReads<A extends unknown[]>() {
-  const sent: { args: A; current: Current; land: () => Promise<void> }[] = [];
+  const sent: {
+    args: A;
+    current: Current;
+    land: () => Promise<void>;
+    fail: (message?: string) => Promise<void>;
+  }[] = [];
   const shown: A[] = [];
   const read = (current: Current, ...args: A) =>
-    new Promise<void>((done) => {
+    new Promise<void>((done, failed) => {
       sent.push({
         args,
         current,
@@ -18,12 +23,30 @@ function heldReads<A extends unknown[]>() {
           done();
           await settle();
         },
+        fail: async (message = "Unreached") => {
+          failed(new Error(message));
+          await settle();
+        },
       });
     });
   return { sent, shown, read };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** How a read waited on ended, "ended" or what it threw, its name put in `said` as it does. */
+function howEnded(read: Promise<void>, said: string[], name: string) {
+  return read.then(
+    () => {
+      said.push(name);
+      return "ended";
+    },
+    (error: Error) => {
+      said.push(name);
+      return error.message;
+    },
+  );
+}
 
 describe("latestRead()", () => {
   test("drops a read a later read overtook, whichever lands first", async () => {
@@ -99,6 +122,89 @@ describe("latestReadEach()", () => {
     expect(reads.sent.map((sent) => sent.args)).toEqual([["entry-1"], ["entry-2"], ["entry-1"]]);
     await reads.sent[2]?.land();
     expect(reads.shown).toEqual([["entry-2"], ["entry-1"]]);
+  });
+
+  test("a read waited on ends once the record is shown: overtaken, once the read that overtook it lands", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    let ended = false;
+    void each("entry-1").then(() => {
+      ended = true;
+    });
+    void each("entry-1");
+    await reads.sent[0]?.land();
+    expect(reads.shown).toEqual([]);
+    expect(ended).toBe(false);
+    await reads.sent[1]?.land();
+    expect(reads.shown).toEqual([["entry-1"]]);
+    expect(ended).toBe(true);
+  });
+
+  test("a read overtaken waits on the last read of the record, one sent while it waits too", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    let ended = false;
+    void each("entry-1").then(() => {
+      ended = true;
+    });
+    void each("entry-1");
+    await reads.sent[0]?.land();
+    void each("entry-1");
+    await reads.sent[1]?.land();
+    expect(reads.shown).toEqual([]);
+    expect(ended).toBe(false);
+    await reads.sent[2]?.land();
+    expect(reads.shown).toEqual([["entry-1"]]);
+    expect(ended).toBe(true);
+  });
+
+  test("a read overtaken ends as the read that overtook it does: failed, it throws to both callers", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    const said: string[] = [];
+    const first = howEnded(each("entry-1"), said, "first");
+    const second = howEnded(each("entry-1"), said, "second");
+    await reads.sent[0]?.land();
+    expect(said).toEqual([]);
+    await reads.sent[1]?.fail();
+    expect(reads.shown).toEqual([]);
+    expect(await first).toBe("Unreached");
+    expect(await second).toBe("Unreached");
+  });
+
+  test("a read overtaken that fails, and the read that overtook it too, throws the last one's error: the record went unshown", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    const said: string[] = [];
+    const first = howEnded(each("entry-1"), said, "first");
+    void each("entry-1").catch(() => undefined);
+    await reads.sent[0]?.fail("First unreached");
+    expect(said).toEqual([]);
+    await reads.sent[1]?.fail("Last unreached");
+    expect(await first).toBe("Last unreached");
+  });
+
+  test("a read overtaken that fails, as with Praxis unreached, still waits on the read that overtook it, and throws nothing", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    const said: string[] = [];
+    const first = howEnded(each("entry-1"), said, "first");
+    void each("entry-1");
+    await reads.sent[0]?.fail();
+    expect(said).toEqual([]);
+    await reads.sent[1]?.land();
+    expect(reads.shown).toEqual([["entry-1"]]);
+    expect(await first).toBe("ended");
+  });
+
+  test("a read that fails, overtaken by none, throws to its caller", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    const said: string[] = [];
+    const first = howEnded(each("entry-1"), said, "first");
+    await reads.sent[0]?.fail();
+    expect(said).toEqual(["first"]);
+    expect(await first).toBe("Unreached");
   });
 
   test("forgets a record once no read of it is out", async () => {
