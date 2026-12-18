@@ -54,9 +54,10 @@ export type LatestReadEach = ((id: string) => Promise<void>) & {
 /**
  * A read of one record at a time, as the Journal reads an Entry or a Task a change named: the last
  * read of a record wins, as `latestRead()` has it, and a read of another record drops nothing. A
- * read waited on ends once the last read of its record has. Overtaken, its answer dropped, it waits
- * on the read that overtook it, which shows the record or fails, so what waits on it acts on the
- * record as now shown, not as it was. A record is forgotten once no read of it is out.
+ * read waited on ends once the last read of its record has. Overtaken, its answer dropped or its
+ * call failed, it waits on the read that overtook it, which shows the record or fails, so what
+ * waits on it acts on the record as now shown, not as it was. A read's failure throws only to its
+ * own caller. A record is forgotten once no read of it is out.
  */
 export function latestReadEach(
   read: (current: Current, id: string) => Promise<unknown>,
@@ -66,17 +67,20 @@ export function latestReadEach(
     const known = each.get(id);
     const latest = known?.latest ?? latestRead((current) => read(current, id));
     const mine = latest.read();
-    const reads = known ?? { latest, out: 0, last: mine };
-    reads.last = mine;
+    const reads = known ?? { latest, out: 0, lastSent: mine };
+    if (known) known.lastSent = mine;
+    else each.set(id, reads);
     reads.out += 1;
-    each.set(id, reads);
     try {
-      await mine;
+      // Failed, as with Praxis unreached, it throws only if no read overtook it.
+      await mine.catch((error: unknown) => {
+        if (reads.lastSent === mine) throw error;
+      });
       // Overtaken, the read that overtook it is waited on, and any sent while it is: a failure is
       // its own caller's.
       let waited = mine;
-      while (reads.last !== waited) {
-        waited = reads.last;
+      while (reads.lastSent !== waited) {
+        waited = reads.lastSent;
         await waited.catch(() => undefined);
       }
     } finally {
@@ -88,4 +92,4 @@ export function latestReadEach(
 }
 
 /** The reads of one record still out: the one that wins, how many are waited on, and the last. */
-type RecordReads = { latest: LatestRead<[]>; out: number; last: Promise<void> };
+type RecordReads = { latest: LatestRead<[]>; out: number; lastSent: Promise<void> };
