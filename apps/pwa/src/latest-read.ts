@@ -56,7 +56,7 @@ export type LatestReadEach = ((id: string) => Promise<void>) & {
  * read of a record wins, as `latestRead()` has it, and a read of another record drops nothing. A
  * read waited on ends as the last read of its record does, showing it or failing with its error:
  * overtaken, its answer dropped or its call failed, it waits on the read that overtook it, so what
- * waits on it acts on the record as now shown, not as it was, and learns when it went unshown. A
+ * waits on it acts on the record as now shown, not as it was, and throws when the last read did. A
  * record is forgotten once no read of it is out.
  */
 export function latestReadEach(
