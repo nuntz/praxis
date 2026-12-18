@@ -35,7 +35,7 @@ function heldReads<A extends unknown[]>() {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** How a read waited on ended, "ended" or what it threw, its name put in `said` as it does. */
-function ended(read: Promise<void>, said: string[], name: string) {
+function howEnded(read: Promise<void>, said: string[], name: string) {
   return read.then(
     () => {
       said.push(name);
@@ -158,24 +158,37 @@ describe("latestReadEach()", () => {
     expect(ended).toBe(true);
   });
 
-  test("a read overtaken ends with no throw once the read that overtook it fails, which throws to its own caller", async () => {
+  test("a read overtaken ends as the read that overtook it does: failed, it throws to both callers", async () => {
     const reads = heldReads<[string]>();
     const each = latestReadEach(reads.read);
     const said: string[] = [];
-    const first = ended(each("entry-1"), said, "first");
-    const second = ended(each("entry-1"), said, "second");
+    const first = howEnded(each("entry-1"), said, "first");
+    const second = howEnded(each("entry-1"), said, "second");
     await reads.sent[0]?.land();
     expect(said).toEqual([]);
     await reads.sent[1]?.fail();
-    expect(await first).toBe("ended");
+    expect(reads.shown).toEqual([]);
+    expect(await first).toBe("Unreached");
     expect(await second).toBe("Unreached");
+  });
+
+  test("a read overtaken that fails, and the read that overtook it too, throws: the record went unshown", async () => {
+    const reads = heldReads<[string]>();
+    const each = latestReadEach(reads.read);
+    const said: string[] = [];
+    const first = howEnded(each("entry-1"), said, "first");
+    void each("entry-1").catch(() => undefined);
+    await reads.sent[0]?.fail();
+    expect(said).toEqual([]);
+    await reads.sent[1]?.fail();
+    expect(await first).toBe("Unreached");
   });
 
   test("a read overtaken that fails, as with Praxis unreached, still waits on the read that overtook it, and throws nothing", async () => {
     const reads = heldReads<[string]>();
     const each = latestReadEach(reads.read);
     const said: string[] = [];
-    const first = ended(each("entry-1"), said, "first");
+    const first = howEnded(each("entry-1"), said, "first");
     void each("entry-1");
     await reads.sent[0]?.fail();
     expect(said).toEqual([]);
@@ -187,8 +200,10 @@ describe("latestReadEach()", () => {
   test("a read that fails, overtaken by none, throws to its caller", async () => {
     const reads = heldReads<[string]>();
     const each = latestReadEach(reads.read);
-    const first = ended(each("entry-1"), [], "first");
+    const said: string[] = [];
+    const first = howEnded(each("entry-1"), said, "first");
     await reads.sent[0]?.fail();
+    expect(said).toEqual(["first"]);
     expect(await first).toBe("Unreached");
   });
 
