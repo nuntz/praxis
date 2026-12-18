@@ -1,13 +1,13 @@
 // The one voice model (section 6, ADR 0021), fixed in the code beside its price and its
 // instructions: no configuration names or changes it, and another voice model is a release. What
 // OpenAI documents of it, and what it leaves unknown, is in docs/gpt-live.md. Its instructions are
-// its own: GPT-Live-1.1 is told to hand over in plain words, where GPT-Live-1 took a token.
+// its own: as with GPT-Live-1.1, they describe in plain words when to hand over.
 //
 // It imports nothing, so the voice provider's contract can build a session by hand from it
 // (e2e/voice-contract.spec.ts).
 
 /** The voice model, as the provider names it. */
-export const VOICE_MODEL = "gpt-live-1.1";
+export const VOICE_MODEL = "gpt-live-1.2";
 
 /**
  * What a minute of a Call costs, in US dollars, at the one rate a Call is counted at: Praxis never

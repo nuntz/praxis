@@ -1,10 +1,14 @@
-# GPT-Live: the new version against the Call's design
+# GPT-Live and Calls
+
+Praxis uses [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) for audio-only Calls at $0.05 per active minute. The [upgrade](https://developers.openai.com/api/docs/changelog) changes only the model id in the Live session request. The WebRTC offer carries microphone audio, and the Device still hands the transcript to the Agent.
+
+## Background on the move from GPT-Live-1 to GPT-Live-1.1
 
 Sources read on **2026-11-20**. They are OpenAI's own pages: developers.openai.com docs, the API reference, the changelog and pricing, the system card, the ChatGPT release notes, and the official `openai-node` SDK. The forum threads that turned up in search are not used. This is for #79 (SPEC section 6, ADR 0021). It answers one question: is moving to the new version only a new model name and price, or does it change something the design depends on?
 
 **Short answer:** it is a new model id and a prompt change, and the price is the same. Nothing the design depends on changed with 1.1. Two things the ADR's wording takes for granted are looser in the docs than it reads; see the last section.
 
-## 1. The newest version
+## 1. The version reviewed in November 2026
 
 **`gpt-live-1.1`** (GPT-Live-1.1) came to the API on **2026-11-19**. The one before it is `gpt-live-1`.
 
@@ -111,7 +115,7 @@ Read the same day, from the same kind of source. The API reference covers only t
 - **A connection dropped without `session.close`: mostly not found.** It ends the session, with `remote_hangup` ("The remote primary connection ended gracefully") or `connection_lost` ("The primary or upstream connection was lost unexpectedly"). Which of the two a bare `RTCPeerConnection.close()` gives, how fast the session ends and when billing stops are not found. The only related text is "If a running connection fails before `session.closed`, retain the latest observed usage and mark final usage as unconfirmed." Looked in the live-conversations, voice-webrtc and voice-latency-cost guides, the pricing page, and the primary WebSocket, sideband and create-session references.
 - **Not found** either: what the data channel answers to an event not on the list.
 
-## 6. What Praxis does with this
+## 6. What Praxis shipped with GPT-Live-1.1
 
 Decided on 2026-11-20 for #79; SPEC section 6 and ADR 0021 say so.
 

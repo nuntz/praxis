@@ -150,7 +150,7 @@ export function installFakeVoice({ keepsScreenAwake }: { keepsScreenAwake: boole
         channel?.emit({
           type: "session.started",
           event_id: `event_${++clock}`,
-          session: { id: "live_fake", model: "gpt-live-1.1", status: "active" },
+          session: { id: "live_fake", model: "gpt-live-1.2", status: "active" },
         });
       }, 0);
     }

@@ -1,7 +1,7 @@
 import type { CallRecord, CallStarted, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { CAP_SAID } from "../src/context-object.ts";
-import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "../src/voice/gpt-live-1.1.ts";
+import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "../src/voice/gpt-live-1.2.ts";
 import { loseNextAnswer } from "./answer-faults.ts";
 import { noModel } from "./model-fake.ts";
 import {
@@ -67,12 +67,12 @@ describe("start_call", () => {
   });
 
   test("is the voice model fixed in the code, priced at five cents a minute, never on standby", async () => {
-    const { VOICE_PRICE_PER_MINUTE } = await import("../src/voice/gpt-live-1.1.ts");
+    const { VOICE_PRICE_PER_MINUTE } = await import("../src/voice/gpt-live-1.2.ts");
     const context = newContext();
 
     await started(context);
 
-    expect(VOICE_MODEL).toBe("gpt-live-1.1");
+    expect(VOICE_MODEL).toBe("gpt-live-1.2");
     expect(VOICE_PRICE_PER_MINUTE).toBe(0.05);
     const session = voiceSessions()[0]?.request.session ?? {};
     expect(session).not.toHaveProperty("wake_policy");

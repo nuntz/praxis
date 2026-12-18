@@ -1,5 +1,5 @@
 import { DEVICE_SENDS } from "@praxis/domain";
-import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "./voice/gpt-live-1.1.ts";
+import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "./voice/gpt-live-1.2.ts";
 
 // Setting a Call's session up at the voice provider: what it is set up with, and the request that
 // does it. Apart from the side channel, and free of the Worker's own types, so the voice provider's
