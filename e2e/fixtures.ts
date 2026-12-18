@@ -13,14 +13,47 @@ import type { Accent, ContextListing, LiveMessage, Spend } from "@praxis/domain"
 /** WCAG 2.2 AA, and the levels under it (section 8.11). */
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
+/** The Contexts `makeContext()` made for the journey now running, by id: a worker runs one at a time. */
+const madeHere = new Set<string>();
+
 /**
  * Every journey ends with an automated accessibility check of the screen as it was left, in light
  * and in dark (section 13). A journey that failed or was skipped is not checked on top, and none is
- * under load (`test:e2e:stress`): there the one Deployment collects every journey's Contexts, which
- * each settings screen lists, so the check of one ran past the test's time on a 4-core runner,
- * and what it would find, the push's own run finds.
+ * under load (`test:e2e:stress`), where the check took the time the journeys need, and what it
+ * would find, the push's own run finds.
  */
-export const test = base.extend<{ accessible: undefined; throwsNothing: undefined }>({
+export const test = base.extend<{
+  leavesNoContext: undefined;
+  accessible: undefined;
+  throwsNothing: undefined;
+}>({
+  /**
+   * The Contexts a journey made are deleted once it has ended, whether it passed or not. The
+   * switcher and Settings list every Context of the one Deployment, and the accessibility check
+   * takes time in step with what is listed: with over a thousand left by the journeys before it,
+   * the check of one that ends on that list ran past the test's time on CI's runner. First
+   * of the fixtures, so it is torn down last, its page closed and checked. A Context that refuses
+   * to go, as one with a Run still going does, is left, retired: one only crowds the list a little.
+   */
+  leavesNoContext: [
+    async ({ request }, use) => {
+      madeHere.clear();
+      await use(undefined);
+      if (madeHere.size === 0) return;
+      const call = async (tool: string, data: unknown) =>
+        (await request.post(`/api/deployment/tools/${tool}`, { data })).json();
+      // Listed again for its name, which the journey may have changed, and which deleting it asks.
+      const { items } = (await call("list_contexts", {})).value as { items: ContextListing[] };
+      const left = items.filter((context) => madeHere.has(context.id));
+      await Promise.all(
+        left.map(async ({ id, name }) => {
+          await call("retire_context", { id });
+          await call("delete_context", { id, name });
+        }),
+      );
+    },
+    { auto: true },
+  ],
   /**
    * A journey fails on an error thrown on any page of its context, with each error's message and
    * stack, though the screen looks right after it. `SettlingField` once sent a pick from its
@@ -663,12 +696,17 @@ export async function sharedContext(page: Page): Promise<ContextListing> {
   return first;
 }
 
-/** Make a Context of this journey's own, so what it changes is no other journey's. */
+/**
+ * Make a Context of this journey's own, so what it changes is no other journey's. It is deleted
+ * once the journey has ended (`leavesNoContext`).
+ */
 export async function makeContext(
   page: Page,
   made: { name: string; time_zone: string; accent: Accent },
 ): Promise<ContextListing> {
-  return (await post(page, "/api/deployment/tools/create_context", made)).record;
+  const { record } = await post(page, "/api/deployment/tools/create_context", made);
+  madeHere.add(record.id);
+  return record;
 }
 
 /**
