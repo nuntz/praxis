@@ -1,4 +1,4 @@
-import type { Locator, Page, Route, TestInfo, WebSocketRoute } from "@playwright/test";
+import type { Locator, Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import {
   accepted,
   boxOf,
@@ -562,6 +562,9 @@ test.describe("with its answers stood in for", () => {
     const { journal, shown, remove } = await entryLinking(page, testInfo, "Afresh refused", words, [
       { name: mo, kind: "person", at: 0 },
     ]);
+    // The remove's read of the Entry, held until the refusals below are routed: the remove's answer
+    // overtakes it, and it is sent again then.
+    const removeRead = await holdNext(page, /\/tools\/get_entry$/);
     await accepted(page, "remove_link", () => remove(`@${mo}`).click());
     const putBack = putBackFoundHidden(journal);
     await (await entryAction(shown, "Edit", testInfo)).click();
@@ -571,17 +574,39 @@ test.describe("with its answers stood in for", () => {
     ).toHaveValue(words);
 
     // Changes gone from the log as the live channel rejoins, and the Journal's read afresh refused,
-    // as is its read of the page's Entry after it.
-    await page.route(/\/tools\/list_changes$/, (route) =>
-      route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
-    );
-    const refuse = (message: string) => (route: Route) =>
-      route.fulfill({ json: { ok: false, error: { code: "refused", message } } });
-    await page.route(/\/tools\/list_entries$/, refuse("Not read, for this journey."), {
-      times: 1,
+    // as is its read of the page's Entry after it. Each refusal is of the first call after the one
+    // before it, never by `times: 1`: a read of the Entry still out from the remove, sent again,
+    // spent the refusal meant for the page's, which then read the Entry and drew it.
+    let gone = false;
+    let pageRefused = false;
+    const refused = (message: string) => ({
+      json: { ok: false, error: { code: "refused", message } },
     });
-    const entryRead = page.waitForResponse(/\/tools\/get_entry$/);
-    await page.route(/\/tools\/get_entry$/, refuse("Not read either."), { times: 1 });
+    // Each is set before its answer goes, as the call after it may be routed before the answer has.
+    await page.route(/\/tools\/list_changes$/, (route) => {
+      gone = true;
+      return route.fulfill({
+        json: { ok: false, error: { code: "invalid_input", message: "Gone." } },
+      });
+    });
+    await page.route(/\/tools\/list_entries$/, async (route) => {
+      if (!gone || pageRefused) return route.fallback();
+      pageRefused = true;
+      return route.fulfill(refused("Not read, for this journey."));
+    });
+    let entryRefused!: () => void;
+    const entryRead = new Promise<void>((resolve) => {
+      entryRefused = resolve;
+    });
+    let entryAfresh = false;
+    await page.route(/\/tools\/get_entry$/, async (route) => {
+      if (!pageRefused || entryAfresh) return route.fallback();
+      entryAfresh = true;
+      await route.fulfill(refused("Not read either."));
+      entryRefused();
+    });
+    await removeRead.asked();
+    await removeRead.release();
     expect(channel, "the live channel, routed").toBeDefined();
     await channel?.close();
     await entryRead;
