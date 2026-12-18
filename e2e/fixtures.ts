@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import {
+  type APIRequestContext,
   type APIResponse,
   test as base,
   expect,
@@ -13,7 +14,10 @@ import type { Accent, ContextListing, LiveMessage, Spend } from "@praxis/domain"
 /** WCAG 2.2 AA, and the levels under it (section 8.11). */
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-/** The Contexts `makeContext()` made for the journey now running, by id: a worker runs one at a time. */
+/**
+ * The Contexts the journey now running made, by `makeContext()` or by the screen's own form, said by
+ * `madeOnScreen()`, by id: a worker runs one journey at a time.
+ */
 const madeHere = new Set<string>();
 
 /**
@@ -28,31 +32,32 @@ export const test = base.extend<{
   throwsNothing: undefined;
 }>({
   /**
-   * The Contexts a journey made are deleted once it has ended, whether it passed or not. The
-   * switcher and Settings list every Context of the one Deployment, and the accessibility check
-   * takes time in step with what is listed: with over a thousand left by the journeys before it,
-   * the check of one that ends on that list ran past the test's time on CI's runner. First
-   * of the fixtures, so it is torn down last, its page closed and checked. A Context that refuses
-   * to go, as one with a Run still going does, is left, retired: one only crowds the list a little.
+   * The Contexts in `madeHere` are deleted once the journey that made them has ended, whether it
+   * passed or not. The switcher and Settings list every Context of the one Deployment, and the
+   * accessibility check takes time in step with what is listed: with over a thousand left by the
+   * journeys before it, the check of one that ends on that list ran past the test's time on CI's
+   * runner. First of the fixtures, so it is torn down last, its page closed and checked, and with a
+   * time of its own: in the test's, a check that ran out of it left no clean-up after it. A Context
+   * that refuses to go, as one with a Run still going does, is left and said so in the run's output:
+   * one only crowds the list a little, and many would bring that slow check back.
    */
   leavesNoContext: [
     async ({ request }, use) => {
       madeHere.clear();
       await use(undefined);
       if (madeHere.size === 0) return;
-      const call = async (tool: string, data: unknown) =>
-        (await request.post(`/api/deployment/tools/${tool}`, { data })).json();
       // Listed again for its name, which the journey may have changed, and which deleting it asks.
-      const { items } = (await call("list_contexts", {})).value as { items: ContextListing[] };
-      const left = items.filter((context) => madeHere.has(context.id));
+      const { items } = await accept(request, deploymentTool("list_contexts"), {});
+      const listed = (items as ContextListing[]).filter((context) => madeHere.has(context.id));
       await Promise.all(
-        left.map(async ({ id, name }) => {
-          await call("retire_context", { id });
-          await call("delete_context", { id, name });
+        listed.map(async ({ id, name }) => {
+          await accept(request, deploymentTool("retire_context"), { id });
+          const gone = await send(request, deploymentTool("delete_context"), { id, name });
+          if (!gone.ok) console.warn(`The Context ${name} is left: ${JSON.stringify(gone)}`);
         }),
       );
     },
-    { auto: true },
+    { auto: true, timeout: 15_000 },
   ],
   /**
    * A journey fails on an error thrown on any page of its context, with each error's message and
@@ -647,7 +652,7 @@ export async function contextsHeld(page: Page): Promise<string[]> {
 
 /**
  * Switch the Offline Copy on here, and wait until it holds these Contexts: the shared Deployment
- * holds every journey's, which it goes on fetching, the one last shown first.
+ * holds those of every journey running too, which it goes on fetching, the one last shown first.
  */
 export async function keepCopyHere(page: Page, contexts: string[]) {
   const devices = await openSettings(page, "Devices");
@@ -678,11 +683,24 @@ export async function switchTo(page: Page, name: string) {
   await expect(switcher).toHaveAccessibleName(`Context: ${name}`);
 }
 
-/** Call a tool as the screen does, at the Deployment's address or at a Context's. */
-async function post(page: Page, path: string, input: unknown) {
-  const result = await (await page.request.post(path, { data: input })).json();
+/** Where a Deployment tool is called. */
+const deploymentTool = (tool: string) => `/api/deployment/tools/${tool}`;
+
+/** Call a tool, at the Deployment's address or at a Context's: its answer, a refusal included. */
+async function send(request: APIRequestContext, path: string, input: unknown) {
+  return (await request.post(path, { data: input })).json();
+}
+
+/** Call a tool that is to accept: what it gives. */
+async function accept(request: APIRequestContext, path: string, input: unknown) {
+  const result = await send(request, path, input);
   expect(result, `${path} answered`).toMatchObject({ ok: true });
   return result.value;
+}
+
+/** Call a tool as the screen does, signed in as its page is. */
+function post(page: Page, path: string, input: unknown) {
+  return accept(page.request, path, input);
 }
 
 /**
@@ -690,7 +708,7 @@ async function post(page: Page, path: string, input: unknown) {
  * (first-context.setup.ts), in Blue.
  */
 export async function sharedContext(page: Page): Promise<ContextListing> {
-  const { items } = await post(page, "/api/deployment/tools/list_contexts", {});
+  const { items } = await callDeploymentTool(page, "list_contexts", {});
   const first = (items as ContextListing[]).find((context) => !context.retired);
   if (!first) throw new Error("The setup makes the first Context before any journey");
   return first;
@@ -704,9 +722,20 @@ export async function makeContext(
   page: Page,
   made: { name: string; time_zone: string; accent: Accent },
 ): Promise<ContextListing> {
-  const { record } = await post(page, "/api/deployment/tools/create_context", made);
+  const { record } = await callDeploymentTool(page, "create_context", made);
   madeHere.add(record.id);
   return record;
+}
+
+/**
+ * Say that the journey made the Context of this name by the screen's own form, once it is made, so
+ * it is deleted after it as `makeContext()`'s are.
+ */
+export async function madeOnScreen(page: Page, name: string) {
+  const { items } = await callDeploymentTool(page, "list_contexts", {});
+  const made = (items as ContextListing[]).find((context) => context.name === name);
+  if (!made) throw new Error(`${name} is listed once made`);
+  madeHere.add(made.id);
 }
 
 /**
@@ -795,7 +824,7 @@ export async function contextWith(
 
 /** Call a Deployment tool as the screen does. */
 export function callDeploymentTool(page: Page, tool: string, input: unknown) {
-  return post(page, `/api/deployment/tools/${tool}`, input);
+  return post(page, deploymentTool(tool), input);
 }
 
 /** Call one of a Context's tools as the screen does. */

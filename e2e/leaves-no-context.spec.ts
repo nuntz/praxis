@@ -7,7 +7,7 @@ import { callDeploymentTool, expect, makeContext, sharedContext, test } from "./
 test.describe(() => {
   // One after the other in one worker, so the second finds what the first left.
   test.describe.configure({ mode: "serial" });
-  let left: string[] = [];
+  let made: string[] = [];
 
   test("a journey makes Contexts of its own, one of them retired", async ({ page }) => {
     const tag = crypto.randomUUID().slice(0, 8);
@@ -15,16 +15,16 @@ test.describe(() => {
     const old = await makeContext(page, { name: `Old ${tag}`, time_zone: "UTC", accent: "slate" });
     await callDeploymentTool(page, "retire_context", { id: old.id });
     await page.goto("/");
-    left = [kept.id, old.id];
+    made = [kept.id, old.id];
   });
 
   test("the next journey finds none of them listed, and the shared Context still there", async ({
     page,
   }) => {
-    expect(left).toHaveLength(2);
+    expect(made).toHaveLength(2);
     const { items } = await callDeploymentTool(page, "list_contexts", {});
     const listed = items.map((context: { id: string }) => context.id);
-    expect(listed.filter((id: string) => left.includes(id))).toEqual([]);
+    expect(listed.filter((id: string) => made.includes(id))).toEqual([]);
     expect((await sharedContext(page)).name).toBe("Personal");
     await page.goto("/");
   });
