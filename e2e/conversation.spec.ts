@@ -6,6 +6,7 @@ import {
   expect,
   holdAgentMessages,
   lastShown,
+  leaveByDone,
   makeContext,
   onPhone,
   openJournal,
@@ -250,7 +251,7 @@ test("the person saves a Run's transcript, then clears the Conversation from the
   const cleared = page.waitForResponse(/\/tools\/clear_conversation$/);
 
   // Every screen open on the Conversation hears it was cleared: it holds no Message.
-  await closeSettings(page);
+  await leaveByDone(page);
   // Up to the newest Message the screen had read, the person's, as it was sent.
   expect((await clearing).postDataJSON()).toMatchObject({ up_to: sent.at });
   expect((await (await cleared).json()).ok).toBe(true);
@@ -259,6 +260,37 @@ test("the person saves a Run's transcript, then clears the Conversation from the
   await expect(
     conversation.getByText(`Nothing said to the Agent in Cleared ${tag} yet.`, { exact: true }),
   ).toBeVisible();
+});
+
+test("Escape on a marked Clear's Keep it takes the mark off and stays in the section, and Escape again leaves, with nothing cleared", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
+  const context = await makeContext(page, {
+    name: `Minded ${tag}`,
+    time_zone: "UTC",
+    accent: "moss",
+  });
+  await callContextTool(page, context.id, "send_message", { words: `Say: Stay ${tag}` });
+  await lastShown(page, context.id);
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/tools/clear_conversation")) sent.push(request.url());
+  });
+  await page.goto("/");
+  const settings = await openSettings(page, "Conversation and search");
+  const clear = settings.getByRole("button", { name: "Clear the Conversation", exact: true });
+  const keep = settings.getByRole("button", { name: "Keep it", exact: true });
+  await clear.click();
+  await expect(keep).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(clear).toBeFocused();
+  await expect(keep).toHaveCount(0);
+
+  await closeSettings(page);
+  expect(sent).toEqual([]);
+  const { items } = await callContextTool(page, context.id, "list_messages", {});
+  expect(items.some((message: { from: string }) => message.from === "person")).toBe(true);
 });
 
 test("a Clear sent as the section is left, once a Message came while the section was open, clears nothing and says so", async ({
@@ -289,7 +321,7 @@ test("a Clear sent as the section is left, once a Message came while the section
     .toBe(2);
   await clear.click();
   const cleared = page.waitForResponse(/\/tools\/clear_conversation$/);
-  await closeSettings(page);
+  await leaveByDone(page);
 
   expect(await (await cleared).json()).toMatchObject({ ok: false, error: { code: "refused" } });
   await expect(page.getByRole("alert")).toHaveText(
@@ -326,7 +358,7 @@ test("a Conversation that cannot be opened can still be cleared, which mends it"
   await clear.click();
   const clearing = page.waitForRequest(/\/tools\/clear_conversation$/);
   const cleared = page.waitForResponse(/\/tools\/clear_conversation$/);
-  await closeSettings(page);
+  await leaveByDone(page);
 
   // It shows no Message, so the screen read none: up to before any, with no clock of its own.
   expect((await clearing).postDataJSON()).toMatchObject({ up_to: "1970-01-01T00:00:00.000Z" });

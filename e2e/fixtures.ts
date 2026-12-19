@@ -648,6 +648,16 @@ export async function closeSettings(page: Page) {
   ).toBeVisible();
 }
 
+/**
+ * Put Settings away with Done, which sends what is marked whatever holds the focus: marking puts
+ * it on Keep it, where Escape keeps (ADR 0027, ADR 0028).
+ */
+export async function leaveByDone(page: Page) {
+  const banner = page.getByRole("banner");
+  await banner.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(banner.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+}
+
 /** This Device's Offline Copy switch, in Devices. */
 export function offlineCopySwitch(devices: Locator) {
   return devices.getByRole("switch", { name: "Offline Copy on this Device", exact: true });

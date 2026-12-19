@@ -7,6 +7,7 @@ import {
   expect,
   grownRoundItsLine,
   lastShown,
+  leaveByDone,
   makeContext,
   onPhone,
   openJournal,
@@ -166,6 +167,15 @@ async function inTheTrash(page: Page, id: string): Promise<string[]> {
   return items.map((item: { record: { id: string } }) => item.record.id);
 }
 
+/** Each removal for good the screen sends from now on, by its address. */
+function removalsSent(page: Page): string[] {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (/\/tools\/(remove_for_good|empty_trash)$/.test(request.url())) sent.push(request.url());
+  });
+  return sent;
+}
+
 test("the Trash's box, its note and Empty the Trash stand space-2 apart", async ({
   page,
 }, testInfo) => {
@@ -227,10 +237,7 @@ test("Remove for good waits until the Trash is left, and Keep it takes it back",
   const [kept, removed] = [`Kept after all ${tag}`, `Gone for good ${tag}`];
   const keptItem = await trashed(page, id, kept);
   const removedItem = await trashed(page, id, removed);
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (/\/tools\/(remove_for_good|empty_trash)$/.test(request.url())) sent.push(request.url());
-  });
+  const sent = removalsSent(page);
 
   await page.goto("/");
   const trash = await openSettings(page, "Trash");
@@ -262,6 +269,74 @@ test("Remove for good waits until the Trash is left, and Keep it takes it back",
   await expect(again.getByTestId("trash-item")).toHaveCount(1);
   await row(kept).getByRole("button", { name: "Remove for good" }).click();
   await expect(row(kept).getByRole("button", { name: "Keep it", exact: true })).toBeFocused();
+});
+
+test("Escape on Keep it takes the item's mark off and stays in the Trash, and Escape again leaves, with nothing removed", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Keeping");
+  const item = await trashed(page, id, `Never mind ${tag}`);
+  const sent = removalsSent(page);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const remove = trash.getByRole("button", { name: "Remove for good", exact: true });
+  const keep = trash.getByRole("button", { name: "Keep it", exact: true });
+  await remove.click();
+  await expect(keep).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  await expect(keep).toHaveCount(0);
+  await expect(trash).toBeVisible();
+
+  // The next one leaves, with nothing marked to send.
+  await closeSettings(page);
+  expect(sent).toEqual([]);
+  expect(await inTheTrash(page, id)).toEqual([item.record.id]);
+});
+
+test("Escape on Keep them takes the whole Trash's mark off and stays in the Trash, and Escape again leaves, with nothing removed", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Keeping all");
+  const first = await trashed(page, id, `First ${tag}`);
+  const second = await trashed(page, id, `Second ${tag}`);
+  const sent = removalsSent(page);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const empty = trash.getByRole("button", { name: "Empty the Trash", exact: true });
+  const keepThem = trash.getByRole("button", { name: "Keep them", exact: true });
+  await empty.click();
+  await expect(keepThem).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(empty).toBeFocused();
+  await expect(keepThem).toHaveCount(0);
+  await expect(trash.getByText("Removed for good when you leave the Trash")).toHaveCount(0);
+
+  await closeSettings(page);
+  expect(sent).toEqual([]);
+  expect(await inTheTrash(page, id)).toEqual([second.record.id, first.record.id]);
+});
+
+test("Escape with an item marked and the focus elsewhere in the Trash leaves, and the removal is sent", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Leaving");
+  await trashed(page, id, `Gone for good ${tag}`);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  await trash.getByRole("button", { name: "Remove for good", exact: true }).click();
+  await expect(trash.getByRole("button", { name: "Keep it", exact: true })).toBeFocused();
+  await trash.getByRole("button", { name: "Restore", exact: true }).focus();
+  const removing = page.waitForResponse(/\/tools\/remove_for_good$/);
+  await closeSettings(page);
+  expect((await (await removing).json()).ok).toBe(true);
+  expect(await inTheTrash(page, id)).toEqual([]);
 });
 
 test("Empty the Trash empties it as shown when the Trash is left, keeps what was deleted after, and removes nothing with no network", async ({
@@ -302,7 +377,7 @@ test("Empty the Trash empties it as shown when the Trash is left, keeps what was
   const again = await openSettings(page, "Trash");
   await again.getByRole("button", { name: "Remove for good" }).click();
   await page.context().setOffline(true);
-  await closeSettings(page);
+  await leaveByDone(page);
   await expect(page.getByRole("alert")).toHaveText(
     "Praxis could not be reached: nothing was removed for good.",
   );

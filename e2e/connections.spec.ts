@@ -5,6 +5,7 @@ import {
   closeSettings,
   expect,
   lastShown,
+  leaveByDone,
   makeContext,
   openSettings,
   showSection,
@@ -163,10 +164,43 @@ test("a Connection marked to end with no network is not ended as Connections is 
   await end(row, name);
   await expect(row.getByRole("button", { name: "Keep it", exact: true })).toBeFocused();
   await page.context().setOffline(true);
-  await closeSettings(page);
+  await leaveByDone(page);
   await expect(page.getByRole("alert")).toHaveText(
     "Praxis could not be reached: nothing was ended.",
   );
   await page.context().setOffline(false);
+  expect(await listed(page, record.id)).toBe(true);
+});
+
+test("Escape on a marked Connection's Keep it takes the mark off and stays in Connections, and Escape again leaves, with nothing ended", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const work = await makeContext(page, { name: `Minded ${tag}`, time_zone: "UTC", accent: "teal" });
+  const name = `Agent ${tag}`;
+  const { record } = await callDeploymentTool(page, "create_connection", {
+    name,
+    context_id: work.id,
+    reading_only: false,
+  });
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/end_connection")) sent.push(request.url());
+  });
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const row = connections.getByTestId("connection-row").filter({
+    has: page.getByText(name, { exact: true }),
+  });
+
+  await end(row, name);
+  const keep = row.getByRole("button", { name: "Keep it", exact: true });
+  await expect(keep).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row.getByRole("button", { name: `More for ${name}`, exact: true })).toBeFocused();
+  await expect(keep).toHaveCount(0);
+
+  await closeSettings(page);
+  expect(sent).toEqual([]);
   expect(await listed(page, record.id)).toBe(true);
 });

@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
   callContextTool,
   callDeploymentTool,
+  closeSettings,
   expect,
   lastShown,
   madeOnScreen,
@@ -262,6 +263,37 @@ test("the Deployment's settings list the Contexts with their accents, and make, 
   await expect(row(side).getByText(/^Moss( · Current)?$/)).toBeVisible();
   await switchTo(page, side);
   await expect(switcher(page)).toHaveCSS("background-color", MOSS);
+});
+
+test("Escape on a marked Context's Keep it takes the mark off and stays in Contexts, and Escape again leaves, with nothing retired", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { name } = await makeContext(page, {
+    name: `Minded ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/retire_context")) sent.push(request.url());
+  });
+  await page.goto("/");
+  const contexts = await openSettings(page, "Contexts");
+  const row = contextRow(contexts, name);
+
+  await behindMore(row, name, "Retire");
+  const keep = row.getByRole("button", { name: "Keep it", exact: true });
+  await expect(keep).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row.getByRole("button", { name: `More for ${name}`, exact: true })).toBeFocused();
+  await expect(keep).toHaveCount(0);
+
+  await closeSettings(page);
+  expect(sent).toEqual([]);
+  await switcher(page).click();
+  const listed = page.getByRole("banner").getByRole("menu", { name: "Contexts" });
+  await expect(listed.getByRole("menuitemradio", { name })).toBeVisible();
 });
 
 test("a Context is renamed in its row, its title turned into its field with the focus in it", async ({
