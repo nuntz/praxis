@@ -901,11 +901,11 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 }
 
 /*
- * A field in Settings is edged by a 1px inset ring in `edge`, as a field on an Entry's page is by
- * its ring, so an empty one still shows where it is: 3:1 on surface and inset, where `rule` is not.
- * Its border stays, transparent, for the colours a Device forces.
+ * A field in Settings, or on the first-Context screen, is edged by a 1px inset ring in `edge`, as a
+ * field on an Entry's page is by its ring, so an empty one still shows where it is: 3:1 on surface
+ * and inset, where `rule` is not. Its border stays, transparent, for the colours a Device forces.
  */
-.settings :is(input:not(.switch), select),
+:is(.settings, .first-context) :is(input:not(.switch), select),
 .move-record select {
   border-color: transparent;
   background-clip: padding-box;
@@ -1261,7 +1261,7 @@ button.accent-swatch[aria-pressed="true"] {
   align-items: flex-start;
 }
 
-.new-context h3,
+.new-context :is(h2, h3),
 .new-context .problem,
 .new-record-fields {
   flex-basis: 100%;
@@ -1323,6 +1323,32 @@ button.accent-swatch[aria-pressed="true"] {
   padding: 14px 18px;
   border-radius: var(--radius-md);
   background: var(--surface);
+}
+
+/* The first-Context screen's headings, each a column title as a section's of Settings is. */
+.first-context h2 {
+  font: var(--type-column-title);
+  letter-spacing: var(--tracking-column-title);
+}
+
+/*
+ * A file's field, its button the browser's own, drawn as the Call button is, a `surface` pill with a
+ * `rule` edge, within the field: the field's 4px over, under and before it, at either height.
+ */
+.first-context input[type="file"] {
+  padding-inline-start: var(--space-1);
+}
+
+.first-context ::file-selector-button {
+  height: 30px;
+  margin: 0 var(--space-3) 0 0;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-button);
+  cursor: pointer;
 }
 
 /* Restoring an Export, offered below making the first Context, in its place. */
@@ -5512,7 +5538,7 @@ a.entry-mark.held-mark {
   .task.entry-page-add input,
   .task label,
   .settings-to-list,
-  .settings :is(input, select),
+  :is(.settings, .first-context) :is(input, select),
   .move-record select,
   .choice-field,
   .link-picker [role="option"],
@@ -5521,6 +5547,14 @@ a.entry-mark.held-mark {
   .run-calls summary,
   .fold summary {
     min-height: 44px;
+  }
+
+  /*
+   * The file field's pill, as much taller as its field is. The target is the field, which chooses a
+   * file wherever it is pressed.
+   */
+  .first-context ::file-selector-button {
+    height: 34px;
   }
 
   /* A Context in the list: one line is the 44px, its wrapped lines keeping that room round them. */

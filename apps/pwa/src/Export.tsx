@@ -118,7 +118,7 @@ export function RestoreExport(props: { onRestored: (contexts: ContextListing[]) 
       aria-label="Restore an Export"
       onSubmit={(event) => void restore(event)}
     >
-      <h3 class="label">Or restore an Export</h3>
+      <h2>Or restore an Export</h2>
       <p class="settings-note">
         Everything an Export or a Backup holds comes back here, every Context in it, while this
         Deployment holds nothing yet. Each Connection comes back ended, to be made again here.
@@ -127,7 +127,9 @@ export function RestoreExport(props: { onRestored: (contexts: ContextListing[]) 
         Export or Backup
         <input name="file" type="file" accept=".zip,application/zip" required />
       </label>
-      <ChangeButton sending={restoring()}>{restoring() ? "Restoring…" : "Restore it"}</ChangeButton>
+      <ChangeButton class="quiet" sending={restoring()}>
+        {restoring() ? "Restoring…" : "Restore it"}
+      </ChangeButton>
       <Show when={problem()}>
         {(message) => (
           <p class="problem" role="alert">

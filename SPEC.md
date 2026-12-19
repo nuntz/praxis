@@ -760,7 +760,7 @@ Its sections are in two groups, the current Context's and the Deployment's:
 - A section shows at most one solid button.
 - A switch is a switch, not a checkbox.
 - A standing Notice shows in Attention only, and leads to the section that deals with it, where there is one: the cap to Spend, no good Backup to Backups and Export.
-- **The first Context**: a Deployment with no Context shows only the form that makes one, with `create_context`, the tool the setup wizard uses too.
+- **The first Context**: a Deployment with no Context shows only the form that makes one, with `create_context`, the tool the setup wizard uses too, and, quieter under it, restoring an Export in its place (section 10.2).
 
 ### 8.7 Notifications
 

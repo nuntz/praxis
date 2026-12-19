@@ -569,7 +569,10 @@ export function NewContext(props: {
       aria-label={props.heading}
       onSubmit={(event) => void make(event)}
     >
-      <h3 class="label">{props.heading}</h3>
+      {/* A heading of the page where the first is made, and of Contexts' section in Settings. */}
+      <Show when={props.onCancel} fallback={<h2>{props.heading}</h2>}>
+        <h3 class="label">{props.heading}</h3>
+      </Show>
       <div class="new-record-fields">
         <label>
           Name

@@ -231,6 +231,40 @@ export async function atTextSize(scope: Locator, px: number) {
 }
 
 /**
+ * What in the page and in this column spills past the screen's right edge, or scrolls sideways.
+ * The edge is the Device's, since a phone's browser widens the page's own to fit what spills, and
+ * zooms out to show it all: what the page measures of itself then always fits.
+ */
+export async function spills(page: Page, column: Locator) {
+  const width = page.viewportSize()?.width;
+  if (!width) throw new Error("The phone has a width");
+  return column.evaluate((region, width) => {
+    const named = (element: Element) =>
+      `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 40)}"`;
+    const found: string[] = [];
+    if (document.documentElement.scrollWidth > width) {
+      found.push(`the page, ${document.documentElement.scrollWidth}px wide in ${width}px`);
+    }
+    for (const element of [region, ...region.querySelectorAll("*")]) {
+      const box = element.getBoundingClientRect();
+      // Nothing shown, or a name kept for a screen reader alone, in a box of a pixel.
+      if (box.width <= 1 && box.height <= 1) continue;
+      // Search's chips are one row that scrolls sideways on a phone, by design (section 8.4).
+      if (element.closest('[aria-label="Narrow the search"]')) continue;
+      if (box.right > width + 0.5) found.push(`${named(element)} ends at ${box.right}px`);
+      // A line cut short with an ellipsis, as a composer's label is, holds its overflow by design.
+      if (getComputedStyle(element).textOverflow === "ellipsis") continue;
+      // So does a one-line field, which scrolls within itself as its caret moves.
+      if (element instanceof HTMLInputElement) continue;
+      if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
+        found.push(`${named(element)} scrolls sideways`);
+      }
+    }
+    return found;
+  }, width);
+}
+
+/**
  * A field drawn as tall as its words: nothing cut, nothing scrolled inside it, and no more room
  * than they take, read with the field at the height its words alone give it for a moment. Retried
  * a while, since a field may be sized again only after the layout that changed it.

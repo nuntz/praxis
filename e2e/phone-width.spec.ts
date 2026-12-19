@@ -1,41 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
-import { callContextTool, expect, lastShown, makeContext, onPhone, test } from "./fixtures.ts";
+import {
+  callContextTool,
+  expect,
+  lastShown,
+  makeContext,
+  onPhone,
+  spills,
+  test,
+} from "./fixtures.ts";
 
 // On a phone each column fills the screen's width, one at a time behind three tabs (section 8.1),
 // and nothing in it reaches past the right edge: no page wider than the screen, and no column
 // scrolling sideways under its words.
-
-/**
- * What in the page and in this column spills past the screen's right edge, or scrolls sideways.
- * The edge is the Device's, since a phone's browser widens the page's own to fit what spills, and
- * zooms out to show it all: what the page measures of itself then always fits.
- */
-async function spills(page: Page, column: Locator) {
-  const width = page.viewportSize()?.width;
-  if (!width) throw new Error("The phone has a width");
-  return column.evaluate((region, width) => {
-    const named = (element: Element) =>
-      `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 40)}"`;
-    const found: string[] = [];
-    if (document.documentElement.scrollWidth > width) {
-      found.push(`the page, ${document.documentElement.scrollWidth}px wide in ${width}px`);
-    }
-    for (const element of [region, ...region.querySelectorAll("*")]) {
-      const box = element.getBoundingClientRect();
-      // Nothing shown, or a name kept for a screen reader alone, in a box of a pixel.
-      if (box.width <= 1 && box.height <= 1) continue;
-      // Search's chips are one row that scrolls sideways on a phone, by design (section 8.4).
-      if (element.closest('[aria-label="Narrow the search"]')) continue;
-      if (box.right > width + 0.5) found.push(`${named(element)} ends at ${box.right}px`);
-      // A line cut short with an ellipsis, as a composer's label is, holds its overflow by design.
-      if (getComputedStyle(element).textOverflow === "ellipsis") continue;
-      if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
-        found.push(`${named(element)} scrolls sideways`);
-      }
-    }
-    return found;
-  }, width);
-}
 
 /** Choose a tab of the phone's three, and wait until its column shows. */
 async function openTab(page: Page, tab: string, column: string) {
