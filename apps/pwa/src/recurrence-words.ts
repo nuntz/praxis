@@ -4,6 +4,7 @@ import {
   daysBetween,
   type NewRecurrence,
   nextOccurrence,
+  type OccurrenceDates,
   type Recurrence,
   type Task,
   utcMidnight,
@@ -82,6 +83,22 @@ export function recurrenceWords(rule: NewRecurrence | Recurrence, from?: Day): s
 }
 
 /**
+ * A next Occurrence's days, as they follow "next due", in clauses: its Due Date, and the day it is
+ * Deferred until, "8 Mar 2028," and "Deferred until 2 Feb 2028." A Defer Date already come by
+ * today, the Context's, defers nothing, so it is not said: "8 Mar 2028." alone.
+ */
+export function nextDaysWords(
+  next: OccurrenceDates,
+  today: Day,
+  written: (day: Day) => string = (day) => shortDay(day, today),
+): [string, ...string[]] {
+  const due = written(next.due_date);
+  return next.defer_date !== null && next.defer_date > today
+    ? [`${due},`, `Deferred until ${written(next.defer_date)}.`]
+    : [`${due}.`];
+}
+
+/**
  * When a recurring Task's next Occurrence is due, and the day it is Deferred until, worked out as
  * the close that makes it does, today being the Context's: "Next due 8 Mar 2028, Deferred until
  * 2 Feb 2028." An interval counts from the closing day, and so does a schedule once its Task is
@@ -102,13 +119,10 @@ export function nextOccurrenceWords(
   const next = nextOccurrence(recurrence, { due_date, defer_date }, today);
   const fromToday = recurrence.kind === "interval" || due_date < today;
   const whole = (day: Day) => shortDay(day, today).replaceAll(" ", "\u00a0");
-  const due = `${fromToday ? "next" : "Next"} due ${whole(next.due_date)}`;
-  return [
-    ...(fromToday ? ["Closed today,"] : []),
-    ...(next.defer_date !== null && next.defer_date > today
-      ? [`${due},`, `Deferred until ${whole(next.defer_date)}.`]
-      : [`${due}.`]),
-  ];
+  const [due, ...deferred] = nextDaysWords(next, today, whole);
+  return fromToday
+    ? ["Closed today,", `next due ${due}`, ...deferred]
+    : [`Next due ${due}`, ...deferred];
 }
 
 /** The weekday a day falls on. */

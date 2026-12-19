@@ -2,7 +2,7 @@ import {
   type AheadDate,
   type Day,
   dayIn,
-  nextDueDate,
+  nextOccurrence,
   type OpenState,
   type Project,
   type ProjectState,
@@ -13,6 +13,7 @@ import {
 import Calendar from "lucide-solid/icons/calendar";
 import { createSignal, Index, Show } from "solid-js";
 import { todayIn } from "./days.tsx";
+import { nextDaysWords } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -109,7 +110,7 @@ export function TaskItem(props: {
  * What finishing a Task where it is shown needs of it: its title, where it stands, and what its
  * Recurrence makes of the finish.
  */
-type Finishable = Pick<Task, "id" | "title" | "state" | "recurrence" | "due_date">;
+type Finishable = Pick<Task, "id" | "title" | "state" | "recurrence" | "due_date" | "defer_date">;
 
 /**
  * A Task finished from its round control: as it was when finished, and as the server then said it
@@ -152,17 +153,19 @@ type MadeNext = {
 
 /**
  * What a finish from a round control says, in Attention and in search alike: Finished, and once it
- * has made the next Occurrence, that Occurrence's Due Date.
+ * has made the next Occurrence, that Occurrence's Due Date and the day it is Deferred until, worked
+ * out as the Worker's close did, from the day it closed the Task.
  */
 export function finishedSaid(finish: Finish, timeZone: string): string {
   const text = `Finished “${finish.task.title}”.`;
   if (!madeNextOccurrence(finish)) return text;
   const { task, finished } = finish;
-  const { recurrence, due_date } = task;
+  const { recurrence, due_date, defer_date } = task;
   const today = todayIn(timeZone);
   const closedOn =
     finished.state.is === "finished" ? dayIn(Date.parse(finished.state.at), timeZone) : today;
-  return `${text} Next due ${shortDay(nextDueDate(recurrence, due_date, closedOn), today)}.`;
+  const next = nextOccurrence(recurrence, { due_date, defer_date }, closedOn);
+  return `${text} Next due ${nextDaysWords(next, today).join(" ")}`;
 }
 
 /** What a Task reopened from a round control, or by Reopen, says. */
@@ -211,8 +214,8 @@ export function createFinishing(props: {
       return null;
     }
     // Read before the answer, since the Task may be a store's, which the live channel changes.
-    const { id, title, recurrence, due_date } = props.task();
-    const task = { id, title, recurrence, due_date };
+    const { id, title, recurrence, due_date, defer_date } = props.task();
+    const task = { id, title, recurrence, due_date, defer_date };
     setSending(true);
     try {
       if (finish) {

@@ -338,8 +338,8 @@ export function Attention(props: {
 
   /**
    * What a finish from a row says: Finished, with Reopen, or for a Task with a Recurrence whose
-   * finish has reached the server, the next Occurrence's Due Date, since reopening the one
-   * finished would leave two open (section 3.5). A finish still Unsent is undone by Reopen.
+   * finish has reached the server, the next Occurrence's Due Date and the day it is Deferred until,
+   * since reopening the one finished would leave two open (section 3.5). A finish still Unsent is undone by Reopen.
    */
   function finishSaid(finish: Finish): Said {
     const { task } = finish;

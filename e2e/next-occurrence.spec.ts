@@ -6,7 +6,9 @@ import {
   callContextTool,
   contextWith,
   dayAfter,
+  enterSearch,
   expect,
+  heard,
   lastShown,
   makeContext,
   markDay,
@@ -262,4 +264,87 @@ test("a recurring Task due on the last day there is to write still opens its pag
     "Recurrence Every week on Friday",
   );
   await settled(opened);
+});
+
+test("a recurring Task finished from its round control in Attention is said with the day its next Occurrence is Deferred until, unless that day has come, and with the Occurrence it made", async ({
+  page,
+}, testInfo) => {
+  const [filter, gutters] = ["Change the filter", "Clear the gutters"];
+  const { id, tasks } = await contextWith(page, testInfo, [filter, gutters]);
+  const today = await todayOf(page, id);
+  const day = (days: number) => markDay(dayAfter(today, days), today);
+  // Both every 10 days: the next filter is Deferred from its Due Date by 2 days, so until a day to
+  // come, and the next gutters by 10, so until today, which defers nothing.
+  for (const [task, gap] of [
+    [tasks[0], 2],
+    [tasks[1], 10],
+  ] as const) {
+    await callContextTool(page, id, "set_task_dates", {
+      id: task?.id,
+      due_date: today,
+      defer_date: dayAfter(today, -gap),
+    });
+    await callContextTool(page, id, "set_recurrence", {
+      id: task?.id,
+      recurrence: { kind: "days", every: 10 },
+    });
+  }
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = (title: string) => attention.getByRole("status").filter({ hasText: title });
+  await accepted(page, "finish_task", () =>
+    attention.getByRole("checkbox", { name: gutters, exact: true }).check(),
+  );
+  await expect(said(gutters)).toHaveText(`Finished “${gutters}”. Next due ${day(10)}.`);
+
+  // Unsent, it is said with Reopen and nothing of an Occurrence its finish has yet to make.
+  await page.context().setOffline(true);
+  await attention.getByRole("checkbox", { name: filter, exact: true }).click();
+  await expect(said(filter)).toHaveText(`Finished “${filter}”. Reopen`);
+  await accepted(page, "finish_task", () => page.context().setOffline(false));
+  await expect(said(filter)).toHaveText(
+    `Finished “${filter}”. Next due ${day(10)}, Deferred until ${day(8)}.`,
+  );
+  await expect(said(filter).getByRole("button")).toHaveCount(0);
+  await expect(said(filter)).toBeFocused();
+
+  // The days said are those of the Occurrence made.
+  const { origin_entry } = await callContextTool(page, id, "get_task", { id: tasks[0]?.id });
+  const { tasks: occurrences } = await callContextTool(page, id, "get_entry", { id: origin_entry });
+  expect(occurrences).toContainEqual(
+    expect.objectContaining({
+      title: filter,
+      due_date: dayAfter(today, 10),
+      defer_date: dayAfter(today, 8),
+    }),
+  );
+});
+
+test("a recurring Task finished from search is said with the day its next Occurrence is Deferred until", async ({
+  page,
+}, testInfo) => {
+  const title = `Rotate the mattress ${crypto.randomUUID().replaceAll("-", "")}`;
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  const [mattress] = tasks;
+  const today = await todayOf(page, id);
+  const day = (days: number) => markDay(dayAfter(today, days), today);
+  await callContextTool(page, id, "set_task_dates", {
+    id: mattress?.id,
+    due_date: dayAfter(today, 3),
+    defer_date: dayAfter(today, 1),
+  });
+  await callContextTool(page, id, "set_recurrence", {
+    id: mattress?.id,
+    recurrence: { kind: "days", every: 10 },
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(title);
+  const found = journal.getByRole("region", { name: "Found" });
+  await found.getByRole("button", { name: `Finish “${title}”`, exact: true }).click();
+  await expect(
+    heard(page, `Finished “${title}”. Next due ${day(13)}, Deferred until ${day(11)}.`),
+  ).toHaveCount(1);
 });

@@ -4,7 +4,7 @@ language js
 // (ADR 0020): the screen shows what its reads give. From the domain, and from its subpaths such
 // as its markdown, the screen imports types, and at run time only the names below, never
 // re-exported or imported by `import()`. Most are helpers of dates, words, links and calls; a few,
-// as nextDueDate and mendedByWaiting, run a rule the server runs too, and were imported before
+// as nextOccurrence and mendedByWaiting, run a rule the server runs too, and were imported before
 // this guard came. A name joins the list only once review has weighed it against ADR 0020;
 // lint/guards.test.ts holds the list to the names the screen imports.
 or {
@@ -49,9 +49,8 @@ or {
       r"mendedByWaiting",
       r"namedZone",
       r"narrowsSearch",
-      r"nextDueDate",
-      // Beside nextDueDate, so a Task's page previews both days with the close's own rule. It says
-      // what a close would give, never what follows an Unsent one (ADR 0020).
+      // So a Task's page previews both days with the close's own rule, and a finish that is in says
+      // them. It says what a close would give or gave, never what follows an Unsent one (ADR 0020).
       r"nextOccurrence",
       r"pickLink",
       // It orders what a read gave, as a picker offers it, and derives no state (ADR 0020).
