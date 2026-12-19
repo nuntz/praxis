@@ -125,7 +125,8 @@ export function RecordRow(props: {
 
 /**
  * A record's name as a field, in its title's place, the focus in it as it opens. What is typed is
- * the person's until it is sent (`followRecord`); kept, or left by Cancel or Escape, it goes.
+ * the person's until it is kept (`followRecord`), and stays if it is refused; kept, or left by
+ * Cancel or Escape, the field goes.
  */
 function RenameField(props: {
   name: string;

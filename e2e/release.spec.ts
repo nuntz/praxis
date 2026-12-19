@@ -1,4 +1,4 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
@@ -17,6 +17,7 @@ import {
   openSettings,
   opensPage,
   settled,
+  showSection,
   showTab,
   slowAnimations,
   test,
@@ -633,6 +634,43 @@ async function connectionIn(page: Page, contextId: string) {
   });
   return { id: record.id as string, name };
 }
+
+test("a name and a cap refused in Settings are named in the Release button's box, as what is typed and not saved", async ({
+  page,
+}, testInfo) => {
+  const { id } = await openControlled(page, testInfo);
+  const { name } = await connectionIn(page, id);
+  const refused = (route: Route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } });
+  await page.route(/\/tools\/(rename_connection|set_spend_cap)$/, refused);
+  await stageRelease(page, "refused");
+  const button = releaseButton(page);
+  await expect(button).toBeVisible();
+  const namedInTheBox = async (shown: Locator) => {
+    await expect(shown.getByRole("alert")).toHaveText("Not now.");
+    await button.click();
+    await expect(lossBox(page).getByRole("listitem")).toHaveText([
+      "What you typed in Settings, not saved",
+    ]);
+  };
+
+  const connections = await openSettings(page, "Connections");
+  await connections.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const field = connections.getByRole("textbox", { name: `Name of ${name}`, exact: true });
+  await field.fill("Never kept");
+  await field.press("Enter");
+  await namedInTheBox(connections);
+  await lossBox(page).getByRole("button", { name: "Not yet", exact: true }).click();
+  await field.press("Escape");
+
+  const spend = await showSection(page, "Spend");
+  const cap = spend.getByLabel("Monthly cap, US dollars", { exact: true });
+  await expect(cap).not.toHaveValue("");
+  await cap.fill("123.45");
+  await cap.press("Enter");
+  await namedInTheBox(spend);
+});
 
 /** Mark a Connection to end, from behind its row's More in Connections, as the person does. */
 async function markToEnd(page: Page, name: string) {

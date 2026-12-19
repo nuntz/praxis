@@ -95,13 +95,14 @@ export function SpendSettings() {
     }
     unsay("cap");
     if (dollars === spend()?.cap) return;
-    // The field shows the cap again once the spend is read after it.
-    const set = await cap.send(async () => {
-      const done = await change("cap", () => callDeploymentTool("set_spend_cap", { cap: dollars }));
-      if (done !== null) await Promise.all([readSpend(), readNotices()]);
-      return done;
+    // Kept, the field shows the cap again once the spend is read after it.
+    await cap.send(async () => {
+      const set = await change("cap", () => callDeploymentTool("set_spend_cap", { cap: dollars }));
+      if (set === null) return false;
+      await Promise.all([readSpend(), readNotices()]);
+      setSaid(`The cap is now ${money.format(set.record.cap)}.`);
+      return true;
     });
-    if (set !== null) setSaid(`The cap is now ${money.format(set.record.cap)}.`);
   }
 
   return (
