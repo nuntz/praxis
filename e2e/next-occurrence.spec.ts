@@ -266,7 +266,7 @@ test("a recurring Task due on the last day there is to write still opens its pag
   await settled(opened);
 });
 
-test("a recurring Task finished from its round control in Attention is said with the day its next Occurrence is Deferred until, unless that day has come, and with the Occurrence it made", async ({
+test("a recurring Task finished from its round control in Attention is said with the day its next Occurrence is Deferred until, unless that day has come, and the days said are those of the Occurrence made", async ({
   page,
 }, testInfo) => {
   const [filter, gutters] = ["Change the filter", "Clear the gutters"];
@@ -302,9 +302,14 @@ test("a recurring Task finished from its round control in Attention is said with
   await page.context().setOffline(true);
   await attention.getByRole("checkbox", { name: filter, exact: true }).click();
   await expect(said(filter)).toHaveText(`Finished “${filter}”. Reopen`);
+  // Its Defer Date moved elsewhere meanwhile, the close goes by the new one, and so does the line.
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    defer_date: dayAfter(today, -3),
+  });
   await accepted(page, "finish_task", () => page.context().setOffline(false));
   await expect(said(filter)).toHaveText(
-    `Finished “${filter}”. Next due ${day(10)}, Deferred until ${day(8)}.`,
+    `Finished “${filter}”. Next due ${day(10)}, Deferred until ${day(7)}.`,
   );
   await expect(said(filter).getByRole("button")).toHaveCount(0);
   await expect(said(filter)).toBeFocused();
@@ -316,7 +321,7 @@ test("a recurring Task finished from its round control in Attention is said with
     expect.objectContaining({
       title: filter,
       due_date: dayAfter(today, 10),
-      defer_date: dayAfter(today, 8),
+      defer_date: dayAfter(today, 7),
     }),
   );
 });

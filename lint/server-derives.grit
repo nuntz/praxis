@@ -4,9 +4,9 @@ language js
 // (ADR 0020): the screen shows what its reads give. From the domain, and from its subpaths such
 // as its markdown, the screen imports types, and at run time only the names below, never
 // re-exported or imported by `import()`. Most are helpers of dates, words, links and calls; a few,
-// as nextOccurrence and mendedByWaiting, run a rule the server runs too, and were imported before
-// this guard came. A name joins the list only once review has weighed it against ADR 0020;
-// lint/guards.test.ts holds the list to the names the screen imports.
+// as nextOccurrence and mendedByWaiting, run a rule the server runs too. A name joins the list only
+// once review has weighed it against ADR 0020; lint/guards.test.ts holds the list to the names the
+// screen imports.
 or {
   or {
     JsShorthandNamedImportSpecifier(local_name=$name),

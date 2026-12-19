@@ -110,7 +110,7 @@ export function TaskItem(props: {
  * What finishing a Task where it is shown needs of it: its title, where it stands, and what its
  * Recurrence makes of the finish.
  */
-type Finishable = Pick<Task, "id" | "title" | "state" | "recurrence" | "due_date" | "defer_date">;
+type Finishable = Pick<Task, "id" | "title" | "state" | "recurrence">;
 
 /**
  * A Task finished from its round control: as it was when finished, and as the server then said it
@@ -139,32 +139,31 @@ export type SendAgain = () => Promise<string | null>;
  */
 export function madeNextOccurrence(finish: Finish): finish is MadeNext {
   const { task, finished } = finish;
-  return finished !== null && task.recurrence !== null && task.due_date !== null;
+  return finished !== null && task.recurrence !== null && finished.due_date !== null;
 }
 
 /** A finish that made its Task's next Occurrence: reached the server, with a Recurrence and a Due Date. */
 type MadeNext = {
-  task: Finish["task"] & {
-    recurrence: NonNullable<Task["recurrence"]>;
-    due_date: NonNullable<Task["due_date"]>;
-  };
-  finished: Task;
+  task: Finish["task"] & { recurrence: NonNullable<Task["recurrence"]> };
+  finished: Task & { due_date: NonNullable<Task["due_date"]> };
 };
 
 /**
  * What a finish from a round control says, in Attention and in search alike: Finished, and once it
  * has made the next Occurrence, that Occurrence's Due Date and the day it is Deferred until, worked
- * out as the Worker's close did, from the day it closed the Task.
+ * out as the Worker's close did: from the day it closed the Task, and from the dates it closed it
+ * with, as its answer gives them, since they may have been changed elsewhere meanwhile. The rule is
+ * the one the Task had here, as the close takes it off the one finished.
  */
 export function finishedSaid(finish: Finish, timeZone: string): string {
   const text = `Finished “${finish.task.title}”.`;
   if (!madeNextOccurrence(finish)) return text;
   const { task, finished } = finish;
-  const { recurrence, due_date, defer_date } = task;
+  const { due_date, defer_date } = finished;
   const today = todayIn(timeZone);
   const closedOn =
     finished.state.is === "finished" ? dayIn(Date.parse(finished.state.at), timeZone) : today;
-  const next = nextOccurrence(recurrence, { due_date, defer_date }, closedOn);
+  const next = nextOccurrence(task.recurrence, { due_date, defer_date }, closedOn);
   return `${text} Next due ${nextDaysWords(next, today).join(" ")}`;
 }
 
@@ -214,8 +213,8 @@ export function createFinishing(props: {
       return null;
     }
     // Read before the answer, since the Task may be a store's, which the live channel changes.
-    const { id, title, recurrence, due_date, defer_date } = props.task();
-    const task = { id, title, recurrence, due_date, defer_date };
+    const { id, title, recurrence } = props.task();
+    const task = { id, title, recurrence };
     setSending(true);
     try {
       if (finish) {

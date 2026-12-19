@@ -1479,28 +1479,36 @@ function linesOf(said: Locator) {
   });
 }
 
-test("on a 320px phone the said line takes no room at rest, and the longest said lines, a finish and a Project's end with its Tasks dropped, take their two lines over the list and move no row", async ({
+test("on a 320px phone the said line takes no room at rest, and long said lines, a finish, a Project's end with its Tasks dropped and a recurring Task's next Occurrence, take their two or three lines over the list and move no row", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const [gas, books, kettle, cooker] = [
+  const [gas, books, kettle, cooker, bins] = [
     "Pay the gas bill",
     "Return the library books to the branch on Elm Street",
     "Descale the kettle",
     "Wipe down the cooker",
+    "Take the recycling bins out to the kerb on Elm Street",
   ];
-  const { id, tasks } = await contextWith(page, testInfo, [gas, books, kettle, cooker], {
+  const { id, tasks } = await contextWith(page, testInfo, [gas, books, kettle, cooker, bins], {
     name: "Kitchen",
     holds: [kettle, cooker],
   });
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", { id: tasks[0]?.id, due_date: today });
   await callContextTool(page, id, "set_task_dates", {
-    id: tasks[0]?.id,
-    due_date: await todayOf(page, id),
+    id: tasks[4]?.id,
+    due_date: dayAfter(today, 1),
+    defer_date: today,
+  });
+  await callContextTool(page, id, "set_recurrence", {
+    id: tasks[4]?.id,
+    recurrence: { kind: "days", every: 10 },
   });
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  // The top row, in Due, which stays through both.
+  // The top row, in Due, which stays through them all.
   const top = attention.getByRole("button", { name: opensPage(gas) });
   await expect(attention.locator("li.attention-row").first()).toContainText(gas);
   const said = attention.getByRole("status").first();
@@ -1517,6 +1525,14 @@ test("on a 320px phone the said line takes no room at rest, and the longest said
   );
   await expect(said).toHaveText(`Finished “${books}”. Reopen`);
   expect(await linesOf(said)).toBe(2);
+  expect(await boxOf(top)).toEqual(topAt);
+
+  await accepted(page, "finish_task", () =>
+    attention.getByRole("checkbox", { name: bins, exact: true }).check(),
+  );
+  const [due, deferred] = [11, 10].map((days) => markDay(dayAfter(today, days), today));
+  await expect(said).toHaveText(`Finished “${bins}”. Next due ${due}, Deferred until ${deferred}.`);
+  expect(await linesOf(said)).toBe(3);
   expect(await boxOf(top)).toEqual(topAt);
 
   await attention.getByRole("button", { name: opensPage("Kitchen") }).click();
