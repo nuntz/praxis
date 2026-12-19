@@ -955,8 +955,8 @@ function ChoiceLine(props: {
   icon: LucideIcon;
   label: string;
   value: string;
-  /** In its clauses, each kept whole where the line wraps. */
-  sub?: string[];
+  /** What follows from what is chosen, in clauses, each kept whole where the line wraps. */
+  clauses?: string[];
   page: string;
   onClick: () => void;
 }) {
@@ -971,9 +971,9 @@ function ChoiceLine(props: {
       <span class="inspector-line-label">{props.label}</span>
       <span class="inspector-line-value">{props.value}</span>
       <ChevronRight size={16} aria-hidden="true" />
-      <Show when={props.sub?.length}>
+      <Show when={props.clauses?.length}>
         <span class="inspector-line-sub">
-          <For each={props.sub}>
+          <For each={props.clauses}>
             {(clause) => (
               <>
                 <span class="inspector-line-clause">{clause}</span>{" "}
@@ -1176,7 +1176,7 @@ function TaskPage(props: {
             label="Recurrence"
             value={props.task.recurrence ? recurrenceWords(props.task.recurrence) : "None"}
             // What follows an Unsent finish is the server's to say, once it is in (ADR 0020).
-            sub={
+            clauses={
               finishing.shownFinished()
                 ? []
                 : nextOccurrenceWords(props.task, todayIn(props.timeZone))
