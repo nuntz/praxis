@@ -1,6 +1,6 @@
 import type { RecordKind, RecordNamed, TrashItem } from "@praxis/domain";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
-import { Problem, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
+import { Problem, placeBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
 import type { Current } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
@@ -219,9 +219,10 @@ export function Trash(props: {
     const shown = items() ?? [];
     const line = said();
     if (line === null) return shown;
-    const at =
-      line.before === null ? -1 : shown.findIndex((each) => each.record.id === line.before);
-    const index = at === -1 ? shown.length : at;
+    const index = placeBefore(
+      shown.map((each) => each.record.id),
+      line.before,
+    );
     return [...shown.slice(0, index), line, ...shown.slice(index)];
   });
 

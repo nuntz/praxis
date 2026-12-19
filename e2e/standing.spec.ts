@@ -1,8 +1,13 @@
+import type { Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   closeSettings,
+  contextOfOwn,
   entryAction,
   expect,
+  holdCall,
+  holdNext,
   lastShown,
   makeContext,
   openJournal,
@@ -59,4 +64,136 @@ test("the person marks an Entry standing, sees it with the Standing Entries, and
   await expect(entry).toHaveCount(1);
   await expect(mark).toHaveCount(0);
   await expect(await entryAction(entry, "Mark Standing", testInfo)).toBeVisible();
+});
+
+/** The Standing Entries of a Context of the journey's own, marked from words given newest first. */
+async function standingOf(page: Page, testInfo: TestInfo, newestFirst: string[]) {
+  const { id } = await contextOfOwn(page, testInfo, "Habits");
+  const ids = new Map<string, string>();
+  for (const words of newestFirst.toReversed()) {
+    const { record } = await callContextTool(page, id, "record_entry", { words });
+    await callContextTool(page, id, "mark_standing", { id: record.id });
+    ids.set(words, record.id);
+  }
+  await page.goto("/");
+  const standing = await openSettings(page, "Standing Entries");
+  const rows = standing
+    .getByRole("list", { name: "Standing Entries", exact: true })
+    .getByRole("listitem");
+  await expect(rows).toHaveCount(newestFirst.length);
+  return {
+    id,
+    ids,
+    standing,
+    rows,
+    unmark: (words: string) =>
+      rows.filter({ hasText: words }).getByRole("button", { name: "Unmark", exact: true }),
+    said: standing.getByRole("status"),
+    again: standing.getByRole("button", { name: "Mark standing again", exact: true }),
+  };
+}
+
+test("an Entry unmarked from the keyboard is said no longer standing where it stood, and Mark standing again brings it back there", async ({
+  page,
+}, testInfo) => {
+  const [newest, between, oldest] = ["Call before visiting", "Repaint the hallway", "No meetings"];
+  const { id, rows, unmark, said, again } = await standingOf(page, testInfo, [
+    newest,
+    between,
+    oldest,
+  ]);
+  for (const words of [newest, between, oldest]) {
+    await expect(unmark(words)).toHaveAccessibleDescription(words);
+  }
+
+  await unmark(between).focus();
+  await page.keyboard.press("Enter");
+  await expect(said).toHaveText(`“${between}” is no longer standing.`);
+  await expect(said).toBeFocused();
+  await expect(rows).toContainText([newest, `“${between}” is no longer standing.`, oldest]);
+  await expect(rows).toHaveCount(3);
+
+  // The way back is the next stop, and says which Entry it is for.
+  await page.keyboard.press("Tab");
+  await expect(again).toBeFocused();
+  await expect(again).toHaveAccessibleDescription(`“${between}” is no longer standing.`);
+  await page.keyboard.press("Enter");
+  await expect(unmark(between)).toBeFocused();
+  await expect(said).toHaveCount(0);
+  await expect(rows).toContainText([newest, between, oldest]);
+  await expect(rows).toHaveCount(3);
+  const { items } = await callContextTool(page, id, "list_entries", { standing: true });
+  expect(items.map((entry: { words: string }) => entry.words)).toEqual([newest, between, oldest]);
+
+  // A change made elsewhere reads the list again, and leaves the focus where it was.
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Made elsewhere" });
+  await callContextTool(page, id, "mark_standing", { id: record.id });
+  await expect(rows).toHaveCount(4);
+  await expect(unmark(between)).toBeFocused();
+});
+
+test("Mark standing again refused, as the Standing Entries hold too much, says why under the list, and the line and its button stay", async ({
+  page,
+}, testInfo) => {
+  const [kept, unmarked] = ["No meetings before ten", "Repaint the hallway"];
+  const { id, rows, unmark, said, again, standing } = await standingOf(page, testInfo, [
+    kept,
+    unmarked,
+  ]);
+  await unmark(unmarked).click();
+  await expect(said).toBeFocused();
+
+  // Marked elsewhere meanwhile, an Entry takes the room there was.
+  const long = "Measure twice. ".repeat(665).trim();
+  const { record } = await callContextTool(page, id, "record_entry", { words: long });
+  await callContextTool(page, id, "mark_standing", { id: record.id });
+  await expect(rows).toHaveCount(3);
+
+  await again.focus();
+  await page.keyboard.press("Enter");
+  await expect(standing.getByRole("alert")).toContainText("Unmark or shorten a Standing Entry");
+  await expect(said).toHaveText(`“${unmarked}” is no longer standing.`);
+  await expect(again).toBeEnabled();
+  await expect(again).toBeFocused();
+  // Where it stood, last, the refusal under the list.
+  await expect(rows.last()).toContainText(`“${unmarked}” is no longer standing.`);
+  const list = await boxOf(standing.getByRole("list", { name: "Standing Entries", exact: true }));
+  const alert = await boxOf(standing.getByRole("alert"));
+  expect(alert.y).toBeGreaterThanOrEqual(list.y + list.height);
+});
+
+test("the line of an Entry unmarked goes at the person's next act, and the last Entry's is said too, with none left", async ({
+  page,
+}, testInfo) => {
+  const [first, last] = ["No meetings before ten", "Repaint the hallway"];
+  const { rows, unmark, said, standing } = await standingOf(page, testInfo, [first, last]);
+  await unmark(first).click();
+  await expect(said).toHaveText(`“${first}” is no longer standing.`);
+
+  const out = await holdCall(page, /\/tools\/unmark_standing$/);
+  await unmark(last).focus();
+  await page.keyboard.press("Enter");
+  await out.asked();
+  await expect(said).toHaveCount(0);
+  out.letGo();
+  await expect(said).toHaveText(`“${last}” is no longer standing.`);
+  await expect(said).toBeFocused();
+  await expect(rows).toHaveCount(1);
+  await expect(standing.getByText("No Entry is standing.", { exact: true })).toBeVisible();
+});
+
+test("an Entry unmarked is said where it stood though the list is read without it before the answer is in", async ({
+  page,
+}, testInfo) => {
+  const [first, second, third] = ["Call before visiting", "Repaint the hallway", "No meetings"];
+  const { rows, unmark, said } = await standingOf(page, testInfo, [first, second, third]);
+  const answer = await holdNext(page, /\/tools\/unmark_standing$/);
+  await unmark(second).focus();
+  await page.keyboard.press("Enter");
+  // The live channel brings the change first, and the row goes.
+  await expect(rows).toHaveCount(2);
+  await answer.release();
+  await expect(said).toHaveText(`“${second}” is no longer standing.`);
+  await expect(said).toBeFocused();
+  await expect(rows).toContainText([first, `“${second}” is no longer standing.`, third]);
 });

@@ -1,6 +1,13 @@
 import { type Device, failure, type PushSubscription } from "@praxis/domain";
 import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
-import { Problem, SaidRow, SettingRow, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
+import {
+  Problem,
+  placeBefore,
+  SaidRow,
+  SettingRow,
+  SettingsGroup,
+  SwitchInput,
+} from "./design/SettingRows.tsx";
 import {
   canNotify,
   deviceTimeZone,
@@ -60,8 +67,7 @@ export function Devices() {
     const ids = devices().map((device) => device.id);
     const line = said();
     if (line === null) return ids;
-    const at = line.before === null ? -1 : ids.indexOf(line.before);
-    const index = at === -1 ? ids.length : at;
+    const index = placeBefore(ids, line.before);
     return [...ids.slice(0, index), line, ...ids.slice(index)];
   });
 

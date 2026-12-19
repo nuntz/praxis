@@ -945,9 +945,20 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 }
 
 /* What an act said where its row stood, as a Device removed or an item of the Trash restored. */
+.settings-said-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .settings-said-row > p {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* What takes the act back, under the line as Unmark is under its Entry's words. */
+.settings-said-row > button {
+  align-self: flex-start;
 }
 
 /* Its name's field in place of its title, and Rename and Cancel after it, wrapping under it. */

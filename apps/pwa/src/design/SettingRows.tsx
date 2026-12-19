@@ -87,16 +87,27 @@ export function SettingsGroup<T>(props: {
 
 /**
  * What an act said in its row's place in a list, as a Device removed or an item of the Trash
- * restored: a status, which takes the focus (`id`) and stays until the person's next act.
+ * restored: a status, which takes the focus (`id`) and stays until the person's next act. What
+ * takes the act back, as Mark standing again does, is a button under it (`act`).
  */
-export function SaidRow(props: { id: string; said: string }) {
+export function SaidRow(props: { id: string; said: string; act?: JSX.Element }) {
   return (
     <li class="settings-said-row">
       <p id={props.id} role="status" tabindex="-1">
         {props.said}
       </p>
+      {props.act}
     </li>
   );
+}
+
+/**
+ * Where what an act said stands among a list's rows, given by their ids: before the row that
+ * followed its own, or last where none did or that row has gone since.
+ */
+export function placeBefore(ids: readonly string[], before: string | null): number {
+  const at = before === null ? -1 : ids.indexOf(before);
+  return at === -1 ? ids.length : at;
 }
 
 /** What went wrong, said where it happened as an alert, or nothing. */
