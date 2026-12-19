@@ -684,9 +684,10 @@ button.on-a-call {
 /*
  * The section shown is a column on the ground, no wider than 720px, of groups: a heading, then a
  * `surface` box of rows parted by hairlines, each its words on the left and its control on the
- * right. What a section lists is a box of rows the same way. Its heading, its note and each group's
- * heading and box start on its edge, `panel-gap` from the list; its heading sits on the line a
- * peer's title does, centred in the 40px under its header's 20px.
+ * right, or under them, starting where they start, where it does not fit beside them. What a
+ * section lists is a box of rows the same way. Its heading, its note and each group's heading and
+ * box start on its edge, `panel-gap` from the list; its heading sits on the line a peer's title
+ * does, centred in the 40px under its header's 20px.
  */
 .settings-shown > .settings {
   width: 100%;
@@ -773,8 +774,29 @@ button.on-a-call {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  margin-left: auto;
   overflow-wrap: anywhere;
+}
+
+/*
+ * The time zone field, once under its words, takes the row's whole width, so a long zone's name is
+ * shown. It grows alone on its line; beside its words, theirs is all the room left, but for a few
+ * hundredths of a pixel.
+ */
+.settings-row-control:has(> .zone-picker) {
+  flex-grow: 1;
+}
+
+.settings-row-words:has(+ .settings-row-control > .zone-picker) {
+  flex-grow: 9999;
+}
+
+/*
+ * A switch stays beside its words, which wrap, at 320px too. It goes under them only where their
+ * longest word leaves it no room, as it may at twice the text size.
+ */
+.settings-row-words:has(+ .settings-row-control > .switch) {
+  flex-basis: 5rem;
+  min-width: min-content;
 }
 
 .settings-amount {
@@ -3964,6 +3986,12 @@ button.chip.set .chip-end {
   flex-direction: column;
   gap: var(--space-1);
   width: min(20rem, 100%);
+}
+
+/* In a row of Settings it is as wide as its control, the whole row once under its words. */
+.settings-row-control > .zone-picker {
+  flex: 1;
+  width: 100%;
 }
 
 .zone-picker input {

@@ -114,8 +114,10 @@ export function Problem(props: { message: string | null | undefined }) {
 
 /**
  * One setting in its group's box: its words on the left, its name and what it does, and its
- * control on the right. A field or a switch is labelled by the name and described by the words
- * under it, so tapping the name reaches it; a button names itself, and the row only says why.
+ * control on the right. One that does not fit beside its words goes under them and starts where
+ * they start, the time zone field across the whole row; a switch stays beside them. A field or a
+ * switch is labelled by the name and described by the words under it, so tapping the name reaches
+ * it; a button names itself, and the row only says why.
  */
 export function SettingRow(props: {
   title: JSX.Element;
