@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review and its third (#471), for the Conversation and the Call in theirs (#263) and their third (#498), for Search in its second review (#292), for the main screen's shell in its third (#440), and for Attention in its third pass (#448). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review and its third (#471), for the Conversation and the Call in theirs (#263) and their third (#498), for Search in its second review (#292), for the main screen's shell in its third (#440), for Attention in its third pass (#448), and for the current Context's half of Settings in its review (#560). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
 
 ## Attention in between, and the keys
 
@@ -121,6 +121,12 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - The weeks ahead's marks end further right than Attention's rows' marks: DESIGN.md, Task row, the weeks ahead draws its Tasks "with no calendar button, no chevron and no hover step".
 - With four standing Notices at once, as the worst-case records hold, they take a phone's first screen and the sections start below it: SPEC 8.3 puts the standing Notices before the sections, and each says what it is and what to do.
 - With 1,000 Tasks in Attention, a width change on a phone is one long task of about 470ms and load about 500ms: #187 asked for a few layouts, not a few for each row, and #242 left paging out of scope; Attention holds every row, for one person.
+
+## Settings
+
+- A tap on the time zone field opens no list until something is typed: DESIGN.md, Time zone field, "Typed in, a picker opens under it in the flow".
+- On a phone, "‹ Settings" scrolls away with a long section: DESIGN.md, Settings, "a section opens with a header of its own, as a Task's page does".
+- "in Devices", in Brief and Review's Notifications, is a smaller target than a button: DESIGN.md, the 44px Rule, "A link within a line of text keeps the line's height".
 
 ## Elsewhere
 
