@@ -153,6 +153,22 @@ describe("the next Occurrence", () => {
     ]);
   });
 
+  test.each(["finish_task", "drop_task"] as const)(
+    "of a yearly Task closed by %s keeps its Defer Date 35 days before its Due Date, over a leap day",
+    async (close) => {
+      const context = newContext("2027-03-08T09:00:00.000Z");
+      const task = await aTaskDue(context, "2027-03-08");
+      const recurrence = { kind: "years", every: 1 } as const;
+      value(await context.call(hand, "set_task_dates", { id: task.id, defer_date: "2027-02-01" }));
+      value(await context.call(hand, "set_recurrence", { id: task.id, recurrence }));
+
+      value(await context.call(hand, close, { id: task.id }));
+
+      const [, next] = await occurrences(context, task);
+      expect([next?.due_date, next?.defer_date]).toEqual(["2028-03-08", "2028-02-02"]);
+    },
+  );
+
   test("skips the dates missed, so a Task closed late makes one Occurrence and not several", async () => {
     const context = newContext("2026-11-16T09:00:00.000Z");
     const task = await aTaskDue(context, "2026-11-16");

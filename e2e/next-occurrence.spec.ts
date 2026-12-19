@@ -1,0 +1,185 @@
+import {
+  accepted,
+  boxOf,
+  callContextTool,
+  contextWith,
+  dayAfter,
+  expect,
+  lastShown,
+  makeContext,
+  markDay,
+  openJournal,
+  opensPage,
+  settled,
+  showTab,
+  test,
+  todayOf,
+} from "./fixtures.ts";
+
+test("a recurring Task's page says when its next Occurrence is due and the day it is Deferred until, and once its day is over in the Context, as if it were closed today", async ({
+  page,
+}, testInfo) => {
+  const name = `${testInfo.project.name} yearly ${crypto.randomUUID().slice(0, 8)}`;
+  // Kiritimati is 14 hours ahead of UTC, so its 8 March ends at 10:00 UTC, while the Device, in
+  // Chatham or Lima, is still on its own for a quarter of an hour or more.
+  const { id } = await makeContext(page, {
+    name,
+    time_zone: "Pacific/Kiritimati",
+    accent: "teal",
+  });
+  await lastShown(page, id);
+  const title = "Renew the permit";
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Permit",
+    tasks: [{ title }],
+  });
+  const [permit] = record.tasks as { id: string }[];
+  await callContextTool(page, id, "set_task_dates", {
+    id: permit?.id,
+    due_date: "2027-03-08",
+    defer_date: "2027-02-01",
+  });
+  await callContextTool(page, id, "set_recurrence", {
+    id: permit?.id,
+    recurrence: { kind: "years", every: 1 },
+  });
+
+  await page.clock.install({ time: new Date("2027-03-08T09:55:00Z") });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  // From its Entry, since Attention leaves out a Task that is Deferred.
+  const { journal } = await openJournal(page, testInfo);
+  await journal.getByRole("button", { name: opensPage(title) }).click();
+  const opened = attention.getByRole("dialog", { name: title });
+  const recurrence = opened.getByRole("button", { name: /^Recurrence Every year on / });
+  await expect(recurrence).toHaveAccessibleName(
+    / Next due 8 Mar 2028, Deferred until 2 Feb 2028\.$/,
+  );
+
+  await page.clock.fastForward("10:00");
+  await expect(recurrence).toHaveAccessibleName(
+    / Closed today, next due 8 Mar 2028, Deferred until 2 Feb 2028\.$/,
+  );
+  // Left on it, so the accessibility check sees the line.
+  await settled(opened);
+});
+
+test("the line of a Task's next Occurrence follows its dates and its Recurrence as they change, and dropping the Task makes the Occurrence it says", async ({
+  page,
+}, testInfo) => {
+  const title = "Descale the kettle";
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  const [kettle] = tasks;
+  const today = await todayOf(page, id);
+  const day = (days: number) => markDay(dayAfter(today, days), today);
+  await callContextTool(page, id, "set_task_dates", {
+    id: kettle?.id,
+    due_date: dayAfter(today, 3),
+  });
+  await callContextTool(page, id, "set_recurrence", {
+    id: kettle?.id,
+    recurrence: { kind: "days", every: 10 },
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await journal.getByRole("button", { name: opensPage(title) }).click();
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const opened = attention.getByRole("dialog", { name: title });
+  const recurrence = opened.getByRole("button", { name: /^Recurrence / });
+  const line = recurrence.locator(".inspector-line-sub");
+  const due = opened.getByLabel("Due Date", { exact: true });
+  const defer = opened.getByLabel("Defer Date", { exact: true });
+
+  // A schedule with no Defer Date.
+  await expect(line).toHaveText(`Next due ${day(13)}.`);
+
+  // Given a Defer Date, then one so far before its Due Date that the next one's has come by today.
+  await accepted(page, "set_task_dates", () => defer.fill(dayAfter(today, 1)));
+  await expect(line).toHaveText(`Next due ${day(13)}, Deferred until ${day(11)}.`);
+  await accepted(page, "set_task_dates", () => defer.fill(dayAfter(today, -20)));
+  await expect(line).toHaveText(`Next due ${day(13)}.`);
+
+  // Overdue, its schedule skips what was missed, from today.
+  await accepted(page, "set_task_dates", () => due.fill(dayAfter(today, -17)));
+  await expect(line).toHaveText(`Closed today, next due ${day(3)}.`);
+
+  // An interval, from the day it is closed.
+  await accepted(page, "set_task_dates", () => due.fill(dayAfter(today, 3)));
+  await accepted(page, "set_task_dates", () => defer.fill(dayAfter(today, 1)));
+  await recurrence.click();
+  await accepted(page, "set_recurrence", () =>
+    opened.getByRole("button", { name: /^A week after / }).click(),
+  );
+  await expect(line).toHaveText(`Closed today, next due ${day(7)}, Deferred until ${day(5)}.`);
+
+  // With no Recurrence there is no next Occurrence to say.
+  await recurrence.click();
+  await accepted(page, "remove_recurrence", () =>
+    opened.getByRole("button", { name: "No Recurrence" }).click(),
+  );
+  await expect(opened.getByRole("button", { name: "Recurrence None" })).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await recurrence.click();
+  await accepted(page, "set_recurrence", () =>
+    opened.getByRole("button", { name: /^A week after / }).click(),
+  );
+  await expect(line).toBeVisible();
+
+  // Under the value and ending where it ends, whole at the narrowest phone's width.
+  await settled(opened);
+  const size = page.viewportSize();
+  if (!size) throw new Error("The page has a size");
+  const { width, height } = size;
+  for (const at of [width, 320]) {
+    await page.setViewportSize({ width: at, height });
+    const value = await boxOf(recurrence.getByText(/^A week after /));
+    const said = await boxOf(line);
+    expect(said.y).toBeGreaterThanOrEqual(value.y + value.height);
+    expect(Math.abs(said.x + said.width - (value.x + value.width))).toBeLessThanOrEqual(1);
+    expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width, height });
+
+  // Dropped, it makes the Occurrence the line said.
+  await accepted(page, "drop_task", () => opened.getByRole("button", { name: /^Drop/ }).click());
+  const { origin_entry } = await callContextTool(page, id, "get_task", { id: kettle?.id });
+  const { tasks: occurrences } = await callContextTool(page, id, "get_entry", { id: origin_entry });
+  expect(occurrences).toMatchObject([
+    { id: kettle?.id, state: { is: "dropped" } },
+    { due_date: dayAfter(today, 7), defer_date: dayAfter(today, 5), state: { is: "open" } },
+  ]);
+});
+
+test("a recurring Task finished with no network says nothing of its next Occurrence, which its finish has yet to make", async ({
+  page,
+}, testInfo) => {
+  const title = "Bleed the radiators";
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  const [radiators] = tasks;
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", { id: radiators?.id, due_date: today });
+  await callContextTool(page, id, "set_recurrence", {
+    id: radiators?.id,
+    recurrence: { kind: "days", every: 7 },
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await journal.getByRole("button", { name: opensPage(title) }).click();
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const opened = attention.getByRole("dialog", { name: title });
+  const recurrence = opened.getByRole("button", { name: /^Recurrence Every 7 days/ });
+  await expect(recurrence).toHaveAccessibleName(/ Next due /);
+
+  // Its page stays open over Attention while it is finished from its Entry in the Journal.
+  await page.context().setOffline(true);
+  await showTab(page, testInfo, "Journal");
+  await journal.getByRole("checkbox", { name: title, exact: true }).click();
+  await expect(journal.getByRole("checkbox", { name: title, exact: true })).toBeChecked();
+  await showTab(page, testInfo, "Attention");
+  await expect(opened.getByRole("checkbox", { name: title, exact: true })).toBeChecked();
+  await expect(recurrence).toBeVisible();
+  await expect(recurrence).not.toHaveAccessibleName(/next due/i);
+  await settled(opened);
+});

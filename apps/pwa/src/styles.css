@@ -2558,6 +2558,7 @@ button.inspector-line {
 button.inspector-line.inspector-opens {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
+  row-gap: 0;
 }
 
 .inspector-line-value {
@@ -2566,6 +2567,20 @@ button.inspector-line.inspector-opens {
   text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * What follows from what is chosen, under it and ending where it ends, whole: it wraps, where the
+ * value is cut, a clause moving to the next line entire before it wraps within itself.
+ */
+.inspector-opens > .inspector-line-sub {
+  grid-column: 2 / 4;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.inspector-line-clause {
+  display: inline-block;
 }
 
 @media (hover: hover) and (pointer: fine) {
