@@ -207,6 +207,8 @@ function ConnectionRow(props: {
           <label for={readingOnly}>Reading only</label>
           <SwitchInput
             id={readingOnly}
+            // In words, not by the row's title, which is gone while its name's field is open.
+            aria-description={props.connection.name}
             checked={props.connection.reading_only}
             onTurn={async (on) => {
               const input = { id: props.connection.id, reading_only: on };

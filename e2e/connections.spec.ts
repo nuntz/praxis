@@ -222,6 +222,42 @@ test("what New Connection says of its Context stands under that field, and leave
   expect(Math.abs(middle(readingOnly) - middle(context))).toBeLessThanOrEqual(1);
 });
 
+test("each Reading only in the list is described by its own Connection's name, as it is renamed too, and by the new name once it is", async ({
+  page,
+}, testInfo) => {
+  const own = await contextOfOwn(page, testInfo, "Described");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const [first, second, renamed] = [`First ${tag}`, `Second ${tag}`, `Renamed ${tag}`];
+  for (const name of [first, second]) {
+    await callDeploymentTool(page, "create_connection", {
+      name,
+      context_id: own.id,
+      reading_only: false,
+    });
+  }
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  // Found by its More, which stays while the row's name gives way to its field.
+  const readingOnlyOf = (name: string) =>
+    connections
+      .getByTestId("connection-row")
+      .filter({ has: page.getByRole("button", { name: `More for ${name}`, exact: true }) })
+      .getByRole("switch", { name: "Reading only", exact: true });
+
+  await expect(readingOnlyOf(first)).toHaveAccessibleDescription(first);
+  await expect(readingOnlyOf(second)).toHaveAccessibleDescription(second);
+
+  await connections.getByRole("button", { name: `More for ${first}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const field = connections.getByRole("textbox", { name: `Name of ${first}`, exact: true });
+  await field.fill(renamed);
+  await expect(readingOnlyOf(first)).toHaveAccessibleDescription(first);
+  await field.press("Enter");
+  await expect(field).toHaveCount(0);
+  await expect(readingOnlyOf(renamed)).toHaveAccessibleDescription(renamed);
+  await expect(readingOnlyOf(second)).toHaveAccessibleDescription(second);
+});
+
 /** The section as it stands around its list: what it says of none, and its way to a new one. */
 function aroundTheList(connections: Locator) {
   return {
