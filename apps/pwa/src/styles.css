@@ -1012,6 +1012,15 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   overflow-wrap: anywhere;
 }
 
+/*
+ * Copy's word is 37px wide: its target reaches space-1 past it on each side, so it is as wide as it
+ * is high (the 44px Rule), and its margins take that back, so nothing round it moves.
+ */
+.record-address > button.quiet {
+  margin-inline: calc(-1 * var(--space-1));
+  padding-inline: var(--space-1);
+}
+
 .record-copied {
   color: var(--muted);
   font: var(--type-meta);
@@ -1044,8 +1053,8 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 }
 
 button.accent-swatch {
-  width: 32px;
-  min-height: 32px;
+  width: 40px;
+  min-height: 40px;
   padding: 0;
   background: var(--accent);
 }
