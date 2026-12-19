@@ -2161,13 +2161,14 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 }
 
 /*
- * A control the focus moves to is scrolled clear of the line drawn over the list's top. A record's
+ * A control the focus moves to is scrolled clear of the line drawn over the list's top, however
+ * many lines it takes, by the height Attention.tsx measured for the room above the list. A record's
  * page, drawn inside the list but placed against the column, is out of its reach: a `position` or
  * a `transform` on the list would bring it in, and the page's `focus()` calls with it
  * (Inspector.tsx).
  */
 .peer.attention:has(.attention-said[data-said]) .attention-body {
-  scroll-padding-top: calc(var(--said-target) + 4px + 2 * var(--line-meta));
+  scroll-padding-top: calc(var(--said-room, 0px) + 4px);
 }
 
 /* Reopen's target fills the line and runs a little past its word, which stays where it would be. */

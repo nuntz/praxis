@@ -394,7 +394,8 @@ export function Attention(props: {
       if (sent.kind !== "finish" || sent.context !== contextId || shown === null) return;
       if (said() !== shown.said || shown.finish.task.id !== sent.task.id) return;
       if (shown.finish.task.recurrence === null) return;
-      focusKeeper.replaceLine(() => sayFinish({ ...shown.finish, finished: sent.task }));
+      const { task: finished, changed } = sent;
+      focusKeeper.replaceLine(() => sayFinish({ ...shown.finish, finished, changed }));
     }),
   );
 

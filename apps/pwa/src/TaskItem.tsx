@@ -114,11 +114,13 @@ type Finishable = Pick<Task, "id" | "title" | "state" | "recurrence">;
 
 /**
  * A Task finished from its round control: as it was when finished, and as the server then said it
- * is, or null while its finish is Unsent on this Device.
+ * is, or null while its finish is Unsent on this Device, and whether this finish changed it, rather
+ * than finding it finished already, elsewhere.
  */
 export type Finish = {
   task: Omit<Finishable, "state">;
   finished: Task | null;
+  changed: boolean;
 };
 
 /**
@@ -134,8 +136,9 @@ export type OnFinished = (finish: Finish, control: HTMLElement) => void;
 export type SendAgain = () => Promise<string | null>;
 
 /**
- * Whether a finish has made its Task's next Occurrence: a Task with a Recurrence whose finish has
- * reached the server, so reopening the one finished would leave two open (section 3.5).
+ * Whether a finish has made its Task's next Occurrence, or found it made by one elsewhere: a Task
+ * with a Recurrence whose finish has reached the server, so reopening the one finished would leave
+ * two open (section 3.5).
  */
 export function madeNextOccurrence(finish: Finish): finish is MadeNext {
   const { task, finished } = finish;
@@ -143,8 +146,8 @@ export function madeNextOccurrence(finish: Finish): finish is MadeNext {
 }
 
 /** A finish that made its Task's next Occurrence: reached the server, with a Recurrence. */
-type MadeNext = {
-  task: Finish["task"] & { recurrence: NonNullable<Task["recurrence"]> };
+type MadeNext = Finish & {
+  task: { recurrence: NonNullable<Task["recurrence"]> };
   finished: Task;
 };
 
@@ -153,15 +156,16 @@ type MadeNext = {
  * has made the next Occurrence, that Occurrence's Due Date and the day it is Deferred until, worked
  * out as the Worker's close did: from the day it closed the Task, and from the dates it closed it
  * with, as its answer gives them, since they may have been changed elsewhere meanwhile. The rule is
- * the one the Task had here, as the close takes it off the one finished. A Task finished elsewhere
- * first answers as it stands now, so its Due Date may be gone: then no day is said.
+ * the one the Task had here, as the close takes it off the one finished. Of a Task finished
+ * elsewhere first no day is said: it answers with its dates as they stand now, which may not be
+ * those it was closed with.
  */
 export function finishedSaid(finish: Finish, timeZone: string): string {
   const text = `Finished “${finish.task.title}”.`;
   if (!madeNextOccurrence(finish)) return text;
   const { task, finished } = finish;
   const { due_date, defer_date } = finished;
-  if (due_date === null) return text;
+  if (!finish.changed || due_date === null) return text;
   const today = todayIn(timeZone);
   const closedOn =
     finished.state.is === "finished" ? dayIn(Date.parse(finished.state.at), timeZone) : today;
@@ -226,9 +230,9 @@ export function createFinishing(props: {
           refused(outcome.message);
           return null;
         }
-        if (outcome.kind === "unsent") return { task, finished: null };
+        if (outcome.kind === "unsent") return { task, finished: null, changed: false };
         props.onTask(outcome.value);
-        return { task, finished: outcome.value };
+        return { task, finished: outcome.value, changed: outcome.changed };
       }
       const result = await callTool("reopen_task", { id });
       if (!result.ok) {

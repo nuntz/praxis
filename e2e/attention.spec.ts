@@ -1557,6 +1557,45 @@ test("on a 320px phone the said line takes no room at rest, and long said lines,
   expect(await boxOf(top)).toEqual(topAt);
 });
 
+test("on a 320px phone each row the arrows reach is clear of a said line of four lines", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const insurance =
+    "Renew the household insurance before the old policy lapses and send the new certificate to the letting agent";
+  const errands = Array.from({ length: 15 }, (_, at) => `Errand ${at + 1}`);
+  const { id, tasks } = await contextWith(page, testInfo, [insurance, ...errands]);
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    due_date: today,
+    defer_date: dayAfter(today, -1),
+  });
+  await callContextTool(page, id, "set_recurrence", {
+    id: tasks[0]?.id,
+    recurrence: { kind: "days", every: 10 },
+  });
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const finished = attention.getByRole("checkbox", { name: insurance, exact: true });
+  await accepted(page, "finish_task", () => finished.check());
+  await expect(finished).toHaveCount(0);
+  const said = attention.getByRole("status").filter({ hasText: insurance });
+  expect(await linesOf(said)).toBeGreaterThanOrEqual(4);
+
+  const { y, height } = await boxOf(said);
+  const shown = attention.locator(".attention-row-open");
+  await expect(shown).toHaveCount(errands.length);
+  const bottom = errands.length - 1;
+  await shown.nth(bottom).focus();
+  for (let at = bottom - 1; at >= 0; at -= 1) {
+    await page.keyboard.press("ArrowUp");
+    await expect(shown.nth(at)).toBeFocused();
+    expect((await boxOf(shown.nth(at))).y, `row ${at + 1}`).toBeGreaterThanOrEqual(y + height);
+  }
+});
+
 test("on a phone a said line rewrapped onto a second line by a narrower screen has the room above the list grow with it, and no row moves", async ({
   page,
 }, testInfo) => {

@@ -365,7 +365,7 @@ test("the line said of a recurring Task finished in Attention keeps each day who
   await page.setViewportSize({ width: 320, height });
 });
 
-test("a recurring Task finished with no network, when it was finished elsewhere first and its Due Date then taken off, is said with no Reopen, which would leave two open", async ({
+test("a recurring Task finished with no network, when it was finished elsewhere first and its dates then changed, is said with no day, since this finish made no Occurrence, and no Reopen, which would leave two open", async ({
   page,
 }, testInfo) => {
   const title = "Flush the boiler";
@@ -388,7 +388,13 @@ test("a recurring Task finished with no network, when it was finished elsewhere 
   await expect(said).toHaveText(`Finished “${title}”. Reopen`);
 
   await callContextTool(page, id, "finish_task", { id: boiler?.id });
-  await callContextTool(page, id, "set_task_dates", { id: boiler?.id, due_date: null });
+  // The next Occurrence is due 10 days on. The finished Task's own dates, moved since, would give
+  // another day.
+  await callContextTool(page, id, "set_task_dates", {
+    id: boiler?.id,
+    due_date: dayAfter(today, 15),
+    defer_date: dayAfter(today, 12),
+  });
   await accepted(page, "finish_task", () => page.context().setOffline(false));
   await expect(said).toHaveText(`Finished “${title}”.`);
   await expect(said.getByRole("button")).toHaveCount(0);
