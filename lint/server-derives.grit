@@ -50,6 +50,9 @@ or {
       r"namedZone",
       r"narrowsSearch",
       r"nextDueDate",
+      // Beside nextDueDate, so a Task's page previews both days with the close's own rule. It says
+      // what a close would give, never what follows an Unsent one (ADR 0020).
+      r"nextOccurrence",
       r"pickLink",
       // It orders what a read gave, as a picker offers it, and derives no state (ADR 0020).
       r"rankedByName",

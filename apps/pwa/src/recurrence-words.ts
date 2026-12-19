@@ -3,11 +3,14 @@ import {
   type Day,
   daysBetween,
   type NewRecurrence,
+  nextOccurrence,
   type Recurrence,
+  type Task,
   utcMidnight,
   type Weekday,
   weekdays,
 } from "@praxis/domain";
+import { shortDay } from "./short-day.ts";
 
 /**
  * A Recurrence said in words, as a Task's page shows it (section 3.5), and the ones offered there,
@@ -76,6 +79,36 @@ export function recurrenceWords(rule: NewRecurrence | Recurrence, from?: Day): s
       return `${span} after it is finished or dropped`;
     }
   }
+}
+
+/**
+ * When a recurring Task's next Occurrence is due, and the day it is Deferred until, worked out as
+ * the close that makes it does, today being the Context's: "Next due 8 Mar 2028, Deferred until
+ * 2 Feb 2028." An interval counts from the closing day, and so does a schedule once its Task is
+ * Overdue, so those say the day they are reckoned from: "Closed today, next due …". A Defer Date
+ * already come by today defers nothing, so it is not said. In its clauses, so a line too narrow for
+ * them all breaks between them, and each day kept whole on its line by no-break spaces; none for a
+ * Task with no Recurrence, or on a schedule and due from the year 9000 on.
+ */
+export function nextOccurrenceWords(
+  task: Pick<Task, "recurrence" | "due_date" | "defer_date">,
+  today: Day,
+): string[] {
+  const { recurrence, due_date, defer_date } = task;
+  if (recurrence === null || due_date === null) return [];
+  // Past the year 9999 a next day has no YYYY-MM-DD to say, and working one out throws. A schedule
+  // steps by 1000 years at most, so one counting from a day before 9000 never gets there.
+  if (recurrence.kind !== "interval" && due_date >= "9000-01-01") return [];
+  const next = nextOccurrence(recurrence, { due_date, defer_date }, today);
+  const fromToday = recurrence.kind === "interval" || due_date < today;
+  const whole = (day: Day) => shortDay(day, today).replaceAll(" ", "\u00a0");
+  const due = `${fromToday ? "next" : "Next"} due ${whole(next.due_date)}`;
+  return [
+    ...(fromToday ? ["Closed today,"] : []),
+    ...(next.defer_date !== null && next.defer_date > today
+      ? [`${due},`, `Deferred until ${whole(next.defer_date)}.`]
+      : [`${due}.`]),
+  ];
 }
 
 /** The weekday a day falls on. */

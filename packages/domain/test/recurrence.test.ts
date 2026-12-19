@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type Interval,
   nextDueDate,
+  nextOccurrence,
   occurrencesAhead,
   type Recurrence,
   type Weekday,
@@ -126,6 +127,26 @@ describe("an interval counted from the closing day", () => {
   ])("of %s", (_, every, unit, due, closed, next) => {
     const rule = { kind: "interval", every, unit: unit as Interval["unit"] } as const;
     expect(nextDueDate(rule, due, closed)).toBe(next);
+  });
+});
+
+describe("the next Occurrence's two days", () => {
+  const yearly = { kind: "years", every: 1, from: "2027-03-08" } as const;
+  const monthEnd = { kind: "months", every: 1, on: 31, from: "2026-01-31" } as const;
+  const monthAfter = { kind: "interval", every: 1, unit: "months" } as const;
+  // biome-ignore format: read as a table
+  test.each([
+    ["a year on, 35 days apart over a leap day", yearly, "2027-03-08", "2027-02-01", "2027-03-08", "2028-03-08", "2028-02-02"],
+    ["with no Defer Date", yearly, "2027-03-08", null, "2027-03-08", "2028-03-08", null],
+    ["closed late, past a date missed", yearly, "2027-03-08", "2027-02-01", "2028-04-01", "2029-03-08", "2029-02-01"],
+    ["in a month that lacks the day", monthEnd, "2026-01-31", "2026-01-28", "2026-01-31", "2026-02-28", "2026-02-25"],
+    ["by an interval, from the closing day", monthAfter, "2026-11-20", "2026-11-18", "2026-11-15", "2026-12-15", "2026-12-13"],
+    ["a Defer Date after its Due Date", monthAfter, "2026-11-20", "2026-11-22", "2026-11-20", "2026-12-20", "2026-12-22"],
+  ])("%s", (_, rule, due_date, defer_date, closed, due, defer) => {
+    expect(nextOccurrence(rule, { due_date, defer_date }, closed)).toEqual({
+      due_date: due,
+      defer_date: defer,
+    });
   });
 });
 

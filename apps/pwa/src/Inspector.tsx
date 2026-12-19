@@ -64,7 +64,12 @@ import {
   waitTargetsOffered,
 } from "./Pickers.tsx";
 import { followPages } from "./place.ts";
-import { recurrencesOffered, recurrenceWords, sameRule } from "./recurrence-words.ts";
+import {
+  nextOccurrenceWords,
+  recurrencesOffered,
+  recurrenceWords,
+  sameRule,
+} from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { createFinishing, Marks, projectMarks, TaskMarks } from "./TaskItem.tsx";
 import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -945,11 +950,13 @@ function TitleField(props: {
   );
 }
 
-/** A line that opens a choice, saying what is chosen now. */
+/** A line that opens a choice, saying what is chosen now, with what follows from it under that. */
 function ChoiceLine(props: {
   icon: LucideIcon;
   label: string;
   value: string;
+  /** What follows from what is chosen, in clauses, each kept whole where the line wraps. */
+  clauses?: string[];
   page: string;
   onClick: () => void;
 }) {
@@ -962,8 +969,22 @@ function ChoiceLine(props: {
     >
       <Dynamic component={props.icon} size={18} aria-hidden="true" />
       <span class="inspector-line-label">{props.label}</span>
-      <span class="inspector-line-value">{props.value}</span>
+      {/* Heard apart from what follows it by the marks' comma, which is not drawn. */}
+      <span class="inspector-line-value" classList={{ told: !!props.clauses?.length }}>
+        {props.value}
+      </span>
       <ChevronRight size={16} aria-hidden="true" />
+      <Show when={props.clauses?.length}>
+        <span class="inspector-line-sub">
+          <For each={props.clauses}>
+            {(clause) => (
+              <>
+                <span class="inspector-line-clause">{clause}</span>{" "}
+              </>
+            )}
+          </For>
+        </span>
+      </Show>
     </button>
   );
 }
@@ -1157,6 +1178,12 @@ function TaskPage(props: {
             icon={Repeat}
             label="Recurrence"
             value={props.task.recurrence ? recurrenceWords(props.task.recurrence) : "None"}
+            // What follows an Unsent finish is the server's to say, once it is in (ADR 0020).
+            clauses={
+              finishing.shownFinished()
+                ? []
+                : nextOccurrenceWords(props.task, todayIn(props.timeZone))
+            }
             page="recurrence"
             onClick={() => props.onPush("recurrence")}
           />

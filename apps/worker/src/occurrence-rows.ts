@@ -1,4 +1,4 @@
-import { addDays, type Day, daysBetween, nextDueDate, type Task } from "@praxis/domain";
+import { type Day, nextOccurrence, type Task } from "@praxis/domain";
 import { insertTask, insertTaskEvent, readTask, setRecurrence } from "./task-rows.ts";
 
 /**
@@ -16,7 +16,6 @@ export function makeNextOccurrence(
 ): Task | null {
   const { recurrence, due_date: due, defer_date: defer } = closing;
   if (recurrence === null || due === null) return null;
-  const nextDue = nextDueDate(recurrence, due, closedOn);
   setRecurrence(sql, closing.id, null);
   const id = insertTask(sql, {
     title: closing.title,
@@ -24,10 +23,7 @@ export function makeNextOccurrence(
     at,
     author: closing.author,
     project: closing.project,
-    dates: {
-      due_date: nextDue,
-      defer_date: defer === null ? null : addDays(nextDue, daysBetween(due, defer)),
-    },
+    dates: nextOccurrence(recurrence, { due_date: due, defer_date: defer }, closedOn),
     recurrence,
   });
   const delegated = closing.state.is === "open" ? closing.state.delegated : null;
