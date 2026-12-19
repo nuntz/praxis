@@ -246,6 +246,22 @@ async function connectTo(address: string): Promise<Client> {
 /** A time of day as the Device's locale writes it, en-US in the journeys. */
 const TIME = /\d{1,2}:\d{2}\s[AP]M/.source;
 
+/**
+ * Whether the styles served turn iOS's long-press callout off on `target`. Chromium drops
+ * `-webkit-touch-callout` as it reads a stylesheet, so no computed style tells it: the rules that
+ * set it are found in the stylesheet's own text and matched against the element.
+ */
+function opensNoCallout(target: Locator): Promise<boolean> {
+  return target.evaluate(async (element) => {
+    const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')];
+    const sheets = await Promise.all(links.map(async (link) => (await fetch(link.href)).text()));
+    return [...sheets.join("\n").matchAll(/([^{}]+)\{([^{}]*)\}/g)].some(
+      ([, selector = "", declared = ""]) =>
+        /-webkit-touch-callout:\s*none/.test(declared) && element.matches(selector),
+    );
+  });
+}
+
 test("what a search finds is grouped by kind in a fixed order, what matched is marked, and each hit says when and by whom", async ({
   page,
 }, testInfo) => {
@@ -330,6 +346,14 @@ test("what a search finds is grouped by kind in a fixed order, what matched is m
   await expect(person).toHaveAccessibleName(`Person, Alice ${tag} Everything about them`);
   await expect(person.getByText("Everything about them", { exact: true })).toBeVisible();
   await expect(person.locator("time")).toHaveCount(0);
+
+  // A long press on what opens a hit, of any kind, selects none of its words and opens no callout.
+  for (const [kind, title] of GROUPS) {
+    const group = found.getByRole("region", { name: new RegExp(`^${title} `) });
+    const opener = group.locator(":is(a, button).search-hit-body, .search-task-link").first();
+    await expect(opener, kind).toHaveCSS("user-select", "none");
+    expect(await opensNoCallout(opener), kind).toBe(true);
+  }
 
   // What is found follows what changes: a Project renamed away from the words leaves, and its
   // heading with it, since a kind with nothing found has none.
