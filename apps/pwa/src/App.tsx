@@ -794,7 +794,10 @@ export function App() {
                           contextName={current()?.name ?? ""}
                           settings={settings()}
                           settingsProblem={settingsProblem()}
-                          onSettingsChanged={setSettings}
+                          onSettingsChanged={(changed) => {
+                            // One answered after a switch is of the Context left.
+                            if (id === currentId()) setSettings(changed);
+                          }}
                           offlineZone={
                             (!online() || copyFetchedAt() !== null ? timeZone() : null) ?? null
                           }

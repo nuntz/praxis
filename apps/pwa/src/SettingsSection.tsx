@@ -63,11 +63,11 @@ export function sectionChanges() {
 
   /**
    * A change, sent once every change before it is answered, so they land in the order they were
-   * made, and `send` reads the state as the ones before it left it. One made by a control holds
-   * the others while it is out (`holds`). One sent as its field is left holds nothing: the press
-   * that left it lands as meant, and its change waits behind the field's. It answers with what the
-   * tool gave, or null once a refusal or an outage is said at `at`, the group it came from; one
-   * that goes through clears what was said.
+   * made, and `send` reads the state as the ones before it left it. One made by a button of the
+   * Deployment's sections holds those beside it while it is out (`holds`). One of a Context's
+   * section holds nothing, so no control drops the focus, and a press on another waits behind it.
+   * It answers with what the tool gave, or null once a refusal or an outage is said at `at`, the
+   * group it came from; one that goes through clears what was said.
    */
   function change<T>(
     at: string,
@@ -117,7 +117,7 @@ export function sectionChanges() {
 
   return {
     change,
-    /** Whether a change that holds the section's controls is out. */
+    /** Whether a change that holds the section's buttons is out. */
     sending: () => holding() > 0,
     /** What went wrong with the last change, if it came from `at`. */
     problemAt: (at: string) => {

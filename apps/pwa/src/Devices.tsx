@@ -43,11 +43,13 @@ export function Devices() {
   const everRead = () => listed.answered() !== null;
   const problem = listed.problem;
   const changes = sectionChanges();
-  const { change, sending, problemAt } = changes;
+  const { change, problemAt } = changes;
   const here = thisDevice();
   const hereListed = () => devices().find((device) => device.id === here);
   // What clears the copy here, waiting for the person to say what becomes of the Unsent writes.
   const [asking, setAsking] = createSignal<(() => Promise<boolean>) | null>(null);
+  // What clears the copy here is on its way, once the person has said so.
+  const [clearing, setClearing] = createSignal(false);
   // A Device removed, said where its row stood until the person's next act.
   const [said, setSaid] = createSignal<Said | null>(null);
   const saidId = createUniqueId();
@@ -112,16 +114,17 @@ export function Devices() {
 
   /**
    * Clear the copy here once a write that switches it off has gone through, asking first what
-   * becomes of the Unsent writes this Device holds, if any.
+   * becomes of the Unsent writes this Device holds, if any. Says whether it is switched off: not
+   * yet, while it asks.
    */
-  function clearingCopy(switchOff: () => Promise<boolean>) {
-    if (offlineCopy() === null || unsent().length === 0) {
-      void switchOff().then((done) => {
-        if (done) clearCopy();
-      });
-      return;
+  async function clearingCopy(switchOff: () => Promise<boolean>): Promise<boolean> {
+    if (offlineCopy() !== null && unsent().length > 0) {
+      setAsking(() => switchOff);
+      return false;
     }
-    setAsking(() => switchOff);
+    const done = await switchOff();
+    if (done) clearCopy();
+    return done;
   }
 
   /** The person said what becomes of the Unsent writes: the copy is switched off and cleared. */
@@ -131,7 +134,10 @@ export function Devices() {
     // Only the writes the person was asked about: one made while the switch is out is kept.
     const askedAbout = unsent().map((write) => write.id);
     setAsking(null);
-    if (!switchOff || !(await switchOff())) return;
+    if (!switchOff) return;
+    setClearing(true);
+    const done = await switchOff().finally(() => setClearing(false));
+    if (!done) return;
     if (discard) discardUnsentWrites(askedAbout);
     clearCopy();
   }
@@ -161,7 +167,7 @@ export function Devices() {
       if (device.id === here) await unsubscribeHere().catch(() => {});
       return true;
     };
-    if (device.id === here) clearingCopy(removing);
+    if (device.id === here) void clearingCopy(removing);
     else void removing();
   }
 
@@ -191,14 +197,19 @@ export function Devices() {
     );
     if (switched === null) return false;
     show(here, switched.record);
-    await startCopy();
+    // Fetched on its own: the switch is on already, and can be switched off before it is whole.
+    void startCopy();
     return true;
   }
 
-  function switchCopyOffHere() {
+  /**
+   * Switch the Offline Copy off here, or ask first what becomes of the Unsent writes. Says whether
+   * it is off.
+   */
+  async function switchCopyOffHere(): Promise<boolean> {
     setSaid(null);
-    if (here === null) return;
-    clearingCopy(async () => {
+    if (here === null) return false;
+    return clearingCopy(async () => {
       const off = await change("this-device", () =>
         callDeploymentTool("set_device_offline_copy", { id: here, on: false }),
       );
@@ -253,7 +264,6 @@ export function Devices() {
             <ThisDevice
               listed={hereListed()}
               pushKey={pushKey()}
-              sending={sending()}
               onSwitchOn={(key) => switchOnHere(key)}
               onSwitchOff={() => switchOffHere()}
             />
@@ -266,14 +276,9 @@ export function Devices() {
                   id={ids.id}
                   aria-describedby={ids.describedBy}
                   checked={hereListed()?.offline_copy ?? false}
-                  disabled={sending() || here === null || asking() !== null}
-                  onTurn={(on) => {
-                    if (on) return switchCopyOnHere();
-                    // Nothing is switched off until the person says what becomes of the Unsent
-                    // writes, if there are any, and the copy is cleared once it is.
-                    switchCopyOffHere();
-                    return false;
-                  }}
+                  disabled={here === null || asking() !== null}
+                  sending={clearing()}
+                  onTurn={(on) => (on ? switchCopyOnHere() : switchCopyOffHere())}
                 />
               )}
             />
@@ -323,7 +328,6 @@ export function Devices() {
 function ThisDevice(props: {
   listed: Device | undefined;
   pushKey: string | null;
-  sending: boolean;
   onSwitchOn: (key: string) => Promise<boolean>;
   onSwitchOff: () => Promise<boolean>;
 }) {
@@ -362,7 +366,6 @@ function ThisDevice(props: {
                 id={ids.id}
                 aria-describedby={ids.describedBy}
                 checked={props.listed?.notifications ?? false}
-                disabled={props.sending}
                 onTurn={(on) => (on ? props.onSwitchOn(key()) : props.onSwitchOff())}
               />
             )}

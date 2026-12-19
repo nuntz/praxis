@@ -1,4 +1,13 @@
-import { createUniqueId, For, type JSX, Match, Show, Switch, splitProps } from "solid-js";
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+  splitProps,
+} from "solid-js";
 
 /**
  * A group of settings, as the design system's Settings pattern draws it: a heading in `muted`,
@@ -146,18 +155,67 @@ export function SettingRow(props: {
 }
 
 /**
+ * A control whose change is out (section 8.11): said to be unavailable rather than disabled, which
+ * would drop the keyboard's focus, so it keeps it, and whoever draws it sends nothing more for a
+ * press meanwhile. `whileOut` runs what the control was pressed for, until its change is answered.
+ */
+function changeOut() {
+  const [out, setOut] = createSignal(false);
+  async function whileOut<T>(send: () => Promise<T> | T): Promise<T> {
+    setOut(true);
+    try {
+      return await send();
+    } finally {
+      setOut(false);
+    }
+  }
+  return { out, whileOut };
+}
+
+/**
+ * A button that sends a change, which a press meanwhile does not send again: out until what
+ * `onPress` gives is settled, it is said to be unavailable and keeps the focus (`changeOut`).
+ */
+export function ChangeButton(
+  props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type" | "aria-disabled"> & {
+    onPress: () => Promise<unknown>;
+  },
+) {
+  const [own, button] = splitProps(props, ["onPress"]);
+  const { out, whileOut } = changeOut();
+  return (
+    <button
+      {...button}
+      type="button"
+      aria-disabled={out() ? "true" : undefined}
+      onClick={() => {
+        if (!out()) void whileOut(own.onPress);
+      }}
+    />
+  );
+}
+
+/**
  * A switch, as the design system draws it, never a checkbox: a native checkbox with the switch
  * role, so it keeps the checkbox's keyboard, Space turning it, and its form behaviour. Turned, it
  * is given to `onTurn`, and put back as it was when the change it was turned for did not go
- * through, or was not made yet, as `onTurn` answers.
+ * through, or was not made yet, as `onTurn` answers. Until then it is said to be unavailable, keeps
+ * the focus, and does not turn again (`changeOut`).
  */
 export function SwitchInput(
-  props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "onChange" | "type" | "role"> & {
+  props: Omit<
+    JSX.InputHTMLAttributes<HTMLInputElement>,
+    "onChange" | "onClick" | "type" | "role" | "aria-disabled"
+  > & {
     /** The switch was turned on or off: whether the change it was turned for went through. */
     onTurn?: (on: boolean) => Promise<boolean> | boolean;
+    /** Its change is out though this press did not send it, as one sent once a question is answered. */
+    sending?: boolean;
   },
 ) {
-  const [own, input] = splitProps(props, ["onTurn"]);
+  const [own, input] = splitProps(props, ["onTurn", "sending"]);
+  const turning = changeOut();
+  const out = () => turning.out() || own.sending === true;
   return (
     <input
       {...input}
@@ -165,13 +223,21 @@ export function SwitchInput(
       // biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says whether it is on by its own checked state, which aria-checked would only contradict (ARIA in HTML).
       role="switch"
       class="switch"
+      aria-disabled={out() ? "true" : undefined}
+      onClick={(event) => {
+        // Space, a tap and a tap on its name all click it: prevented, it stays as it is.
+        if (out()) event.preventDefault();
+      }}
       onChange={(event) => {
         const toggle = event.currentTarget;
         const on = toggle.checked;
-        if (!own.onTurn) return;
-        void Promise.resolve(own.onTurn(on)).then((done) => {
-          if (!done) toggle.checked = !on;
-        });
+        const { onTurn } = own;
+        if (!onTurn) return;
+        void turning
+          .whileOut(() => onTurn(on))
+          .then((done) => {
+            if (!done) toggle.checked = !on;
+          });
       }}
     />
   );

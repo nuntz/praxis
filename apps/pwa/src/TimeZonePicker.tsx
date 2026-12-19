@@ -55,7 +55,6 @@ export function TimeZonePicker(props: {
   describedBy?: string | undefined;
   /** The zone it holds: the Context's, or the one picked for a Context not made yet. */
   value: string;
-  disabled?: boolean;
   /** A zone picked. While its answer is out, the field shows it; then the zone it holds. */
   onPick: (zone: string) => unknown;
 }) {
@@ -162,7 +161,6 @@ export function TimeZonePicker(props: {
         autocomplete="off"
         autocapitalize="off"
         spellcheck={false}
-        disabled={props.disabled}
         value={shown()}
         onFocus={() => field.select()}
         onInput={(event) => {

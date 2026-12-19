@@ -202,7 +202,6 @@ function ConnectionRow(props: {
           <SwitchInput
             id={readingOnly}
             checked={props.connection.reading_only}
-            disabled={sending()}
             onTurn={async (on) => {
               const input = { id: props.connection.id, reading_only: on };
               return (await send("set_connection_reading_only", input)) !== null;

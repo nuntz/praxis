@@ -1,7 +1,7 @@
 import { type Entry, STANDING_CEILING, standingSize, type ToolResult } from "@praxis/domain";
 import { imageLoadingIn } from "@praxis/domain/markdown";
 import { type JSX, Show } from "solid-js";
-import { Problem, SettingsGroup } from "./design/SettingRows.tsx";
+import { ChangeButton, Problem, SettingsGroup } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
 import type { Current } from "./latest-read.ts";
 import { contextCopy, readFromCopy } from "./offline-copy.ts";
@@ -61,7 +61,7 @@ export function Standing(props: {
     // With no network the list is the Offline Copy's, as last fetched (section 8.8).
     offline: () => contextCopy(contextId)?.standing ?? null,
   });
-  const { change, sending, problemAt } = sectionChanges();
+  const { change, problemAt } = sectionChanges();
   const dateFormat = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeZone: props.timeZone,
@@ -108,14 +108,11 @@ export function Standing(props: {
                         }
                       />
                       <div class="standing-actions">
-                        <button
-                          type="button"
-                          class="quiet"
-                          disabled={sending()}
-                          onClick={() => void unmark(entry.id)}
-                        >
+                        {/* Refused, it keeps the focus. Where the focus goes once the Entry's row
+                          has gone is for #568. */}
+                        <ChangeButton class="quiet" onPress={() => unmark(entry.id)}>
                           Unmark
-                        </button>
+                        </ChangeButton>
                       </div>
                     </li>
                   ),
