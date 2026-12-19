@@ -67,6 +67,7 @@ export function Connections(props: {
     followsLive: false,
   });
   const connections = () => listed.answered() ?? [];
+  const everRead = () => listed.answered() !== null;
   const problem = listed.problem;
   const changes = sectionChanges();
   const ending = marksSentOnLeaving<string>({
@@ -113,32 +114,34 @@ export function Connections(props: {
   return (
     <SettingsSection note="An outside agent, such as Claude or ChatGPT, works in one Context through a Connection. Paste its address into the agent, and sign in there as yourself.">
       <Show when={!problem()} fallback={<Problem message={problem()} />}>
-        <SettingsGroup
-          heading="Connections"
-          problem={changes.problemAt("connections")}
-          list={{
-            // By id, so a Connection changed keeps its row, and what is open in it.
-            each: connections().map((connection) => connection.id),
-            empty: "No outside agent is connected.",
-            row: (id) => (
-              <Show when={byId(id)}>
-                {(connection) => (
-                  <ConnectionRow
-                    connection={connection()}
-                    contextName={contextName(connection().context_id)}
-                    changes={changes}
-                    onChanged={show}
-                    ending={ending.has(id)}
-                    onEnd={(on) => ending.mark(id, on)}
-                  />
-                )}
-              </Show>
-            ),
-          }}
-        />
+        <Show when={everRead()}>
+          <SettingsGroup
+            heading="Connections"
+            problem={changes.problemAt("connections")}
+            list={{
+              // By id, so a Connection changed keeps its row, and what is open in it.
+              each: connections().map((connection) => connection.id),
+              empty: "No outside agent is connected.",
+              row: (id) => (
+                <Show when={byId(id)}>
+                  {(connection) => (
+                    <ConnectionRow
+                      connection={connection()}
+                      contextName={contextName(connection().context_id)}
+                      changes={changes}
+                      onChanged={show}
+                      ending={ending.has(id)}
+                      onEnd={(on) => ending.mark(id, on)}
+                    />
+                  )}
+                </Show>
+              ),
+            }}
+          />
+        </Show>
       </Show>
-      {/* Opened before the list is read, the form is moved down as it lands: #591 shows both at once. */}
-      <Show when={shown().length > 0}>
+      {/* With the list or what its read met, never before: what lands would move it down. */}
+      <Show when={(everRead() || problem()) && shown().length > 0}>
         <Show
           when={making()}
           fallback={
