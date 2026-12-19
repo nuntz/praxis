@@ -749,7 +749,7 @@ Its sections are in two groups, the current Context's and the Deployment's:
 | Everything in Praxis | **Contexts** | Each with its accent colour, the current one said so. Retire is offered only while another Context is not retired or marked to retire, and waits until the section is left (below). |
 | | **Connections** | Each with its Context, its whole address with a Copy, and whether it is limited to reading. End waits until the section is left (below). |
 | | **Devices** | Section 8.10. |
-| | **Spend** | The spend cap, its field holding the cap it has, and the month's spend against it. |
+| | **Spend** | The spend cap, its field holding the cap it has, and the month's spend against it. A cap is typed with or without its dollar sign and its thousands' commas, and a comma before its last one or two digits is read as a point. |
 | | **Backups and Export** | When the last Backup was made, and making an Export. While no Backup has been made for three days, it opens by saying since when, and that an Export keeps a copy now. An Export made is said, with its file's name, and the last Backup's row says that one restores only into a Deployment that holds nothing yet. |
 
 - Wider than a phone the sections are listed beside the one shown, and Settings opens on General. On a phone the list is a screen of its own, and each section opens from it; each row says what its section holds now, a count only above zero.

@@ -1,5 +1,5 @@
 import type { Spend } from "@praxis/domain";
-import { batch, createSignal, Show } from "solid-js";
+import { batch, createSignal, createUniqueId, Show } from "solid-js";
 import { ChangeButton, Problem, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
 import { latestRead } from "./latest-read.ts";
@@ -89,8 +89,25 @@ export function spendListed(): string | null {
 /** What the cap's field says of what was typed in it that is not an amount. */
 const NOT_AN_AMOUNT = "Type an amount in US dollars, such as 40.";
 
-/** An amount as typed in the cap's field: whole dollars, with up to two places of cents. */
-const AN_AMOUNT = /^\d+(\.\d{1,2})?$/;
+/** What it says of an amount of 0. */
+const NOTHING = "The cap must be more than 0.";
+
+/** Whole dollars, with a comma before each group of three digits or none, and cents after a point. */
+const CENTS_AFTER_POINT = /^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/;
+
+/** Whole dollars, and cents after a comma, the one mark some phones' number pads offer. */
+const CENTS_AFTER_COMMA = /^\d+,\d{1,2}$/;
+
+/**
+ * The dollars typed in the cap's field, with a "$" before them or not, or null for what is no
+ * amount, as the other forms a number takes, 0x10 or 1e3, are not.
+ */
+function dollarsTyped(typed: string): number | null {
+  const amount = typed.trim().replace(/^\$/, "");
+  if (CENTS_AFTER_POINT.test(amount)) return Number(amount.replaceAll(",", ""));
+  if (CENTS_AFTER_COMMA.test(amount)) return Number(amount.replace(",", "."));
+  return null;
+}
 
 /**
  * The spend cap in the Deployment's settings (section 8.6): the month's spend against it, and the
@@ -101,6 +118,8 @@ export function SpendSettings() {
   const { change, sending, problemAt, say, unsay } = sectionChanges();
   // What the last cap set did, said until the person types in its field again.
   const [said, setSaid] = createSignal<string | null>(null);
+  const problemId = createUniqueId();
+  const problem = () => problemAt("cap");
   let field!: HTMLInputElement;
   const cap = followRecord(
     () => field,
@@ -111,11 +130,9 @@ export function SpendSettings() {
   );
 
   async function save() {
-    const typed = field.value.trim();
-    // Dollars, and cents if any: not the other forms a number takes, such as 0x10 or 1e3.
-    const dollars = AN_AMOUNT.test(typed) ? Number(typed) : Number.NaN;
-    if (!(dollars > 0)) {
-      say("cap", NOT_AN_AMOUNT);
+    const dollars = dollarsTyped(field.value);
+    if (!dollars) {
+      say("cap", dollars === null ? NOT_AN_AMOUNT : NOTHING);
       return;
     }
     unsay("cap");
@@ -147,7 +164,8 @@ export function SpendSettings() {
       </Show>
       <SettingsGroup
         heading="The cap"
-        problem={problemAt("cap")}
+        problem={problem()}
+        problemId={problemId}
         below={
           <p class="settings-said" role="status">
             {said() ?? ""}
@@ -171,8 +189,10 @@ export function SpendSettings() {
                 <input
                   ref={field}
                   id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  aria-invalid={problemAt("cap") === NOT_AN_AMOUNT ? "true" : undefined}
+                  aria-describedby={problem() ? `${problemId} ${ids.describedBy}` : ids.describedBy}
+                  aria-invalid={
+                    problem() === NOT_AN_AMOUNT || problem() === NOTHING ? "true" : undefined
+                  }
                   class="settings-amount"
                   type="text"
                   inputmode="decimal"

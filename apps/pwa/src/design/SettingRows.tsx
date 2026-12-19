@@ -35,6 +35,8 @@ export function SettingsGroup<T>(props: {
   };
   /** What went wrong with a change made in it, under the box. */
   problem?: string | null | undefined;
+  /** The problem's id, where it describes the field it is about. */
+  problemId?: string;
   /** Under the box, after the problem. */
   below?: JSX.Element;
 }) {
@@ -45,7 +47,7 @@ export function SettingsGroup<T>(props: {
         <fieldset class="settings-rows">
           <legend class="settings-rows-heading">{props.heading}</legend>
           <div class="settings-box">{props.children}</div>
-          <Problem message={props.problem} />
+          <Problem id={props.problemId} message={props.problem} />
           {props.below}
         </fieldset>
       }
@@ -64,7 +66,7 @@ export function SettingsGroup<T>(props: {
             <Show when={list().none ?? list().each.length === 0}>
               <p class="settings-note settings-none">{list().empty}</p>
             </Show>
-            <Problem message={props.problem} />
+            <Problem id={props.problemId} message={props.problem} />
             {props.below}
           </div>
         )}
@@ -76,7 +78,7 @@ export function SettingsGroup<T>(props: {
               {props.heading}
             </h3>
             <div class="settings-box">{props.children}</div>
-            <Problem message={props.problem} />
+            <Problem id={props.problemId} message={props.problem} />
             {props.below}
           </section>
         )}
@@ -118,11 +120,11 @@ export function placedBefore<Row, One>(
 }
 
 /** What went wrong, said where it happened as an alert, or nothing. */
-export function Problem(props: { message: string | null | undefined }) {
+export function Problem(props: { message: string | null | undefined; id?: string | undefined }) {
   return (
     <Show when={props.message}>
       {(message) => (
-        <p class="problem" role="alert">
+        <p id={props.id} class="problem" role="alert">
           {message()}
         </p>
       )}

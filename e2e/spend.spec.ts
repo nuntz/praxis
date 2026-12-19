@@ -225,6 +225,104 @@ test("the spend read before stays shown when the next read fails, and the cap ca
   }
 });
 
+const NOT_AN_AMOUNT = "Type an amount in US dollars, such as 40.";
+const NOTHING = "The cap must be more than 0.";
+const RAISING = "Raising it takes effect at once";
+
+/** Spend opened on a cap of $20.00 that only this screen is told of, each cap set then held. */
+async function spendOfItsOwn(page: Page) {
+  const reads = await spendReads(page, spent(20));
+  await page.route(/\/tools\/set_spend_cap$/, async (route) => {
+    const { cap } = route.request().postDataJSON() as { cap: number };
+    reads.ends = spent(cap);
+    await route.fulfill({ json: { ok: true, value: { record: { cap }, effects: [] } } });
+  });
+  await page.goto("/");
+  const spend = await openSettings(page, "Spend");
+  await expect(capIn(spend)).toHaveValue("20");
+  return spend;
+}
+
+test("the cap is typed as it is written, with its dollar sign, its thousands' commas, and a point or a comma before its cents", async ({
+  page,
+}) => {
+  const spend = await spendOfItsOwn(page);
+  const sent = sentTo(page, "set_spend_cap");
+  const forms: [typed: string, cap: number, said: string][] = [
+    ["$40", 40, "$40.00"],
+    ["1,000", 1000, "$1,000.00"],
+    ["1,000.50", 1000.5, "$1,000.50"],
+    ["40,50", 40.5, "$40.50"],
+    ["40", 40, "$40.00"],
+    ["40.50", 40.5, "$40.50"],
+    ["$1,000,000", 1_000_000, "$1,000,000.00"],
+    ["40,5", 40.5, "$40.50"],
+    [" $1000,50 ", 1000.5, "$1,000.50"],
+  ];
+  for (const [typed, cap, said] of forms) {
+    await capIn(spend).fill(typed);
+    await capIn(spend).press("Enter");
+    await expect(spend.getByRole("status")).toHaveText(`The cap is now ${said}.`);
+    await expect(spend.getByRole("alert")).toHaveCount(0);
+    await expect(capIn(spend)).toHaveValue(String(cap));
+    expect(sent.at(-1)).toEqual({ cap });
+  }
+  expect(sent).toHaveLength(forms.length);
+});
+
+test("a cap of nothing is refused in words of its own, and what is wrong with the cap describes its field until it is mended", async ({
+  page,
+}) => {
+  const spend = await spendOfItsOwn(page);
+  const sent = sentTo(page, "set_spend_cap");
+  const field = capIn(spend);
+  await expect(field).toHaveAccessibleDescription(RAISING);
+  const refused = async (typed: string, said: string) => {
+    await field.fill(typed);
+    await field.press("Enter");
+    await expect(spend.getByRole("alert")).toHaveText(said);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(`${said} ${RAISING}`);
+    await expect(field).toHaveValue(typed);
+  };
+  const mended = async () => {
+    await expect(spend.getByRole("alert")).toHaveCount(0);
+    await expect(field).not.toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(RAISING);
+  };
+
+  await refused("forty", NOT_AN_AMOUNT);
+  await refused("0", NOTHING);
+  // Each after a cap of nothing, so the words waited for are its own.
+  const unreadable = ["1,00,0", "1,000,50", "0x10", "1e3", "-5", "1000,000", "1.000,50", ".50"];
+  for (const typed of [...unreadable, "$ 40", "$", ""]) {
+    await refused("$0.00", NOTHING);
+    await refused(typed, NOT_AN_AMOUNT);
+  }
+  expect(sent).toEqual([]);
+
+  await field.fill("$40");
+  await field.press("Enter");
+  await expect(spend.getByRole("status")).toHaveText("The cap is now $40.00.");
+  await mended();
+  expect(sent).toEqual([{ cap: 40 }]);
+
+  // One that Praxis refuses, or that cannot reach it, is no invalid amount, and is heard there too.
+  await page.route(/\/tools\/set_spend_cap$/, (route) => route.abort("internetdisconnected"));
+  await field.fill("55");
+  await field.press("Enter");
+  const unreached = "Praxis could not be reached: this needs the network.";
+  await expect(field).toHaveAccessibleDescription(`${unreached} ${RAISING}`);
+  await expect(field).not.toHaveAttribute("aria-invalid", "true");
+  // The cap it has, typed again, mends it.
+  await field.fill("40");
+  await field.press("Enter");
+  await mended();
+
+  // The journey ends on a cap refused, for its accessibility check.
+  await refused("0", NOTHING);
+});
+
 test("Set cap pressed while the spend is being read sends nothing, and sets the cap once it is read", async ({
   page,
 }) => {
