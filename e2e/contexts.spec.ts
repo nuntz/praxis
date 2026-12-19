@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+  behindMore,
   callContextTool,
   callDeploymentTool,
   closeSettings,
@@ -153,16 +154,6 @@ const contextRow = (contexts: Locator, name: string) =>
   contexts
     .getByTestId("context-row")
     .filter({ has: contexts.page().getByText(name, { exact: true }) });
-
-/** Choose an act behind a row's More, as the person does. */
-async function behindMore(row: Locator, name: string, act: string) {
-  await row.getByRole("button", { name: `More for ${name}`, exact: true }).click();
-  await row
-    .page()
-    .getByRole("menu", { name: `More for ${name}`, exact: true })
-    .getByRole("menuitem", { name: act, exact: true })
-    .click();
-}
 
 test("the Deployment's settings list the Contexts with their accents, and make, recolour, retire and bring one back", async ({
   page,

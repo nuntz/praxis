@@ -7,6 +7,7 @@ import {
   expect,
   holdCall,
   makeContext,
+  noContexts,
   onPhone,
   openSettings,
   sentTo,
@@ -30,9 +31,7 @@ const SIDEWAYS = { width: 844, height: 390 };
 
 /** The screen with no Context listed, its two forms and each of its fields, the file's too. */
 async function emptyDeployment(page: Page) {
-  await page.route(/\/tools\/list_contexts$/, (route) =>
-    route.fulfill({ json: { ok: true, value: { items: [] } } }),
-  );
+  await noContexts(page);
   await page.goto("/");
   const screen = page.getByRole("main");
   const making = screen.getByRole("form", { name: "Make your first Context" });
@@ -189,17 +188,25 @@ test("the file field's button is a pill in the screen's own face, inside its fie
   expect(sent).toEqual([{ file: Buffer.from("a zip").toString("base64") }]);
 });
 
+/** How high a text's words are drawn on their first line. */
+const wordsHigh = (text: Locator) =>
+  text.evaluate((element) => {
+    const words = document.createRange();
+    words.selectNodeContents(element);
+    const [line] = words.getClientRects();
+    if (!line) throw new Error("The words measured are shown");
+    return line.height;
+  });
+
 test("with no Context, the two headings are second-level and larger than the labels under them", async ({
   page,
 }) => {
   const { screen, making } = await emptyDeployment(page);
-  const sizeOf = (text: Locator) =>
-    text.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
-  const label = await sizeOf(making.getByText("Time zone", { exact: true }));
+  const label = await wordsHigh(making.getByText("Time zone", { exact: true }));
   for (const name of ["Make your first Context", "Or restore an Export"]) {
     const heading = screen.getByRole("heading", { name, level: 2, exact: true });
     await expect(heading).toBeVisible();
-    expect(await sizeOf(heading), name).toBeGreaterThan(label);
+    expect(await wordsHigh(heading), name).toBeGreaterThan(label);
   }
   const levels = await page
     .getByRole("heading")
@@ -230,13 +237,15 @@ test("in Settings, New Context keeps its heading: third-level, no larger than it
   const contexts = await openSettings(page, "Contexts");
   await contexts.getByRole("button", { name: "New Context…", exact: true }).click();
   const heading = contexts.getByRole("heading", { name: "New Context", level: 3, exact: true });
-  await expect(heading).toHaveCSS("font-size", "13px");
+  const form = contexts.getByRole("form", { name: "New Context" });
+  const label = await wordsHigh(form.getByText("Time zone", { exact: true }));
+  expect(await wordsHigh(heading)).toBeLessThanOrEqual(label);
 });
 
 test("with no Context, the screen scrolls nowhere sideways at 320px, nor at twice the text size", async ({
   page,
 }) => {
-  const { screen, file } = await emptyDeployment(page);
+  const { screen, file, fields } = await emptyDeployment(page);
   const { width, height } = await page.evaluate(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -256,9 +265,11 @@ test("with no Context, the screen scrolls nowhere sideways at 320px, nor at twic
     twice.replaceSync("::file-selector-button { font-size: 32px !important; }");
     document.adoptedStyleSheets.push(twice);
   });
-  expect(await spills(page, screen), "at 320px, at twice the text size").toEqual([]);
+  // The zone's name may then be longer than its field, which scrolls it.
+  const zone = [fields["Time zone"]];
+  expect(await spills(page, screen, zone), "at 320px, at twice the text size").toEqual([]);
   await page.setViewportSize({ width, height });
-  expect(await spills(page, screen), `at ${width}px, at twice the text size`).toEqual([]);
+  expect(await spills(page, screen, zone), `at ${width}px, at twice the text size`).toEqual([]);
 });
 
 test("with a restore out, Make the Context and Enter in its name send nothing, and once it is refused the Context can be made", async ({

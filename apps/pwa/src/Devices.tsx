@@ -1,13 +1,13 @@
 import { type Device, failure, type PushSubscription } from "@praxis/domain";
-import { createEffect, createMemo, createSignal, createUniqueId, type JSX, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import {
   ChangeButton,
   Problem,
-  placedBefore,
   SaidRow,
   SettingRow,
   SettingsGroup,
   SwitchInput,
+  saidInPlace,
 } from "./design/SettingRows.tsx";
 import {
   askToNotify,
@@ -63,20 +63,16 @@ export function Devices() {
   let copySwitch!: HTMLInputElement;
   // What clears the copy here is on its way, once the person has said so.
   const [clearing, setClearing] = createSignal(false);
-  // A Device removed, said where its row stood until the person's next act.
-  const [said, setSaid] = createSignal<Said | null>(null);
-  const saidId = createUniqueId();
+  // The rows of Every Device, each by its id, and a Device removed, said where its row stood until the
+  // person's next act.
+  const every = saidInPlace(
+    () => devices().map((device) => device.id),
+    (id) => id,
+  );
   const byId = (id: string) => devices().find((device) => device.id === id);
   // Asked by Remove, it goes with its row, as once nothing is switched on here any more.
   createEffect(() => {
     if (asking()?.by === "remove" && !hereListed()) setAsking(null);
-  });
-
-  /** The rows of Every Device: each by its id, and what a removal said where its row stood. */
-  const rows = createMemo((): (string | Said)[] => {
-    const ids = devices().map((device) => device.id);
-    const line = said();
-    return line === null ? ids : placedBefore(ids, (id) => id, line, line.before);
   });
 
   /** Show a Device as a write returned it, or take it off the list once it has left. */
@@ -99,7 +95,7 @@ export function Devices() {
    * once the changes before this one are answered. Says whether they are on.
    */
   async function switchOnHere(key: string): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
     const asked = askToNotify();
     const switched = await change("this-device", async () => {
@@ -158,7 +154,7 @@ export function Devices() {
    * asked has the focus meanwhile, and keeps it if the change is refused.
    */
   async function answered(discard: boolean) {
-    setSaid(null);
+    every.unsay();
     // Only the writes the person was asked about: one made while the switch is out is kept.
     const askedAbout = unsent().map((write) => write.id);
     const asked = putAway();
@@ -177,7 +173,7 @@ export function Devices() {
    * Says whether it is removed: not yet, while it asks. `from` is its Remove button.
    */
   function remove(device: Device, from: HTMLElement): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     const removing = async () => {
       const at = device.id === here ? "this-device" : "devices";
       const removed = await change(at, async () => {
@@ -186,15 +182,11 @@ export function Devices() {
         return result;
       });
       if (removed === null) return false;
-      // Where its row stands now, read once the removal is answered.
-      const ids = devices().map((each) => each.id);
-      const next = ids[ids.indexOf(device.id) + 1] ?? null;
-      show(device.id, null);
-      setSaid({
-        said: `${device.name} is removed. It is listed again when Notifications or an Offline Copy is switched on there.`,
-        before: next,
-      });
-      focusIfLost(document.getElementById(saidId));
+      every.say(
+        device.id,
+        `${device.name} is removed. It is listed again when Notifications or an Offline Copy is switched on there.`,
+        () => show(device.id, null),
+      );
       return true;
     };
     return device.id === here
@@ -217,7 +209,7 @@ export function Devices() {
    * Says whether it is on.
    */
   async function switchCopyOnHere(): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
     const switched = await change("this-device", () =>
       callDeploymentTool("set_device_offline_copy", {
@@ -238,7 +230,7 @@ export function Devices() {
    * it is off.
    */
   async function switchCopyOffHere(): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
     const switchOff = async () => {
       const off = await change("this-device", () =>
@@ -253,7 +245,7 @@ export function Devices() {
 
   /** Switch Notifications off here, and give up the push subscription. Says whether they are off. */
   async function switchOffHere(): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
     const off = await change("this-device", () =>
       callDeploymentTool("set_device_notifications", { id: here, on: false }),
@@ -312,7 +304,7 @@ export function Devices() {
             heading="Every Device"
             problem={problemAt("devices")}
             list={{
-              each: rows(),
+              each: every.rows(),
               empty: "No Device has Notifications or an Offline Copy switched on.",
               row: (row) =>
                 typeof row === "string" ? (
@@ -323,7 +315,7 @@ export function Devices() {
                         here={row === here}
                         changes={changes}
                         onRename={(name) => {
-                          setSaid(null);
+                          every.unsay();
                           return rename(row, name);
                         }}
                         onRemove={(from) => remove(device(), from)}
@@ -332,7 +324,7 @@ export function Devices() {
                     )}
                   </Show>
                 ) : (
-                  <SaidRow id={saidId} said={row.said} />
+                  <SaidRow id={every.id} said={row.said} />
                 ),
             }}
             below={
@@ -450,9 +442,6 @@ function ClearingQuestion(props: {
     </fieldset>
   );
 }
-
-/** What a removal said where its Device's row stood, and the row it stood before. */
-type Said = { said: string; before: string | null };
 
 function DeviceRow(props: {
   device: Device;

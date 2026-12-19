@@ -10,6 +10,7 @@ import {
   onPhone,
   openSettings,
   showSection,
+  spills,
   test,
 } from "./fixtures.ts";
 
@@ -499,34 +500,6 @@ test("a Device's Remove lies right of its words, it is renamed behind More, and 
   await expect(row).toHaveCount(1);
 });
 
-/**
- * What in this section spills past the screen's right edge, or scrolls sideways, as
- * `e2e/phone-width.spec.ts` finds for a column.
- */
-async function spills(page: Page, section: Locator) {
-  const width = page.viewportSize()?.width;
-  if (!width) throw new Error("The phone has a width");
-  return section.evaluate((region, width) => {
-    const named = (element: Element) =>
-      `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 40)}"`;
-    const found: string[] = [];
-    if (document.documentElement.scrollWidth > width) {
-      found.push(`the page, ${document.documentElement.scrollWidth}px wide in ${width}px`);
-    }
-    for (const element of [region, ...region.querySelectorAll("*")]) {
-      const box = element.getBoundingClientRect();
-      if (box.width <= 1 && box.height <= 1) continue;
-      if (box.right > width + 0.5) found.push(`${named(element)} ends at ${box.right}px`);
-      // A field scrolls its own words, by design.
-      if (element instanceof HTMLInputElement) continue;
-      if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
-        found.push(`${named(element)} scrolls sideways`);
-      }
-    }
-    return found;
-  }, width);
-}
-
 test("at 320px, Contexts and Connections scroll nowhere sideways, with long names, one with no break in it, and their forms open", async ({
   page,
 }, testInfo) => {
@@ -564,8 +537,10 @@ test("at 320px, Contexts and Connections scroll nowhere sideways, with long name
     .getByRole("menu", { name: `More for ${unbroken.name}` })
     .getByRole("menuitem", { name: "Rename", exact: true })
     .click();
-  await expect(contexts.getByRole("textbox", { name: `Name of ${unbroken.name}` })).toBeFocused();
-  expect(await spills(page, contexts)).toEqual([]);
+  const field = contexts.getByRole("textbox", { name: `Name of ${unbroken.name}` });
+  await expect(field).toBeFocused();
+  // The field scrolls the name, which is longer than it.
+  expect(await spills(page, contexts, [field])).toEqual([]);
   await page.keyboard.press("Escape");
   await contexts.getByRole("button", { name: "New Context…", exact: true }).click();
   await expect(contexts.getByRole("form", { name: "New Context" })).toBeVisible();

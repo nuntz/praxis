@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+  behindMore,
   callDeploymentTool,
   closeSettings,
   drawn,
@@ -24,16 +25,6 @@ const rowOf = (section: Locator, of: "context" | "connection", name: string) =>
 
 const moreOf = (row: Locator, name: string) =>
   row.getByRole("button", { name: `More for ${name}`, exact: true });
-
-/** Choose an act behind a row's More, as the person does. */
-async function behindMore(row: Locator, name: string, act: string) {
-  await moreOf(row, name).click();
-  await row
-    .page()
-    .getByRole("menu", { name: `More for ${name}`, exact: true })
-    .getByRole("menuitem", { name: act, exact: true })
-    .click();
-}
 
 /** A Context of this journey's own, not the one shown. */
 function contextNamed(page: Page, name: string) {

@@ -9,23 +9,14 @@ import Archive from "lucide-solid/icons/archive";
 import ArchiveRestore from "lucide-solid/icons/archive-arrow-up";
 import Palette from "lucide-solid/icons/palette";
 import Trash from "lucide-solid/icons/trash";
-import {
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  Match,
-  onMount,
-  Show,
-  Switch,
-} from "solid-js";
+import { createSignal, createUniqueId, For, Match, onMount, Show, Switch } from "solid-js";
 import type { Action } from "./design/Menu.tsx";
 import {
   ChangeButton,
   Problem,
-  placedBefore,
   SaidRow,
   SettingsGroup,
+  saidInPlace,
 } from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { ExportMade, MakeExport } from "./Export.tsx";
@@ -68,9 +59,6 @@ type ContextChange = Extract<
 /** The note of the only Context not retired, which `retire_context` refuses (section 4.11). */
 const ONLY_ONE = "The only Context: make another to retire it.";
 
-/** A Context deleted here, said where its row stood: before the row that followed it, or last. */
-type Said = { said: string; before: string | null };
-
 /**
  * What a Context marked to retire says until Contexts is left (ADR 0028): what else ends with it,
  * by how many Connections it has, or, unread, that any it has do.
@@ -110,14 +98,17 @@ export function Contexts(props: {
   /** Says what the screen must say once Contexts is no longer shown to say it. */
   onProblem: (message: string) => void;
 }) {
-  // A Context deleted, said where its row stood until the person's next act.
-  const [said, setSaid] = createSignal<Said | null>(null);
-  const saidId = createUniqueId();
+  // The rows, each Context by its id, so one changed keeps its row, and what is open in it; and a
+  // Context deleted, said where its row stood until the person's next act.
+  const list = saidInPlace(
+    () => props.contexts.map((context) => context.id),
+    (id) => id,
+  );
   const sent = sectionChanges();
   const changes: SectionChanges = {
     ...sent,
     change: (at, send, options) => {
-      setSaid(null);
+      list.unsay();
       return sent.change(at, send, options);
     },
   };
@@ -154,32 +145,13 @@ export function Contexts(props: {
   const staying = () =>
     props.contexts.filter((context) => !context.retired && !retiring.has(context.id));
 
-  /**
-   * The rows: each Context by its id, so one changed keeps its row, and what is open in it; and what
-   * a deletion said where its row stood.
-   */
-  const rows = createMemo((): (string | Said)[] => {
-    const ids = props.contexts.map((context) => context.id);
-    const line = said();
-    return line === null ? ids : placedBefore(ids, (id) => id, line, line.before);
-  });
-
-  /** A Context is deleted: the line saying so takes its row's place, and the focus that went with it. */
-  function deleted({ id, name }: ContextListing) {
-    const ids = props.contexts.map((context) => context.id);
-    const before = ids[ids.indexOf(id) + 1] ?? null;
-    props.onDeleted(id);
-    setSaid({ said: `${name} is deleted for good.`, before });
-    focusIfLost(document.getElementById(saidId));
-  }
-
   return (
     <SettingsSection note="Each Context keeps a Journal, a Conversation and settings of its own. Retiring one hides it and ends its Connections, and deletes nothing.">
       <SettingsGroup
         heading="Contexts"
         problem={changes.problemAt("contexts")}
         list={{
-          each: rows(),
+          each: list.rows(),
           empty: "No Context is made yet.",
           row: (row) =>
             typeof row === "string" ? (
@@ -190,12 +162,14 @@ export function Contexts(props: {
                     current={row === current}
                     only={staying().length === 1 && staying()[0]?.id === row}
                     changes={changes}
-                    onOpen={() => setSaid(null)}
+                    onOpen={list.unsay}
                     onChanged={props.onChanged}
-                    onDeleted={deleted}
+                    onDeleted={({ id, name }) =>
+                      list.say(id, `${name} is deleted for good.`, () => props.onDeleted(id))
+                    }
                     retiring={retiring.has(row) ? retires(connected.of(row)) : null}
                     onRetire={(on) => {
-                      setSaid(null);
+                      list.unsay();
                       retiring.mark(row, on);
                       if (on) void connected.read();
                     }}
@@ -203,7 +177,7 @@ export function Contexts(props: {
                 )}
               </Show>
             ) : (
-              <SaidRow id={saidId} said={row.said} />
+              <SaidRow id={list.id} said={row.said} />
             ),
         }}
       />
@@ -215,7 +189,7 @@ export function Contexts(props: {
             type="button"
             class="quiet"
             onClick={() => {
-              setSaid(null);
+              list.unsay();
               setMaking(true);
             }}
           >

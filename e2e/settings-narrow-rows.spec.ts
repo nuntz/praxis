@@ -12,6 +12,7 @@ import {
   offlineCopySwitch,
   onPhone,
   openSettings,
+  overlapping,
   showSection,
   test,
 } from "./fixtures.ts";
@@ -192,29 +193,6 @@ test("on a phone, a Connection's name has its row's width, short or long, its Re
     }
   }
 });
-
-/** Which of these overlap on the screen, a switch by its target, 44px high round its pill. */
-async function overlapping(shown: Locator[]): Promise<string[]> {
-  const boxes = await Promise.all(
-    shown.map(async (each) => {
-      const box = await boxOf(each);
-      const grown = (await each.getAttribute("role")) === "switch" ? (44 - box.height) / 2 : 0;
-      return { named: `${each}`, ...box, y: box.y - grown, height: box.height + 2 * grown };
-    }),
-  );
-  return boxes.flatMap((one, at) =>
-    boxes
-      .slice(at + 1)
-      .filter(
-        (other) =>
-          one.x < other.x + other.width - 0.5 &&
-          other.x < one.x + one.width - 0.5 &&
-          one.y < other.y + other.height - 0.5 &&
-          other.y < one.y + one.height - 0.5,
-      )
-      .map((other) => `${one.named} and ${other.named}`),
-  );
-}
 
 /** A row of one of the three lists of records, and what it holds beside its name's field. */
 type Listed = { list: string; name: string; row: Locator; beside: Locator[] };

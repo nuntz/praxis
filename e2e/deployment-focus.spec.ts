@@ -1,11 +1,13 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import {
+  behindMore,
   callDeploymentTool,
   drawn,
   expect,
   holdCall,
   lastShown,
   makeContext,
+  noContexts,
   openSettings,
   sentTo,
   sharedContext,
@@ -87,12 +89,6 @@ const rowOf = (section: Locator, kind: "context" | "connection", name: string) =
     has: section.page().getByRole("button", { name: `More for ${name}`, exact: true }),
   });
 
-/** Choose an act behind a row's More from the keyboard. */
-async function behindMore(row: Locator, name: string, act: string) {
-  await row.getByRole("button", { name: `More for ${name}`, exact: true }).press("Enter");
-  await row.page().getByRole("menuitem", { name: act, exact: true }).press("Enter");
-}
-
 test("Make the Context, Rename, a swatch and Delete for good keep the focus while their change is out and once it is refused, and no press meanwhile sends more", async ({
   page,
 }) => {
@@ -114,13 +110,13 @@ test("Make the Context, Rename, a swatch and Delete for good keep the focus whil
   await form.getByRole("button", { name: "Cancel" }).press("Enter");
 
   // What went wrong with a row is said under the list.
-  await behindMore(row, name, "Accent");
+  await behindMore(row, name, "Accent", "keyboard");
   const teal = row.getByRole("button", { name: "Teal", exact: true });
   const rust = row.getByRole("button", { name: "Rust", exact: true });
   await refusedWithTheFocus(page, contexts, teal, "set_context_accent", [rust]);
   await teal.press("Escape");
 
-  await behindMore(row, name, "Rename");
+  await behindMore(row, name, "Rename", "keyboard");
   const field = row.getByRole("textbox", { name: `Name of ${name}`, exact: true });
   await field.fill("Never kept");
   const rename = row.getByRole("button", { name: "Rename", exact: true });
@@ -129,11 +125,13 @@ test("Make the Context, Rename, a swatch and Delete for good keep the focus whil
   await enteredOnce(page, contexts, field, "rename_context");
   await field.press("Escape");
 
-  await behindMore(row, name, "Delete…");
+  await behindMore(row, name, "Delete…", "keyboard");
   const deleting = row.getByRole("form", { name: `Delete ${name}` });
   const remove = deleting.getByRole("button", { name: `Delete ${name} for good` });
   const nameTyped = deleting.getByRole("textbox", { name: `Type ${name} to delete it` });
-  await expect(remove).toHaveJSProperty("disabled", true);
+  // Until the name typed is the Context's, Tab passes over the button that deletes.
+  await nameTyped.press("Tab");
+  await expect(deleting.getByRole("button", { name: "Keep it" })).toBeFocused();
   await nameTyped.fill(name);
   // Keep it, pressed while the delete is out, leaves the form where it is.
   await refusedWithTheFocus(page, deleting, remove, "delete_context", [
@@ -159,7 +157,7 @@ test("Make the Connection and Rename keep the focus while their change is out an
   const connections = await openSettings(page, "Connections");
   const row = rowOf(connections, "connection", name);
 
-  await behindMore(row, name, "Rename");
+  await behindMore(row, name, "Rename", "keyboard");
   const field = row.getByRole("textbox", { name: `Name of ${name}`, exact: true });
   await field.fill("Never kept");
   const rename = row.getByRole("button", { name: "Rename", exact: true });
@@ -221,9 +219,7 @@ test("Set cap keeps the focus while it is out and once it is refused, and neithe
 test("Make the Context and Restore it, on the first-Context screen, keep the focus at half strength while out and once refused, and no press meanwhile sends more", async ({
   page,
 }) => {
-  await page.route(/\/tools\/list_contexts$/, (route) =>
-    route.fulfill({ json: { ok: true, value: { items: [] } } }),
-  );
+  await noContexts(page);
   await page.goto("/");
 
   const form = page.getByRole("form", { name: "Make your first Context" });

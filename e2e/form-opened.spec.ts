@@ -5,6 +5,7 @@ import {
   boxOf,
   expect,
   lastShown,
+  noContexts,
   onPhone,
   openSettings,
   outlineCut,
@@ -208,9 +209,7 @@ function scrolledSideways(form: Locator): Promise<number> {
 test("the first Context's Accent stays where it is as a time zone is picked beside it, every field on the line it was on", async ({
   page,
 }) => {
-  await page.route(/\/tools\/list_contexts$/, (route) =>
-    route.fulfill({ json: { ok: true, value: { items: [] } } }),
-  );
+  await noContexts(page);
   await page.goto("/");
   const form = page.getByRole("form", { name: "Make your first Context" });
   const { name, zone, accent } = fieldsOf(form);

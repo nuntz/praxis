@@ -4,6 +4,7 @@ import {
   expect,
   lastShown,
   makeContext,
+  noContexts,
   onPhone,
   spills,
   test,
@@ -75,10 +76,7 @@ test.describe(() => {
   }, testInfo) => {
     test.skip(!onPhone(testInfo), "The narrowest phone is a phone's width.");
     await page.setViewportSize({ width: 320, height: 640 });
-    // The Deployment as it is before its first Context, which only the setup's first run sees.
-    await page.route(/\/tools\/list_contexts$/, (route) =>
-      route.fulfill({ json: { ok: true, value: { items: [] } } }),
-    );
+    await noContexts(page);
     await page.goto("/");
     const made = page.getByRole("form", { name: "Make your first Context" });
     await expect(made).toBeVisible();

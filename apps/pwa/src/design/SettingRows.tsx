@@ -1,4 +1,5 @@
 import {
+  createMemo,
   createSignal,
   createUniqueId,
   For,
@@ -8,6 +9,7 @@ import {
   Switch,
   splitProps,
 } from "solid-js";
+import { focusIfLost } from "../hand-focus.ts";
 
 /**
  * A group of settings, as the design system's Settings pattern draws it: a heading in `muted`,
@@ -117,6 +119,40 @@ export function placedBefore<Row, One>(
   const at = before === null ? -1 : rows.findIndex((row) => idOf(row) === before);
   const index = at === -1 ? rows.length : at;
   return [...rows.slice(0, index), one, ...rows.slice(index)];
+}
+
+/** What an act said in its row's place: before the row that followed it, by its id, or last. */
+type SaidInPlace = { said: string; before: string | null };
+
+/**
+ * A list's rows, and what an act that took one of them away says in its place, as a Device removed,
+ * a Context deleted or an item of the Trash restored: one line at a time, until `unsay`, which the
+ * person's next act calls. `id` is the line's (`SaidRow`).
+ */
+export function saidInPlace<Row>(rows: () => readonly Row[], idOf: (row: Row) => string) {
+  const [line, setLine] = createSignal<SaidInPlace | null>(null);
+  const id = createUniqueId();
+  return {
+    id,
+    /** The rows, the line among them where one is said. */
+    rows: createMemo((): readonly (Row | SaidInPlace)[] => {
+      const shown = rows();
+      const said = line();
+      return said === null ? shown : placedBefore(shown, idOf, said, said.before);
+    }),
+    /**
+     * Say it where the row of this id stands as it is called, which `take` takes away, and give the
+     * line the focus that went with the row.
+     */
+    say(rowId: string, said: string, take: () => void) {
+      const shown = rows();
+      const next = shown[shown.findIndex((row) => idOf(row) === rowId) + 1];
+      take();
+      setLine({ said, before: next === undefined ? null : idOf(next) });
+      focusIfLost(document.getElementById(id));
+    },
+    unsay: () => setLine(null),
+  };
 }
 
 /** What went wrong, said where it happened as an alert, or nothing. */

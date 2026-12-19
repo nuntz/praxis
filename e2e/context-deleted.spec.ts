@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ContextListing } from "@praxis/domain";
 import {
+  behindMore,
   callDeploymentTool,
   expect,
   lastShown,
@@ -25,12 +26,6 @@ const rowOf = (contexts: Locator, name: string) =>
 
 const rowsOf = (contexts: Locator) =>
   contexts.getByRole("list", { name: "Contexts", exact: true }).getByRole("listitem");
-
-/** Choose an act behind a row's More from the keyboard. */
-async function behindMore(row: Locator, name: string, act: string) {
-  await row.getByRole("button", { name: `More for ${name}`, exact: true }).press("Enter");
-  await row.page().getByRole("menuitem", { name: act, exact: true }).press("Enter");
-}
 
 /** Contexts of this journey's own, named for each of these words, and retired if asked. */
 async function ownContexts(page: Page, words: string[], retired = true) {
@@ -91,7 +86,7 @@ function deleting(contexts: Locator, name: string) {
 
 /** Delete a retired Context from its row, and find the line said of it where it was. */
 async function deleted(contexts: Locator, name: string) {
-  await behindMore(rowOf(contexts, name), name, "Delete…");
+  await behindMore(rowOf(contexts, name), name, "Delete…", "keyboard");
   const { form, typed, remove } = deleting(contexts, name);
   await typed.fill(name);
   await remove.press("Enter");
@@ -116,7 +111,7 @@ test("Delete… puts the focus on its form's first words, its top in view from a
       (shown) => window.innerHeight - shown.getBoundingClientRect().bottom,
     );
     expect(foot).toBeLessThan(40);
-    await behindMore(row, old.name, "Delete…");
+    await behindMore(row, old.name, "Delete…", "keyboard");
     await expect(words).toBeFocused();
     await expect(words).toBeInViewport({ ratio: 1 });
     expect(await outlineCut(words)).toBe(0);
@@ -154,7 +149,7 @@ test("a Context deleted is said where its row stood, the last row's too, with th
       route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
     { times: 1 },
   );
-  await behindMore(rowOf(contexts, middle.name), middle.name, "Delete…");
+  await behindMore(rowOf(contexts, middle.name), middle.name, "Delete…", "keyboard");
   const { form, typed, remove } = deleting(contexts, middle.name);
   await typed.fill(middle.name);
   await remove.press("Enter");
@@ -171,7 +166,7 @@ test("a Context deleted is said where its row stood, the last row's too, with th
   await expect(rows.nth(1)).toHaveText(`${middle.name} is deleted for good.`);
 
   // Sent from the field this time.
-  await behindMore(rowOf(contexts, last.name), last.name, "Delete…");
+  await behindMore(rowOf(contexts, last.name), last.name, "Delete…", "keyboard");
   const boat = deleting(contexts, last.name);
   await boat.typed.fill(last.name);
   await boat.typed.press("Enter");
@@ -199,7 +194,7 @@ test("the line saying a Context is deleted goes at the person's next act in Cont
   const rows = rowsOf(contexts);
 
   let line = await deleted(contexts, house.name);
-  await behindMore(row, kept.name, "Retire");
+  await behindMore(row, kept.name, "Retire", "keyboard");
   await expect(line).toHaveCount(0);
   await expect(rows).toHaveCount(5);
 
@@ -209,7 +204,7 @@ test("the line saying a Context is deleted goes at the person's next act in Cont
   await expect(line).toHaveCount(0);
 
   line = await deleted(contexts, barn.name);
-  await behindMore(row, kept.name, "Rename");
+  await behindMore(row, kept.name, "Rename", "keyboard");
   await expect(contexts.getByRole("textbox", { name: `Name of ${kept.name}` })).toBeFocused();
   await expect(line).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -223,4 +218,33 @@ test("the line saying a Context is deleted goes at the person's next act in Cont
   ).toBeFocused();
   await expect(line).toHaveCount(0);
   await expect(rows).toHaveCount(2);
+});
+
+test("the line saying a Context is deleted goes at Accent and at Delete… on another row, and at Bring back", async ({
+  page,
+}) => {
+  const gone = await ownContexts(page, ["House", "Boat", "Barn"]);
+  const [house, boat, barn] = gone;
+  const [other] = await ownContexts(page, ["Other"]);
+  if (!house || !boat || !barn || !other) throw new Error("The journey makes its Contexts");
+  const contexts = await listing(page, [...gone, other]);
+  const row = rowOf(contexts, other.name);
+
+  let line = await deleted(contexts, house.name);
+  await behindMore(row, other.name, "Accent", "keyboard");
+  await expect(row.getByRole("button", { name: "Teal", exact: true })).toBeFocused();
+  await expect(line).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  line = await deleted(contexts, boat.name);
+  await behindMore(row, other.name, "Delete…", "keyboard");
+  await expect(deleting(contexts, other.name).words).toBeFocused();
+  await expect(line).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  line = await deleted(contexts, barn.name);
+  await behindMore(row, other.name, "Bring back", "keyboard");
+  await expect(row.getByText("Teal", { exact: true })).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await expect(rowsOf(contexts)).toHaveCount(2);
 });

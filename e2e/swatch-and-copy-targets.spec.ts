@@ -1,4 +1,4 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callDeploymentTool,
@@ -7,6 +7,7 @@ import {
   onPhone,
   openSettings,
   outlineCut,
+  overlapping,
   test,
 } from "./fixtures.ts";
 
@@ -29,25 +30,6 @@ function widths(testInfo: TestInfo) {
         // A window as narrow as a phone has a phone's targets.
         { viewport: { width: 390, height: 844 }, target: 44 },
       ];
-}
-
-/** Which of these targets reach into one another. */
-async function overlapping(targets: Locator[]): Promise<string[]> {
-  const boxes = await Promise.all(
-    targets.map(async (each) => ({ named: `${each}`, ...(await boxOf(each)) })),
-  );
-  return boxes.flatMap((one, at) =>
-    boxes
-      .slice(at + 1)
-      .filter(
-        (other) =>
-          one.x < other.x + other.width &&
-          other.x < one.x + one.width &&
-          one.y < other.y + other.height &&
-          other.y < one.y + one.height,
-      )
-      .map((other) => `${one.named} and ${other.named}`),
-  );
 }
 
 /** How far the section's column scrolls sideways. */

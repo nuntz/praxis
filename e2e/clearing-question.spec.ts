@@ -237,3 +237,23 @@ test("the question this Device's Remove asks stands under its row's words, acros
   const said = await boxOf(question.getByText(/^Removing this Device/));
   expect(Math.abs(said.x - words.x)).toBeLessThanOrEqual(1);
 });
+
+test("the question asked by the switch, then by this Device's Remove, moves under its row with the focus, and Cancel puts it on Remove", async ({
+  page,
+}, testInfo) => {
+  const { devices, sent } = await unsentBesideCopy(page, testInfo);
+  const copy = offlineCopySwitch(devices);
+  const { row, remove } = rowHere(devices);
+
+  await copy.press("Space");
+  await expect(askedBySwitch(devices)).toBeFocused();
+  await remove.press("Enter");
+  await heard(page, askedByRemove(row));
+  await expect(askedBySwitch(devices)).toHaveCount(0);
+  await answer(askedByRemove(row), "Cancel").press("Enter");
+  await expect(askedByRemove(devices)).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await expect(copy).toBeChecked();
+  await expect(copy).toBeEnabled();
+  expect(sent).toEqual([]);
+});

@@ -10,9 +10,9 @@ import {
   Switch,
 } from "solid-js";
 import { Fold } from "./design/Fold.tsx";
-import { Problem, placedBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
+import { Problem, SaidRow, SettingsGroup, saidInPlace } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
-import { focusIfLost, focusIn, focusInView } from "./hand-focus.ts";
+import { focusIn, focusInView } from "./hand-focus.ts";
 import { keptAsShown } from "./kept-as-shown.ts";
 import type { Current } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
@@ -55,9 +55,6 @@ const NOT_ALL_REMOVED =
 
 /** How an item is marked to be removed for good on leaving: by emptying the Trash, by itself, or not. */
 type Mark = "emptying" | "one" | null;
-
-/** What a restore said, standing where its item was: before the item that followed it, or last. */
-type Said = { said: string; before: string | null };
 
 /** The record the Trash is to show once read, by itself or gone with another, by its id. */
 const [toShow, setToShow] = createSignal<string | null>(null);
@@ -156,7 +153,11 @@ export function Trash(props: {
     unsent: { nothing: NOTHING_REMOVED, notAll: NOT_ALL_REMOVED },
     onProblem: (message) => props.onProblem(message),
   });
-  const [said, setSaid] = createSignal<Said | null>(null);
+  // The rows: each item, and what a restore said where the item it brought back stood.
+  const list = saidInPlace(
+    () => items() ?? [],
+    (item) => item.record.id,
+  );
   const dates = {
     deleted: new Intl.DateTimeFormat(undefined, {
       day: "numeric",
@@ -201,7 +202,7 @@ export function Trash(props: {
   }
 
   function setMark(id: string, on: boolean) {
-    setSaid(null);
+    list.unsay();
     marks.mark(id, on);
   }
 
@@ -212,7 +213,7 @@ export function Trash(props: {
   async function restore(item: TrashItem) {
     // Pressed again while one is on its way, it asks nothing more.
     if (restoring() !== null) return;
-    setSaid(null);
+    list.unsay();
     setRestoring(item.record.id);
     try {
       const restored = await changes.change(
@@ -221,15 +222,10 @@ export function Trash(props: {
         { holds: false },
       );
       if (restored === null) return;
-      const shown = items() ?? [];
-      const at = shown.findIndex((each) => each.record.id === item.record.id);
-      marks.mark(item.record.id, false);
-      setRestoredHere((hidden) => new Set([...hidden, item.record.id]));
-      setSaid({
-        said: restoredWords(restored.record),
-        before: shown[at + 1]?.record.id ?? null,
+      list.say(item.record.id, restoredWords(restored.record), () => {
+        marks.mark(item.record.id, false);
+        setRestoredHere((hidden) => new Set([...hidden, item.record.id]));
       });
-      focusIfLost(document.getElementById(saidId));
       // A read still out answers from before the restore, and this one overtakes it.
       void listed.read();
     } finally {
@@ -237,17 +233,9 @@ export function Trash(props: {
     }
   }
 
-  const saidId = createUniqueId();
   let emptyButton: HTMLButtonElement | undefined;
   // Emptied, the focus goes to Keep them, which gives it back to Empty the Trash.
   const keepThemRef = focusOnMarking(() => emptyingUpTo() !== null);
-
-  /** The rows: each item, and what a restore said where the item it brought back stood. */
-  const rows = createMemo(() => {
-    const shown = items() ?? [];
-    const line = said();
-    return line === null ? shown : placedBefore(shown, (item) => item.record.id, line, line.before);
-  });
 
   return (
     <SettingsSection note="What is deleted stays here 30 days, then it is removed for good. Restoring it brings back everything that went with it.">
@@ -260,7 +248,7 @@ export function Trash(props: {
                 keep="Keep them"
                 keepRef={keepThemRef}
                 onKeep={() => {
-                  setSaid(null);
+                  list.unsay();
                   marks.clear();
                   if (emptyButton) focusInView(emptyButton);
                 }}
@@ -270,13 +258,13 @@ export function Trash(props: {
               heading="In the Trash"
               problem={changes.problemAt("trash") ?? problem()}
               list={{
-                each: rows(),
+                each: list.rows(),
                 // Said once nothing is left, beside what a restore said where the last item stood.
                 none: listedItems().length === 0,
                 empty: "The Trash is empty.",
                 row: (row) =>
                   "said" in row ? (
-                    <SaidRow id={saidId} said={row.said} />
+                    <SaidRow id={list.id} said={row.said} />
                   ) : (
                     <TrashRow
                       item={row}
@@ -296,7 +284,7 @@ export function Trash(props: {
                       type="button"
                       class="quiet"
                       onClick={(event) => {
-                        setSaid(null);
+                        list.unsay();
                         earlier.pressed(event.currentTarget);
                         void listed.readEarlier();
                       }}
@@ -316,7 +304,7 @@ export function Trash(props: {
                         // Up to the newest delete shown: one made after it, unseen, stays.
                         const newest = listedItems()[0];
                         if (!newest) return;
-                        setSaid(null);
+                        list.unsay();
                         setEmptyingUpTo(newest.deleted_at);
                       }}
                     >

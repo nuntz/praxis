@@ -1,11 +1,13 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Accent, ContextListing } from "@praxis/domain";
 import {
+  behindMore,
   callDeploymentTool,
   expect,
   lastShown,
   madeOnScreen,
   makeContext,
+  noContexts,
   openSettings,
   sharedContext,
   test,
@@ -105,13 +107,8 @@ test("New Context's accent follows what the Contexts above it take while it is u
   const { form, name, accent } = await newContext(contexts);
   await expect(accent).toHaveValue("rust");
 
-  /** Choose an act behind a Context's More. */
-  const behindMore = async (of: string, act: string) => {
-    await contexts.getByRole("button", { name: `More for ${of}`, exact: true }).click();
-    await page.getByRole("menuitem", { name: act, exact: true }).click();
-  };
   const recolour = async (to: string) => {
-    await behindMore(own.name, "Accent");
+    await behindMore(contexts, own.name, "Accent");
     const swatches = contexts.getByRole("group", { name: `Accent of ${own.name}`, exact: true });
     await swatches.getByRole("button", { name: to, exact: true }).click();
     await expect(swatches).toHaveCount(0);
@@ -121,7 +118,7 @@ test("New Context's accent follows what the Contexts above it take while it is u
   await recolour("Rust");
   await expect(accent).toHaveValue("teal");
   // So is a retired Context's, once it is brought back.
-  await behindMore(old.name, "Bring back");
+  await behindMore(contexts, old.name, "Bring back");
   await expect(accent).toHaveValue("plum");
 
   // Picked, it is the person's, though another Context takes it and Plum is still free.
@@ -134,9 +131,7 @@ test("New Context's accent follows what the Contexts above it take while it is u
 });
 
 test("the first Context starts on Blue", async ({ page }) => {
-  await page.route(/\/tools\/list_contexts$/, (route) =>
-    route.fulfill({ json: { ok: true, value: { items: [] } } }),
-  );
+  await noContexts(page);
   await page.goto("/");
   const form = page.getByRole("form", { name: "Make your first Context" });
   await expect(accentOf(form)).toHaveValue("blue");
