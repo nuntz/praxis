@@ -242,6 +242,7 @@ export function BriefAndReview(props: {
             <select
               id={ids.id}
               value={picked()?.day ?? props.settings.review_day}
+              disabled={!reviewOn()}
               onChange={(event) => void setReviewDay(event.currentTarget.value as Weekday)}
             >
               <For each={weekdays}>

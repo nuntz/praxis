@@ -889,6 +889,15 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 }
 
 /*
+ * One that cannot be changed, as a Time while its Brief is off, is at half strength (DESIGN.md,
+ * Buttons). By its opacity, not a button's filter: a browser fades a disabled select, and an
+ * iPhone's a disabled field, by an opacity of its own, which this takes the place of.
+ */
+.settings :is(input:not(.switch), select):disabled {
+  opacity: 0.5;
+}
+
+/*
  * A Context, a Connection or a Device in its list: a row of the group, its name as the title, a
  * name with no break in it broken anywhere rather than pushing the row's acts out of its box. Its
  * words give way to its acts sooner than a setting's do, since its act and More sit beside them.
