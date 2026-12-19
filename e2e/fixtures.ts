@@ -38,24 +38,41 @@ export const test = base.extend<{
    * journeys before it, the check of one that ends on that list ran past the test's time on CI's
    * runner. First of the fixtures, so it is torn down last, its page checked, and with a
    * time of its own: in the test's, a check that ran out of it left no clean-up after it. A Context
-   * that refuses to go, as one with a Run still going does, is left and said so in the run's output:
-   * one only crowds the list a little, and many would bring that slow check back.
+   * that refuses to go, as one with a Run still going does, or whose deletion fails, is left and
+   * said so in the run's output, and the journey stands as it ended: one only crowds the list a
+   * little, and many would bring that slow check back.
    */
   leavesNoContext: [
-    async ({ request }, use) => {
+    async ({ playwright, baseURL }, use) => {
       madeHere.clear();
       await use(undefined);
       if (madeHere.size === 0) return;
-      // Listed again for its name, which the journey may have changed, and which deleting it asks.
-      const listed = (await contextsListed(request)).filter(({ id }) => madeHere.has(id));
-      await Promise.all(
-        listed.map(async ({ id, name }) => {
-          // One whose retiring is refused is refused its deletion too, which says so.
-          await send(request, deploymentToolPath("retire_context"), { id });
-          const gone = await send(request, deploymentToolPath("delete_context"), { id, name });
-          if (!gone.ok) console.warn(`The Context ${name} is left: ${JSON.stringify(gone)}`);
-        }),
-      );
+      // Its three calls, one after another, give up within the fixture's own time.
+      const request = await playwright.request.newContext({
+        ...(baseURL !== undefined && { baseURL }),
+        timeout: 4_000,
+      });
+      const saidLeft = (what: string, why: string) => console.warn(`${what} left: ${why}`);
+      try {
+        // Listed again for its name, which the journey may have changed, and which deleting it asks.
+        const listed = (await contextsListed(request)).filter(({ id }) => madeHere.has(id));
+        await Promise.all(
+          listed.map(async ({ id, name }) => {
+            try {
+              // One whose retiring is refused is refused its deletion too, which says so.
+              await send(request, deploymentToolPath("retire_context"), { id });
+              const gone = await send(request, deploymentToolPath("delete_context"), { id, name });
+              if (!gone.ok) saidLeft(`The Context ${name} is`, JSON.stringify(gone));
+            } catch (error) {
+              saidLeft(`The Context ${name} may be`, String(error));
+            }
+          }),
+        );
+      } catch (error) {
+        saidLeft(`The journey's ${madeHere.size} Contexts are`, String(error));
+      } finally {
+        await request.dispose();
+      }
     },
     { auto: true, timeout: 15_000 },
   ],
