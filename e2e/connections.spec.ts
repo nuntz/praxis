@@ -5,8 +5,10 @@ import {
   closeSettings,
   expect,
   lastShown,
+  leaveByDone,
   makeContext,
   openSettings,
+  sentTo,
   showSection,
   test,
 } from "./fixtures.ts";
@@ -163,10 +165,74 @@ test("a Connection marked to end with no network is not ended as Connections is 
   await end(row, name);
   await expect(row.getByRole("button", { name: "Keep it", exact: true })).toBeFocused();
   await page.context().setOffline(true);
-  await closeSettings(page);
+  await leaveByDone(page);
   await expect(page.getByRole("alert")).toHaveText(
     "Praxis could not be reached: nothing was ended.",
   );
   await page.context().setOffline(false);
   expect(await listed(page, record.id)).toBe(true);
+});
+
+test("Escape on a marked Connection's Keep it takes the mark off and stays in Connections, and Escape again leaves, with nothing ended", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const work = await makeContext(page, { name: `Minded ${tag}`, time_zone: "UTC", accent: "teal" });
+  const name = `Agent ${tag}`;
+  const { record } = await callDeploymentTool(page, "create_connection", {
+    name,
+    context_id: work.id,
+    reading_only: false,
+  });
+  const sent = sentTo(page, "end_connection");
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const row = connections.getByTestId("connection-row").filter({
+    has: page.getByText(name, { exact: true }),
+  });
+
+  await end(row, name);
+  const keep = row.getByRole("button", { name: "Keep it", exact: true });
+  await expect(keep).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row.getByRole("button", { name: `More for ${name}`, exact: true })).toBeFocused();
+  await expect(keep).toHaveCount(0);
+
+  await closeSettings(page);
+  expect(sent).toEqual([]);
+  expect(await listed(page, record.id)).toBe(true);
+});
+
+test("a Connection marked above one marked already takes the focus on its own Keep it", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const work = await makeContext(page, { name: `Marked ${tag}`, time_zone: "UTC", accent: "teal" });
+  const [upper, lower] = [`Upper ${tag}`, `Lower ${tag}`];
+  for (const name of [upper, lower]) {
+    await callDeploymentTool(page, "create_connection", {
+      name,
+      context_id: work.id,
+      reading_only: false,
+    });
+  }
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const row = (name: string) =>
+    connections
+      .getByTestId("connection-row")
+      .filter({ has: page.getByText(name, { exact: true }) });
+  const keep = (name: string) => row(name).getByRole("button", { name: "Keep it", exact: true });
+
+  await end(row(lower), lower);
+  await expect(keep(lower)).toBeFocused();
+  await end(row(upper), upper);
+  await expect(keep(upper)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(
+    row(upper).getByRole("button", { name: `More for ${upper}`, exact: true }),
+  ).toBeFocused();
+  // The other mark stays until it is taken off too, and nothing is ended.
+  await keep(lower).click();
+  await expect(connections.getByRole("button", { name: "Keep it", exact: true })).toHaveCount(0);
 });

@@ -134,12 +134,12 @@ button {
  * A control that cannot be pressed is at half strength by a filter, not by its opacity, which is
  * the press's alone: the press's fade back takes the opacity, so a control that can be pressed again
  * is at full strength at once, with no fade (DESIGN.md, Motion). So is every button said to be
- * disabled, so it keeps the focus: a Trash item's while a restore is out, the Move form's while a
+ * disabled, so it keeps the focus: one of Settings' while its change is out, the Move form's while a
  * move is out or it cannot be confirmed, the Call button shown but not pressable, offline or at the
  * cap, so its reason is heard, and a Version's and a Held Change's while a restore or a tap is out.
  */
 button:disabled,
-.trash-item button[aria-disabled="true"],
+.settings button[aria-disabled="true"],
 .move-record button[aria-disabled="true"],
 button.call-button[aria-disabled="true"],
 .versions button[aria-disabled="true"],
@@ -684,9 +684,10 @@ button.on-a-call {
 /*
  * The section shown is a column on the ground, no wider than 720px, of groups: a heading, then a
  * `surface` box of rows parted by hairlines, each its words on the left and its control on the
- * right. What a section lists is a box of rows the same way. Its heading, its note and each group's
- * heading and box start on its edge, `panel-gap` from the list; its heading sits on the line a
- * peer's title does, centred in the 40px under its header's 20px.
+ * right, or under them, starting where they start, where it does not fit beside them. What a
+ * section lists is a box of rows the same way. Its heading, its note and each group's heading and
+ * box start on its edge, `panel-gap` from the list; its heading sits on the line a peer's title
+ * does, centred in the 40px under its header's 20px.
  */
 .settings-shown > .settings {
   width: 100%;
@@ -773,8 +774,29 @@ button.on-a-call {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  margin-left: auto;
   overflow-wrap: anywhere;
+}
+
+/*
+ * The time zone field, once under its words, takes the row's whole width, so a long zone's name is
+ * shown. It grows alone on its line; beside its words, theirs is all the room left, but for a few
+ * hundredths of a pixel.
+ */
+.settings-row-control:has(> .zone-picker) {
+  flex-grow: 1;
+}
+
+.settings-row-words:has(+ .settings-row-control > .zone-picker) {
+  flex-grow: 9999;
+}
+
+/*
+ * A switch stays beside its words, which wrap, at 320px too. It goes under them only where their
+ * longest word leaves it no room, as it may at twice the text size.
+ */
+.settings-row-words:has(+ .settings-row-control > .switch) {
+  flex-basis: 5rem;
+  min-width: min-content;
 }
 
 .settings-amount {
@@ -807,6 +829,18 @@ input[type="checkbox"].switch {
   cursor: pointer;
 }
 
+/*
+ * Its target, grown over and under the pill with nothing moved or drawn (the 44px Rule): 40px with
+ * a mouse and 44px on a touch screen, below. The pill is wider than either.
+ */
+input[type="checkbox"].switch::before {
+  --switch-target: 40px;
+
+  content: "";
+  position: absolute;
+  inset: calc((100% - var(--switch-target)) / 2) 0;
+}
+
 input[type="checkbox"].switch::after {
   content: "";
   position: absolute;
@@ -826,7 +860,7 @@ input[type="checkbox"].switch:checked::after {
   transform: translateX(18px);
 }
 
-input[type="checkbox"].switch:disabled {
+input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
   cursor: default;
 }
@@ -877,6 +911,15 @@ input[type="checkbox"].switch:disabled {
 }
 
 /*
+ * One that cannot be changed, as a Time while its Brief is off, is at half strength (DESIGN.md,
+ * Buttons). By its opacity, not a button's filter: a browser fades a disabled select, and an
+ * iPhone's a disabled field, by an opacity of its own, which this takes the place of.
+ */
+.settings :is(input:not(.switch), select):disabled {
+  opacity: 0.5;
+}
+
+/*
  * A Context, a Connection or a Device in its list: a row of the group, its name as the title, a
  * name with no break in it broken anywhere rather than pushing the row's acts out of its box. Its
  * words give way to its acts sooner than a setting's do, since its act and More sit beside them.
@@ -902,9 +945,20 @@ input[type="checkbox"].switch:disabled {
 }
 
 /* What an act said where its row stood, as a Device removed or an item of the Trash restored. */
+.settings-said-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .settings-said-row > p {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* What takes the act back, under the line as Unmark is under its Entry's words. */
+.settings-said-row > button {
+  align-self: flex-start;
 }
 
 /* Its name's field in place of its title, and Rename and Cancel after it, wrapping under it. */
@@ -1012,10 +1066,17 @@ button.accent-swatch[aria-pressed="true"] {
   margin: 0;
 }
 
+/*
+ * A note under 65 characters a line (DESIGN.md, Navigation, Settings). `ch` is the width of a zero,
+ * wider than most letters: 40 of them hold up to 64 characters of a note, a Context's name in
+ * narrow letters among them, and are wider than a 390px phone's column. A word longer than its
+ * line, as a zone's name at a large text size, breaks in it.
+ */
 .settings-note {
-  max-width: 65ch;
+  max-width: 40ch;
   margin: 0;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* An item in the Trash: what was deleted, what went with it, when it goes, and what to do with it. */
@@ -1056,6 +1117,14 @@ button.accent-swatch[aria-pressed="true"] {
   min-width: 0;
 }
 
+/* What Settings hands the focus to is scrolled in with the reach of its outline. */
+.settings button,
+.settings .switch,
+.settings-said-row > p,
+.zone-picker input {
+  scroll-margin-block: var(--space-1);
+}
+
 .trash-removal {
   display: flex;
   min-width: 0;
@@ -1076,10 +1145,19 @@ button.accent-swatch[aria-pressed="true"] {
     gap: var(--space-4);
   }
 
+  /*
+   * Never narrower than its longest word, whatever the item's own words take: at a large text size
+   * Remove for good, and the line once it is marked, wrap between their words and stay in the box.
+   */
   .trash-removal {
     flex: 0 1 auto;
+    min-width: min-content;
     max-width: 40%;
     text-align: end;
+  }
+
+  .trash-removal .marked {
+    overflow-wrap: break-word;
   }
 }
 
@@ -1088,12 +1166,23 @@ button.accent-swatch[aria-pressed="true"] {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  max-width: 100%;
 }
 
+/*
+ * As wide as its longest choice, never wider than the column: a longer one is cut in the closed
+ * field, and whole in its list (the One Line Rule).
+ */
+.changes-by select {
+  text-overflow: ellipsis;
+}
+
+/* Focused, its outline is inside it, 5px from its edge, clear of the box's round corners, which cut. */
 .change-line {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  outline-offset: -7px;
 }
 
 .change-meta {
@@ -3275,8 +3364,11 @@ button.call-control {
   overflow-wrap: anywhere;
 }
 
-/* A rule's Effects folded into one line, with a muted chevron turned once open, as a Run's fold. */
-.change-rule summary {
+/*
+ * Several records folded into one line, as a rule's Effects and what went with an item in the
+ * Trash, with a muted chevron turned once open, as a Run's fold.
+ */
+.fold summary {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -3285,21 +3377,21 @@ button.call-control {
   cursor: pointer;
 }
 
-.change-rule summary::-webkit-details-marker {
+.fold summary::-webkit-details-marker {
   display: none;
 }
 
-.change-rule-chevron {
+.fold-chevron {
   flex-shrink: 0;
   color: var(--muted);
 }
 
-.change-rule[open] > summary > .change-rule-chevron {
+.fold[open] > summary > .fold-chevron {
   transform: rotate(90deg);
 }
 
 /* Each it folds is a plain line by its summary, indented, with no bullets. */
-.change-rule ul {
+.fold ul {
   margin: 0;
   padding-left: var(--space-4);
   list-style: none;
@@ -3938,6 +4030,12 @@ button.chip.set .chip-end {
   flex-direction: column;
   gap: var(--space-1);
   width: min(20rem, 100%);
+}
+
+/* In a row of Settings it is as wide as its control, the whole row once under its words. */
+.settings-row-control > .zone-picker {
+  flex: 1;
+  width: 100%;
 }
 
 .zone-picker input {
@@ -5336,7 +5434,7 @@ a.entry-mark.held-mark {
   .search-hit-body,
   .search-task-link,
   .run-calls summary,
-  .change-rule summary {
+  .fold summary {
     min-height: 44px;
   }
 
@@ -5353,6 +5451,11 @@ a.entry-mark.held-mark {
   button.task-dates-toggle,
   button.send-button {
     width: 44px;
+  }
+
+  /* A switch's, grown round its pill. */
+  input[type="checkbox"].switch::before {
+    --switch-target: 44px;
   }
 
   /* The Edited mark and Settings' Done, quiet buttons of one word, are 44px targets both ways. */
@@ -5574,13 +5677,13 @@ a.entry-mark.held-mark {
  * 40px high (the 44px Rule): grown round its words by padding that margins of the same size take
  * back, so its words and everything round it stay where they were, on one line or on two. Its own
  * height is its line's, or the 24px it is at least, or `--quiet-height` where a rule draws it
- * higher. So are a Run's fold and the fold of a change's Effects, quiet buttons in all but name. Attention's Reopen and
- * Undo are grown already, round the said line (`--said-target`).
+ * higher. So are a Run's fold and a fold of Changes or the Trash, quiet buttons in all but name.
+ * Attention's Reopen and Undo are grown already, round the said line (`--said-target`).
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   button.quiet:where(:not(.attention-said button)),
   .run-calls summary,
-  .change-rule summary {
+  .fold summary {
     --quiet-grown: max(0px, (40px - max(var(--quiet-height, 24px), 1lh)) / 2);
     min-height: 40px;
     padding-block: var(--quiet-grown);
@@ -5594,6 +5697,11 @@ a.entry-mark.held-mark {
 
   .settings-rows > :is(.settings-box, .settings-none) ~ button.quiet {
     margin-top: calc(var(--space-2) - var(--quiet-grown));
+  }
+
+  /* Under an item's Restore in the Trash, a quiet button too: their grown targets only meet. */
+  .trash-with .fold summary {
+    margin-top: calc(var(--quiet-grown) - var(--space-1));
   }
 
   /*

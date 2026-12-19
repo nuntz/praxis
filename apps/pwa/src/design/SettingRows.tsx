@@ -1,4 +1,13 @@
-import { createUniqueId, For, type JSX, Match, Show, Switch, splitProps } from "solid-js";
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+  splitProps,
+} from "solid-js";
 
 /**
  * A group of settings, as the design system's Settings pattern draws it: a heading in `muted`,
@@ -78,16 +87,34 @@ export function SettingsGroup<T>(props: {
 
 /**
  * What an act said in its row's place in a list, as a Device removed or an item of the Trash
- * restored: a status, which takes the focus (`id`) and stays until the person's next act.
+ * restored: a status, which takes the focus (`id`) and stays until the person's next act. What
+ * takes the act back, as Mark standing again does, is a button under it (`act`).
  */
-export function SaidRow(props: { id: string; said: string }) {
+export function SaidRow(props: { id: string; said: string; act?: JSX.Element }) {
   return (
     <li class="settings-said-row">
       <p id={props.id} role="status" tabindex="-1">
         {props.said}
       </p>
+      {props.act}
     </li>
   );
+}
+
+/**
+ * A list's rows with one more among them, what an act said in its row's place or the row come back
+ * to it: before the row that followed its own, by its id, or last where none did or that row has
+ * gone since.
+ */
+export function placedBefore<Row, One>(
+  rows: readonly Row[],
+  idOf: (row: Row) => string,
+  one: One,
+  before: string | null,
+): (Row | One)[] {
+  const at = before === null ? -1 : rows.findIndex((row) => idOf(row) === before);
+  const index = at === -1 ? rows.length : at;
+  return [...rows.slice(0, index), one, ...rows.slice(index)];
 }
 
 /** What went wrong, said where it happened as an alert, or nothing. */
@@ -105,8 +132,10 @@ export function Problem(props: { message: string | null | undefined }) {
 
 /**
  * One setting in its group's box: its words on the left, its name and what it does, and its
- * control on the right. A field or a switch is labelled by the name and described by the words
- * under it, so tapping the name reaches it; a button names itself, and the row only says why.
+ * control on the right. One that does not fit beside its words goes under them and starts where
+ * they start, the time zone field across the whole row; a switch stays beside them. A field or a
+ * switch is labelled by the name and described by the words under it, so tapping the name reaches
+ * it; a button names itself, and the row only says why.
  */
 export function SettingRow(props: {
   title: JSX.Element;
@@ -146,18 +175,67 @@ export function SettingRow(props: {
 }
 
 /**
+ * A control whose change is out (section 8.11): said to be unavailable rather than disabled, which
+ * would drop the keyboard's focus, so it keeps it, and whoever draws it sends nothing more for a
+ * press meanwhile. `whileOut` runs what the control was pressed for, until its change is answered.
+ */
+function changeOut() {
+  const [out, setOut] = createSignal(false);
+  async function whileOut<T>(send: () => Promise<T> | T): Promise<T> {
+    setOut(true);
+    try {
+      return await send();
+    } finally {
+      setOut(false);
+    }
+  }
+  return { out, whileOut };
+}
+
+/**
+ * A button that sends a change, which a press meanwhile does not send again: out until what
+ * `onPress` gives is settled, it is said to be unavailable and keeps the focus (`changeOut`).
+ */
+export function ChangeButton(
+  props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type" | "aria-disabled"> & {
+    onPress: () => Promise<unknown>;
+  },
+) {
+  const [own, button] = splitProps(props, ["onPress"]);
+  const { out, whileOut } = changeOut();
+  return (
+    <button
+      {...button}
+      type="button"
+      aria-disabled={out() ? "true" : undefined}
+      onClick={() => {
+        if (!out()) void whileOut(own.onPress);
+      }}
+    />
+  );
+}
+
+/**
  * A switch, as the design system draws it, never a checkbox: a native checkbox with the switch
  * role, so it keeps the checkbox's keyboard, Space turning it, and its form behaviour. Turned, it
  * is given to `onTurn`, and put back as it was when the change it was turned for did not go
- * through, or was not made yet, as `onTurn` answers.
+ * through, or was not made yet, as `onTurn` answers. Until then it is said to be unavailable, keeps
+ * the focus, and does not turn again (`changeOut`).
  */
 export function SwitchInput(
-  props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "onChange" | "type" | "role"> & {
+  props: Omit<
+    JSX.InputHTMLAttributes<HTMLInputElement>,
+    "onChange" | "onClick" | "type" | "role" | "aria-disabled"
+  > & {
     /** The switch was turned on or off: whether the change it was turned for went through. */
     onTurn?: (on: boolean) => Promise<boolean> | boolean;
+    /** Its change is out though this press did not send it, as one sent once a question is answered. */
+    sending?: boolean;
   },
 ) {
-  const [own, input] = splitProps(props, ["onTurn"]);
+  const [own, input] = splitProps(props, ["onTurn", "sending"]);
+  const turning = changeOut();
+  const out = () => turning.out() || own.sending === true;
   return (
     <input
       {...input}
@@ -165,13 +243,21 @@ export function SwitchInput(
       // biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says whether it is on by its own checked state, which aria-checked would only contradict (ARIA in HTML).
       role="switch"
       class="switch"
+      aria-disabled={out() ? "true" : undefined}
+      onClick={(event) => {
+        // Space, a tap and a tap on its name all click it: prevented, it stays as it is.
+        if (out()) event.preventDefault();
+      }}
       onChange={(event) => {
         const toggle = event.currentTarget;
         const on = toggle.checked;
-        if (!own.onTurn) return;
-        void Promise.resolve(own.onTurn(on)).then((done) => {
-          if (!done) toggle.checked = !on;
-        });
+        const { onTurn } = own;
+        if (!onTurn) return;
+        void turning
+          .whileOut(() => onTurn(on))
+          .then((done) => {
+            if (!done) toggle.checked = !on;
+          });
       }}
     />
   );

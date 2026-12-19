@@ -17,3 +17,4 @@ Removing an item for good, or emptying the Trash, is the one act in Praxis that 
 - `empty_trash` takes the time of the newest delete the screen showed, and removes everything deleted up to it. Anything deleted after that, by the Agent at the person's asking on another Device, stays in the Trash, so emptying never removes what the person was not shown.
 - Removal at 30 days is the Context's alarm, as before, and does not wait for anything.
 - The Release button's reload is a way of leaving the Trash: it sends the removals before the screen goes, and stays to say any that could not be sent. With no network it cannot send them, so its box names them among what a reload would lose, and asks first.
+- Escape on Keep it, or on Keep them, keeps: it takes the mark off, and the person stays in the Trash. Escape anywhere else is a way of leaving the Trash, and sends the removals.

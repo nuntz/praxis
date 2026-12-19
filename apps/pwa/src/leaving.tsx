@@ -1,5 +1,14 @@
 import type { ToolResult } from "@praxis/domain";
-import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js";
+import { focusInView } from "./hand-focus.ts";
 import { online } from "./online.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { SignInLapsed, Unreachable } from "./tools.ts";
@@ -135,15 +144,15 @@ async function sendMarked(
 /**
  * Marking puts the focus on Keep it (ADR 0028): the `keepRef` to give the `MarkedLine` drawn while
  * `marked` holds, which takes the focus as `marked` comes to hold, once the line is drawn, and not
- * when a line is drawn marked already, as a row read again is.
+ * when a line is drawn marked already, as a row read again is, nor as another of its list is marked.
  */
 export function focusOnMarking(marked: () => boolean): (button: HTMLButtonElement) => void {
   let keep: HTMLButtonElement | undefined;
   createEffect(
     on(
-      marked,
+      createMemo(marked),
       (now) => {
-        if (now) keep?.focus();
+        if (now && keep) focusInView(keep);
       },
       { defer: true },
     ),
@@ -156,8 +165,9 @@ export function focusOnMarking(marked: () => boolean): (button: HTMLButtonElemen
 /**
  * What a marked act will do and when, as its row reads it, beside a Keep it that takes the mark
  * off, which `focusOnMarking` gives the focus as it is marked, and which gives it back to what
- * marked it. One marked only with others, as by emptying the Trash, has no Keep it of its own; the
- * line for all of them keeps them (`keep`).
+ * marked it. Escape on it keeps too, and goes no further: elsewhere in Settings it leaves, which
+ * sends what is marked. One marked only with others, as by emptying the Trash, has no Keep it of
+ * its own; the line for all of them keeps them (`keep`).
  */
 export function MarkedLine(props: {
   says: string;
@@ -183,6 +193,11 @@ export function MarkedLine(props: {
               class="quiet"
               aria-describedby={props.of === undefined ? saysId : `${saysId} ${props.of}`}
               onClick={() => keep()()}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                keep()();
+              }}
             >
               {props.keep ?? "Keep it"}
             </button>

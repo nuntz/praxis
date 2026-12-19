@@ -15,6 +15,7 @@ import { Problem, SettingsGroup } from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { MakeExport } from "./Export.tsx";
 import { typedNewName } from "./follow-record.ts";
+import { focusIfLost } from "./hand-focus.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { RecordRow } from "./RecordRow.tsx";
@@ -107,7 +108,7 @@ export function Contexts(props: {
   onMount(() => {
     if (!madeHere) return;
     madeHere = false;
-    newButton?.focus();
+    focusIfLost(newButton);
   });
   const byId = (id: string) => props.contexts.find((context) => context.id === id);
   // A Context marked to retire is counted as retired, so the last one left is never marked too.
@@ -162,12 +163,12 @@ export function Contexts(props: {
             // Still here, when Settings was not drawn afresh for it.
             if (madeHere) {
               madeHere = false;
-              newButton?.focus();
+              focusIfLost(newButton);
             }
           }}
           onCancel={() => {
             setMaking(false);
-            newButton?.focus();
+            focusIfLost(newButton);
           }}
         />
       </Show>
@@ -196,7 +197,7 @@ function ContextRow(props: {
 
   function close() {
     setOpened(null);
-    more?.focus();
+    focusIfLost(more);
   }
 
   async function send<N extends ContextChange>(tool: N, input: DeploymentToolInput<N>) {

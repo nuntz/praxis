@@ -11,6 +11,7 @@ import PhoneIcon from "lucide-solid/icons/phone";
 import SettingsIcon from "lucide-solid/icons/settings";
 import X from "lucide-solid/icons/x";
 import {
+  batch,
   createComputed,
   createEffect,
   createMemo,
@@ -55,13 +56,7 @@ import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-contex
 import { CurrentMoveTargets } from "./Move.tsx";
 import { inBetween } from "./media.ts";
 import { followNotices } from "./Notices.tsx";
-import {
-  contextCopy,
-  copyFetchedAt,
-  fetchIfMissing,
-  keepCopyFresh,
-  offlineCopy,
-} from "./offline-copy.ts";
+import { contextCopy, fetchIfMissing, keepCopyFresh, offlineCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
 import { followAddress, keepInStep, leaveSettings, openSettings, place } from "./place.ts";
@@ -70,7 +65,7 @@ import { followRelease, ReleaseButton } from "./Release.tsx";
 import type { RecordShown } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { contextLanded, forgetLanded, holdPlace, pagesLanded, takeLanded } from "./reload-place.ts";
-import { focusOpenedSettings, SettingsScreen } from "./Settings.tsx";
+import { focusOpenedSettings, SettingsScreen, saysUnread } from "./Settings.tsx";
 import { followSpend } from "./Spend.tsx";
 import { scrollsAsPage } from "./scrolls-as-page.ts";
 import { readStored, store } from "./stored.ts";
@@ -81,6 +76,8 @@ import {
   callDeploymentTool,
   contextTools,
   signInLapsed,
+  Unanswered,
+  Unreachable,
   unreachableMessage,
 } from "./tools.ts";
 import { ClearingCopy, knowShownContexts, refusedIn, UnsentStatus } from "./Unsent.tsx";
@@ -205,14 +202,30 @@ export function App() {
     setAttentionOpen(takeLanded("attention", id) ?? false);
   });
   // Without the settings the Journal is still shown, its times in the Context's zone as the
-  // Offline Copy holds it, or with no copy in the Device's zone.
-  const [unread, setUnread] = createSignal(false);
+  // Offline Copy holds it, or with no copy in the Device's zone. This says why they are unread, or
+  // why the last read of them since failed, until one is answered.
+  const [unread, setUnread] = createSignal<{ message: string; forNetwork: boolean } | null>(null);
   const timeZone = createMemo(() => {
     const read = settings()?.time_zone;
-    if (read !== undefined || !unread()) return read;
+    if (read !== undefined || unread() === null) return read;
     const id = currentId();
     return (id === null ? null : contextCopy(id))?.time_zone ?? deviceTimeZone();
   });
+  /** What went wrong with the settings' read, none read, but for want of the network. */
+  const settingsProblem = () => {
+    const failed = unread();
+    return failed === null || failed.forNetwork || !online() || settings() !== null
+      ? null
+      : failed.message;
+  };
+  /**
+   * What the line at the top of the screen says: the last problem met, or what went wrong with the
+   * settings' read, unless the section of Settings shown says that in their place (section 8.6).
+   */
+  const saidAtTop = () => {
+    const saidInSection = settingsProblem() !== null && inSettings() && saysUnread(section());
+    return problem() ?? (saidInSection ? null : (unread()?.message ?? null));
+  };
   // The count is the Unsent writes the server refused, the Held Changes and the Due section
   // (section 8.3).
   const [dueCount, setDueCount] = createSignal(0);
@@ -466,6 +479,8 @@ export function App() {
   onMount(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || !inSettings()) return;
+      // Held down, its repeats are of a press already spent, as on a Keep it, which leaves nothing.
+      if (event.repeat) return;
       leaveSettings();
     };
     window.addEventListener("keydown", onKey);
@@ -556,18 +571,26 @@ export function App() {
 
   /** Read a Context's settings, while it is still current. */
   async function readSettings(id: string) {
+    /** Why it could not be read, which the line at the top says in place of what it said before. */
+    const failed = (message: string, forNetwork: boolean) =>
+      batch(() => {
+        setProblem(null);
+        setUnread({ message, forNetwork });
+      });
     try {
       const result = await contextTools(id)("get_settings", {});
       if (id !== currentId()) return;
-      if (!result.ok) {
-        setUnread(true);
-        return setProblem(result.error.message);
-      }
-      setSettings(result.value);
+      if (!result.ok) return failed(result.error.message, false);
+      batch(() => {
+        setSettings(result.value);
+        setUnread(null);
+      });
     } catch (error) {
       if (id !== currentId()) return;
-      setUnread(true);
-      setProblem(unreachableMessage(error));
+      failed(
+        unreachableMessage(error),
+        error instanceof Unreachable && !(error instanceof Unanswered),
+      );
     }
   }
 
@@ -577,7 +600,7 @@ export function App() {
       setSettings(null);
       setDueCount(0);
       setHeldCount(0);
-      setUnread(false);
+      setUnread(null);
       setProblem(null);
     }),
   );
@@ -729,7 +752,7 @@ export function App() {
           Your sign-in has lapsed. <a href="/">Sign in again</a> to carry on.
         </p>
       </Show>
-      <Show when={problem()}>
+      <Show when={saidAtTop()}>
         {(message) => (
           <p class="problem" role="alert">
             {message()}
@@ -766,10 +789,12 @@ export function App() {
                           section={section()}
                           contextName={current()?.name ?? ""}
                           settings={settings()}
-                          onSettingsChanged={setSettings}
-                          offlineZone={
-                            (!online() || copyFetchedAt() !== null ? timeZone() : null) ?? null
-                          }
+                          settingsProblem={settingsProblem()}
+                          onSettingsChanged={(changed) => {
+                            // One answered after a switch is of the Context left.
+                            if (id === currentId()) setSettings(changed);
+                          }}
+                          unreadZone={timeZone() ?? null}
                           contexts={contexts() ?? []}
                           onContextChanged={showChangedContext}
                           onContextMade={addContext}

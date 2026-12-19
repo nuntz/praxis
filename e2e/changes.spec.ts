@@ -1,12 +1,16 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import {
+  boxOf,
   callContextTool,
   callDeploymentTool,
+  closeSettings,
+  contextOfOwn,
   expect,
   holdNext,
   lastShown,
   makeContext,
   openSettings,
+  switchTo,
   test,
   tripleClickSelects,
 } from "./fixtures.ts";
@@ -138,4 +142,248 @@ test("the person sees what a delete and a restore did in words, with what a rule
   const selected = await tripleClickSelects(fold);
   for (const word of ["Tasks", "rule"]) expect(selected).not.toContain(word);
   for (const title of titles) await expect(deleted.getByText(title)).toBeHidden();
+});
+
+test("a Task finished and one renamed are each said so, not only changed", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await makeContext(page, {
+    name: `Changes said ${testInfo.project.name} ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  await lastShown(page, id);
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: `Plan the move ${tag}`,
+    tasks: [{ title: `Book a van ${tag}` }],
+  });
+  const [task] = record.tasks;
+  const renamed = `Book the big van ${tag}`;
+  await callContextTool(page, id, "rename_task", { id: task.id, title: renamed });
+  await callContextTool(page, id, "finish_task", { id: task.id });
+  await page.goto("/");
+
+  const changes = await openSettings(page, "Changes");
+  const lines = changes.getByRole("list", { name: "Changes and reads" }).getByTestId("change");
+  await expect(lines).toHaveCount(3);
+  await expect(lines.nth(0).getByRole("listitem")).toHaveText([`Task finished ${renamed}`]);
+  await expect(lines.nth(1).getByRole("listitem")).toHaveText([`Task renamed ${renamed}`]);
+});
+
+test("an Entry moved with its Tasks reads as moved in both Contexts' Changes, neither deleted nor made", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const made = (name: string) =>
+    makeContext(page, {
+      name: `${name} ${testInfo.project.name} ${tag}`,
+      time_zone: "UTC",
+      accent: "teal",
+    });
+  const work = await made("Moved from");
+  const home = await made("Moved to");
+  await lastShown(page, work.id);
+  const words = `Fix the gate ${tag}`;
+  const titles = [`Buy hinges ${tag}`, `Oil the latch ${tag}`];
+  const { record: entry } = await callContextTool(page, work.id, "record_entry", {
+    words,
+    tasks: titles.map((title) => ({ title })),
+  });
+  const record = { kind: "entry", id: entry.id };
+  const { unit } = await callContextTool(page, work.id, "get_move_unit", record);
+  await callDeploymentTool(page, "move_record", {
+    from: work.id,
+    to: home.id,
+    record,
+    unit: (unit as { id: string }[]).map((moving) => moving.id),
+  });
+  await page.goto("/");
+
+  // The Context left keeps none of the unit's words, so what went with the Entry opens on nothing.
+  const left = await openSettings(page, "Changes");
+  const leaving = left.getByTestId("change").first();
+  await expect(leaving.getByRole("listitem")).toHaveText([
+    "Entry moved to another Context",
+    "and 2 Tasks moved to another Context by a rule",
+  ]);
+  await closeSettings(page);
+
+  await switchTo(page, home.name);
+  const reached = await openSettings(page, "Changes");
+  const arriving = reached.getByTestId("change");
+  await expect(arriving).toHaveCount(1);
+  await expect(arriving).toContainText(`Entry moved here from another Context ${words}`);
+  const fold = arriving.getByText("and 2 Tasks moved here from another Context by a rule");
+  await fold.click();
+  for (const title of titles) await expect(arriving.getByText(title)).toBeVisible();
+});
+
+test("narrowed to a caller who changed nothing, Changes says who, though others changed something", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes by no one");
+  const agentName = `Claude ${crypto.randomUUID().slice(0, 8)}`;
+  await callDeploymentTool(page, "create_connection", {
+    name: agentName,
+    context_id: id,
+    reading_only: false,
+  });
+  await page.goto("/");
+  const changes = await openSettings(page, "Changes");
+  const nothing = changes.getByText(/here in the last 90 days\.$/);
+  const madeBy = changes.getByRole("combobox", { name: "Made by" });
+  await expect(nothing).toHaveText("Nothing changed here in the last 90 days.");
+  await madeBy.selectOption({ label: "You" });
+  await expect(nothing).toHaveText("You changed nothing here in the last 90 days.");
+
+  // The person changes something, so that nothing changed at all is true of no one's list now.
+  await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
+  await expect(changes.getByTestId("change")).toHaveCount(1);
+  for (const [label, said] of [
+    ["The Agent", "The Agent changed nothing here in the last 90 days."],
+    ["The clock, in a Brief or a Review", "The clock changed nothing here in the last 90 days."],
+    [agentName, `${agentName} changed and read nothing here in the last 90 days.`],
+  ] as const) {
+    await madeBy.selectOption({ label });
+    await expect(nothing).toHaveText(said);
+    await expect(changes.getByTestId("change")).toHaveCount(0);
+  }
+});
+
+test.describe(() => {
+  // Their routes hold the server's answer or stand in for it, and a request from a page the service
+  // worker controls goes past them once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("narrowed, Changes keeps the lines before, marked busy, until the new ones are read", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Changes kept");
+    const words = "Called the plumber";
+    await callContextTool(page, id, "record_entry", { words });
+    // Anyone's list says it has earlier changes, as one of more than a page does.
+    const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
+    await page.route(reading, async (route) => {
+      const response = await route.fetch();
+      const { value } = await response.json();
+      const narrowed = route.request().postDataJSON().caller !== undefined;
+      await route.fulfill({ response, json: { ok: true, value: { ...value, more: !narrowed } } });
+    });
+    await page.goto("/");
+    const changes = await openSettings(page, "Changes");
+    const list = changes.getByRole("list", { name: "Changes and reads" });
+    const lines = list.getByTestId("change");
+    const nothing = changes.getByText(/here in the last 90 days\.$/);
+    const earlier = changes.getByRole("button", { name: "Show earlier" });
+    const madeBy = changes.getByRole("combobox", { name: "Made by" });
+    await expect(lines).toHaveCount(1);
+    await expect(list).not.toHaveAttribute("aria-busy", "true");
+    await expect(earlier).toBeVisible();
+
+    const agents = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "The Agent" });
+    await agents.asked();
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(lines).toHaveText([new RegExp(words)]);
+    // The earlier ones would be of the narrowing before.
+    await expect(earlier).toHaveCount(0);
+    await agents.release();
+    await expect(nothing).toHaveText("The Agent changed nothing here in the last 90 days.");
+    await expect(nothing).not.toHaveAttribute("aria-busy", "true");
+    await expect(lines).toHaveCount(0);
+
+    // A list with nothing in it is kept as one with lines is, and names the caller it was read for.
+    const mine = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "You" });
+    await mine.asked();
+    await expect(nothing).toHaveAttribute("aria-busy", "true");
+    await expect(nothing).toHaveText("The Agent changed nothing here in the last 90 days.");
+    await mine.release();
+    await expect(lines).toHaveText([new RegExp(words)]);
+    await expect(list).not.toHaveAttribute("aria-busy", "true");
+
+    // Left with the read still out, as the screen is checked.
+    const anyones = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "Anyone" });
+    await anyones.asked();
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(lines).toHaveText([new RegExp(words)]);
+  });
+
+  test("a Connection that ended, known from the list alone, stays chosen while its narrowed list is read", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Changes by one ended");
+    const agentName = `Claude ${crypto.randomUUID().slice(0, 8)}`;
+    const { record: connection } = await callDeploymentTool(page, "create_connection", {
+      name: agentName,
+      context_id: id,
+      reading_only: false,
+    });
+    await page.goto("/");
+    const agent = await connectTo(new URL(connection.address, page.url()).href);
+    const theirs = "Noted from elsewhere";
+    await agent.callTool({ name: "record_entry", arguments: { words: theirs } });
+    await callDeploymentTool(page, "end_connection", { id: connection.id });
+    await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
+
+    const changes = await openSettings(page, "Changes");
+    const lines = changes.getByTestId("change");
+    const madeBy = changes.getByRole("combobox", { name: "Made by" });
+    const chosen = madeBy.getByRole("option", { selected: true });
+    await expect(lines).toHaveCount(2);
+    const held = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/list_changes$`));
+    await madeBy.selectOption({ label: agentName });
+    await held.asked();
+    await expect(chosen).toHaveText(agentName);
+    await expect(lines).toHaveCount(2);
+    await held.release();
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toContainText(theirs);
+    await expect(chosen).toHaveText(agentName);
+  });
+
+  test("a narrowed list that could not be read says so where the old lines were, and shows none of them", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Changes unread");
+    await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
+    await page.goto("/");
+    const changes = await openSettings(page, "Changes");
+    const list = changes.getByRole("list", { name: "Changes and reads" });
+    const lines = changes.getByTestId("change");
+    const alert = changes.getByRole("alert");
+    const madeBy = changes.getByRole("combobox", { name: "Made by" });
+    await expect(lines).toHaveCount(1);
+    const listAt = await boxOf(list);
+
+    const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
+    const refused = "The Changes were refused.";
+    await page.route(
+      reading,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+      { times: 1 },
+    );
+    await madeBy.selectOption({ label: "The Agent" });
+    await expect(alert).toHaveText(refused);
+    await expect(lines).toHaveCount(0);
+    await expect(changes.getByText(/here in the last 90 days\.$/)).toHaveCount(0);
+    expect((await boxOf(alert)).y, "what went wrong, where the list was").toBe(listAt.y);
+
+    // Gone, the old lines do not come back while another caller's are read.
+    const mine = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "You" });
+    await mine.asked();
+    await expect(lines).toHaveCount(0);
+    await mine.release();
+    await expect(lines).toHaveCount(1);
+    await expect(alert).toHaveCount(0);
+
+    await page.context().setOffline(true);
+    await madeBy.selectOption({ label: "Anyone" });
+    await expect(alert).toHaveText("The Changes need the network.");
+    await expect(lines).toHaveCount(0);
+  });
 });

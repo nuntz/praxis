@@ -1,11 +1,24 @@
 import type { RecordKind, RecordNamed, TrashItem } from "@praxis/domain";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
-import { Problem, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js";
+import { Fold } from "./design/Fold.tsx";
+import { Problem, placedBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
+import { focusIfLost, focusIn, focusInView } from "./hand-focus.ts";
+import { keptAsShown } from "./kept-as-shown.ts";
 import type { Current } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
 import { openSettings } from "./place.ts";
-import { SettingsSection, sectionChanges } from "./SettingsSection.tsx";
+import { SettingsSection, sectionChanges, sectionHeadingId } from "./SettingsSection.tsx";
+import { earlierFocus } from "./show-earlier.ts";
 import { type CallTool, useCallTool } from "./tools.ts";
 
 /** What each kind of record is called, in the glossary's words, one and many. */
@@ -79,7 +92,17 @@ export function Trash(props: {
   const listed = followedRead({
     page: (cursor) => callTool("list_trash", cursor === null ? {} : { cursor }),
     unreachedSaid: "The Trash needs the network.",
-    onShown: () => setRestoredHere(new Set<string>()),
+    onShown() {
+      earlier.shown();
+      setRestoredHere(new Set<string>());
+    },
+    onFailed: () => earlier.failed(),
+  });
+  // Show earlier hands the focus to the Restore of the first item it brought.
+  const earlier = earlierFocus({
+    rows: ".trash-item",
+    openerOf: (item) => item.querySelector(".trash-words > button"),
+    more: listed.more,
   });
   const problem = listed.problem;
   /** The items as read, less those restored since, each kept as the object already shown. */
@@ -148,7 +171,8 @@ export function Trash(props: {
     }),
   };
 
-  // The item a record shown from elsewhere is in, its Restore taking the focus once drawn.
+  // The item a record shown from elsewhere is in, its Restore taking the focus once drawn, unless
+  // the person has moved on in the Trash while the earlier items were read, as to a Keep it.
   const [shownItem, setShownItem] = createSignal<string | null>(null);
   createEffect(() => {
     const id = toShow();
@@ -159,6 +183,8 @@ export function Trash(props: {
     );
     if (item) {
       setToShow(null);
+      const heading = document.getElementById(sectionHeadingId("trash"));
+      if (focusIn(heading?.closest("section")) && !focusIn(heading)) return;
       setShownItem(item.record.id);
       // Once only: a row drawn afresh by a later read leaves the focus where it is.
       return queueMicrotask(() => setShownItem(null));
@@ -180,8 +206,8 @@ export function Trash(props: {
   }
 
   /**
-   * Bring an item back, whole. What it brought back is said where it stood, and takes the focus;
-   * a refusal leaves the focus on Restore, with the problem said.
+   * Bring an item back, whole. What it brought back is said where it stood, and takes the focus
+   * that went with its row; a refusal leaves the focus on Restore, with the problem said.
    */
   async function restore(item: TrashItem) {
     // Pressed again while one is on its way, it asks nothing more.
@@ -189,8 +215,10 @@ export function Trash(props: {
     setSaid(null);
     setRestoring(item.record.id);
     try {
-      const restored = await changes.change("trash", () =>
-        callTool("restore", { id: item.record.id }),
+      const restored = await changes.change(
+        "trash",
+        () => callTool("restore", { id: item.record.id }),
+        { holds: false },
       );
       if (restored === null) return;
       const shown = items() ?? [];
@@ -201,7 +229,7 @@ export function Trash(props: {
         said: restoredWords(restored.record),
         before: shown[at + 1]?.record.id ?? null,
       });
-      document.getElementById(saidId)?.focus();
+      focusIfLost(document.getElementById(saidId));
       // A read still out answers from before the restore, and this one overtakes it.
       void listed.read();
     } finally {
@@ -218,11 +246,7 @@ export function Trash(props: {
   const rows = createMemo(() => {
     const shown = items() ?? [];
     const line = said();
-    if (line === null) return shown;
-    const at =
-      line.before === null ? -1 : shown.findIndex((each) => each.record.id === line.before);
-    const index = at === -1 ? shown.length : at;
-    return [...shown.slice(0, index), line, ...shown.slice(index)];
+    return line === null ? shown : placedBefore(shown, (item) => item.record.id, line, line.before);
   });
 
   return (
@@ -238,7 +262,7 @@ export function Trash(props: {
                 onKeep={() => {
                   setSaid(null);
                   marks.clear();
-                  emptyButton?.focus();
+                  if (emptyButton) focusInView(emptyButton);
                 }}
               />
             </Show>
@@ -271,8 +295,9 @@ export function Trash(props: {
                     <button
                       type="button"
                       class="quiet"
-                      onClick={() => {
+                      onClick={(event) => {
                         setSaid(null);
+                        earlier.pressed(event.currentTarget);
                         void listed.readEarlier();
                       }}
                     >
@@ -353,11 +378,7 @@ function TrashRow(props: {
         >
           Restore
         </button>
-        <Show when={props.item.went_with.length > 0}>
-          <p class="settings-note">
-            With it: <WentWith records={props.item.went_with} />
-          </p>
-        </Show>
+        <WentWith records={props.item.went_with} />
         <p class="settings-note">
           Deleted {props.dates.deleted.format(new Date(props.item.deleted_at))} · Stays until{" "}
           {props.dates.stays.format(new Date(props.item.removed_at))}
@@ -387,7 +408,7 @@ function TrashRow(props: {
               props.mark === "one"
                 ? () => {
                     props.onMark(false);
-                    removeButton?.focus();
+                    if (removeButton) focusInView(removeButton);
                   }
                 : undefined
             }
@@ -398,45 +419,47 @@ function TrashRow(props: {
   );
 }
 
+/** How many records of each kind, the kind met first counted first: "2 Entries", "30 Tasks". */
+function countedByKind(records: RecordNamed[]): string[] {
+  const counted = new Map<RecordKind, number>();
+  for (const { kind } of records) counted.set(kind, (counted.get(kind) ?? 0) + 1);
+  return [...counted].map(([kind, n]) => `${n} ${n === 1 ? KIND[kind] : KIND_PLURAL[kind]}`);
+}
+
+/** Parts of a sentence as it lists them: "2 Entries and 30 Tasks". */
+function inWords(parts: string[]): string {
+  return new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
+}
+
 /** What a restore brought back, as said where it stood: "“Paint the hall” and 2 Tasks are back…". */
 function restoredWords(item: TrashItem): string {
   const { kind, summary } = item.record;
   const named = kind === "entry" || kind === "task" ? `“${summary}”` : summary;
-  const counted = new Map<RecordKind, number>();
-  for (const record of item.went_with)
-    counted.set(record.kind, (counted.get(record.kind) ?? 0) + 1);
-  const parts = [
-    named,
-    ...[...counted].map(([of, n]) => `${n} ${n === 1 ? KIND[of] : KIND_PLURAL[of]}`),
-  ];
-  const which = new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
+  const parts = [named, ...countedByKind(item.went_with)];
   const where = kind === "entry" || kind === "task" ? " in the Journal" : "";
-  return `${which} ${parts.length === 1 ? "is" : "are"} back${where}.`;
+  return `${inWords(parts)} ${parts.length === 1 ? "is" : "are"} back${where}.`;
 }
 
 /**
- * The items as read, each kept as the object already shown where it reads the same, so a row the
- * person has the focus in stays the element it was.
+ * What went with a deleted record: one named by its kind and its summary, two or more folded into
+ * one line that counts them by kind and opens in place to list each, so the item's acts stay in
+ * reach however much went with it.
  */
-function keptAsShown(shown: TrashItem[], read: TrashItem[]): TrashItem[] {
-  const byId = new Map(shown.map((item) => [item.record.id, item]));
-  return read.map((item) => {
-    const was = byId.get(item.record.id);
-    return was && JSON.stringify(was) === JSON.stringify(item) ? was : item;
-  });
-}
-
-/** What went with a deleted record, each named by its kind and its summary. */
 function WentWith(props: { records: RecordNamed[] }) {
+  const named = (record: RecordNamed) => `${KIND[record.kind]} ${record.summary}`;
   return (
-    <For each={props.records}>
-      {(record, index) => (
-        <>
-          {index() > 0 && "; "}
-          {KIND[record.kind]} {record.summary}
-        </>
-      )}
-    </For>
+    <Switch>
+      <Match when={props.records.length === 1 && props.records[0]}>
+        {(record) => <p class="settings-note trash-with">With it: {named(record())}</p>}
+      </Match>
+      <Match when={props.records.length > 1}>
+        <div class="settings-note trash-with">
+          <Fold words={`With it: ${inWords(countedByKind(props.records))}`}>
+            <For each={props.records}>{(record) => <li>{named(record)}</li>}</For>
+          </Fold>
+        </div>
+      </Match>
+    </Switch>
   );
 }
 

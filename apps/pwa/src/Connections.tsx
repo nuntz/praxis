@@ -18,6 +18,7 @@ import {
 import { Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import { typedNewName } from "./follow-record.ts";
 import { followedRead } from "./followed-read.ts";
+import { focusIfLost } from "./hand-focus.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { RecordRow } from "./RecordRow.tsx";
 import {
@@ -150,11 +151,11 @@ export function Connections(props: {
             onMade={(connection) => {
               setMaking(false);
               made(connection);
-              newButton?.focus();
+              focusIfLost(newButton);
             }}
             onCancel={() => {
               setMaking(false);
-              newButton?.focus();
+              focusIfLost(newButton);
             }}
           />
         </Show>
@@ -202,7 +203,6 @@ function ConnectionRow(props: {
           <SwitchInput
             id={readingOnly}
             checked={props.connection.reading_only}
-            disabled={sending()}
             onTurn={async (on) => {
               const input = { id: props.connection.id, reading_only: on };
               return (await send("set_connection_reading_only", input)) !== null;

@@ -26,6 +26,7 @@ import {
 } from "./ContextSettings.tsx";
 import { Contexts, contextsListed } from "./Contexts.tsx";
 import { Devices, devicesListed } from "./Devices.tsx";
+import { Problem } from "./design/SettingRows.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
 import { onPhone } from "./media.ts";
 import { followed, openSettings, SECTIONS, type Section, sectionAddress } from "./place.ts";
@@ -39,9 +40,17 @@ type SettingsProps = {
   section: Section | null;
   contextName: string;
   settings: ContextSettings | null;
+  /**
+   * What went wrong with the read of the settings, none read and the network there, for the section
+   * shown to say in their place (`saysUnread`).
+   */
+  settingsProblem: string | null;
   onSettingsChanged: (settings: ContextSettings) => void;
-  /** The zone the Offline Copy's Standing Entries are shown in, with no settings read and no network. */
-  offlineZone: string | null;
+  /**
+   * The zone the Standing Entries are shown in with the settings' read failed, the Offline Copy's or
+   * the Device's: null until it has.
+   */
+  unreadZone: string | null;
   contexts: ContextListing[];
   onContextChanged: (changed: ContextListing) => void;
   onContextMade: (made: ContextListing) => void;
@@ -77,10 +86,24 @@ type SectionShown = {
   panel: (from: ShownFrom) => JSX.Element;
 };
 
-/** A section that needs the Context's settings, which says it needs the network while unread. */
+/**
+ * A section that needs the Context's settings, while they are unread: it says what went wrong with
+ * their read, or with Praxis out of reach, whatever the Device says of its network, that it needs
+ * the network.
+ */
+function Unread(props: { from: ShownFrom }) {
+  const problem = () => props.from.props.settingsProblem;
+  return (
+    <SettingsSection note={problem() === null ? props.from.needsNetwork() : undefined}>
+      <Problem message={problem()} />
+    </SettingsSection>
+  );
+}
+
+/** A section that needs the Context's settings, shown once they are read. */
 function withSettings(from: ShownFrom, panel: (settings: () => ContextSettings) => JSX.Element) {
   return (
-    <Show when={from.props.settings} fallback={<SettingsSection note={from.needsNetwork()} />}>
+    <Show when={from.props.settings} fallback={<Unread from={from} />}>
       {(read) => panel(read)}
     </Show>
   );
@@ -121,8 +144,11 @@ const SHOWN: Record<Section, SectionShown> = {
       <Show
         when={from.props.settings}
         fallback={
-          // With no network the Standing Entries are the Offline Copy's.
-          <Show when={from.props.offlineZone}>
+          // With Praxis out of reach the Standing Entries are the Offline Copy's.
+          <Show
+            when={from.props.settingsProblem === null && from.props.unreadZone}
+            fallback={<Unread from={from} />}
+          >
             {(zone) => <Standing timeZone={zone()} note={from.needsNetwork()} />}
           </Show>
         }
@@ -204,6 +230,20 @@ const SHOWN: Record<Section, SectionShown> = {
   },
 };
 
+/** The section Settings shows at an address: a desktop at /settings shows General, a phone none. */
+const sectionShown = (section: Section | null): Section | null =>
+  section ?? (onPhone() ? null : "general");
+
+/**
+ * Whether what Settings shows at an address says itself that the Context's settings could not be
+ * read: each of the Context's sections does, and neither the Deployment's nor a phone's list of
+ * sections, which leave it to the top of the screen.
+ */
+export function saysUnread(section: Section | null): boolean {
+  const shown = sectionShown(section);
+  return shown !== null && SHOWN[shown].ofContext;
+}
+
 /** "Settings", the heading of its list of sections. */
 const SETTINGS_TITLE = "settings-title";
 
@@ -219,12 +259,12 @@ export function focusOpenedSettings() {
  * Settings, a screen of its own (section 8.6): its sections in two groups, the current Context's
  * and the Deployment's, listed beside the one shown on a desktop, where it opens on General, and
  * as a list of their own on a phone, each opening from it with what it holds now. Each section is
- * one of the screen's panels; with the Context's settings not read, those that need them say they
- * need the network, and the Standing Entries are the Offline Copy's.
+ * one of the screen's panels; with the Context's settings not read, those that need them say what
+ * went wrong, or with no network that they need it, and the Standing Entries are then the Offline
+ * Copy's.
  */
 export function SettingsScreen(props: SettingsProps) {
-  // A desktop at /settings shows General; a phone shows the list alone.
-  const shown = (): Section | null => props.section ?? (onPhone() ? null : "general");
+  const shown = () => sectionShown(props.section);
   // What only a read of its own tells, read each time the phone's list of sections shows.
   const listed = readListed(useCallTool());
   createEffect(() => {
@@ -296,7 +336,7 @@ export function SettingsScreen(props: SettingsProps) {
   const from: ShownFrom = {
     props,
     needsNetwork: () => (
-      <Show when={props.offlineZone}>This Context's settings and its Trash need the network.</Show>
+      <Show when={props.unreadZone}>This Context's settings and its Trash need the network.</Show>
     ),
   };
 

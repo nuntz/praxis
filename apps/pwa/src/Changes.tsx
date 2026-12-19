@@ -5,8 +5,7 @@ import {
   type ToolInput,
   type ToolResult,
 } from "@praxis/domain";
-import { ChevronRight } from "lucide-solid";
-import { createSignal, For, Match, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, onMount, Show, Switch } from "solid-js";
 import {
   callerName,
   changeCaller,
@@ -14,14 +13,20 @@ import {
   effectLines,
   readWords,
 } from "./change-words.ts";
+import { Fold } from "./design/Fold.tsx";
 import { Problem } from "./design/SettingRows.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
+import { keptAsShown } from "./kept-as-shown.ts";
 import { useLive } from "./live-context.ts";
 import { SettingsSection } from "./SettingsSection.tsx";
+import { earlierFocus } from "./show-earlier.ts";
 import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
 
 /** Who the list is narrowed to: every caller, or one, a Connection by its id. */
 type Narrowed = NonNullable<ToolInput<"list_changes">["caller"]> | null;
+
+/** What a page of the list was narrowed to as it was asked: a fresh one at each choice. */
+type Asked = { by: Narrowed };
 
 /** One line of the list: a change, or a Connection's read beside the changes. */
 type Line = { kind: "change"; change: Change } | { kind: "read"; call: ConnectionCall };
@@ -68,7 +73,10 @@ export function Changes(props: { timeZone: string }) {
   const callTool = useCallTool();
   const contextId = useContextId();
   const live = useLive();
-  const [narrowed, setNarrowed] = createSignal<Narrowed>(null);
+  const [asked, setAsked] = createSignal<Asked>({ by: null });
+  const narrowed = () => asked().by;
+  // Whether the list before is gone, as the one narrowed to could not be read: until one is.
+  const [dropped, setDropped] = createSignal(false);
   const [connections, setConnections] = createSignal<{ id: string; name: string }[]>([]);
   const timeFormat = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -89,11 +97,13 @@ export function Changes(props: { timeZone: string }) {
    * more, as one read, so the last asked wins and a change or a narrowing meanwhile drops what a
    * read still out answers. A change has no id to place it by, so the newest are read afresh on
    * each one the narrowing shows: the answer then holds it, once. What the last read met is said
-   * under the lists, which stay as last read.
+   * under the lists, which stay as last read; narrowed, they stay until the new ones are read, and
+   * go if those could not be, so no caller's changes show under another's name.
    */
   const listed = followedRead({
-    async page(from: From | null): Promise<ToolResult<PageFrom<Line, From>>> {
-      const by = narrowed();
+    async page(from: From | null): Promise<ToolResult<PageFrom<Line, From, Asked>>> {
+      const about = asked();
+      const { by } = about;
       const asksChanges = from === null || from.changes !== null;
       const asksReads = showsReads(by) && (from === null || from.reads !== null);
       const [changed, called] = await Promise.all([
@@ -122,16 +132,33 @@ export function Changes(props: { timeZone: string }) {
             ...(called?.value.items ?? []).map((call): Line => ({ kind: "read", call })),
           ],
           next_cursor: next.changes === null && next.reads === null ? null : next,
+          about,
         },
       };
     },
     readAgainOn: (change) => madeBy(change, narrowed()),
     unreachedSaid: "The Changes need the network.",
+    onShown() {
+      earlier.shown();
+      setDropped(false);
+    },
+    onFailed() {
+      earlier.failed();
+      if (listed.about() !== asked()) setDropped(true);
+    },
   });
+  // Show earlier hands the focus to the first line it brought.
+  const earlier = earlierFocus({ rows: ".change-line", more: listed.more });
   const problem = listed.problem;
-  /** Whether the lists have been read once, as narrowed now. */
-  const loaded = () => listed.answered() !== null;
-  const answeredLines = () => listed.answered() ?? [];
+  /** Whether there is a list to show, as narrowed now or, until that is read, as before. */
+  const loaded = () => listed.answered() !== null && !dropped();
+  /** Whether the list shown is the one before, the one narrowed to still out. */
+  const busy = () => loaded() && listed.about() !== asked();
+  /** The lines as read, each kept as the object already shown. */
+  const answeredLines = createMemo<Line[]>(
+    (shown) => keptAsShown(shown, listed.answered() ?? []),
+    [],
+  );
 
   /** The Connections the list can be narrowed to: this Context's, and any seen in it, ended or not. */
   const connectionOptions = () => {
@@ -141,6 +168,17 @@ export function Changes(props: { timeZone: string }) {
       if (isConnection(caller) && !named.has(caller.id)) named.set(caller.id, caller.name);
     }
     return [...named].map(([id, name]) => ({ id, name }));
+  };
+
+  /** With nothing to show, who changed nothing: the caller the list shown was read for. */
+  const nothingSaid = () => {
+    const by = listed.about()?.by ?? null;
+    if (by === null) return "Nothing changed here in the last 90 days.";
+    if (by.kind !== "connection") {
+      return `${callerName(by)} changed nothing here in the last 90 days.`;
+    }
+    const name = connectionOptions().find(({ id }) => id === by.id)?.name ?? "The Connection";
+    return `${name} changed and read nothing here in the last 90 days.`;
   };
 
   /**
@@ -178,8 +216,8 @@ export function Changes(props: { timeZone: string }) {
     }
   });
   function narrow(option: string) {
-    setNarrowed(narrowedBy(option));
-    void listed.readAnew();
+    setAsked({ by: narrowedBy(option) });
+    void listed.readAnew({ keepShown: true });
   }
 
   return (
@@ -194,21 +232,29 @@ export function Changes(props: { timeZone: string }) {
           <option value="hand">You</option>
           <option value="agent">The Agent</option>
           <option value="clock">The clock, in a Brief or a Review</option>
+          {/* Each read makes these afresh, so the one narrowed to says it is chosen itself. */}
           <For each={connectionOptions()}>
-            {(connection) => (
-              <option value={optionOf({ kind: "connection", id: connection.id })}>
-                {connection.name}
-              </option>
-            )}
+            {(connection) => {
+              const option = optionOf({ kind: "connection", id: connection.id });
+              return (
+                <option value={option} selected={option === optionOf(narrowed())}>
+                  {connection.name}
+                </option>
+              );
+            }}
           </For>
         </select>
       </label>
       <Show when={loaded()}>
         <Show
           when={lines().length > 0}
-          fallback={<p class="settings-note">Nothing changed here in the last 90 days.</p>}
+          fallback={
+            <p class="settings-note" aria-busy={busy()}>
+              {nothingSaid()}
+            </p>
+          }
         >
-          <ol class="settings-box change-lines" aria-label="Changes and reads">
+          <ol class="settings-box change-lines" aria-label="Changes and reads" aria-busy={busy()}>
             <For each={lines()}>
               {(line) =>
                 line.kind === "change" ? (
@@ -220,8 +266,16 @@ export function Changes(props: { timeZone: string }) {
             </For>
           </ol>
         </Show>
-        <Show when={listed.more()}>
-          <button type="button" class="quiet" onClick={() => void listed.readEarlier()}>
+        {/* Its cursor is the list's shown, so it is not offered while another is read. */}
+        <Show when={!busy() && listed.more()}>
+          <button
+            type="button"
+            class="quiet"
+            onClick={(event) => {
+              earlier.pressed(event.currentTarget);
+              void listed.readEarlier();
+            }}
+          >
             Show earlier
           </button>
         </Show>
@@ -233,11 +287,12 @@ export function Changes(props: { timeZone: string }) {
 
 /**
  * One change: who made it and when, and what happened, in words: each Effect the call made a line
- * of its own, and a rule's of one kind and what folded into one.
+ * of its own, and a rule's of one kind and what folded into one. A line of the list is focusable by
+ * script alone, as "Show earlier" hands the focus on to it: no Tab stop of its own.
  */
 function ChangeLine(props: { change: Change; time: Intl.DateTimeFormat }) {
   return (
-    <li class="change-line" data-testid="change">
+    <li class="change-line" data-testid="change" tabindex="-1">
       <p class="change-meta">
         {changeCaller(props.change.caller, props.change.tool)},{" "}
         {props.time.format(new Date(props.change.at))}
@@ -272,15 +327,9 @@ function EffectItem(props: { line: EffectLine }) {
         </Match>
         <Match when={folded()}>
           {(line) => (
-            <details class="change-rule">
-              <summary>
-                <ChevronRight class="change-rule-chevron" size={14} aria-hidden="true" />
-                <span class="change-kind">{line().words}</span>
-              </summary>
-              <ul>
-                <For each={line().summaries}>{(summary) => <li>{summary}</li>}</For>
-              </ul>
-            </details>
+            <Fold words={<span class="change-kind">{line().words}</span>}>
+              <For each={line().summaries}>{(summary) => <li>{summary}</li>}</For>
+            </Fold>
           )}
         </Match>
       </Switch>
@@ -291,7 +340,7 @@ function EffectItem(props: { line: EffectLine }) {
 /** One read by a Connection: what it did, and how many records came back or what it was answered. */
 function ReadLine(props: { call: ConnectionCall; time: Intl.DateTimeFormat }) {
   return (
-    <li class="change-line" data-testid="connection-read">
+    <li class="change-line" data-testid="connection-read" tabindex="-1">
       <p class="change-meta">
         {callerName(props.call.caller)}, {props.time.format(new Date(props.call.at))}
       </p>

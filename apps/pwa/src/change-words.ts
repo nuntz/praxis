@@ -65,9 +65,76 @@ function happened(tool: string, effect: Effect, count: number): string {
   return `${effect.what}${byRule}`;
 }
 
-/** One Effect of a change made with this tool, as Changes says it: "Entry sent to the Trash". */
-export function effectWords(tool: string, effect: Effect): string {
-  return `${KIND[effect.kind].one} ${happened(tool, effect, 1)}`;
+/**
+ * What a call itself changed, said by its tool, as Changes says it after the kind of what it
+ * changed. A tool or a kind not here stays "changed": the Task `make_project_from_task` puts in its
+ * Project, and the Entry the tap on a Held Change changed, whose log does not keep which edit it
+ * was.
+ */
+const CHANGED: Partial<Record<EffectKind, Partial<Record<WriteToolName, string>>>> = {
+  entry: {
+    edit_entry: "edited",
+    add_link: "link added",
+    remove_link: "link removed",
+    mark_standing: "marked Standing",
+    unmark_standing: "no longer Standing",
+  },
+  task: {
+    finish_task: "finished",
+    drop_task: "dropped",
+    reopen_task: "reopened",
+    rename_task: "renamed",
+    set_task_dates: "dates set",
+    set_recurrence: "Recurrence set",
+    remove_recurrence: "Recurrence removed",
+    delegate_task: "delegated",
+    take_back_task: "taken back",
+    wait_on: "set Waiting",
+    stop_waiting: "no longer Waiting",
+    move_task: "moved",
+  },
+  project: {
+    finish_project: "finished",
+    drop_project: "dropped",
+    reopen_project: "reopened",
+    rename_project: "renamed",
+    set_project_due_date: "Due Date set",
+  },
+  person: { rename_person: "renamed" },
+  context: {
+    set_time_zone: "time zone set",
+    set_brief_time: "Brief's time set",
+    set_review_time: "Review's time set",
+    set_notifications: "Notifications switched",
+  },
+};
+
+/**
+ * What happened to what an Effect names, as Changes says it: what the call itself changed by its
+ * tool, and a record moved to or from another Context, whose name the log does not hold, as moved;
+ * else as `happened` has it. `among` is every Effect of its change: a unit that came back because
+ * the Context it went to was deleted is made by a rule, none of it by the call, and so was not
+ * moved here from another. A Run's fold does not say it so, since its line above names the tool.
+ */
+function said(tool: string, effect: Effect, among: Effect[], count: number): string {
+  if (effect.what === "changed" && effect.by === "call") {
+    const words = CHANGED[effect.kind]?.[tool as WriteToolName];
+    if (words !== undefined) return words;
+  }
+  if (tool === "move_record" && RECORDS.has(effect.kind) && among.some(({ by }) => by === "call")) {
+    const byRule = effect.by === "rule" ? " by a rule" : "";
+    if (effect.what === "deleted") return `moved to another Context${byRule}`;
+    if (effect.what === "made") return `moved here from another Context${byRule}`;
+  }
+  return happened(tool, effect, count);
+}
+
+/**
+ * One Effect of a change made with this tool, as Changes says it: "Entry sent to the Trash".
+ * `among` is every Effect of the change, itself included.
+ */
+export function effectWords(tool: string, effect: Effect, among: Effect[]): string {
+  return `${KIND[effect.kind].one} ${said(tool, effect, among, 1)}`;
 }
 
 /**
@@ -87,22 +154,24 @@ export type EffectLine =
  */
 export function effectLines(tool: string, effects: Effect[]): EffectLine[] {
   const runs: Effect[][] = [];
+  // What a rule's Effects fold by: what they name the kind of, and what happened to it.
+  const foldKey = (effect: Effect) => `${effect.kind} ${said(tool, effect, effects, 1)}`;
   for (const effect of effects) {
     const run = runs.at(-1);
     const joins =
       run !== undefined &&
       effect.by === "rule" &&
       run[0]?.by === "rule" &&
-      foldKey(tool, run[0]) === foldKey(tool, effect);
+      foldKey(run[0]) === foldKey(effect);
     if (joins) run.push(effect);
     else runs.push([effect]);
   }
   return runs.map((run, index): EffectLine => {
     const [first] = run as [Effect, ...Effect[]];
     if (run.length === 1) {
-      return { kind: "one", words: effectWords(tool, first), summary: first.summary };
+      return { kind: "one", words: effectWords(tool, first, effects), summary: first.summary };
     }
-    const counted = `${run.length} ${KIND[first.kind].several} ${happened(tool, first, run.length)}`;
+    const counted = `${run.length} ${KIND[first.kind].several} ${said(tool, first, effects, run.length)}`;
     return {
       kind: "folded",
       words: index === 0 ? counted : `and ${counted}`,
@@ -110,9 +179,6 @@ export function effectLines(tool: string, effects: Effect[]): EffectLine[] {
     };
   });
 }
-
-/** What a rule's Effects fold by: what they name the kind of, and what happened to it. */
-const foldKey = (tool: string, effect: Effect) => `${effect.kind} ${happened(tool, effect, 1)}`;
 
 /** A caller as Changes names them. */
 export function callerName(caller: Caller): string {
