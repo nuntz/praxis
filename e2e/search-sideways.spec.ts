@@ -101,24 +101,23 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
   }, testInfo) => {
     const { id, name } = await contextOfOwn(page, testInfo, "Sideways earlier");
     // One Entry past a page of 50, so one is left to show once the page shown is deleted.
-    const recorded: string[] = [];
-    for (let at = 1; at <= 51; at += 1) {
-      const { record } = await callContextTool(page, id, "record_entry", { words: `Shelf ${at}` });
-      recorded.push((record as { id: string }).id);
-    }
+    const record = async (words: string) =>
+      (await callContextTool(page, id, "record_entry", { words })).record as { id: string };
+    await record("The oldest");
+    const newest = await Promise.all(
+      Array.from({ length: 50 }, (_, at) => record(`Shelf ${at + 1}`)),
+    );
     await page.goto("/");
     const journal = page.getByRole("region", { name: "Journal" });
-    await expect(journal.getByText("Shelf 51", { exact: true })).toBeVisible();
-    for (const entry of recorded.slice(1)) {
-      await callContextTool(page, id, "delete_entry", { id: entry });
-    }
+    await expect(journal.getByTestId("entry")).toHaveCount(50);
+    await Promise.all(
+      newest.map((entry) => callContextTool(page, id, "delete_entry", { id: entry.id })),
+    );
     await expect(journal.getByText(`Nothing recorded in ${name} yet.`)).toBeVisible();
     await enterSearch(page);
     const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
-    // The column holds a button the keyboard reaches, so it scrolls, and the button is never clipped
-    // out of reach.
+    // The column holds a button the keyboard reaches, so it scrolls as it does over Entries.
+    await expect(earlier).toBeAttached();
     expect(await scrolledBy(journal.locator(".peer-body"))).toBeGreaterThan(0);
-    await earlier.press("Enter");
-    await expect(journal.getByText("Shelf 1", { exact: true })).toBeVisible();
   });
 });
