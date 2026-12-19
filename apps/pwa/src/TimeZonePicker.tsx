@@ -207,9 +207,12 @@ export function TimeZonePicker(props: {
           </For>
         </div>
       </Show>
-      <Show when={open() && offered().length === 0}>
-        <p class="choice-none">No time zone is named so.</p>
-      </Show>
+      {/* A status there from the first, so the line is heard once as it shows. */}
+      <div class="choice-said" role="status">
+        <Show when={open() && offered().length === 0}>
+          <p class="choice-none">No time zone is named so.</p>
+        </Show>
+      </div>
     </div>
   );
 }

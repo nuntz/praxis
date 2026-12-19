@@ -1,5 +1,6 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   closeSettings,
   contextOfOwn,
@@ -29,6 +30,91 @@ function timeIn(page: Page, at: number, zone: string) {
     [at, zone] as const,
   );
 }
+
+const NONE_NAMED = "No time zone is named so.";
+
+/**
+ * Type into a time zone field what names no zone, then what names one, then what names none again,
+ * reading the status that says so: there before it has words, saying them once each time however
+ * much more is typed, and taking no room while it has none.
+ */
+async function saidToNameNone(page: Page, field: Locator, within: Locator) {
+  const status = within.getByRole("status");
+  await expect(status).toHaveCount(1);
+  await expect(status).toHaveText("");
+  const said = await wordsPutIn(status);
+  // The whole field, its list and its line: left alone, no taller than what is typed in.
+  const picker = field.locator("..");
+  const alone = await boxOf(field);
+  expect((await boxOf(picker)).height).toBe(alone.height);
+
+  await field.click();
+  await page.keyboard.type("Pariss");
+  await expect(status).toHaveText(NONE_NAMED);
+  await expect(within.getByText(NONE_NAMED, { exact: true })).toBeInViewport();
+  await page.keyboard.type("ss");
+  await expect(field).toHaveValue("Parissss");
+  expect(await said()).toEqual([NONE_NAMED]);
+
+  // A zone found, the line goes, and nothing is kept for it under the list.
+  await field.fill("tokyo");
+  const zones = within.getByRole("listbox", { name: "Time zones", exact: true });
+  await expect(zones.getByRole("option")).toHaveCount(1);
+  await expect(status).toHaveText("");
+  const list = await boxOf(zones);
+  const whole = await boxOf(picker);
+  expect(whole.y + whole.height).toBeCloseTo(list.y + list.height);
+
+  // Put away, the field is as it was left alone.
+  await field.fill("nowhere");
+  await expect(status).toHaveText(NONE_NAMED);
+  await page.keyboard.press("Escape");
+  await expect(status).toHaveText("");
+  expect((await boxOf(picker)).height).toBe(alone.height);
+  expect(await said()).toEqual([NONE_NAMED, "", NONE_NAMED, ""]);
+
+  // Left as it says so, for the accessibility check.
+  await field.fill("nowhere");
+  await expect(status).toHaveText(NONE_NAMED);
+}
+
+/** What a status is given to say from now on, each time its words change, in order. */
+async function wordsPutIn(status: Locator): Promise<() => Promise<string[]>> {
+  const heard = await status.evaluateHandle((element) => {
+    const words: string[] = [];
+    new MutationObserver(() => words.push(element.textContent ?? "")).observe(element, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    return words;
+  });
+  return () => heard.jsonValue();
+}
+
+test("General says in a status that no time zone is named as typed, once, and takes no room for it otherwise", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Zoned");
+  await page.goto("/settings/general");
+  const general = page.getByRole("region", { name: "General", exact: true });
+  const field = general.getByRole("combobox", { name: "This Context", exact: true });
+  await expect(field).toHaveValue("UTC");
+  await saidToNameNone(page, field, general);
+});
+
+test("a new Context's form says in a status that no time zone is named as typed", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Zoned");
+  await page.goto("/");
+  const contexts = await openSettings(page, "Contexts");
+  await contexts.getByRole("button", { name: "New Context…", exact: true }).click();
+  const form = contexts.getByRole("form", { name: "New Context" });
+  const field = form.getByRole("combobox", { name: "Time zone", exact: true });
+  await expect(field).toHaveValue(deviceZone(testInfo));
+  await saidToNameNone(page, field, form);
+});
 
 test("General sets a Context's time zone from a list narrowed as it is typed, and its times follow", async ({
   page,
