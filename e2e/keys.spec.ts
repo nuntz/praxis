@@ -1622,7 +1622,7 @@ test("Enter on the Context switcher puts the focus on the current Context, check
 }) => {
   const tag = crypto.randomUUID().slice(0, 8);
   const names = ["First", "Second", "Third", "Fourth"].map((name) => `${name} ${tag}`);
-  const second = names[1] as string;
+  const [, second, third] = names as [string, string, string, string];
   await contextsOfOwn(page, names, second);
   const button = switcherOf(page);
   const menu = contextMenu(page);
@@ -1635,16 +1635,17 @@ test("Enter on the Context switcher puts the focus on the current Context, check
   await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
   await expect(button).toHaveAttribute("aria-haspopup", "menu");
 
-  // The next is the one listed after it, which another journey's Context made meanwhile may be.
+  // Down goes to each listed after it in turn, to this journey's own next: another journey's,
+  // made meanwhile, may come between them, and is not switched to, as it may be deleted by then.
   const listed = await menu.getByRole("menuitemradio").allTextContents();
-  const next = listed[listed.indexOf(second) + 1];
-  if (!listed.includes(second) || next === undefined) {
-    throw new Error(`${second} is listed, with a Context after it`);
+  const after = listed.slice(listed.indexOf(second) + 1, listed.indexOf(third) + 1);
+  expect(after.at(-1), `${third} is listed after ${second}`).toBe(third);
+  for (const next of after) {
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitemradio", { name: next, exact: true })).toBeFocused();
   }
-  await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitemradio", { name: next, exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(button).toHaveAccessibleName(`Context: ${next}`);
+  await expect(button).toHaveAccessibleName(`Context: ${third}`);
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();
 });

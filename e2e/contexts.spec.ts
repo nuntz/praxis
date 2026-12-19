@@ -4,6 +4,7 @@ import {
   callDeploymentTool,
   expect,
   lastShown,
+  madeOnScreen,
   makeContext,
   onPhone,
   openJournal,
@@ -193,6 +194,7 @@ test("the Deployment's settings list the Contexts with their accents, and make, 
   await form.getByRole("combobox", { name: "Accent", exact: true }).selectOption("plum");
   await form.getByRole("button", { name: "Make the Context" }).click();
   await expect(switcher(page)).toHaveAccessibleName(`Context: ${side}`);
+  await madeOnScreen(page, side);
   await expect(row(side).getByText("Plum · Current", { exact: true })).toBeVisible();
   await expect(row(work.name).getByText("Rust", { exact: true })).toBeVisible();
   await expect(form).toHaveCount(0);

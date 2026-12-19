@@ -4,6 +4,7 @@ import {
   closeSettings,
   contextOfOwn,
   expect,
+  madeOnScreen,
   openJournal,
   openSettings,
   test,
@@ -152,6 +153,7 @@ test("a new Context's time zone is picked from the same list, starting at this D
   await expect(
     page.getByRole("banner").getByRole("button", { name: /^Context: / }),
   ).toHaveAccessibleName(`Context: ${name}`);
+  await madeOnScreen(page, name);
   // Made, the form closes, and opened again it starts at this Device's zone.
   await expect(form).toHaveCount(0);
   await opening.click();
