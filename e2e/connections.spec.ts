@@ -1,15 +1,19 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { Locator, Page } from "@playwright/test";
 import {
+  boxOf,
   callDeploymentTool,
   closeSettings,
+  contextOfOwn,
   expect,
   lastShown,
   leaveByDone,
   makeContext,
+  onPhone,
   openSettings,
   sentTo,
   showSection,
+  switcherOf,
   test,
 } from "./fixtures.ts";
 
@@ -127,6 +131,81 @@ test("the person makes a Connection to one Context, and its address reaches that
   await showSection(page, "Connections");
   await expect(row).toHaveCount(0);
   await expect(call(agent, "get_settings")).rejects.toThrow(/Make a new Connection in Praxis/);
+});
+
+test("New Connection starts on the current Context, says under it that it stays there, and keeps another one picked", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const other = await makeContext(page, { name: `Other ${tag}`, time_zone: "UTC", accent: "plum" });
+  // Made last, so not the first listed.
+  const own = await contextOfOwn(page, testInfo, "Current");
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const opens = connections.getByRole("button", { name: "New Connection…", exact: true });
+  const form = connections.getByRole("form", { name: "New Connection" });
+  const name = form.getByRole("textbox", { name: "Name", exact: true });
+  const context = form.getByRole("combobox", { name: "Context", exact: true });
+  const readingOnly = form.getByRole("switch", { name: "Reading only", exact: true });
+  const make = form.getByRole("button", { name: "Make the Connection" });
+  const rowOf = (named: string) =>
+    connections.getByTestId("connection-row").filter({
+      has: page.getByText(named, { exact: true }),
+    });
+
+  await opens.click();
+  await expect(context).toHaveValue(own.id);
+  await expect(context).toHaveAccessibleDescription("This cannot be changed later.");
+  await expect(form.getByText("This cannot be changed later.", { exact: true })).toBeVisible();
+  await expect(readingOnly).not.toBeChecked();
+  // Its Context not touched, it is the current one's.
+  await name.fill(`Untouched ${tag}`);
+  await make.click();
+  await expect(form).toHaveCount(0);
+  await expect(
+    rowOf(`Untouched ${tag}`).getByText(`in ${own.name}`, { exact: true }),
+  ).toBeVisible();
+
+  // Another one picked stays picked as the current one is renamed from elsewhere, which the top
+  // bar shows.
+  await opens.click();
+  await expect(context).toHaveValue(own.id);
+  await name.fill(`Picked ${tag}`);
+  await context.selectOption({ label: other.name });
+  const renamed = `Renamed ${tag}`;
+  await callDeploymentTool(page, "rename_context", { id: own.id, name: renamed });
+  await expect(switcherOf(page)).toContainText(renamed);
+  await expect(context).toHaveValue(other.id);
+  await make.click();
+  await expect(form).toHaveCount(0);
+  await expect(rowOf(`Picked ${tag}`).getByText(`in ${other.name}`, { exact: true })).toBeVisible();
+});
+
+test("what New Connection says of its Context stands under that field, and leaves those beside it on its line", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Placed");
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  await connections.getByRole("button", { name: "New Connection…", exact: true }).click();
+  const form = connections.getByRole("form", { name: "New Connection" });
+  const context = await boxOf(form.getByRole("combobox", { name: "Context", exact: true }));
+  const said = await boxOf(form.getByText("This cannot be changed later.", { exact: true }));
+  const name = await boxOf(form.getByRole("textbox", { name: "Name", exact: true }));
+  const readingOnly = await boxOf(form.getByRole("switch", { name: "Reading only", exact: true }));
+
+  expect(said.x).toBeCloseTo(context.x, 0);
+  expect(said.y).toBeGreaterThanOrEqual(context.y + context.height);
+  if (onPhone(testInfo)) {
+    // One under another, what follows is clear of the line.
+    expect(context.y).toBeGreaterThan(name.y + name.height);
+    expect(readingOnly.y).toBeGreaterThan(said.y + said.height);
+    return;
+  }
+  expect(name.y).toBeCloseTo(context.y, 0);
+  expect(readingOnly.x).toBeGreaterThan(context.x + context.width);
+  const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
+  expect(Math.abs(middle(readingOnly) - middle(context))).toBeLessThanOrEqual(1);
 });
 
 /** End a Connection from behind its row's More, as the person does. */

@@ -1270,6 +1270,28 @@ button.accent-swatch[aria-pressed="true"] {
   max-width: 100%;
 }
 
+/* A field of such a form with a line said of it under it, as a Connection's Context. */
+.new-record-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/*
+ * That line leaves the fields beside it where they were: their tops line up, and a switch, which has
+ * no label over it, is centred. The line and its gap are as high as a label and its own, so the
+ * middle of the row is the middle of its fields.
+ */
+.new-record-fields:has(> .new-record-field) {
+  align-items: flex-start;
+}
+
+.new-record-fields > .record-switch {
+  align-self: center;
+}
+
 .new-record-acts {
   display: flex;
   flex-wrap: wrap;

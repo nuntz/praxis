@@ -28,7 +28,7 @@ import {
   SettingsSection,
   sectionChanges,
 } from "./SettingsSection.tsx";
-import { callDeploymentTool } from "./tools.ts";
+import { callDeploymentTool, useContextId } from "./tools.ts";
 
 /** A Deployment tool that changes one Connection, and returns it as it now is. */
 type ConnectionChange = Extract<
@@ -264,7 +264,10 @@ function Address(props: { connection: Connection }) {
   );
 }
 
-/** Make a Connection with its name, its Context, which never changes, and whether it reads only. */
+/**
+ * Make a Connection with its name, its Context, which starts as the current one and never changes
+ * once it is made, and whether it reads only.
+ */
 function NewConnection(props: {
   contexts: ContextListing[];
   changes: SectionChanges;
@@ -273,6 +276,10 @@ function NewConnection(props: {
 }) {
   const { change, sending, problemAt } = props.changes;
   const readingOnly = createUniqueId();
+  const staysId = createUniqueId();
+  // Held here: the current Context renamed elsewhere has its choice drawn anew, which must neither
+  // take the place of another one picked nor lose its own.
+  const [picked, setPicked] = createSignal(useContextId());
   const name = typedNewName();
   let nameField!: HTMLInputElement;
   onMount(() => nameField.focus());
@@ -308,14 +315,28 @@ function NewConnection(props: {
           Name
           <input ref={nameField} name="name" type="text" required onInput={name.input} />
         </label>
-        <label>
-          Context
-          <select name="context_id">
-            <For each={props.contexts}>
-              {(context) => <option value={context.id}>{context.name}</option>}
-            </For>
-          </select>
-        </label>
+        {/* What is said of the field is outside its label: it describes the field, not names it. */}
+        <div class="new-record-field">
+          <label>
+            Context
+            <select
+              name="context_id"
+              aria-describedby={staysId}
+              onChange={(event) => setPicked(event.currentTarget.value)}
+            >
+              <For each={props.contexts}>
+                {(context) => (
+                  <option value={context.id} selected={context.id === picked()}>
+                    {context.name}
+                  </option>
+                )}
+              </For>
+            </select>
+          </label>
+          <span id={staysId} class="settings-row-note">
+            This cannot be changed later.
+          </span>
+        </div>
         <span class="record-switch">
           <label for={readingOnly}>Reading only</label>
           <SwitchInput id={readingOnly} name="reading_only" />
