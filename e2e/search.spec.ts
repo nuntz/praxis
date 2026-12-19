@@ -350,7 +350,8 @@ test("what a search finds is grouped by kind in a fixed order, what matched is m
   // A long press on what opens a hit, of any kind, selects none of its words and opens no callout.
   for (const [kind, title] of GROUPS) {
     const group = found.getByRole("region", { name: new RegExp(`^${title} `) });
-    const opener = group.locator(":is(a, button).search-hit-body, .search-task-link").first();
+    const narrows = kind === "project" || kind === "person";
+    const opener = group.getByRole(narrows ? "button" : "link").first();
     await expect(opener, kind).toHaveCSS("user-select", "none");
     expect(await opensNoCallout(opener), kind).toBe(true);
   }
