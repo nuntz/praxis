@@ -18,6 +18,7 @@ import { typedNewName } from "./follow-record.ts";
 import { focusIfLost } from "./hand-focus.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
+import { closedByEscape } from "./opened-form.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import {
   listedCount,
@@ -352,7 +353,7 @@ function AccentChoice(props: {
 /**
  * Deleting a retired Context for good (section 10.4): the person is offered an Export first, told
  * what cannot be reached, and deletes it only once they have typed its name, which the tool checks
- * too.
+ * too. Keep it, or Escape, closes it.
  */
 function DeleteContext(props: {
   context: ContextListing;
@@ -377,6 +378,12 @@ function DeleteContext(props: {
 
   return (
     <form
+      // As Keep it does, so nothing while a change is out.
+      ref={(form) =>
+        closedByEscape(form, () => {
+          if (!sending()) props.onKept();
+        })
+      }
       class="delete-context"
       aria-label={`Delete ${props.context.name}`}
       onSubmit={(event) => void remove(event)}
@@ -422,7 +429,8 @@ function DeleteContext(props: {
  * and its accent.
  * It is also how the first Context is made, in a Deployment that has none yet, where it sends
  * through changes of its own and stays open; in Settings, through its section's, opened on demand
- * under a heading of its own, the focus in its first field, and closed once made or cancelled.
+ * under a heading of its own, the focus in its first field, and closed once made, or cancelled by
+ * its Cancel or Escape.
  */
 export function NewContext(props: {
   heading: string;
@@ -460,6 +468,9 @@ export function NewContext(props: {
 
   return (
     <form
+      ref={(form) => {
+        if (props.onCancel) closedByEscape(form, () => props.onCancel?.());
+      }}
       class="new-context"
       classList={{ "new-record": props.onCancel !== undefined }}
       aria-label={props.heading}

@@ -20,6 +20,7 @@ import { typedNewName } from "./follow-record.ts";
 import { followedRead } from "./followed-read.ts";
 import { focusIfLost } from "./hand-focus.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
+import { closedByEscape } from "./opened-form.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import {
   listedCount,
@@ -296,6 +297,7 @@ function NewConnection(props: {
 
   return (
     <form
+      ref={(form) => closedByEscape(form, () => props.onCancel())}
       class="new-context new-record"
       aria-label="New Connection"
       onSubmit={(event) => void make(event)}

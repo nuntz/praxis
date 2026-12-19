@@ -59,6 +59,7 @@ import { followNotices } from "./Notices.tsx";
 import { contextCopy, fetchIfMissing, keepCopyFresh, offlineCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
+import { closeOpenedAt } from "./opened-form.ts";
 import { followAddress, keepInStep, leaveSettings, openSettings, place } from "./place.ts";
 import { afterPress } from "./press.ts";
 import { followRelease, ReleaseButton } from "./Release.tsx";
@@ -475,12 +476,13 @@ export function App() {
     return at.settings ? at.section : null;
   };
   let gear: HTMLButtonElement | undefined;
-  // Escape returns to the main screen, unless something in Settings, such as a menu, took it first.
+  // Escape returns to the main screen, unless something in Settings, such as a menu, took it first,
+  // or the focus is in a form opened in a section, which it closes.
   onMount(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || !inSettings()) return;
       // Held down, its repeats are of a press already spent, as on a Keep it, which leaves nothing.
-      if (event.repeat) return;
+      if (event.repeat || closeOpenedAt(document.activeElement)) return;
       leaveSettings();
     };
     window.addEventListener("keydown", onKey);
