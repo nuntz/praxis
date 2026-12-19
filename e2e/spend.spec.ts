@@ -332,7 +332,8 @@ test("a cap of nothing is refused in words of its own, and what is wrong with th
   await refused("0", NOT_ABOVE_ZERO);
   // Each after a cap of nothing, so the words waited for are its own.
   const unreadable = ["1,00,0", "1,000,50", "0x10", "1e3", "-5", "1000,000", "1.000,50", ".50"];
-  for (const typed of [...unreadable, "$ 40", "$", ""]) {
+  // "0,500" is half a dollar to whoever types it, so it is not taken for 500.
+  for (const typed of [...unreadable, "0,500", "$ 40", "$", ""]) {
     await refused("$0.00", NOT_ABOVE_ZERO);
     await refused(typed, NOT_AN_AMOUNT);
   }

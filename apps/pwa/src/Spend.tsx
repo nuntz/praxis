@@ -99,8 +99,11 @@ const NOT_AN_AMOUNT = "Type an amount in US dollars, such as 40.";
 /** What it says of an amount of 0. */
 const NOT_ABOVE_ZERO = "The cap must be more than 0.";
 
-/** Whole dollars, with a comma before each group of three digits or none, and cents after a point. */
-const CENTS_AFTER_POINT = /^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/;
+/**
+ * Whole dollars, with a comma before each group of three digits or none, and cents after a point.
+ * A number grouped starts with no 0, so "0,500", meant as half a dollar, is not read as 500.
+ */
+const CENTS_AFTER_POINT = /^(\d+|[1-9]\d{0,2}(,\d{3})+)(\.\d{1,2})?$/;
 
 /** Whole dollars, and cents after a comma, the one mark some phones' number pads offer. */
 const CENTS_AFTER_COMMA = /^\d+,\d{1,2}$/;
