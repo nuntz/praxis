@@ -511,21 +511,21 @@ function DeleteContext(props: {
 /**
  * Make a Context with its name, its time zone, picked from the list and starting as this Device's,
  * and its accent, starting as the first that no Context in use has.
- * It is also how the first Context is made, in a Deployment that has none yet, where it sends
- * through changes of its own and stays open; in Settings, through its section's, opened on demand
- * under a heading of its own, brought into view with the focus in its first field, and closed once
- * made, or cancelled by its Cancel or Escape.
+ * It is also how the first Context is made, in a Deployment that has none yet, where it stays open
+ * and sends through the changes it shares with restoring an Export; in Settings, through its
+ * section's, opened on demand under a heading of its own, brought into view with the focus in its
+ * first field, and closed once made, or cancelled by its Cancel or Escape.
  */
 export function NewContext(props: {
   heading: string;
   /** The Deployment's Contexts, the retired ones too: none given where the first is made. */
   contexts?: ContextListing[];
-  changes?: SectionChanges;
+  changes: SectionChanges;
   onMade: (context: ContextListing) => void;
   /** Close it unmade: given where it was opened on demand. */
   onCancel?: () => void;
 }) {
-  const { change, sending, problemAt } = props.changes ?? sectionChanges();
+  const { change, sending, problemAt } = props.changes;
   const [zone, setZone] = createSignal(deviceTimeZone());
   const zoneId = createUniqueId();
   // Until the person picks one, the accent stays free as the Contexts listed above the form are
@@ -533,7 +533,7 @@ export function NewContext(props: {
   const [picked, setPicked] = createSignal<Accent | null>(null);
   const accent = () => picked() ?? firstFreeAccent(props.contexts ?? []);
   // A name typed in Settings and not made: the first Context's own screen is no section of it.
-  const name = props.changes ? typedNewName() : null;
+  const name = props.onCancel ? typedNewName() : null;
   let shown!: HTMLFormElement;
   let nameField!: HTMLInputElement;
   onMount(() => {

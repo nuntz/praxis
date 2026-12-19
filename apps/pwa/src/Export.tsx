@@ -1,8 +1,8 @@
 import { type ContextListing, exportZip, exportZipName } from "@praxis/domain";
-import { createSignal, Show } from "solid-js";
-import { ChangeButton, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
+import { createSignal } from "solid-js";
+import { ChangeButton, Problem, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
 import type { SectionChanges } from "./SettingsSection.tsx";
-import { callDeploymentTool, writeToDeployment } from "./tools.ts";
+import { callDeploymentTool } from "./tools.ts";
 
 /** Hand the person a file to keep, as the browser saves a download. */
 export function download(blob: Blob, name: string): void {
@@ -89,27 +89,29 @@ export function ExportMade(props: { name: string | null }) {
 /**
  * Restoring an Export or a Backup (section 10.2), offered in place of making the first Context:
  * the zip, as downloaded or as kept in the bucket, comes back whole into this Deployment, which
- * holds nothing yet. Only the person's hand restores one, and only during setup.
+ * holds nothing yet. Only the person's hand restores one, and only during setup. It sends through
+ * the changes it shares with making the first Context, so each holds the other while it is out.
  */
-export function RestoreExport(props: { onRestored: (contexts: ContextListing[]) => void }) {
-  const [problem, setProblem] = createSignal<string | null>(null);
+export function RestoreExport(props: {
+  changes: SectionChanges;
+  onRestored: (contexts: ContextListing[]) => void;
+}) {
+  const { change, sending, problemAt, say } = props.changes;
   const [restoring, setRestoring] = createSignal(false);
 
   async function restore(event: SubmitEvent) {
     event.preventDefault();
     const picked = new FormData(event.currentTarget as HTMLFormElement).get("file");
     if (!(picked instanceof File) || picked.size === 0) {
-      setProblem("Choose the Export's zip first.");
+      say("restore-export", "Choose the Export's zip first.");
       return;
     }
     setRestoring(true);
-    const restored = await writeToDeployment(
-      "restore_export",
-      { file: await base64Of(picked) },
-      setProblem,
+    const restored = await change("restore-export", async () =>
+      callDeploymentTool("restore_export", { file: await base64Of(picked) }),
     );
     setRestoring(false);
-    if (restored) props.onRestored(restored.contexts);
+    if (restored !== null) props.onRestored(restored.record.contexts);
   }
 
   return (
@@ -127,16 +129,10 @@ export function RestoreExport(props: { onRestored: (contexts: ContextListing[]) 
         Export or Backup
         <input name="file" type="file" accept=".zip,application/zip" required />
       </label>
-      <ChangeButton class="quiet" sending={restoring()}>
+      <ChangeButton class="quiet" sending={sending()}>
         {restoring() ? "Restoring…" : "Restore it"}
       </ChangeButton>
-      <Show when={problem()}>
-        {(message) => (
-          <p class="problem" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Problem message={problemAt("restore-export")} />
     </form>
   );
 }

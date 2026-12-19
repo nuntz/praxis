@@ -1,10 +1,26 @@
-import type { Locator, Page } from "@playwright/test";
-import { atTextSize, boxOf, expect, onPhone, openSettings, spills, test } from "./fixtures.ts";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import {
+  atTextSize,
+  boxOf,
+  contextMenu,
+  drawn,
+  expect,
+  holdCall,
+  makeContext,
+  onPhone,
+  openSettings,
+  sentTo,
+  spills,
+  switcherOf,
+  test,
+} from "./fixtures.ts";
 
 // The screen of a Deployment with no Context, drawn as the rest of Praxis is (section 8.6): its
 // fields edged and sized as Settings' are, its file field's button a pill, its headings over their
 // labels, and one solid button. It is really empty only once in a run (first-context.setup.ts), so
-// here the Contexts are listed as none.
+// here the Contexts are listed as none. Its two forms hold each other while one is out, and hand
+// the focus on once it is in (section 8.4): what they send is answered by a route standing in for
+// the server, so nothing is made.
 
 // A service worker that claims the page would take its requests past the routes.
 test.use({ serviceWorkers: "block" });
@@ -30,6 +46,22 @@ async function emptyDeployment(page: Page) {
     "Export or Backup": file,
   };
   return { screen, making, restoring, file, fields };
+}
+
+/** A zip chosen to be restored, which no server reads. */
+const ZIP = {
+  name: "praxis-export.zip",
+  mimeType: "application/zip",
+  buffer: Buffer.from("a zip"),
+};
+
+/** Hold the next call of a tool, until it is let go to be answered with `value`, or refused. */
+function holding(page: Page, tool: string, value?: unknown) {
+  const json =
+    value === undefined
+      ? { ok: false, error: { code: "refused", message: "Not now." } }
+      : { ok: true, value };
+  return holdCall(page, new RegExp(`/tools/${tool}$`), (route) => route.fulfill({ json }));
 }
 
 /**
@@ -227,4 +259,129 @@ test("with no Context, the screen scrolls nowhere sideways at 320px, nor at twic
   expect(await spills(page, screen), "at 320px, at twice the text size").toEqual([]);
   await page.setViewportSize({ width, height });
   expect(await spills(page, screen), `at ${width}px, at twice the text size`).toEqual([]);
+});
+
+test("with a restore out, Make the Context and Enter in its name send nothing, and once it is refused the Context can be made", async ({
+  page,
+}) => {
+  const { making, restoring, file, fields } = await emptyDeployment(page);
+  const sent = sentTo(page, "create_context", "restore_export");
+  const make = making.getByRole("button", { name: "Make the Context" });
+  await fields.Name.fill("Never made");
+  await file.setInputFiles(ZIP);
+  const restore = await holding(page, "restore_export");
+  await restoring.getByRole("button", { name: "Restore it" }).press("Enter");
+  await restore.asked();
+
+  await expect(make).toBeDisabled();
+  await make.press("Enter");
+  await fields.Name.press("Enter");
+  restore.letGo();
+  await expect(restoring.getByRole("alert")).toHaveText("Not now.");
+  await expect(make).toBeEnabled();
+  expect(sent).toEqual([{ file: ZIP.buffer.toString("base64") }]);
+
+  const creation = await holding(page, "create_context");
+  await fields.Name.press("Enter");
+  await creation.asked();
+  creation.letGo();
+  await expect(making.getByRole("alert")).toHaveText("Not now.");
+  expect(sent).toHaveLength(2);
+});
+
+test("with the first Context being made, Restore it sends nothing, and once that is refused an Export can be restored", async ({
+  page,
+}) => {
+  const { making, restoring, file, fields } = await emptyDeployment(page);
+  const sent = sentTo(page, "create_context", "restore_export");
+  const restore = restoring.getByRole("button", { name: "Restore it" });
+  await fields.Name.fill("Never made");
+  await file.setInputFiles(ZIP);
+  const creation = await holding(page, "create_context");
+  await fields.Name.press("Enter");
+  await creation.asked();
+
+  await expect(restore).toBeDisabled();
+  await restore.press("Enter");
+  creation.letGo();
+  await expect(making.getByRole("alert")).toHaveText("Not now.");
+  await expect(restore).toBeEnabled();
+  expect(sent).toMatchObject([{ name: "Never made" }]);
+
+  const restored = await holding(page, "restore_export");
+  await restore.press("Enter");
+  await restored.asked();
+  restored.letGo();
+  await expect(restoring.getByRole("alert")).toHaveText("Not now.");
+  expect(sent).toHaveLength(2);
+});
+
+/**
+ * A Context of the journey's own, for a staged answer to bring: the screen opens on it as on any.
+ * This browser has not shown it before, as `contextOfOwn()` has it.
+ */
+function contextToCome(page: Page, testInfo: TestInfo, named: string) {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const name = `${named} ${testInfo.project.name} ${tag}`;
+  return makeContext(page, { name, time_zone: "UTC", accent: "teal" });
+}
+
+/** The focus is on the Context switcher, which names this Context, its list shut. */
+async function onTheSwitcher(page: Page, name: string) {
+  const switcher = switcherOf(page);
+  await expect(switcher).toHaveAccessibleName(`Context: ${name}`);
+  await expect(switcher).toBeFocused();
+  await expect(switcher).toHaveAttribute("aria-expanded", "false");
+  await expect(contextMenu(page)).toHaveCount(0);
+}
+
+test("the first Context made from the keyboard, in its name or on its button, leaves the focus on the Context switcher, named for it, its list shut", async ({
+  page,
+}, testInfo) => {
+  const record = await contextToCome(page, testInfo, "First made");
+  for (const pressed of ["Name", "Make the Context"]) {
+    const { making, fields } = await emptyDeployment(page);
+    await fields.Name.fill(record.name);
+    const creation = await holding(page, "create_context", { record });
+    const from = pressed === "Name" ? fields.Name : making.getByRole("button", { name: pressed });
+    await from.press("Enter");
+    await creation.asked();
+    creation.letGo();
+    await onTheSwitcher(page, record.name);
+  }
+});
+
+test("an Export restored from the keyboard leaves the focus on the Context switcher, named for the first Context not retired, its list shut", async ({
+  page,
+}, testInfo) => {
+  const shown = await contextToCome(page, testInfo, "First restored");
+  const { restoring, file } = await emptyDeployment(page);
+  await file.setInputFiles(ZIP);
+  const contexts = [
+    { id: crypto.randomUUID(), name: "Retired before", accent: "rust", retired: true },
+    shown,
+    { id: crypto.randomUUID(), name: "Restored after", accent: "plum", retired: false },
+  ];
+  const restore = await holding(page, "restore_export", { record: { contexts } });
+  await restoring.getByRole("button", { name: "Restore it" }).press("Enter");
+  await restore.asked();
+  restore.letGo();
+  await onTheSwitcher(page, shown.name);
+});
+
+test("the first Context made by a press that gave its form no focus, as a tap in Safari, leaves the focus where it was", async ({
+  page,
+}, testInfo) => {
+  const record = await contextToCome(page, testInfo, "First tapped");
+  const { making, fields } = await emptyDeployment(page);
+  await fields.Name.fill(record.name);
+  await fields.Name.blur();
+  const creation = await holding(page, "create_context", { record });
+  // A click dispatched to it alone gives it no focus, as a tap in Safari gives none.
+  await making.getByRole("button", { name: "Make the Context" }).dispatchEvent("click");
+  await creation.asked();
+  creation.letGo();
+  await expect(switcherOf(page)).toHaveAccessibleName(`Context: ${record.name}`);
+  await drawn(page);
+  await expect(page.locator("body")).toBeFocused();
 });

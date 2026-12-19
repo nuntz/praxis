@@ -31,6 +31,8 @@ export function ContextSwitcher(props: {
   onSwitch: (id: string) => void;
   /** A Call goes on in the current Context, which switching ends (section 6). */
   callGoing: boolean;
+  /** Its button, for what goes as the Context is shown to hand the focus on to (section 8.4). */
+  buttonRef?: (button: HTMLButtonElement) => void;
 }) {
   const [open, setOpen] = createSignal(false);
   let toggle!: HTMLButtonElement;
@@ -117,7 +119,10 @@ export function ContextSwitcher(props: {
   return (
     <div ref={switcher} class="switcher">
       <button
-        ref={toggle}
+        ref={(button) => {
+          toggle = button;
+          props.buttonRef?.(button);
+        }}
         type="button"
         class={`context accent-${props.current.accent}`}
         aria-haspopup="menu"

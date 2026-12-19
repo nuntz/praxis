@@ -43,6 +43,7 @@ import { inEntryPage } from "./EntryPage.tsx";
 import { RestoreExport } from "./Export.tsx";
 import { type FollowedAnswer, followedRead } from "./followed-read.ts";
 import { CurrentHeldChanges, followHeldChanges } from "./HeldChanges.tsx";
+import { handFocusAsItGoes } from "./hand-focus.ts";
 import { Journal, recordAnchor } from "./Journal.tsx";
 import {
   CONVERSATION_COMPOSER,
@@ -67,6 +68,7 @@ import type { RecordShown } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { contextLanded, forgetLanded, holdPlace, pagesLanded, takeLanded } from "./reload-place.ts";
 import { focusOpenedSettings, SettingsScreen, saysUnread } from "./Settings.tsx";
+import { sectionChanges } from "./SettingsSection.tsx";
 import { followSpend } from "./Spend.tsx";
 import { scrollsAsPage } from "./scrolls-as-page.ts";
 import { readStored, store } from "./stored.ts";
@@ -468,6 +470,19 @@ export function App() {
     if (shown) switchTo(shown.id);
   }
 
+  // The screen of a Deployment with no Context: making the first and restoring an Export send through
+  // one queue, so each holds the other while it is out. Once either is in, its forms go, and the
+  // focus they held goes to the switcher, drawn for the Context now current (section 8.4).
+  const holdsNone = createMemo(() => contexts()?.length === 0);
+  const firstChanges = sectionChanges();
+  let firstScreen: HTMLElement | undefined;
+  let switcherButton: HTMLButtonElement | undefined;
+  handFocusAsItGoes(
+    () => !holdsNone(),
+    () => firstScreen,
+    () => switcherButton,
+  );
+
   // Settings shows only over a Context, in place of its main screen, which stays as it was left
   // underneath: its tab, where each column was scrolled and its composers' drafts.
   const inSettings = () => place().settings && current() !== null;
@@ -688,6 +703,9 @@ export function App() {
               onOpen={() => setAttentionOpen(false)}
               attentionOpen={attentionOpen()}
               onSwitch={switchTo}
+              buttonRef={(button) => {
+                switcherButton = button;
+              }}
             />
           )}
         </Show>
@@ -761,10 +779,14 @@ export function App() {
           </p>
         )}
       </Show>
-      <Show when={contexts()?.length === 0}>
-        <main class="first-context">
-          <NewContext heading="Make your first Context" onMade={addContext} />
-          <RestoreExport onRestored={restored} />
+      <Show when={holdsNone()}>
+        <main ref={firstScreen} class="first-context">
+          <NewContext
+            heading="Make your first Context"
+            changes={firstChanges}
+            onMade={addContext}
+          />
+          <RestoreExport changes={firstChanges} onRestored={restored} />
         </main>
       </Show>
       {/* Keyed on the Context, so switching shows only the new one's and calls go only to it. */}
