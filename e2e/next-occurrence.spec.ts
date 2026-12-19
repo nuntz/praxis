@@ -239,3 +239,27 @@ test("a recurring Task finished with no network says nothing of its next Occurre
   await expect(recurrence).not.toHaveAccessibleName(/next due/i);
   await settled(opened);
 });
+
+test("a recurring Task due on the last day there is to write still opens its page, with its Recurrence and no next Occurrence under it", async ({
+  page,
+}, testInfo) => {
+  const title = "Rewind the long clock";
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  const [clock] = tasks;
+  // A Friday, so the next one is past the year 9999, where a day has no YYYY-MM-DD.
+  await callContextTool(page, id, "set_task_dates", { id: clock?.id, due_date: "9999-12-31" });
+  await callContextTool(page, id, "set_recurrence", {
+    id: clock?.id,
+    recurrence: { kind: "weeks", every: 1, on: ["friday"] },
+  });
+
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await journal.getByRole("button", { name: opensPage(title) }).click();
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const opened = attention.getByRole("dialog", { name: title });
+  await expect(opened.getByRole("button", { name: /^Recurrence/ })).toHaveAccessibleName(
+    "Recurrence Every week on Friday",
+  );
+  await settled(opened);
+});

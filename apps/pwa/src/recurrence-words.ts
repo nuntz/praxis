@@ -88,7 +88,7 @@ export function recurrenceWords(rule: NewRecurrence | Recurrence, from?: Day): s
  * Overdue, so those say the day they are reckoned from: "Closed today, next due …". A Defer Date
  * already come by today defers nothing, so it is not said. In its clauses, so a line too narrow for
  * them all breaks between them, and each day kept whole on its line by no-break spaces; none for a
- * Task with no Recurrence.
+ * Task with no Recurrence, or on a schedule and due from the year 9000 on.
  */
 export function nextOccurrenceWords(
   task: Pick<Task, "recurrence" | "due_date" | "defer_date">,
@@ -96,6 +96,9 @@ export function nextOccurrenceWords(
 ): string[] {
   const { recurrence, due_date, defer_date } = task;
   if (recurrence === null || due_date === null) return [];
+  // Past the year 9999 a next day has no YYYY-MM-DD to say, and working one out throws. A schedule
+  // steps by 1000 years at most, so one counting from a day before 9000 never gets there.
+  if (recurrence.kind !== "interval" && due_date >= "9000-01-01") return [];
   const next = nextOccurrence(recurrence, { due_date, defer_date }, today);
   const fromToday = recurrence.kind === "interval" || due_date < today;
   const whole = (day: Day) => shortDay(day, today).replaceAll(" ", "\u00a0");
