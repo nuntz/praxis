@@ -1012,8 +1012,13 @@ button.accent-swatch[aria-pressed="true"] {
   margin: 0;
 }
 
+/*
+ * A note under 65 characters a line (DESIGN.md, Navigation, Settings). `ch` is the width of a zero,
+ * wider than most letters: 40 of them hold up to 64 characters of a note, a Context's name in
+ * narrow letters among them, and are wider than a 390px phone's column.
+ */
 .settings-note {
-  max-width: 65ch;
+  max-width: 40ch;
   margin: 0;
   color: var(--muted);
 }
