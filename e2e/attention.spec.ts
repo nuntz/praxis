@@ -1479,28 +1479,36 @@ function linesOf(said: Locator) {
   });
 }
 
-test("on a 320px phone the said line takes no room at rest, and the longest said lines, a finish and a Project's end with its Tasks dropped, take their two lines over the list and move no row", async ({
+test("on a 320px phone the said line takes no room at rest, and long said lines, a finish, a Project's end with its Tasks dropped and a recurring Task's next Occurrence, take their two or three lines over the list and move no row", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const [gas, books, kettle, cooker] = [
+  const [gas, books, kettle, cooker, bins] = [
     "Pay the gas bill",
     "Return the library books to the branch on Elm Street",
     "Descale the kettle",
     "Wipe down the cooker",
+    "Take the recycling bins out to the kerb on Elm Street",
   ];
-  const { id, tasks } = await contextWith(page, testInfo, [gas, books, kettle, cooker], {
+  const { id, tasks } = await contextWith(page, testInfo, [gas, books, kettle, cooker, bins], {
     name: "Kitchen",
     holds: [kettle, cooker],
   });
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", { id: tasks[0]?.id, due_date: today });
   await callContextTool(page, id, "set_task_dates", {
-    id: tasks[0]?.id,
-    due_date: await todayOf(page, id),
+    id: tasks[4]?.id,
+    due_date: dayAfter(today, 1),
+    defer_date: today,
+  });
+  await callContextTool(page, id, "set_recurrence", {
+    id: tasks[4]?.id,
+    recurrence: { kind: "days", every: 10 },
   });
 
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  // The top row, in Due, which stays through both.
+  // The top row, in Due, which stays through them all.
   const top = attention.getByRole("button", { name: opensPage(gas) });
   await expect(attention.locator("li.attention-row").first()).toContainText(gas);
   const said = attention.getByRole("status").first();
@@ -1518,6 +1526,17 @@ test("on a 320px phone the said line takes no room at rest, and the longest said
   await expect(said).toHaveText(`Finished “${books}”. Reopen`);
   expect(await linesOf(said)).toBe(2);
   expect(await boxOf(top)).toEqual(topAt);
+  // The row gone before the next press: Playwright scrolls the list to reach a row still moving.
+  await expect(attention.getByRole("checkbox", { name: books, exact: true })).toHaveCount(0);
+
+  await accepted(page, "finish_task", () =>
+    attention.getByRole("checkbox", { name: bins, exact: true }).check(),
+  );
+  const [due, deferred] = [11, 10].map((days) => markDay(dayAfter(today, days), today));
+  await expect(said).toHaveText(`Finished “${bins}”. Next due ${due}, Deferred until ${deferred}.`);
+  expect(await linesOf(said)).toBe(3);
+  expect(await boxOf(top)).toEqual(topAt);
+  await expect(attention.getByRole("checkbox", { name: bins, exact: true })).toHaveCount(0);
 
   await attention.getByRole("button", { name: opensPage("Kitchen") }).click();
   await accepted(page, "finish_project", () =>
@@ -1536,6 +1555,45 @@ test("on a 320px phone the said line takes no room at rest, and the longest said
   // real-phone loop (docs/phone-pages.md).
   await expect(attention.getByRole("button", { name: opensPage("Kitchen") })).toHaveCount(0);
   expect(await boxOf(top)).toEqual(topAt);
+});
+
+test("on a 320px phone each row the arrows reach is clear of a said line of four lines", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const insurance =
+    "Renew the household insurance before the old policy lapses and send the new certificate to the letting agent";
+  const errands = Array.from({ length: 15 }, (_, at) => `Errand ${at + 1}`);
+  const { id, tasks } = await contextWith(page, testInfo, [insurance, ...errands]);
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    due_date: today,
+    defer_date: dayAfter(today, -1),
+  });
+  await callContextTool(page, id, "set_recurrence", {
+    id: tasks[0]?.id,
+    recurrence: { kind: "days", every: 10 },
+  });
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const finished = attention.getByRole("checkbox", { name: insurance, exact: true });
+  await accepted(page, "finish_task", () => finished.check());
+  await expect(finished).toHaveCount(0);
+  const said = attention.getByRole("status").filter({ hasText: insurance });
+  expect(await linesOf(said)).toBeGreaterThanOrEqual(4);
+
+  const { y, height } = await boxOf(said);
+  const shown = attention.locator(".attention-row-open");
+  await expect(shown).toHaveCount(errands.length);
+  const bottom = errands.length - 1;
+  await shown.nth(bottom).focus();
+  for (let at = bottom - 1; at >= 0; at -= 1) {
+    await page.keyboard.press("ArrowUp");
+    await expect(shown.nth(at)).toBeFocused();
+    expect((await boxOf(shown.nth(at))).y, `row ${at + 1}`).toBeGreaterThanOrEqual(y + height);
+  }
 });
 
 test("on a phone a said line rewrapped onto a second line by a narrower screen has the room above the list grow with it, and no row moves", async ({

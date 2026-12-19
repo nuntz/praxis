@@ -223,8 +223,11 @@ export function Attention(props: {
     const grown = height - room;
     if (grown === 0) return;
     room = height;
+    // Read before the room changes: a smaller one can leave the list too short to stay scrolled as
+    // far, and the browser's cut would be taken off twice.
+    const from = scroller.scrollTop;
     scroller.style.setProperty("--said-room", `${height}px`);
-    scroller.scrollTop += grown;
+    scroller.scrollTop = from + grown;
     markWithinRoom();
   }
   // Scrolled no further than the room, nothing of the list is above what is shown for a read to
@@ -338,8 +341,9 @@ export function Attention(props: {
 
   /**
    * What a finish from a row says: Finished, with Reopen, or for a Task with a Recurrence whose
-   * finish has reached the server, the next Occurrence's Due Date, since reopening the one
-   * finished would leave two open (section 3.5). A finish still Unsent is undone by Reopen.
+   * finish has reached the server, the next Occurrence's Due Date and the day it is Deferred until,
+   * since reopening the one finished would leave two open (section 3.5). A finish still Unsent is
+   * undone by Reopen.
    */
   function finishSaid(finish: Finish): Said {
     const { task } = finish;
@@ -390,7 +394,8 @@ export function Attention(props: {
       if (sent.kind !== "finish" || sent.context !== contextId || shown === null) return;
       if (said() !== shown.said || shown.finish.task.id !== sent.task.id) return;
       if (shown.finish.task.recurrence === null) return;
-      focusKeeper.replaceLine(() => sayFinish({ ...shown.finish, finished: sent.task }));
+      const { task: finished, changed } = sent;
+      focusKeeper.replaceLine(() => sayFinish({ ...shown.finish, finished, changed }));
     }),
   );
 

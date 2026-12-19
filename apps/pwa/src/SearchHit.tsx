@@ -130,7 +130,6 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
       title: hit.summary,
       state: hit.state,
       recurrence: hit.recurrence,
-      due_date: hit.due_date,
     }),
     onTask: (task) => answered(task),
     onProblem: (message) => {

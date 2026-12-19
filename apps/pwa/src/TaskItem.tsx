@@ -2,7 +2,7 @@ import {
   type AheadDate,
   type Day,
   dayIn,
-  nextDueDate,
+  nextOccurrence,
   type OpenState,
   type Project,
   type ProjectState,
@@ -13,6 +13,7 @@ import {
 import Calendar from "lucide-solid/icons/calendar";
 import { createSignal, Index, Show } from "solid-js";
 import { todayIn } from "./days.tsx";
+import { nextDaysWords } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
 import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
@@ -109,15 +110,17 @@ export function TaskItem(props: {
  * What finishing a Task where it is shown needs of it: its title, where it stands, and what its
  * Recurrence makes of the finish.
  */
-type Finishable = Pick<Task, "id" | "title" | "state" | "recurrence" | "due_date">;
+type Finishable = Pick<Task, "id" | "title" | "state" | "recurrence">;
 
 /**
  * A Task finished from its round control: as it was when finished, and as the server then said it
- * is, or null while its finish is Unsent on this Device.
+ * is, or null while its finish is Unsent on this Device, and whether this finish changed it, rather
+ * than finding it finished already, elsewhere.
  */
 export type Finish = {
   task: Omit<Finishable, "state">;
   finished: Task | null;
+  changed: boolean;
 };
 
 /**
@@ -133,36 +136,41 @@ export type OnFinished = (finish: Finish, control: HTMLElement) => void;
 export type SendAgain = () => Promise<string | null>;
 
 /**
- * Whether a finish has made its Task's next Occurrence: a Task with a Recurrence whose finish has
- * reached the server, so reopening the one finished would leave two open (section 3.5).
+ * Whether a finish has made its Task's next Occurrence, or found it made by one elsewhere: a Task
+ * with a Recurrence whose finish has reached the server, so reopening the one finished would leave
+ * two open (section 3.5).
  */
 export function madeNextOccurrence(finish: Finish): finish is MadeNext {
   const { task, finished } = finish;
-  return finished !== null && task.recurrence !== null && task.due_date !== null;
+  return finished !== null && task.recurrence !== null;
 }
 
-/** A finish that made its Task's next Occurrence: reached the server, with a Recurrence and a Due Date. */
-type MadeNext = {
-  task: Finish["task"] & {
-    recurrence: NonNullable<Task["recurrence"]>;
-    due_date: NonNullable<Task["due_date"]>;
-  };
+/** A finish that made its Task's next Occurrence: reached the server, with a Recurrence. */
+type MadeNext = Finish & {
+  task: { recurrence: NonNullable<Task["recurrence"]> };
   finished: Task;
 };
 
 /**
  * What a finish from a round control says, in Attention and in search alike: Finished, and once it
- * has made the next Occurrence, that Occurrence's Due Date.
+ * has made the next Occurrence, that Occurrence's Due Date and the day it is Deferred until, worked
+ * out as the Worker's close did: from the day it closed the Task, and from the dates it closed it
+ * with, as its answer gives them, since they may have been changed elsewhere meanwhile. The rule is
+ * the one the Task had here, as the close takes it off the one finished. Of a Task finished
+ * elsewhere first no day is said: it answers with its dates as they stand now, which may not be
+ * those it was closed with.
  */
 export function finishedSaid(finish: Finish, timeZone: string): string {
   const text = `Finished “${finish.task.title}”.`;
   if (!madeNextOccurrence(finish)) return text;
   const { task, finished } = finish;
-  const { recurrence, due_date } = task;
+  const { due_date, defer_date } = finished;
+  if (!finish.changed || due_date === null) return text;
   const today = todayIn(timeZone);
   const closedOn =
     finished.state.is === "finished" ? dayIn(Date.parse(finished.state.at), timeZone) : today;
-  return `${text} Next due ${shortDay(nextDueDate(recurrence, due_date, closedOn), today)}.`;
+  const next = nextOccurrence(task.recurrence, { due_date, defer_date }, closedOn);
+  return `${text} Next due ${nextDaysWords(next, today).join(" ")}`;
 }
 
 /** What a Task reopened from a round control, or by Reopen, says. */
@@ -211,8 +219,8 @@ export function createFinishing(props: {
       return null;
     }
     // Read before the answer, since the Task may be a store's, which the live channel changes.
-    const { id, title, recurrence, due_date } = props.task();
-    const task = { id, title, recurrence, due_date };
+    const { id, title, recurrence } = props.task();
+    const task = { id, title, recurrence };
     setSending(true);
     try {
       if (finish) {
@@ -222,9 +230,9 @@ export function createFinishing(props: {
           refused(outcome.message);
           return null;
         }
-        if (outcome.kind === "unsent") return { task, finished: null };
+        if (outcome.kind === "unsent") return { task, finished: null, changed: false };
         props.onTask(outcome.value);
-        return { task, finished: outcome.value };
+        return { task, finished: outcome.value, changed: outcome.changed };
       }
       const result = await callTool("reopen_task", { id });
       if (!result.ok) {

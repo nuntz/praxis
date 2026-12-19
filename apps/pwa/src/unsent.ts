@@ -104,7 +104,8 @@ const EDITED_TOO_LATE =
 /** What a sent write gave back, heard by whatever shows its Context. */
 export type Sent =
   | { kind: "entry"; context: string; entry: Entry }
-  | { kind: "finish"; context: string; task: Task };
+  /** `changed` is false where the Task was finished already, elsewhere, so this finish did nothing. */
+  | { kind: "finish"; context: string; task: Task; changed: boolean };
 
 const sentListeners = new Set<(sent: Sent) => void>();
 
@@ -115,11 +116,11 @@ export function onSent(listener: (sent: Sent) => void): () => void {
 }
 
 /**
- * What became of a write made now: made, refused at once, or kept Unsent, with whether anything it
- * was given was left off for that.
+ * What became of a write made now: made, with whether it changed anything, refused at once, or kept
+ * Unsent, with whether anything it was given was left off for that.
  */
 export type Outcome<T> =
-  | { kind: "made"; value: T }
+  | { kind: "made"; value: T; changed: boolean }
   | { kind: "unsent"; leftOff: boolean }
   | { kind: "refused"; message: string };
 
@@ -132,14 +133,16 @@ export type Outcome<T> =
  */
 async function make<T>(
   write: Unsent,
-  sendAtOnce: (key: string) => Promise<ToolResult<{ record: T }>>,
+  sendAtOnce: (key: string) => Promise<ToolResult<{ record: T; changed: boolean }>>,
   leftOff: boolean,
 ): Promise<Outcome<T>> {
   if (online() && !signInLapsed() && !all().some(toSend)) {
     try {
       // Sent at once, it is made when it arrives: the Device's clock is never set against it.
       const result = await sendAtOnce(write.key);
-      if (result.ok) return { kind: "made", value: result.value.record };
+      if (result.ok) {
+        return { kind: "made", value: result.value.record, changed: result.value.changed };
+      }
       return { kind: "refused", message: result.error.message };
     } catch (error) {
       if (!(error instanceof Unreachable || error instanceof SignInLapsed)) throw error;
@@ -293,7 +296,7 @@ export async function sendUnsent(): Promise<void> {
       }
       // The person cannot change it while it is out, so what was sent is what the answer is to.
       setBeingSent(next.id);
-      let result: ToolResult<{ record: Entry | Task }>;
+      let result: ToolResult<{ record: Entry | Task; changed: boolean }>;
       try {
         result = await sendOne(next);
       } catch (error) {
@@ -314,7 +317,12 @@ export async function sendUnsent(): Promise<void> {
       const sent: Sent =
         next.kind === "entry"
           ? { kind: "entry", context: next.context, entry: result.value.record as Entry }
-          : { kind: "finish", context: next.context, task: result.value.record as Task };
+          : {
+              kind: "finish",
+              context: next.context,
+              task: result.value.record as Task,
+              changed: result.value.changed,
+            };
       for (const listener of sentListeners) listener(sent);
       // An Entry whose answer was lost reached Praxis before the person edited it here: its key
       // gave back the first words, so the edit is put to them rather than dropped (section 8.8).
@@ -333,7 +341,7 @@ export async function sendUnsent(): Promise<void> {
  * One Unsent write, sent as it was made, with its key and its time: no write on its way for a
  * reload to wait on, as the new screen sends it again if its answer is lost (section 8.8).
  */
-function sendOne(write: Unsent): Promise<ToolResult<{ record: Entry | Task }>> {
+function sendOne(write: Unsent): Promise<ToolResult<{ record: Entry | Task; changed: boolean }>> {
   const tools = unsentTools(write.context);
   const { key, made_at } = write;
   if (write.kind === "finish") return tools("finish_task", { id: write.task.id, key, made_at });
