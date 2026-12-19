@@ -87,7 +87,7 @@ export function recurrenceWords(rule: NewRecurrence | Recurrence, from?: Day): s
  * 2 Feb 2028." An interval counts from the closing day, and so does a schedule once its Task is
  * Overdue, so those say the day they are reckoned from: "Closed today, next due …". A Defer Date
  * already come by today defers nothing, so it is not said. In its clauses, so a line too narrow for
- * both breaks between them, and each day kept whole on its line by no-break spaces; none for a Task with no Recurrence.
+ * them all breaks between them, and each day kept whole on its line by no-break spaces; none for a Task with no Recurrence.
  */
 export function nextOccurrenceWords(
   task: Pick<Task, "recurrence" | "due_date" | "defer_date">,
@@ -98,10 +98,13 @@ export function nextOccurrenceWords(
   const next = nextOccurrence(recurrence, { due_date, defer_date }, today);
   const fromToday = recurrence.kind === "interval" || due_date < today;
   const whole = (day: Day) => shortDay(day, today).replaceAll(" ", "\u00a0");
-  const due = `${fromToday ? "Closed today, next" : "Next"} due ${whole(next.due_date)}`;
-  return next.defer_date !== null && next.defer_date > today
-    ? [`${due},`, `Deferred until ${whole(next.defer_date)}.`]
-    : [`${due}.`];
+  const due = `${fromToday ? "next" : "Next"} due ${whole(next.due_date)}`;
+  return [
+    ...(fromToday ? ["Closed today,"] : []),
+    ...(next.defer_date !== null && next.defer_date > today
+      ? [`${due},`, `Deferred until ${whole(next.defer_date)}.`]
+      : [`${due}.`]),
+  ];
 }
 
 /** The weekday a day falls on. */

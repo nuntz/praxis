@@ -88,6 +88,29 @@ test("a recurring Task's page says when its next Occurrence is due and the day i
   await page.setViewportSize({ width: 320, height: size.height });
   const line = recurrence.locator(".inspector-line-sub");
   expect(await daysByLines(line)).toEqual({ "8 Mar 2028": 1, "2 Feb 2028": 1 });
+  // It breaks between its clauses, and the row's icon and chevron are centred over it all, as the
+  // icon of a line such as Drop's is.
+  const clauses = await line.evaluate((shown) =>
+    [...shown.children].map((clause) => {
+      const range = document.createRange();
+      range.selectNodeContents(clause);
+      return {
+        words: clause.textContent?.replace(/\s/g, " "),
+        lines: range.getClientRects().length,
+      };
+    }),
+  );
+  expect(clauses).toEqual([
+    { words: "Closed today,", lines: 1 },
+    { words: "next due 8 Mar 2028,", lines: 1 },
+    { words: "Deferred until 2 Feb 2028.", lines: 1 },
+  ]);
+  const row = await boxOf(recurrence);
+  for (const icon of await recurrence.locator("svg").all()) {
+    const { y, height } = await boxOf(icon);
+    // Within 1px: the row's height counts the hairline over it.
+    expect(Math.abs(y + height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(1);
+  }
   const drawn = await line.evaluate((shown) => Number.parseFloat(getComputedStyle(shown).fontSize));
   await atTextSize(line, drawn * 2);
   expect(await daysByLines(line)).toEqual({ "8 Mar 2028": 1, "2 Feb 2028": 1 });
