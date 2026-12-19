@@ -1135,10 +1135,19 @@ button.accent-swatch[aria-pressed="true"] {
     gap: var(--space-4);
   }
 
+  /*
+   * Never narrower than its longest word, whatever the item's own words take: at a large text size
+   * Remove for good, and the line once it is marked, wrap between their words and stay in the box.
+   */
   .trash-removal {
     flex: 0 1 auto;
+    min-width: min-content;
     max-width: 40%;
     text-align: end;
+  }
+
+  .trash-removal .marked {
+    overflow-wrap: break-word;
   }
 }
 

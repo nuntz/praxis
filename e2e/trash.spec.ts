@@ -1,5 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
+  atTextSize,
+  boxOf,
   callContextTool,
   closeSettings,
   contextOfOwn,
@@ -196,6 +198,70 @@ test("the Trash's box, its note and Empty the Trash stand space-2 apart", async 
   expect(Math.round(note.y - (box.y + box.height))).toBe(8);
   if (onPhone(testInfo)) expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
   else await grownRoundItsLine(emptyButton, "Empty the Trash");
+});
+
+/** The words in `line` drawn on more than one line each, broken in two where they had to wrap. */
+const wordsBroken = (line: Locator) =>
+  line.evaluate((shown) => {
+    const text = shown.firstChild;
+    if (!(text instanceof Text)) throw new Error("The line is words alone");
+    return [...text.data.matchAll(/\S+/g)]
+      .filter(({ 0: word, index }) => {
+        const range = document.createRange();
+        range.setStart(text, index);
+        range.setEnd(text, index + word.length);
+        return range.getClientRects().length > 1;
+      })
+      .map(([word]) => word);
+  });
+
+test("Remove for good, the line once it is marked and Keep it stay inside their item's box, apart from Restore, at twice the text size, from a wide screen to the narrowest phone", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Large text");
+  // As much as a row names, its widest letters among them, with a break in it and with none.
+  const named = ["Repaint the hallway before the guests come, and ask which blue", "W".repeat(80)];
+  for (const words of named) await trashed(page, id, words);
+
+  // 720 is the narrowest the removal stands at the row's end, beside the sections' list.
+  for (const width of [1280, 1024, 720, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const trash = await openSettings(page, "Trash");
+    const items = trash.getByTestId("trash-item");
+    for (const words of named) {
+      const item = items.filter({ hasText: words });
+      const restore = item.getByRole("button", { name: "Restore", exact: true });
+      /** Inside the box's own edges, 18px each side, and clear of Restore. */
+      const inside = async (shown: Locator, what: string) => {
+        const [box, row, back] = [await boxOf(shown), await boxOf(item), await boxOf(restore)];
+        const at = `${words.slice(0, 7)} at ${width}px: ${what}`;
+        expect(box.x, `${at}, its start`).toBeGreaterThanOrEqual(row.x + 18 - 0.5);
+        expect(box.x + box.width, `${at}, its end`).toBeLessThanOrEqual(
+          row.x + row.width - 18 + 0.5,
+        );
+        expect(box.y, `${at}, its top`).toBeGreaterThanOrEqual(row.y);
+        expect(box.y + box.height, `${at}, its foot`).toBeLessThanOrEqual(row.y + row.height);
+        expect(
+          box.x >= back.x + back.width || box.y >= back.y + back.height,
+          `${at}, apart from Restore`,
+        ).toBe(true);
+      };
+      const remove = item.getByRole("button", { name: "Remove for good", exact: true });
+      await atTextSize(item, 32);
+      await inside(remove, "Remove for good");
+
+      // The last one marked stays so, as the accessibility check sees it.
+      await remove.click();
+      const marked = item.getByText("Removed for good when you leave the Trash", { exact: true });
+      const keep = item.getByRole("button", { name: "Keep it", exact: true });
+      await expect(keep).toBeVisible();
+      await atTextSize(item, 32);
+      await inside(marked, "the marked line");
+      await inside(keep, "Keep it");
+      expect(await wordsBroken(marked), `the marked line's words broken at ${width}px`).toEqual([]);
+    }
+  }
 });
 
 test("Restore by keyboard says what came back where it stood, and the focus goes to it", async ({
