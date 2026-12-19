@@ -326,6 +326,45 @@ test("a recurring Task finished from its round control in Attention is said with
   );
 });
 
+test("the line said of a recurring Task finished in Attention keeps each day whole on its line, and breaks a word longer than the line, at every width from a 320px phone's", async ({
+  page,
+}, testInfo) => {
+  const title = `Renew the ${"Haftpflichtversicherung".repeat(3)}`;
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  const [insurance] = tasks;
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", {
+    id: insurance?.id,
+    due_date: today,
+    defer_date: dayAfter(today, -5),
+  });
+  // Next year's, so each day is said with its year, at its longest.
+  await callContextTool(page, id, "set_recurrence", {
+    id: insurance?.id,
+    recurrence: { kind: "years", every: 1 },
+  });
+
+  const size = page.viewportSize();
+  if (!size) throw new Error("The page has a size");
+  const { height } = size;
+  await page.setViewportSize({ width: 320, height });
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await accepted(page, "finish_task", () =>
+    attention.getByRole("checkbox", { name: title, exact: true }).check(),
+  );
+  const said = attention.getByRole("status").filter({ hasText: title });
+  await expect(said).toContainText("Deferred until");
+  // Wider a little at a time, so the line's end falls on each part of a day in turn.
+  for (let width = 320; width <= 440; width += 8) {
+    await page.setViewportSize({ width, height });
+    expect(Object.values(await daysByLines(said)), `at ${width}px`).toEqual([1, 1]);
+    const past = await said.evaluate((line) => line.scrollWidth - line.clientWidth);
+    expect(past, `how far its words run past its side at ${width}px`).toBe(0);
+  }
+  await page.setViewportSize({ width: 320, height });
+});
+
 test("a recurring Task finished with no network, when it was finished elsewhere first and its Due Date then taken off, is said with no Reopen, which would leave two open", async ({
   page,
 }, testInfo) => {
@@ -378,7 +417,9 @@ test("a recurring Task finished from search is said with the day its next Occurr
   await (await enterSearch(page)).fill(title);
   const found = journal.getByRole("region", { name: "Found" });
   await found.getByRole("button", { name: `Finish “${title}”`, exact: true }).click();
+  // Each day kept whole by no-break spaces, which this match, unlike `toHaveText`, tells apart.
+  const [due, deferred] = [day(13), day(11)].map((said) => said.replaceAll(" ", "\u00a0"));
   await expect(
-    heard(page, `Finished “${title}”. Next due ${day(13)}, Deferred until ${day(11)}.`),
+    heard(page, `Finished “${title}”. Next due ${due}, Deferred until ${deferred}.`),
   ).toHaveCount(1);
 });

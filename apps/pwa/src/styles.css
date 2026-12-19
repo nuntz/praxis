@@ -2140,6 +2140,7 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);
+  overflow-wrap: anywhere;
   outline-offset: -2px;
 }
 

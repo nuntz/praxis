@@ -85,13 +85,11 @@ export function recurrenceWords(rule: NewRecurrence | Recurrence, from?: Day): s
 /**
  * A next Occurrence's days, as they follow "next due", in clauses: its Due Date, and the day it is
  * Deferred until, "8 Mar 2028," and "Deferred until 2 Feb 2028." A Defer Date already come by
- * today, the Context's, defers nothing, so it is not said: "8 Mar 2028." alone.
+ * today, the Context's, defers nothing, so it is not said: "8 Mar 2028." alone. Each day is kept
+ * whole on its line by no-break spaces.
  */
-export function nextDaysWords(
-  next: OccurrenceDates,
-  today: Day,
-  written: (day: Day) => string = (day) => shortDay(day, today),
-): [string, ...string[]] {
+export function nextDaysWords(next: OccurrenceDates, today: Day): [string, ...string[]] {
+  const written = (day: Day) => shortDay(day, today).replaceAll(" ", "\u00a0");
   const due = written(next.due_date);
   return next.defer_date !== null && next.defer_date > today
     ? [`${due},`, `Deferred until ${written(next.defer_date)}.`]
@@ -104,8 +102,8 @@ export function nextDaysWords(
  * 2 Feb 2028." An interval counts from the closing day, and so does a schedule once its Task is
  * Overdue, so those say the day they are reckoned from: "Closed today, next due …". A Defer Date
  * already come by today defers nothing, so it is not said. In its clauses, so a line too narrow for
- * them all breaks between them, and each day kept whole on its line by no-break spaces; none for a
- * Task with no Recurrence, or on a schedule and due from the year 9000 on.
+ * them all breaks between them; none for a Task with no Recurrence, or on a schedule and due from
+ * the year 9000 on.
  */
 export function nextOccurrenceWords(
   task: Pick<Task, "recurrence" | "due_date" | "defer_date">,
@@ -118,8 +116,7 @@ export function nextOccurrenceWords(
   if (recurrence.kind !== "interval" && due_date >= "9000-01-01") return [];
   const next = nextOccurrence(recurrence, { due_date, defer_date }, today);
   const fromToday = recurrence.kind === "interval" || due_date < today;
-  const whole = (day: Day) => shortDay(day, today).replaceAll(" ", "\u00a0");
-  const [due, ...deferred] = nextDaysWords(next, today, whole);
+  const [due, ...deferred] = nextDaysWords(next, today);
   return fromToday
     ? ["Closed today,", `next due ${due}`, ...deferred]
     : [`Next due ${due}`, ...deferred];
