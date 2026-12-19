@@ -27,9 +27,12 @@ const effect = (over: Partial<Effect>): Effect => ({
   ...over,
 });
 
+/** An Effect alone in its change, as Changes says it. */
+const wordsAlone = (tool: string, alone: Effect) => effectWords(tool, alone, [alone]);
+
 describe("effectWords", () => {
   test("a record made says so", () => {
-    expect(effectWords("record_entry", effect({}))).toBe("Entry made");
+    expect(wordsAlone("record_entry", effect({}))).toBe("Entry made");
   });
 
   test.each([
@@ -61,87 +64,85 @@ describe("effectWords", () => {
     ["set_review_time", "context", "Context Review's time set"],
     ["set_notifications", "context", "Context Notifications switched"],
   ] as const)("what %s itself changed is said by the tool", (tool, kind, words) => {
-    expect(effectWords(tool, effect({ kind, what: "changed" }))).toBe(words);
+    expect(wordsAlone(tool, effect({ kind, what: "changed" }))).toBe(words);
   });
 
   test("anything else a call changed stays changed", () => {
     // The Task a Project is made from is put in it, which the Project's own line says.
-    expect(effectWords("make_project_from_task", effect({ kind: "task", what: "changed" }))).toBe(
+    expect(wordsAlone("make_project_from_task", effect({ kind: "task", what: "changed" }))).toBe(
       "Task changed",
     );
-    expect(effectWords("rename_context", effect({ kind: "context", what: "changed" }))).toBe(
+    expect(wordsAlone("rename_context", effect({ kind: "context", what: "changed" }))).toBe(
       "Context changed",
     );
     // The log does not keep which edit the tap on a Held Change made.
-    expect(effectWords("make_held_change", effect({ what: "changed" }))).toBe("Entry changed");
+    expect(wordsAlone("make_held_change", effect({ what: "changed" }))).toBe("Entry changed");
   });
 
   test("what a rule changed keeps its words, whatever the tool", () => {
     const byRule = effect({ kind: "task", what: "changed", by: "rule" });
     for (const tool of ["finish_task", "drop_task", "finish_project", "delete_person"]) {
-      expect(effectWords(tool, byRule)).toBe("Task changed by a rule");
+      expect(wordsAlone(tool, byRule)).toBe("Task changed by a rule");
     }
   });
 
   test("a record deleted by a delete went to the Trash", () => {
-    expect(effectWords("delete_entry", effect({ what: "deleted" }))).toBe(
-      "Entry sent to the Trash",
-    );
-    expect(effectWords("delete_project", effect({ kind: "project", what: "deleted" }))).toBe(
+    expect(wordsAlone("delete_entry", effect({ what: "deleted" }))).toBe("Entry sent to the Trash");
+    expect(wordsAlone("delete_project", effect({ kind: "project", what: "deleted" }))).toBe(
       "Project sent to the Trash",
     );
-    expect(effectWords("delete_entry", effect({ kind: "task", what: "deleted", by: "rule" }))).toBe(
+    expect(wordsAlone("delete_entry", effect({ kind: "task", what: "deleted", by: "rule" }))).toBe(
       "Task sent to the Trash by a rule",
     );
     // The tap on a Held Change that deletes makes the delete the Agent asked for.
-    expect(effectWords("make_held_change", effect({ what: "deleted" }))).toBe(
+    expect(wordsAlone("make_held_change", effect({ what: "deleted" }))).toBe(
       "Entry sent to the Trash",
     );
   });
 
   test("a record made by a restore came back from the Trash", () => {
-    expect(effectWords("restore", effect({}))).toBe("Entry restored from the Trash");
+    expect(wordsAlone("restore", effect({}))).toBe("Entry restored from the Trash");
   });
 
   test("a record deleted from the Trash is removed for good, with its words", () => {
     const removed = effect({ what: "deleted", summary: "" });
-    expect(effectWords("remove_for_good", removed)).toBe(
+    expect(wordsAlone("remove_for_good", removed)).toBe(
       "Entry removed for good: its words are gone",
     );
-    expect(effectWords("empty_trash", { ...removed, kind: "task", by: "rule" })).toBe(
+    expect(wordsAlone("empty_trash", { ...removed, kind: "task", by: "rule" })).toBe(
       "Task removed for good by a rule: its words are gone",
     );
   });
 
   test("an Entry changed by a restore of a Version has that Version's words", () => {
-    expect(effectWords("restore_entry_version", effect({ what: "changed" }))).toBe(
+    expect(wordsAlone("restore_entry_version", effect({ what: "changed" }))).toBe(
       "Entry words restored to a Version",
     );
   });
 
   test("a Held Change is left, made by the tap, cancelled or lapsed", () => {
     const held = (over: Partial<Effect>) => effect({ kind: "held_change", ...over });
-    expect(effectWords("edit_entry", held({}))).toBe("Held Change left");
-    expect(effectWords("make_held_change", held({ what: "deleted" }))).toBe(
+    expect(wordsAlone("edit_entry", held({}))).toBe("Held Change left");
+    expect(wordsAlone("make_held_change", held({ what: "deleted" }))).toBe(
       "Held Change made by your tap",
     );
-    expect(effectWords("cancel_held_change", held({ what: "deleted" }))).toBe(
+    expect(wordsAlone("cancel_held_change", held({ what: "deleted" }))).toBe(
       "Held Change cancelled",
     );
-    expect(effectWords("edit_entry", held({ what: "deleted", by: "rule" }))).toBe(
+    expect(wordsAlone("edit_entry", held({ what: "deleted", by: "rule" }))).toBe(
       "Held Change lapsed",
     );
     // A tap on one lapses the others on its Entry.
-    expect(effectWords("make_held_change", held({ what: "deleted", by: "rule" }))).toBe(
+    expect(wordsAlone("make_held_change", held({ what: "deleted", by: "rule" }))).toBe(
       "Held Change lapsed",
     );
   });
 
   test("what is no record keeps its stored words, the spend cap as the glossary writes it", () => {
-    expect(effectWords("delete_context", effect({ kind: "context", what: "deleted" }))).toBe(
+    expect(wordsAlone("delete_context", effect({ kind: "context", what: "deleted" }))).toBe(
       "Context deleted",
     );
-    expect(effectWords("set_spend_cap", effect({ kind: "spend_cap", what: "changed" }))).toBe(
+    expect(wordsAlone("set_spend_cap", effect({ kind: "spend_cap", what: "changed" }))).toBe(
       "The spend cap changed",
     );
   });

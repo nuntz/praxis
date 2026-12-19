@@ -51,6 +51,9 @@ export function SettingsSection(props: { note?: JSX.Element; children?: JSX.Elem
   );
 }
 
+/** What went wrong with a change, and where it came from. */
+type Said = { at: string; message: string };
+
 /**
  * A section's changes as they are sent (CODING_STANDARDS.md, Reads and changes): whether one is
  * out, the problem the last one met and where it came from, and a way to send one. A section
@@ -58,7 +61,7 @@ export function SettingsSection(props: { note?: JSX.Element; children?: JSX.Elem
  */
 export function sectionChanges() {
   const [holding, setHolding] = createSignal(0);
-  const [problem, setProblem] = createSignal<{ at: string; message: string } | null>(null);
+  const [problem, setProblem] = createSignal<Said | null>(null);
   let queued: Promise<unknown> = Promise.resolve();
 
   /**
@@ -67,7 +70,8 @@ export function sectionChanges() {
    * Deployment's sections holds those beside it while it is out (`holds`). One of a Context's
    * section holds nothing, so no control drops the focus, and a press on another waits behind it.
    * It answers with what the tool gave, or null once a refusal or an outage is said at `at`, the
-   * group it came from; one that goes through clears what was said.
+   * group it came from; one that goes through clears what was said before it was pressed, and
+   * leaves what a change before it in the queue was refused with since, which no one has read yet.
    */
   function change<T>(
     at: string,
@@ -75,6 +79,7 @@ export function sectionChanges() {
     { holds = true } = {},
   ): Promise<T | null> {
     if (holds) setHolding((count) => count + 1);
+    const saidBefore = problem();
     // Followed among the writes on their way from now, queued or not, so a reload from the
     // Release button waits for it to land (section 8.8).
     let landed!: (did: boolean) => void;
@@ -84,7 +89,7 @@ export function sectionChanges() {
       }),
     );
     const sent = queued
-      .then(() => sendNow(at, send, landed))
+      .then(() => sendNow(at, send, landed, saidBefore))
       .finally(() => {
         if (holds) setHolding((count) => count - 1);
       });
@@ -97,6 +102,7 @@ export function sectionChanges() {
     at: string,
     send: () => Promise<ToolResult<T>>,
     landed: (did: boolean) => void,
+    saidBefore: Said | null,
   ): Promise<T | null> {
     try {
       const result = await send();
@@ -105,7 +111,7 @@ export function sectionChanges() {
         setProblem({ at, message: result.error.message });
         return null;
       }
-      setProblem(null);
+      if (problem() === saidBefore) setProblem(null);
       return result.value;
     } catch (error) {
       // A lapsed sign-in lets a reload go on, to Access's login page and back.

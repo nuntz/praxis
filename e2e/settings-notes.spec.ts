@@ -1,8 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 import {
   boxOf,
+  CONTEXTS_SECTIONS,
   callContextTool,
   contextOfOwn,
+  DEPLOYMENTS_SECTIONS,
   expect,
   lastShown,
   makeContext,
@@ -18,8 +20,8 @@ import {
 /** The most characters a line of a note holds (DESIGN.md). */
 const LINE = 65;
 
-/** The current Context's six sections, and the Deployment's, and how many notes each shows. */
-const CONTEXTS_SECTIONS = {
+/** How many notes each of the current Context's sections shows. */
+const NOTES: Record<(typeof CONTEXTS_SECTIONS)[number], number> = {
   General: 1,
   "Brief and Review": 1,
   // With the size of what stands.
@@ -29,7 +31,6 @@ const CONTEXTS_SECTIONS = {
   Trash: 4,
   "Conversation and search": 1,
 };
-const DEPLOYMENTS_SECTIONS = ["Contexts", "Connections", "Devices", "Spend", "Backups and Export"];
 
 const notesOf = (section: Locator) => section.locator(".settings-note");
 
@@ -101,7 +102,7 @@ for (const [named, prefix] of [
     if (onPhone(testInfo)) await page.setViewportSize({ width: 390, height: 844 });
     await contextWithEachNote(page, `${prefix} ${crypto.randomUUID().slice(0, 8)}`);
     await openSettings(page, "General");
-    for (const [name, shown] of Object.entries(CONTEXTS_SECTIONS)) {
+    for (const name of CONTEXTS_SECTIONS) {
       const section = await showSection(page, name);
       const opening = notesOf(section).first();
       if (onPhone(testInfo)) {
@@ -112,7 +113,7 @@ for (const [named, prefix] of [
       }
       for (const width of [1280, 1024]) {
         await page.setViewportSize({ width, height: 800 });
-        await keepsToItsLine(section, `${name} at ${width}px`, shown);
+        await keepsToItsLine(section, `${name} at ${width}px`, NOTES[name]);
       }
     }
   });

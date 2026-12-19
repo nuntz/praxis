@@ -74,19 +74,24 @@ export function TimeZonePicker(props: {
   describedBy?: string | undefined;
   /** The zone it holds: the Context's, or the one picked for a Context not made yet. */
   value: string;
-  /** A zone picked. While its answer is out, the field shows it; then the zone it holds. */
+  /**
+   * The zone last asked for, here or by a control beside the field, while its answer is out: the
+   * field shows it, and a pick is told from it, so the zone held before can be picked back at once.
+   */
+  asked?: string | null | undefined;
+  /** A zone picked, other than the one the field showed. */
   onPick: (zone: string) => unknown;
 }) {
   let field!: HTMLInputElement;
   const listId = createUniqueId();
   const optionId = (index: number) => `${listId}-${index}`;
-  // What is typed while the person types, and the zone picked while its answer is out: either
+  // What is typed while the person types, and the zone asked for while its answer is out: either
   // stands in the field for the zone it holds, so a read landing meanwhile takes nothing back.
   const [typed, setTyped] = createSignal<string | null>(null);
-  const [pending, setPending] = createSignal<string | null>(null);
   const [open, setOpen] = createSignal(false);
   const [highlight, setHighlight] = createSignal(-1);
-  const shown = () => typed() ?? pending() ?? props.value;
+  const held = () => props.asked ?? props.value;
+  const shown = () => typed() ?? held();
 
   // Each zone's offset is read as the list opens, so it says the offset now.
   const zones = createMemo(() => {
@@ -116,16 +121,9 @@ export function TimeZonePicker(props: {
     setHighlight(-1);
   }
 
-  async function pick(zone: Zone) {
-    const held = props.value;
+  function pick(zone: Zone) {
     putAway();
-    if (zone.name === held) return;
-    setPending(zone.name);
-    try {
-      await props.onPick(zone.name);
-    } finally {
-      setPending(null);
-    }
+    if (zone.name !== held()) props.onPick(zone.name);
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -148,7 +146,7 @@ export function TimeZonePicker(props: {
       choices: offered(),
       highlight: highlight(),
       setHighlight,
-      choose: (zone) => void pick(zone),
+      choose: pick,
     });
   }
 
@@ -206,10 +204,10 @@ export function TimeZonePicker(props: {
                 classList={{ highlighted: highlight() === index() }}
                 // The focus stays in the field, so a tap picks rather than leaves it.
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void pick(zone)}
+                onClick={() => pick(zone)}
                 // The keys are the field's own, but a zone given the focus is picked by Enter too.
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") void pick(zone);
+                  if (event.key === "Enter") pick(zone);
                 }}
               >
                 <span class="zone-name">

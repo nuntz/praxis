@@ -10,6 +10,7 @@ import {
   onPhone,
   openJournal,
   openSettings,
+  sentTo,
   sharedContext,
   showSection,
   switchTo,
@@ -274,10 +275,7 @@ test("Escape on a marked Context's Keep it takes the mark off and stays in Conte
     time_zone: "UTC",
     accent: "teal",
   });
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/retire_context")) sent.push(request.url());
-  });
+  const sent = sentTo(page, "retire_context");
   await page.goto("/");
   const contexts = await openSettings(page, "Contexts");
   const row = contextRow(contexts, name);

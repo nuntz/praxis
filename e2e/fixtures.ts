@@ -658,6 +658,34 @@ export async function leaveByDone(page: Page) {
   await expect(banner.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
 }
 
+/** What the screen sends to any of these tools from now on, in order. */
+export function sentTo(page: Page, ...tools: string[]): Record<string, unknown>[] {
+  const sent: Record<string, unknown>[] = [];
+  page.on("request", (request) => {
+    if (tools.some((tool) => request.url().endsWith(`/tools/${tool}`))) {
+      sent.push(request.postDataJSON());
+    }
+  });
+  return sent;
+}
+
+/** The current Context's sections of Settings, and the Deployment's, as the screen names them. */
+export const CONTEXTS_SECTIONS = [
+  "General",
+  "Brief and Review",
+  "Standing Entries",
+  "Changes",
+  "Trash",
+  "Conversation and search",
+] as const;
+export const DEPLOYMENTS_SECTIONS = [
+  "Contexts",
+  "Connections",
+  "Devices",
+  "Spend",
+  "Backups and Export",
+] as const;
+
 /** This Device's Offline Copy switch, in Devices. */
 export function offlineCopySwitch(devices: Locator) {
   return devices.getByRole("switch", { name: "Offline Copy on this Device", exact: true });

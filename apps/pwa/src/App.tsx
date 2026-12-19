@@ -56,13 +56,7 @@ import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-contex
 import { CurrentMoveTargets } from "./Move.tsx";
 import { inBetween } from "./media.ts";
 import { followNotices } from "./Notices.tsx";
-import {
-  contextCopy,
-  copyFetchedAt,
-  fetchIfMissing,
-  keepCopyFresh,
-  offlineCopy,
-} from "./offline-copy.ts";
+import { contextCopy, fetchIfMissing, keepCopyFresh, offlineCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
 import { followAddress, keepInStep, leaveSettings, openSettings, place } from "./place.ts";
@@ -485,6 +479,8 @@ export function App() {
   onMount(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || !inSettings()) return;
+      // Held down, its repeats are of a press already spent, as on a Keep it, which leaves nothing.
+      if (event.repeat) return;
       leaveSettings();
     };
     window.addEventListener("keydown", onKey);
@@ -798,9 +794,7 @@ export function App() {
                             // One answered after a switch is of the Context left.
                             if (id === currentId()) setSettings(changed);
                           }}
-                          offlineZone={
-                            (!online() || copyFetchedAt() !== null ? timeZone() : null) ?? null
-                          }
+                          unreadZone={timeZone() ?? null}
                           contexts={contexts() ?? []}
                           onContextChanged={showChangedContext}
                           onContextMade={addContext}

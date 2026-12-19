@@ -1,5 +1,4 @@
-import { focusIn, focusInOrLost } from "./hand-focus.ts";
-import { scrollerOf } from "./scroller-of.ts";
+import { focusIn, focusInOrLost, focusInView } from "./hand-focus.ts";
 
 /**
  * Show the page before the earliest shown, the Journal's Entries or the Conversation's Messages,
@@ -27,30 +26,7 @@ export async function showEarlier(earlier: {
   const at = all.findIndex((each) => each.id === oldest);
   const newest = at > 0 ? all[at - 1] : undefined;
   const item = newest && earlier.itemOf(newest.id);
-  if (!item) return;
-  item.focus({ preventScroll: true });
-  ringInView(item);
-}
-
-/**
- * Scroll the column holding `item` only as far as its focus ring needs to be drawn whole: to the
- * edges the column keeps clear for the ring, and for a day's caption pinned over it
- * (`scroll-padding`), so an item at one of them has its ring drawn whole inside it. One taller than
- * the room between those edges is left where it came, as no scroll shows its whole ring, and a
- * browser's own scroll to it would take what is in view away.
- */
-function ringInView(item: HTMLElement) {
-  const column = scrollerOf(item);
-  if (!column) return;
-  const columnStyle = getComputedStyle(column);
-  const inside = column.getBoundingClientRect().top + column.clientTop;
-  const top = inside + (Number.parseFloat(columnStyle.scrollPaddingTop) || 0);
-  const bottom =
-    inside + column.clientHeight - (Number.parseFloat(columnStyle.scrollPaddingBottom) || 0);
-  const own = item.getBoundingClientRect();
-  if (own.height > bottom - top) return;
-  if (own.top < top) column.scrollTop -= top - own.top;
-  else if (own.bottom > bottom) column.scrollTop += own.bottom - bottom;
+  if (item) focusInView(item);
 }
 
 /**
@@ -90,10 +66,7 @@ export function earlierFocus(list: {
         // focus, and one that goes gives it to the last row shown.
         const row = now[last + 1] ?? (list.more() ? undefined : now[last]);
         const to = row && (list.openerOf ? list.openerOf(row) : row);
-        if (!to) return;
-        to.focus({ preventScroll: true });
-        // No further than its ring needs to be drawn whole, its own `scroll-margin` the reach.
-        to.scrollIntoView({ block: "nearest" });
+        if (to) focusInView(to);
       });
     },
     /** The page pressed for could not be read: the focus stays on the button (`onFailed`). */

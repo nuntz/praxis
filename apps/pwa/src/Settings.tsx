@@ -46,8 +46,11 @@ type SettingsProps = {
    */
   settingsProblem: string | null;
   onSettingsChanged: (settings: ContextSettings) => void;
-  /** The zone the Offline Copy's Standing Entries are shown in, with no settings read and no network. */
-  offlineZone: string | null;
+  /**
+   * The zone the Standing Entries are shown in with the settings' read failed, the Offline Copy's or
+   * the Device's: null until it has.
+   */
+  unreadZone: string | null;
   contexts: ContextListing[];
   onContextChanged: (changed: ContextListing) => void;
   onContextMade: (made: ContextListing) => void;
@@ -85,7 +88,8 @@ type SectionShown = {
 
 /**
  * A section that needs the Context's settings, while they are unread: it says what went wrong with
- * their read, or with no network that it needs it.
+ * their read, or with Praxis out of reach, whatever the Device says of its network, that it needs
+ * the network.
  */
 function Unread(props: { from: ShownFrom }) {
   const problem = () => props.from.props.settingsProblem;
@@ -140,9 +144,9 @@ const SHOWN: Record<Section, SectionShown> = {
       <Show
         when={from.props.settings}
         fallback={
-          // With no network the Standing Entries are the Offline Copy's.
+          // With Praxis out of reach the Standing Entries are the Offline Copy's.
           <Show
-            when={from.props.settingsProblem === null && from.props.offlineZone}
+            when={from.props.settingsProblem === null && from.props.unreadZone}
             fallback={<Unread from={from} />}
           >
             {(zone) => <Standing timeZone={zone()} note={from.needsNetwork()} />}
@@ -332,7 +336,7 @@ export function SettingsScreen(props: SettingsProps) {
   const from: ShownFrom = {
     props,
     needsNetwork: () => (
-      <Show when={props.offlineZone}>This Context's settings and its Trash need the network.</Show>
+      <Show when={props.unreadZone}>This Context's settings and its Trash need the network.</Show>
     ),
   };
 

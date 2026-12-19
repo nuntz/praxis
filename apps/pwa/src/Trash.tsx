@@ -10,8 +10,9 @@ import {
   Switch,
 } from "solid-js";
 import { Fold } from "./design/Fold.tsx";
-import { Problem, placeBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
+import { Problem, placedBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
+import { focusInView } from "./hand-focus.ts";
 import { keptAsShown } from "./kept-as-shown.ts";
 import type { Current } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
@@ -211,8 +212,10 @@ export function Trash(props: {
     setSaid(null);
     setRestoring(item.record.id);
     try {
-      const restored = await changes.change("trash", () =>
-        callTool("restore", { id: item.record.id }),
+      const restored = await changes.change(
+        "trash",
+        () => callTool("restore", { id: item.record.id }),
+        { holds: false },
       );
       if (restored === null) return;
       const shown = items() ?? [];
@@ -223,7 +226,8 @@ export function Trash(props: {
         said: restoredWords(restored.record),
         before: shown[at + 1]?.record.id ?? null,
       });
-      document.getElementById(saidId)?.focus();
+      const line = document.getElementById(saidId);
+      if (line) focusInView(line);
       // A read still out answers from before the restore, and this one overtakes it.
       void listed.read();
     } finally {
@@ -240,12 +244,7 @@ export function Trash(props: {
   const rows = createMemo(() => {
     const shown = items() ?? [];
     const line = said();
-    if (line === null) return shown;
-    const index = placeBefore(
-      shown.map((each) => each.record.id),
-      line.before,
-    );
-    return [...shown.slice(0, index), line, ...shown.slice(index)];
+    return line === null ? shown : placedBefore(shown, (item) => item.record.id, line, line.before);
   });
 
   return (

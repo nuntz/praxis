@@ -13,13 +13,13 @@ import {
   createSignal,
   createUniqueId,
   For,
-  on,
   onCleanup,
   onMount,
   Show,
 } from "solid-js";
 import { ChangeButton, SettingRow, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
+import { focusIn, handFocusAsItGoes } from "./hand-focus.ts";
 import { latestRead } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
 import { useLive } from "./live-context.ts";
@@ -59,6 +59,26 @@ function changeSettings(
 }
 
 /**
+ * What a control last asked for while its answer is out, shown in place of what the settings hold:
+ * the answer to one asked before it does not take it back. Asked twice, one value is asked anew.
+ */
+function lastAsked<T>() {
+  const [asked, setAsked] = createSignal<{ value: T } | null>(null);
+  return {
+    value: () => asked()?.value ?? null,
+    async whileOut<R>(value: T, send: () => Promise<R>): Promise<R> {
+      const ask = { value };
+      setAsked(ask);
+      try {
+        return await send();
+      } finally {
+        if (asked() === ask) setAsked(null);
+      }
+    },
+  };
+}
+
+/**
  * General, in Settings: the current Context's time zone, picked from the list of zones (section
  * 8.6). Travel changes nothing by itself: when this Device is in another time zone, both are shown
  * here with one tap to switch, and nowhere else is it raised.
@@ -75,22 +95,21 @@ export function GeneralSettings(props: {
   // Named as this browser names it, so one zone known by two names is not told apart.
   const differs = createMemo(() => namedZone(props.settings.time_zone) !== device);
   const zoneId = createUniqueId();
-  let useButton: HTMLButtonElement | undefined;
+  let toDeviceZone: HTMLButtonElement | undefined;
   // The row to switch goes once the two zones are the same: the focus its button held goes to the
-  // Context's zone, read here before the row is taken away (section 8.4).
-  createComputed(
-    on(
-      differs,
-      (shown) => {
-        if (shown || !useButton || document.activeElement !== useButton) return;
-        queueMicrotask(() => document.getElementById(zoneId)?.focus());
-      },
-      { defer: true },
-    ),
+  // Context's zone (section 8.4).
+  handFocusAsItGoes(
+    () => !differs(),
+    () => toDeviceZone,
+    () => document.getElementById(zoneId),
   );
 
+  // Through the field or the button, the zone last asked for is the one that stands.
+  const asked = lastAsked<string>();
   const setZone = (zone: string) =>
-    change("time-zone", () => callTool("set_time_zone", { time_zone: zone }));
+    asked.whileOut(zone, () =>
+      change("time-zone", () => callTool("set_time_zone", { time_zone: zone })),
+    );
 
   return (
     <SettingsSection
@@ -108,6 +127,7 @@ export function GeneralSettings(props: {
               id={ids.id}
               describedBy={ids.describedBy}
               value={props.settings.time_zone}
+              asked={asked.value()}
               onPick={setZone}
             />
           )}
@@ -119,7 +139,7 @@ export function GeneralSettings(props: {
             control={() => (
               <>
                 <span data-testid="device-time-zone">{device}</span>
-                <ChangeButton ref={useButton} onPress={() => setZone(device)}>
+                <ChangeButton ref={toDeviceZone} onPress={() => setZone(device)}>
                   Use {device}
                 </ChangeButton>
               </>
@@ -167,18 +187,34 @@ export function BriefAndReview(props: {
     change("review", ({ review_time }) =>
       callTool("set_review_time", { time: review_time === null ? null : time }),
     );
-  // The Review's day last picked, shown until it is answered, so the answer to one picked before it
-  // does not take it back. An object of its own for each pick: one day may be picked twice.
-  const [picked, setPicked] = createSignal<{ day: Weekday } | null>(null);
+  const askedDay = lastAsked<Weekday>();
   /** The Review's day, with its time as the changes before it leave it, a time just sent among them. */
-  async function setReviewDay(day: Weekday) {
-    const pick = { day };
-    setPicked(pick);
-    await change("review", ({ review_time }) =>
-      callTool("set_review_time", { day, time: review_time }),
+  const setReviewDay = (day: Weekday) =>
+    askedDay.whileOut(day, () =>
+      change("review", ({ review_time }) =>
+        callTool("set_review_time", { day, time: review_time }),
+      ),
     );
-    if (picked() === pick) setPicked(null);
-  }
+
+  // What is off cannot be changed: a Time or a Day that goes off under the focus, as Tab reached it
+  // with its switch's change still out, hands it to that switch (section 8.4).
+  const briefId = createUniqueId();
+  const briefTimeId = createUniqueId();
+  const reviewId = createUniqueId();
+  const reviewDayId = createUniqueId();
+  const reviewTimeId = createUniqueId();
+  const focusedOf = (...ids: string[]) =>
+    ids.map((id) => document.getElementById(id)).find((field) => focusIn(field));
+  handFocusAsItGoes(
+    () => !briefOn(),
+    () => focusedOf(briefTimeId),
+    () => document.getElementById(briefId),
+  );
+  handFocusAsItGoes(
+    () => !reviewOn(),
+    () => focusedOf(reviewDayId, reviewTimeId),
+    () => document.getElementById(reviewId),
+  );
 
   return (
     <SettingsSection
@@ -192,6 +228,7 @@ export function BriefAndReview(props: {
       <SettingsGroup heading="Brief, each day" problem={problemAt("brief")}>
         <SettingRow
           title="Daily Brief"
+          id={briefId}
           description="What is due and what came up, each morning"
           labels
           control={(ids) => (
@@ -205,6 +242,7 @@ export function BriefAndReview(props: {
         />
         <SettingRow
           title="Time"
+          id={briefTimeId}
           labels
           control={(ids) => (
             <SettlingField
@@ -224,6 +262,7 @@ export function BriefAndReview(props: {
       <SettingsGroup heading="Review, each week" problem={problemAt("review")}>
         <SettingRow
           title="Weekly Review"
+          id={reviewId}
           description="What went quiet, and what to look at next week"
           labels
           control={(ids) => (
@@ -237,11 +276,12 @@ export function BriefAndReview(props: {
         />
         <SettingRow
           title="Day"
+          id={reviewDayId}
           labels
           control={(ids) => (
             <select
               id={ids.id}
-              value={picked()?.day ?? props.settings.review_day}
+              value={askedDay.value() ?? props.settings.review_day}
               disabled={!reviewOn()}
               onChange={(event) => void setReviewDay(event.currentTarget.value as Weekday)}
             >
@@ -253,6 +293,7 @@ export function BriefAndReview(props: {
         />
         <SettingRow
           title="Time"
+          id={reviewTimeId}
           labels
           control={(ids) => (
             <SettlingField
@@ -336,7 +377,9 @@ export function ConversationAndSearch(props: {
   const [rebuilding, setRebuilding] = createSignal<string | null>(null);
 
   async function rebuild() {
-    const rebuilt = await change("search", () => callTool("rebuild_search_index", {}));
+    const rebuilt = await change("search", () => callTool("rebuild_search_index", {}), {
+      holds: false,
+    });
     if (rebuilt === null) return;
     const count = rebuilt.entries_to_embed;
     setRebuilding(

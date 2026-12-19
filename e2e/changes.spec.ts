@@ -251,59 +251,65 @@ test("narrowed to a caller who changed nothing, Changes says who, though others 
   }
 });
 
-test("narrowed, Changes keeps the lines before, marked busy, until the new ones are read", async ({
-  page,
-}, testInfo) => {
-  const { id } = await contextOfOwn(page, testInfo, "Changes kept");
-  const words = "Called the plumber";
-  await callContextTool(page, id, "record_entry", { words });
-  // Anyone's list says it has earlier changes, as one of more than a page does.
-  const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
-  await page.route(reading, async (route) => {
-    const response = await route.fetch();
-    const { value } = await response.json();
-    const narrowed = route.request().postDataJSON().caller !== undefined;
-    await route.fulfill({ response, json: { ok: true, value: { ...value, more: !narrowed } } });
+test.describe(() => {
+  // Its route stands in for the server's answer, and a request from a page the service worker
+  // controls goes past it once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("narrowed, Changes keeps the lines before, marked busy, until the new ones are read", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Changes kept");
+    const words = "Called the plumber";
+    await callContextTool(page, id, "record_entry", { words });
+    // Anyone's list says it has earlier changes, as one of more than a page does.
+    const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
+    await page.route(reading, async (route) => {
+      const response = await route.fetch();
+      const { value } = await response.json();
+      const narrowed = route.request().postDataJSON().caller !== undefined;
+      await route.fulfill({ response, json: { ok: true, value: { ...value, more: !narrowed } } });
+    });
+    await page.goto("/");
+    const changes = await openSettings(page, "Changes");
+    const list = changes.getByRole("list", { name: "Changes and reads" });
+    const lines = list.getByTestId("change");
+    const nothing = changes.getByText(/here in the last 90 days\.$/);
+    const earlier = changes.getByRole("button", { name: "Show earlier" });
+    const madeBy = changes.getByRole("combobox", { name: "Made by" });
+    await expect(lines).toHaveCount(1);
+    await expect(list).not.toHaveAttribute("aria-busy", "true");
+    await expect(earlier).toBeVisible();
+
+    const agents = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "The Agent" });
+    await agents.asked();
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(lines).toHaveText([new RegExp(words)]);
+    // The earlier ones would be of the narrowing before.
+    await expect(earlier).toHaveCount(0);
+    await agents.release();
+    await expect(nothing).toHaveText("The Agent changed nothing here in the last 90 days.");
+    await expect(nothing).not.toHaveAttribute("aria-busy", "true");
+    await expect(lines).toHaveCount(0);
+
+    // A list with nothing in it is kept as one with lines is, and names the caller it was read for.
+    const mine = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "You" });
+    await mine.asked();
+    await expect(nothing).toHaveAttribute("aria-busy", "true");
+    await expect(nothing).toHaveText("The Agent changed nothing here in the last 90 days.");
+    await mine.release();
+    await expect(lines).toHaveText([new RegExp(words)]);
+    await expect(list).not.toHaveAttribute("aria-busy", "true");
+
+    // Left with the read still out, as the screen is checked.
+    const anyones = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "Anyone" });
+    await anyones.asked();
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(lines).toHaveText([new RegExp(words)]);
   });
-  await page.goto("/");
-  const changes = await openSettings(page, "Changes");
-  const list = changes.getByRole("list", { name: "Changes and reads" });
-  const lines = list.getByTestId("change");
-  const nothing = changes.getByText(/here in the last 90 days\.$/);
-  const earlier = changes.getByRole("button", { name: "Show earlier" });
-  const madeBy = changes.getByRole("combobox", { name: "Made by" });
-  await expect(lines).toHaveCount(1);
-  await expect(list).not.toHaveAttribute("aria-busy", "true");
-  await expect(earlier).toBeVisible();
-
-  const agents = await holdNext(page, reading);
-  await madeBy.selectOption({ label: "The Agent" });
-  await agents.asked();
-  await expect(list).toHaveAttribute("aria-busy", "true");
-  await expect(lines).toHaveText([new RegExp(words)]);
-  // The earlier ones would be of the narrowing before.
-  await expect(earlier).toHaveCount(0);
-  await agents.release();
-  await expect(nothing).toHaveText("The Agent changed nothing here in the last 90 days.");
-  await expect(nothing).not.toHaveAttribute("aria-busy", "true");
-  await expect(lines).toHaveCount(0);
-
-  // A list with nothing in it is kept as one with lines is, and names the caller it was read for.
-  const mine = await holdNext(page, reading);
-  await madeBy.selectOption({ label: "You" });
-  await mine.asked();
-  await expect(nothing).toHaveAttribute("aria-busy", "true");
-  await expect(nothing).toHaveText("The Agent changed nothing here in the last 90 days.");
-  await mine.release();
-  await expect(lines).toHaveText([new RegExp(words)]);
-  await expect(list).not.toHaveAttribute("aria-busy", "true");
-
-  // Left with the read still out, as the screen is checked.
-  const anyones = await holdNext(page, reading);
-  await madeBy.selectOption({ label: "Anyone" });
-  await anyones.asked();
-  await expect(list).toHaveAttribute("aria-busy", "true");
-  await expect(lines).toHaveText([new RegExp(words)]);
 });
 
 test("a Connection that ended, known from the list alone, stays chosen while its narrowed list is read", async ({
@@ -339,44 +345,51 @@ test("a Connection that ended, known from the list alone, stays chosen while its
   await expect(chosen).toHaveText(agentName);
 });
 
-test("a narrowed list that could not be read says so where the old lines were, and shows none of them", async ({
-  page,
-}, testInfo) => {
-  const { id } = await contextOfOwn(page, testInfo, "Changes unread");
-  await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
-  await page.goto("/");
-  const changes = await openSettings(page, "Changes");
-  const list = changes.getByRole("list", { name: "Changes and reads" });
-  const lines = changes.getByTestId("change");
-  const alert = changes.getByRole("alert");
-  const madeBy = changes.getByRole("combobox", { name: "Made by" });
-  await expect(lines).toHaveCount(1);
-  const listAt = await boxOf(list);
+test.describe(() => {
+  // Its route stands in for the server's answer, and a request from a page the service worker
+  // controls goes past it once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
 
-  const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
-  const refused = "The Changes were refused.";
-  await page.route(
-    reading,
-    (route) => route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-    { times: 1 },
-  );
-  await madeBy.selectOption({ label: "The Agent" });
-  await expect(alert).toHaveText(refused);
-  await expect(lines).toHaveCount(0);
-  await expect(changes.getByText(/here in the last 90 days\.$/)).toHaveCount(0);
-  expect((await boxOf(alert)).y, "what went wrong, where the list was").toBe(listAt.y);
+  test("a narrowed list that could not be read says so where the old lines were, and shows none of them", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Changes unread");
+    await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
+    await page.goto("/");
+    const changes = await openSettings(page, "Changes");
+    const list = changes.getByRole("list", { name: "Changes and reads" });
+    const lines = changes.getByTestId("change");
+    const alert = changes.getByRole("alert");
+    const madeBy = changes.getByRole("combobox", { name: "Made by" });
+    await expect(lines).toHaveCount(1);
+    const listAt = await boxOf(list);
 
-  // Gone, the old lines do not come back while another caller's are read.
-  const mine = await holdNext(page, reading);
-  await madeBy.selectOption({ label: "You" });
-  await mine.asked();
-  await expect(lines).toHaveCount(0);
-  await mine.release();
-  await expect(lines).toHaveCount(1);
-  await expect(alert).toHaveCount(0);
+    const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
+    const refused = "The Changes were refused.";
+    await page.route(
+      reading,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
+      { times: 1 },
+    );
+    await madeBy.selectOption({ label: "The Agent" });
+    await expect(alert).toHaveText(refused);
+    await expect(lines).toHaveCount(0);
+    await expect(changes.getByText(/here in the last 90 days\.$/)).toHaveCount(0);
+    expect((await boxOf(alert)).y, "what went wrong, where the list was").toBe(listAt.y);
 
-  await page.context().setOffline(true);
-  await madeBy.selectOption({ label: "Anyone" });
-  await expect(alert).toHaveText("The Changes need the network.");
-  await expect(lines).toHaveCount(0);
+    // Gone, the old lines do not come back while another caller's are read.
+    const mine = await holdNext(page, reading);
+    await madeBy.selectOption({ label: "You" });
+    await mine.asked();
+    await expect(lines).toHaveCount(0);
+    await mine.release();
+    await expect(lines).toHaveCount(1);
+    await expect(alert).toHaveCount(0);
+
+    await page.context().setOffline(true);
+    await madeBy.selectOption({ label: "Anyone" });
+    await expect(alert).toHaveText("The Changes need the network.");
+    await expect(lines).toHaveCount(0);
+  });
 });

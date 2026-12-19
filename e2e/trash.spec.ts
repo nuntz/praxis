@@ -5,6 +5,7 @@ import {
   callContextTool,
   closeSettings,
   contextOfOwn,
+  drawn,
   entryAction,
   expect,
   grownRoundItsLine,
@@ -14,6 +15,7 @@ import {
   onPhone,
   openJournal,
   openSettings,
+  sentTo,
   showSection,
   targetsApart,
   test,
@@ -170,14 +172,8 @@ async function inTheTrash(page: Page, id: string): Promise<string[]> {
   return items.map((item: { record: { id: string } }) => item.record.id);
 }
 
-/** Each removal for good the screen sends from now on, by its address. */
-function removalsSent(page: Page): string[] {
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (/\/tools\/(remove_for_good|empty_trash)$/.test(request.url())) sent.push(request.url());
-  });
-  return sent;
-}
+/** What removes for good, by itself or with the whole Trash. */
+const REMOVALS = ["remove_for_good", "empty_trash"];
 
 test("the Trash's box, its note and Empty the Trash stand space-2 apart", async ({
   page,
@@ -311,51 +307,57 @@ test("30 Tasks that went with an Entry fold into one line, which the keyboard op
   await expect(fold).toBeFocused();
 });
 
-test("what went with an item is counted by kind, each listed by its kind and summary once opened, and one record is named with no fold, no name past its line", async ({
-  page,
-}, testInfo) => {
-  const tag = crypto.randomUUID().slice(0, 8);
-  const { id } = await contextOfOwn(page, testInfo, "Counting");
-  // A name with no break in it, its widest letters among them, beside an ordinary one.
-  const unbroken = "W".repeat(80);
-  const titles = [`Buy paint ${tag}`, unbroken];
-  await trashed(page, id, `Repaint the hallway ${tag}`, titles);
-  await trashed(page, id, `Fix the gate ${tag}`, [unbroken]);
-  // No delete takes an Entry with it today, so two are added to what the Trash answers.
-  const entries = [`Which blue ${tag}`, `The second coat ${tag}`];
-  await page.route(/\/tools\/list_trash$/, async (route) => {
-    const response = await route.fetch();
-    const answer = await response.json();
-    for (const item of answer.value.items) {
-      if (item.went_with.length < 2) continue;
-      item.went_with.unshift(
-        ...entries.map((summary) => ({ kind: "entry", id: crypto.randomUUID(), summary })),
-      );
-    }
-    await route.fulfill({ response, json: answer });
+test.describe(() => {
+  // Its route stands in for the server's answer, and a request from a page the service worker
+  // controls goes past it once it has claimed the page, as it may by then under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("what went with an item is counted by kind, each listed by its kind and summary once opened, and one record is named with no fold, no name past its line", async ({
+    page,
+  }, testInfo) => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const { id } = await contextOfOwn(page, testInfo, "Counting");
+    // A name with no break in it, its widest letters among them, beside an ordinary one.
+    const unbroken = "W".repeat(80);
+    const titles = [`Buy paint ${tag}`, unbroken];
+    await trashed(page, id, `Repaint the hallway ${tag}`, titles);
+    await trashed(page, id, `Fix the gate ${tag}`, [unbroken]);
+    // No delete takes an Entry with it today, so two are added to what the Trash answers.
+    const entries = [`Which blue ${tag}`, `The second coat ${tag}`];
+    await page.route(/\/tools\/list_trash$/, async (route) => {
+      const response = await route.fetch();
+      const answer = await response.json();
+      for (const item of answer.value.items) {
+        if (item.went_with.length < 2) continue;
+        item.went_with.unshift(
+          ...entries.map((summary) => ({ kind: "entry", id: crypto.randomUUID(), summary })),
+        );
+      }
+      await route.fulfill({ response, json: answer });
+    });
+
+    await page.goto("/");
+    const trash = await openSettings(page, "Trash");
+    const items = trash.getByTestId("trash-item");
+    const one = items.filter({ hasText: `Fix the gate ${tag}` });
+    const alone = one.getByText(/^With it: /);
+    await expect(alone).toHaveText(`With it: Task ${unbroken}`);
+    const past = (line: Locator) =>
+      line.evaluate((shown) => Math.max(0, shown.scrollWidth - shown.clientWidth));
+    expect(await past(alone), "the one record's name, past its line").toBe(0);
+    await expect(one.locator("summary")).toHaveCount(0);
+
+    const several = items.filter({ hasText: `Repaint the hallway ${tag}` });
+    const fold = several.locator("summary");
+    await expect(fold).toHaveText("With it: 2 Entries and 2 Tasks");
+    await fold.click();
+    await expect(several.getByRole("listitem")).toHaveText([
+      ...entries.map((summary) => `Entry ${summary}`),
+      ...titles.map((title) => `Task ${title}`),
+    ]);
+    const last = several.getByRole("listitem").last();
+    expect(await past(last), "the last record's name, past its line").toBe(0);
   });
-
-  await page.goto("/");
-  const trash = await openSettings(page, "Trash");
-  const items = trash.getByTestId("trash-item");
-  const one = items.filter({ hasText: `Fix the gate ${tag}` });
-  const alone = one.getByText(/^With it: /);
-  await expect(alone).toHaveText(`With it: Task ${unbroken}`);
-  const past = (line: Locator) =>
-    line.evaluate((shown) => Math.max(0, shown.scrollWidth - shown.clientWidth));
-  expect(await past(alone), "the one record's name, past its line").toBe(0);
-  await expect(one.locator("summary")).toHaveCount(0);
-
-  const several = items.filter({ hasText: `Repaint the hallway ${tag}` });
-  const fold = several.locator("summary");
-  await expect(fold).toHaveText("With it: 2 Entries and 2 Tasks");
-  await fold.click();
-  await expect(several.getByRole("listitem")).toHaveText([
-    ...entries.map((summary) => `Entry ${summary}`),
-    ...titles.map((title) => `Task ${title}`),
-  ]);
-  const last = several.getByRole("listitem").last();
-  expect(await past(last), "the last record's name, past its line").toBe(0);
 });
 
 test("Restore by keyboard says what came back where it stood, and the focus goes to it", async ({
@@ -397,7 +399,7 @@ test("Remove for good waits until the Trash is left, and Keep it takes it back",
   const [kept, removed] = [`Kept after all ${tag}`, `Gone for good ${tag}`];
   const keptItem = await trashed(page, id, kept);
   const removedItem = await trashed(page, id, removed);
-  const sent = removalsSent(page);
+  const sent = sentTo(page, ...REMOVALS);
 
   await page.goto("/");
   const trash = await openSettings(page, "Trash");
@@ -437,7 +439,7 @@ test("Escape on Keep it takes the item's mark off and stays in the Trash, and Es
   const tag = crypto.randomUUID().slice(0, 8);
   const { id } = await contextOfOwn(page, testInfo, "Keeping");
   const item = await trashed(page, id, `Never mind ${tag}`);
-  const sent = removalsSent(page);
+  const sent = sentTo(page, ...REMOVALS);
 
   await page.goto("/");
   const trash = await openSettings(page, "Trash");
@@ -463,7 +465,7 @@ test("Escape on Keep them takes the whole Trash's mark off and stays in the Tras
   const { id } = await contextOfOwn(page, testInfo, "Keeping all");
   const first = await trashed(page, id, `First ${tag}`);
   const second = await trashed(page, id, `Second ${tag}`);
-  const sent = removalsSent(page);
+  const sent = sentTo(page, ...REMOVALS);
 
   await page.goto("/");
   const trash = await openSettings(page, "Trash");
@@ -479,6 +481,58 @@ test("Escape on Keep them takes the whole Trash's mark off and stays in the Tras
   await closeSettings(page);
   expect(sent).toEqual([]);
   expect(await inTheTrash(page, id)).toEqual([second.record.id, first.record.id]);
+});
+
+test("Escape held down on Keep it takes that item's mark off and no more: Settings stays, and the other item marked is not sent", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Held down");
+  await trashed(page, id, `Marked ${tag}`);
+  await trashed(page, id, `Minded ${tag}`);
+  const sent = sentTo(page, ...REMOVALS);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const row = (words: string) => trash.getByTestId("trash-item").filter({ hasText: words });
+  const remove = (words: string) =>
+    row(words).getByRole("button", { name: "Remove for good", exact: true });
+  const keep = (words: string) => row(words).getByRole("button", { name: "Keep it", exact: true });
+  await remove("Marked").click();
+  await remove("Minded").click();
+  await expect(keep("Minded")).toBeFocused();
+  await page.keyboard.down("Escape");
+  await expect(remove("Minded")).toBeFocused();
+  // Held, the key comes again and again.
+  for (let repeat = 0; repeat < 3; repeat++) await page.keyboard.down("Escape");
+  await drawn(page);
+  await page.keyboard.up("Escape");
+  await expect(trash).toBeVisible();
+  await expect(keep("Marked")).toBeVisible();
+  expect(sent).toEqual([]);
+  expect(await inTheTrash(page, id)).toHaveLength(2);
+});
+
+test("an item marked above one marked already takes the focus on its own Keep it, where Escape keeps it alone", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Marked above");
+  for (const words of ["Lower", "Upper"]) await trashed(page, id, `${words} ${tag}`);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const row = (words: string) => trash.getByTestId("trash-item").filter({ hasText: words });
+  const remove = (words: string) =>
+    row(words).getByRole("button", { name: "Remove for good", exact: true });
+  const keep = (words: string) => row(words).getByRole("button", { name: "Keep it", exact: true });
+  await remove("Lower").click();
+  await expect(keep("Lower")).toBeFocused();
+  await remove("Upper").click();
+  await expect(keep("Upper")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove("Upper")).toBeFocused();
+  await expect(keep("Lower")).toBeVisible();
 });
 
 test("Escape with an item marked and the focus elsewhere in the Trash leaves, and the removal is sent", async ({

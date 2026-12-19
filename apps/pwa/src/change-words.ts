@@ -133,7 +133,7 @@ function said(tool: string, effect: Effect, among: Effect[], count: number): str
  * One Effect of a change made with this tool, as Changes says it: "Entry sent to the Trash".
  * `among` is every Effect of the change, itself included.
  */
-export function effectWords(tool: string, effect: Effect, among: Effect[] = [effect]): string {
+export function effectWords(tool: string, effect: Effect, among: Effect[]): string {
   return `${KIND[effect.kind].one} ${said(tool, effect, among, 1)}`;
 }
 

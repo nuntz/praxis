@@ -11,6 +11,7 @@ import {
   onPhone,
   openJournal,
   openSettings,
+  sentTo,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -273,10 +274,7 @@ test("Escape on a marked Clear's Keep it takes the mark off and stays in the sec
   });
   await callContextTool(page, context.id, "send_message", { words: `Say: Stay ${tag}` });
   await lastShown(page, context.id);
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/tools/clear_conversation")) sent.push(request.url());
-  });
+  const sent = sentTo(page, "clear_conversation");
   await page.goto("/");
   const settings = await openSettings(page, "Conversation and search");
   const clear = settings.getByRole("button", { name: "Clear the Conversation", exact: true });

@@ -2,9 +2,11 @@ import type { Locator } from "@playwright/test";
 import {
   atTextSize,
   boxOf,
+  CONTEXTS_SECTIONS,
   callContextTool,
   callDeploymentTool,
   contextOfOwn,
+  DEPLOYMENTS_SECTIONS,
   expect,
   onPhone,
   openSettings,
@@ -15,6 +17,10 @@ import {
 // A row of Settings on a phone (section 8.6; DESIGN.md, Settings): a control that does not fit
 // beside its words goes under them and starts where they start, the time zone field across the
 // whole row, and a switch stays beside its words, down to the narrowest screen.
+
+// Routes stand in for the server's answers here, and a request from a page the service worker controls
+// goes past them once it has claimed the page, as it may by then under load.
+test.use({ serviceWorkers: "block" });
 
 /** A long zone's name, as some browsers list it: the journeys' knows it as America/Buenos_Aires. */
 const LONG_ZONE = "America/Argentina/Buenos_Aires";
@@ -28,21 +34,6 @@ async function roomIn(group: Locator) {
   const box = await boxOf(group);
   return { start: box.x + 18, end: box.x + box.width - 18 };
 }
-
-/** The sections of Settings, the Context's and then the Deployment's. */
-const SECTIONS = [
-  "General",
-  "Brief and Review",
-  "Standing Entries",
-  "Changes",
-  "Trash",
-  "Conversation and search",
-  "Contexts",
-  "Connections",
-  "Devices",
-  "Spend",
-  "Backups and Export",
-];
 
 test("on a phone, the time zone field and Rebuild from the Journal go under their words and start where they start, a long zone's name whole in a field across the row", async ({
   page,
@@ -116,7 +107,7 @@ test("on the narrowest phone, each switch of Brief and Review is beside its word
 const runsPast = (box: Locator) =>
   box.evaluate((element) => element.scrollWidth - element.clientWidth);
 
-test("on the narrowest phone, at its own text size and at twice it, no section of Settings scrolls sideways for a row, and no row's words run under its control", async ({
+test("on the narrowest phone, at its own text size and at twice it, no section of Settings scrolls sideways, for a row or for a long zone's name in a note, and no row's words run under its control", async ({
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "the narrowest screen is a phone's");
@@ -133,7 +124,7 @@ test("on the narrowest phone, at its own text size and at twice it, no section o
     reading_only: false,
   });
 
-  for (const section of SECTIONS) {
+  for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
     await page.goto("/settings");
     const shown = await showSection(page, section);
     const boxes = shown.locator(".settings-box");
@@ -149,10 +140,6 @@ test("on the narrowest phone, at its own text size and at twice it, no section o
         expect(await runsPast(words), `${at}: a row's words`).toBe(0);
       }
     }
-    // A long zone's name is General's to fit. In Brief and Review's note, which is no row, it has
-    // no break at twice the text size.
-    if (section === "General")
-      await callContextTool(page, id, "set_time_zone", { time_zone: "UTC" });
   }
 });
 

@@ -10,6 +10,7 @@ import {
   makeContext,
   offlineCopySwitch,
   openSettings,
+  sentTo,
   switchTo,
   test,
 } from "./fixtures.ts";
@@ -18,14 +19,9 @@ import {
 // because its change is on its way, which would drop the keyboard's focus to the page. It is said
 // to be unavailable, keeps the focus, and a press on it sends nothing more.
 
-/** What the screen sends to a tool from now on, in order. */
-function sentTo(page: Page, tool: string): Record<string, unknown>[] {
-  const sent: Record<string, unknown>[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith(`/tools/${tool}`)) sent.push(request.postDataJSON());
-  });
-  return sent;
-}
+// Routes stand in for the server's answers here, and a request from a page the service worker controls
+// goes past them once it has claimed the page, as it may by then under load.
+test.use({ serviceWorkers: "block" });
 
 /** A control whose change is out: said to be unavailable, with the focus still on it once drawn so. */
 async function outWithTheFocus(page: Page, control: Locator) {
@@ -106,6 +102,37 @@ test("only the switch whose change is out is said to be unavailable, and Tab goe
   await expect(dailyBrief).toBeDisabled();
   await expect(dailyBrief).not.toBeChecked();
   await expect(settings.getByRole("switch", { name: "Weekly Review" })).toBeEnabled();
+});
+
+test("a Time or a Day that goes off under the focus, as its switch's turning off is answered, hands it to that switch, and Tab goes on", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Focused");
+  await page.goto("/");
+  const settings = await openSettings(page, "Brief and Review");
+
+  for (const [group, name, label, tool] of [
+    ["Brief, each day", "Daily Brief", "Time", "set_brief_time"],
+    ["Review, each week", "Weekly Review", "Day", "set_review_time"],
+    ["Review, each week", "Weekly Review", "Time", "set_review_time"],
+  ] as const) {
+    const box = settings.getByRole("group", { name: group, exact: true });
+    const toggle = box.getByRole("switch", { name });
+    const field = box.getByLabel(label, { exact: true });
+    const answer = await holdCall(page, new RegExp(`/tools/${tool}$`));
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await answer.asked();
+    await field.focus();
+    answer.letGo();
+    await expect(field).toBeDisabled();
+    await drawn(page);
+    await expect(toggle, `${group}: ${label}`).toBeFocused();
+    // From the switch, the keyboard turns it back.
+    await page.keyboard.press("Space");
+    await expect(field).toBeEnabled();
+    await expect(toggle).toBeFocused();
+  }
 });
 
 test("a Time picked while its Brief's or its Review's switching off is out leaves it off", async ({

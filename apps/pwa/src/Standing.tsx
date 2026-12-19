@@ -6,15 +6,16 @@ import {
   type ToolResult,
 } from "@praxis/domain";
 import { type ImageLoading, imageLoadingIn } from "@praxis/domain/markdown";
-import { createMemo, createSignal, createUniqueId, type JSX, Show } from "solid-js";
+import { createComputed, createMemo, createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import {
   ChangeButton,
   Problem,
-  placeBefore,
+  placedBefore,
   SaidRow,
   SettingsGroup,
 } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
+import { focusIn, focusInOrLost, focusInView } from "./hand-focus.ts";
 import type { Current } from "./latest-read.ts";
 import { contextCopy, readFromCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
@@ -99,10 +100,24 @@ export function Standing(props: {
   const rows = createMemo((): (string | Unmarked)[] => {
     const ids = (entries() ?? []).map((entry) => entry.id);
     const line = unmarked();
-    if (line === null) return ids;
-    const index = placeBefore(ids, line.before);
-    return [...ids.slice(0, index), line, ...ids.slice(index)];
+    return line === null ? ids : placedBefore(ids, (id) => id, line, line.before);
   });
+
+  // Listed again, marked standing from the line or from elsewhere, the Entry's row takes the line's
+  // place, and its Unmark the focus the line held, read before the line is taken away.
+  createComputed(() => {
+    const line = unmarked();
+    if (line === null || !byId(line.entry.id)) return;
+    const held = focusIn(document.getElementById(saidId)?.parentElement);
+    setUnmarked(null);
+    if (held) queueMicrotask(() => focusOn(unmarkId(line.entry.id)));
+  });
+
+  /** Put the focus on what stands where a row or a line stood, by its id. */
+  function focusOn(id: string) {
+    const shown = document.getElementById(id);
+    if (shown) focusInView(shown);
+  }
 
   /** The Entry listed after this one, or null for the last and for one no longer listed. */
   function after(id: string): string | null {
@@ -111,40 +126,41 @@ export function Standing(props: {
     return at === -1 ? null : (listed[at + 1]?.id ?? null);
   }
 
-  /** Unmark an Entry: the line saying so takes its row's place, and the focus. */
+  /**
+   * Unmark an Entry: the line saying so takes its row's place, and the focus its press left there,
+   * never one the person has moved on since, as to another Entry's Unmark.
+   */
   async function unmark(entry: Entry) {
+    const button = document.getElementById(unmarkId(entry.id));
     setUnmarked(null);
     const followedBy = after(entry.id);
-    const answer = await change("standing", () => callTool("unmark_standing", { id: entry.id }));
+    const answer = await change("standing", () => callTool("unmark_standing", { id: entry.id }), {
+      holds: false,
+    });
     if (answer === null) return;
     // Where it stands now, or stood as it was pressed: the live channel can bring the change first.
     const before = byId(entry.id) ? after(entry.id) : followedBy;
+    const held = focusInOrLost(button);
     amend((shown) => shown?.filter((each) => each.id !== entry.id) ?? null);
     setUnmarked({ entry: answer.record, before });
-    document.getElementById(saidId)?.focus();
+    if (held) focusOn(saidId);
   }
 
   /**
-   * Mark the Entry unmarked standing again: back where its row stood, its Unmark takes the focus. A
-   * refusal, as when the Standing Entries hold too much, leaves the line and the focus on its button.
+   * Mark the Entry unmarked standing again: back where its row stood, unless the live channel has
+   * listed it already, maybe newer than this answer. A refusal, as when the Standing Entries hold
+   * too much, leaves the line and the focus on its button.
    */
   async function markAgain(line: Unmarked) {
     const { id } = line.entry;
-    const answer = await change("standing", () => callTool("mark_standing", { id }));
+    const answer = await change("standing", () => callTool("mark_standing", { id }), {
+      holds: false,
+    });
     if (answer === null) return;
     amend((shown) => {
-      if (shown === null) return shown;
-      const others = shown.filter((each) => each.id !== id);
-      const index = placeBefore(
-        others.map((each) => each.id),
-        line.before,
-      );
-      return [...others.slice(0, index), answer.record, ...others.slice(index)];
+      if (shown === null || shown.some((each) => each.id === id)) return shown;
+      return placedBefore(shown, (each) => each.id, answer.record, line.before);
     });
-    // Another Entry unmarked meanwhile has the focus.
-    if (unmarked() !== line) return;
-    setUnmarked(null);
-    document.getElementById(unmarkId(id))?.focus();
   }
 
   return (

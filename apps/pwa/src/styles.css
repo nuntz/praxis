@@ -1069,12 +1069,14 @@ button.accent-swatch[aria-pressed="true"] {
 /*
  * A note under 65 characters a line (DESIGN.md, Navigation, Settings). `ch` is the width of a zero,
  * wider than most letters: 40 of them hold up to 64 characters of a note, a Context's name in
- * narrow letters among them, and are wider than a 390px phone's column.
+ * narrow letters among them, and are wider than a 390px phone's column. A word longer than its
+ * line, as a zone's name at a large text size, breaks in it.
  */
 .settings-note {
   max-width: 40ch;
   margin: 0;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* An item in the Trash: what was deleted, what went with it, when it goes, and what to do with it. */
@@ -1087,11 +1089,6 @@ button.accent-swatch[aria-pressed="true"] {
 
 .trash-record {
   margin: 0;
-  overflow-wrap: anywhere;
-}
-
-/* What went with it, its names breaking as the record's own does. */
-.trash-with {
   overflow-wrap: anywhere;
 }
 
@@ -1120,8 +1117,11 @@ button.accent-swatch[aria-pressed="true"] {
   min-width: 0;
 }
 
-/* The focus handed to a Restore scrolls it in with the reach of its outline. */
-.trash-words > button {
+/* What Settings hands the focus to is scrolled in with the reach of its outline. */
+.trash-words > button,
+.standing-actions > button,
+.settings-said-row > p,
+.settings-row-control > .switch {
   scroll-margin-block: var(--space-1);
 }
 

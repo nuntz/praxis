@@ -4,6 +4,7 @@ import {
   callContextTool,
   closeSettings,
   contextOfOwn,
+  drawn,
   entryAction,
   expect,
   holdCall,
@@ -12,12 +13,17 @@ import {
   makeContext,
   openJournal,
   openSettings,
+  outlineCut,
   test,
 } from "./fixtures.ts";
 
 // The person marks an Entry standing from the Journal, sees the full list for the Context in its
 // settings, and unmarks it there (sections 5.5 and 8.6). A Context of the journey's own, so its
 // Standing Entries are its own.
+
+// A call held is held by a route, and a request from a page the service worker controls goes past it
+// once it has claimed the page, as it may by then under load.
+test.use({ serviceWorkers: "block" });
 
 test("the person marks an Entry standing, sees it with the Standing Entries, and unmarks it", async ({
   page,
@@ -196,4 +202,99 @@ test("an Entry unmarked is said where it stood though the list is read without i
   await expect(said).toHaveText(`“${second}” is no longer standing.`);
   await expect(said).toBeFocused();
   await expect(rows).toContainText([first, `“${second}” is no longer standing.`, third]);
+});
+
+test("an Entry unmarked, then marked standing elsewhere, is a row again with no line beside it, its Unmark taking the focus the line held", async ({
+  page,
+}, testInfo) => {
+  const [first, second] = ["Call before visiting", "Repaint the hallway"];
+  const { id, ids, rows, unmark, said } = await standingOf(page, testInfo, [first, second]);
+  const again = () => callContextTool(page, id, "mark_standing", { id: ids.get(first) });
+  await unmark(first).focus();
+  await page.keyboard.press("Enter");
+  await expect(said).toBeFocused();
+  await again();
+  await expect(rows).toContainText([first, second]);
+  await expect(said).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  await expect(unmark(first)).toBeFocused();
+
+  // The focus moved on from the line stays where it went.
+  await page.keyboard.press("Enter");
+  await expect(said).toBeFocused();
+  await unmark(second).focus();
+  await again();
+  await expect(said).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  await drawn(page);
+  await expect(unmark(second)).toBeFocused();
+});
+
+test("an Entry marked standing again and edited elsewhere before the answer is in keeps its newer words", async ({
+  page,
+}, testInfo) => {
+  const [first, second] = ["Call before visiting", "Repaint the hallway"];
+  const { id, ids, rows, unmark, said, again } = await standingOf(page, testInfo, [first, second]);
+  await unmark(first).click();
+  await expect(said).toBeFocused();
+  const answer = await holdNext(page, /\/tools\/mark_standing$/);
+  await again.press("Enter");
+  // The live channel lists it before the answer, then as edited.
+  await expect(rows).toHaveCount(2);
+  await expect(unmark(first)).toBeFocused();
+  const entry = await callContextTool(page, id, "get_entry", { id: ids.get(first) });
+  const newer = "Write before visiting";
+  await callContextTool(page, id, "edit_entry", {
+    id: ids.get(first),
+    words: newer,
+    version: entry.version,
+  });
+  await expect(rows).toContainText([newer, second]);
+  await answer.release();
+  await drawn(page);
+  await expect(rows).toContainText([newer, second]);
+  await expect(unmark(newer)).toBeFocused();
+});
+
+test("a tall Entry unmarked from its foot says so in view, its ring drawn whole, and marked standing again puts its Unmark in view", async ({
+  page,
+}, testInfo) => {
+  const tall = Array.from({ length: 60 }, (_, at) => `Step ${at + 1} of the routine.`).join("\n\n");
+  const after = Array.from({ length: 12 }, (_, at) => `Kept in mind ${at + 1}.`);
+  const { unmark, said, again } = await standingOf(page, testInfo, [tall, ...after]);
+  await unmark("Step 60").focus();
+  await page.keyboard.press("Enter");
+  await expect(said).toBeFocused();
+  await drawn(page);
+  expect(await outlineCut(said), "the line's ring").toBe(0);
+  await again.press("Enter");
+  await expect(unmark("Step 60")).toBeFocused();
+  await drawn(page);
+  expect(await outlineCut(unmark("Step 60")), "Unmark's ring").toBe(0);
+});
+
+test("of two Entries unmarked one after the other, the first one's line leaves the focus on the second's Unmark, which keeps it once refused", async ({
+  page,
+}, testInfo) => {
+  const [first, second] = ["Call before visiting", "Repaint the hallway"];
+  const { rows, standing, unmark, said } = await standingOf(page, testInfo, [first, second]);
+  // The hold set last takes the first call.
+  const refused = await holdCall(page, /\/tools\/unmark_standing$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
+  );
+  const out = await holdCall(page, /\/tools\/unmark_standing$/);
+  await unmark(first).focus();
+  await page.keyboard.press("Enter");
+  await out.asked();
+  await unmark(second).focus();
+  await page.keyboard.press("Enter");
+  out.letGo();
+  await refused.asked();
+  await expect(said).toHaveText(`“${first}” is no longer standing.`);
+  await drawn(page);
+  await expect(unmark(second)).toBeFocused();
+  refused.letGo();
+  await expect(standing.getByRole("alert")).toHaveText("Not now.");
+  await expect(unmark(second)).toBeFocused();
+  await expect(rows).toHaveCount(2);
 });

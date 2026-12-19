@@ -29,13 +29,23 @@ export function canNotify(): boolean {
 export class NotificationsRefused extends Error {}
 
 /**
- * Subscribe this browser to its push service with the Deployment's public key, asking the person
- * for permission first, which a browser lets a page ask only from a tap. A subscription made for
- * another key is given up first: it could carry nothing this Deployment sends.
+ * Ask the person to let this browser show Notifications. A browser lets a page ask only in a press
+ * and for a moment after it, so it is asked in the press itself, never behind another change.
  */
-export async function subscribeHere(publicKey: string): Promise<PushSubscriptionJSON> {
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") {
+export function askToNotify(): Promise<NotificationPermission> {
+  return Notification.requestPermission();
+}
+
+/**
+ * Subscribe this browser to its push service with the Deployment's public key, once the person has
+ * given the permission asked for (`askToNotify`). A subscription made for another key is given up
+ * first: it could carry nothing this Deployment sends.
+ */
+export async function subscribeHere(
+  publicKey: string,
+  asked: Promise<NotificationPermission>,
+): Promise<PushSubscriptionJSON> {
+  if ((await asked) !== "granted") {
     throw new NotificationsRefused(
       "This browser was not given permission to show Notifications. Allow them in its settings for this site, then switch them on again.",
     );

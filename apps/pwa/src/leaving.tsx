@@ -1,5 +1,13 @@
 import type { ToolResult } from "@praxis/domain";
-import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js";
 import { online } from "./online.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { SignInLapsed, Unreachable } from "./tools.ts";
@@ -135,13 +143,13 @@ async function sendMarked(
 /**
  * Marking puts the focus on Keep it (ADR 0028): the `keepRef` to give the `MarkedLine` drawn while
  * `marked` holds, which takes the focus as `marked` comes to hold, once the line is drawn, and not
- * when a line is drawn marked already, as a row read again is.
+ * when a line is drawn marked already, as a row read again is, nor as another of its list is marked.
  */
 export function focusOnMarking(marked: () => boolean): (button: HTMLButtonElement) => void {
   let keep: HTMLButtonElement | undefined;
   createEffect(
     on(
-      marked,
+      createMemo(marked),
       (now) => {
         if (now) keep?.focus();
       },

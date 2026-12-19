@@ -2,13 +2,14 @@ import { type Device, failure, type PushSubscription } from "@praxis/domain";
 import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
 import {
   Problem,
-  placeBefore,
+  placedBefore,
   SaidRow,
   SettingRow,
   SettingsGroup,
   SwitchInput,
 } from "./design/SettingRows.tsx";
 import {
+  askToNotify,
   canNotify,
   deviceTimeZone,
   NotificationsRefused,
@@ -17,6 +18,7 @@ import {
   unsubscribeHere,
 } from "./device.ts";
 import { followedRead } from "./followed-read.ts";
+import { focusInView } from "./hand-focus.ts";
 import { clearCopy, copyProblem, offlineCopy, startCopy } from "./offline-copy.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import { SettingsLink } from "./SettingsLink.tsx";
@@ -66,9 +68,7 @@ export function Devices() {
   const rows = createMemo((): (string | Said)[] => {
     const ids = devices().map((device) => device.id);
     const line = said();
-    if (line === null) return ids;
-    const index = placeBefore(ids, line.before);
-    return [...ids.slice(0, index), line, ...ids.slice(index)];
+    return line === null ? ids : placedBefore(ids, (id) => id, line, line.before);
   });
 
   /** Show a Device as a write returned it, or take it off the list once it has left. */
@@ -87,16 +87,17 @@ export function Devices() {
   }
 
   /**
-   * Switch Notifications on here: the browser asks the person, then subscribes. Says whether they
-   * are on.
+   * Switch Notifications on here: the browser asks the person, in the press itself, then subscribes
+   * once the changes before this one are answered. Says whether they are on.
    */
   async function switchOnHere(key: string): Promise<boolean> {
     setSaid(null);
     if (here === null) return false;
+    const asked = askToNotify();
     const switched = await change("this-device", async () => {
       let subscription: PushSubscriptionJSON;
       try {
-        subscription = await subscribeHere(key);
+        subscription = await subscribeHere(key, asked);
       } catch (error) {
         return failure(
           "refused",
@@ -149,18 +150,20 @@ export function Devices() {
   }
 
   /**
-   * Remove a Device, from any Device; this one also gives up its push subscription and its copy.
-   * Its row is replaced by a line saying so, which takes the focus.
+   * Remove a Device, from any Device; this one also gives up its copy, and its push subscription
+   * as a part of the change, before one made after it is sent: Notifications switched on meanwhile
+   * subscribe anew. Its row is replaced by a line saying so, which takes the focus.
    */
   function remove(device: Device) {
     setSaid(null);
     const removing = async () => {
       const at = device.id === here ? "this-device" : "devices";
-      if (
-        (await change(at, () => callDeploymentTool("remove_device", { id: device.id }))) === null
-      ) {
-        return false;
-      }
+      const removed = await change(at, async () => {
+        const result = await callDeploymentTool("remove_device", { id: device.id });
+        if (result.ok && device.id === here) await unsubscribeHere().catch(() => {});
+        return result;
+      });
+      if (removed === null) return false;
       // Where its row stands now, read once the removal is answered.
       const ids = devices().map((each) => each.id);
       const next = ids[ids.indexOf(device.id) + 1] ?? null;
@@ -169,8 +172,8 @@ export function Devices() {
         said: `${device.name} is removed. It is listed again when Notifications or an Offline Copy is switched on there.`,
         before: next,
       });
-      document.getElementById(saidId)?.focus();
-      if (device.id === here) await unsubscribeHere().catch(() => {});
+      const line = document.getElementById(saidId);
+      if (line) focusInView(line);
       return true;
     };
     if (device.id === here) void clearingCopy(removing);

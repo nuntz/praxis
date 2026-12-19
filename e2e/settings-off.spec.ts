@@ -12,6 +12,10 @@ import {
 // A field of Brief and Review while its Brief or its Review is off (section 8.6): shown with what
 // it holds, at half strength, and not to be changed. A change that is out dims none of them.
 
+// A call held is held by a route, and a request from a page the service worker controls goes past it
+// once it has claimed the page, as it may by then under load.
+test.use({ serviceWorkers: "block" });
+
 /** Brief and Review, opened on a Context of this journey's own: a Brief at 08:15, a Review on Wednesday at 18:30. */
 async function briefAndReview(page: Page, testInfo: TestInfo) {
   const { id } = await contextOfOwn(page, testInfo, "Off");
@@ -32,7 +36,7 @@ async function briefAndReview(page: Page, testInfo: TestInfo) {
 }
 
 /** How strongly a field is drawn, and the colour of its words before that. */
-function drawnAt(field: Locator) {
+function strengthOf(field: Locator) {
   return field.evaluate((shown) => {
     const { opacity, filter, color } = getComputedStyle(shown);
     return { opacity, filter, color };
@@ -48,11 +52,11 @@ test("with the Brief and the Review off, the Brief's Time and the Review's Day a
     { toggle: shown.weeklyReview, field: shown.reviewDay, holds: "wednesday" },
     { toggle: shown.weeklyReview, field: shown.reviewTime, holds: "18:30" },
   ];
-  const { color } = await drawnAt(shown.briefTime);
+  const { color } = await strengthOf(shown.briefTime);
   for (const { field, holds } of fields) {
     await expect(field).toBeEnabled();
     await expect(field).toHaveValue(holds);
-    expect(await drawnAt(field)).toEqual({ opacity: "1", filter: "none", color });
+    expect(await strengthOf(field)).toEqual({ opacity: "1", filter: "none", color });
   }
 
   await shown.dailyBrief.press("Space");
@@ -63,7 +67,7 @@ test("with the Brief and the Review off, the Brief's Time and the Review's Day a
     await expect(toggle).not.toBeChecked();
     await expect(field).toHaveValue(holds);
     // Half of what it is drawn as while it is on: its words take no grey of the browser's besides.
-    expect(await drawnAt(field)).toEqual({ opacity: "0.5", filter: "none", color });
+    expect(await strengthOf(field)).toEqual({ opacity: "0.5", filter: "none", color });
   }
 });
 
@@ -71,7 +75,7 @@ test("the Brief and the Review turned on again have the times and the day they h
   page,
 }, testInfo) => {
   const { id, ...shown } = await briefAndReview(page, testInfo);
-  const full = await drawnAt(shown.briefTime);
+  const full = await strengthOf(shown.briefTime);
 
   for (const { toggle, fields, off, on } of [
     {
@@ -93,7 +97,7 @@ test("the Brief and the Review turned on again have the times and the day they h
     await toggle.press("Space");
     for (const field of fields) {
       await expect(field).toBeEnabled();
-      expect(await drawnAt(field)).toEqual(full);
+      expect(await strengthOf(field)).toEqual(full);
     }
     expect(await callContextTool(page, id, "get_settings", {})).toMatchObject(on);
   }
@@ -110,7 +114,7 @@ test("a field of Brief and Review is at full strength and can be changed while a
   page,
 }, testInfo) => {
   const shown = await briefAndReview(page, testInfo);
-  const full = await drawnAt(shown.briefTime);
+  const full = await strengthOf(shown.briefTime);
 
   // Each change held before it reaches the server, so the live channel brings nothing of it.
   for (const { tool, send, fields } of [
@@ -137,7 +141,7 @@ test("a field of Brief and Review is at full strength and can be changed while a
     await drawn(page);
     for (const field of fields) {
       await expect(field).toBeEnabled();
-      expect(await drawnAt(field)).toEqual(full);
+      expect(await strengthOf(field)).toEqual(full);
     }
     out.letGo();
     await answered;

@@ -102,12 +102,19 @@ export function SaidRow(props: { id: string; said: string; act?: JSX.Element }) 
 }
 
 /**
- * Where what an act said stands among a list's rows, given by their ids: before the row that
- * followed its own, or last where none did or that row has gone since.
+ * A list's rows with one more among them, what an act said in its row's place or the row come back
+ * to it: before the row that followed its own, by its id, or last where none did or that row has
+ * gone since.
  */
-export function placeBefore(ids: readonly string[], before: string | null): number {
-  const at = before === null ? -1 : ids.indexOf(before);
-  return at === -1 ? ids.length : at;
+export function placedBefore<Row, One>(
+  rows: readonly Row[],
+  idOf: (row: Row) => string,
+  one: One,
+  before: string | null,
+): (Row | One)[] {
+  const at = before === null ? -1 : rows.findIndex((row) => idOf(row) === before);
+  const index = at === -1 ? rows.length : at;
+  return [...rows.slice(0, index), one, ...rows.slice(index)];
 }
 
 /** What went wrong, said where it happened as an alert, or nothing. */

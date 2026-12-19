@@ -8,6 +8,7 @@ import {
   leaveByDone,
   makeContext,
   openSettings,
+  sentTo,
   showSection,
   test,
 } from "./fixtures.ts";
@@ -183,10 +184,7 @@ test("Escape on a marked Connection's Keep it takes the mark off and stays in Co
     context_id: work.id,
     reading_only: false,
   });
-  const sent: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/end_connection")) sent.push(request.url());
-  });
+  const sent = sentTo(page, "end_connection");
   await page.goto("/");
   const connections = await openSettings(page, "Connections");
   const row = connections.getByTestId("connection-row").filter({
@@ -203,4 +201,38 @@ test("Escape on a marked Connection's Keep it takes the mark off and stays in Co
   await closeSettings(page);
   expect(sent).toEqual([]);
   expect(await listed(page, record.id)).toBe(true);
+});
+
+test("a Connection marked above one marked already takes the focus on its own Keep it", async ({
+  page,
+}) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const work = await makeContext(page, { name: `Marked ${tag}`, time_zone: "UTC", accent: "teal" });
+  const [upper, lower] = [`Upper ${tag}`, `Lower ${tag}`];
+  for (const name of [upper, lower]) {
+    await callDeploymentTool(page, "create_connection", {
+      name,
+      context_id: work.id,
+      reading_only: false,
+    });
+  }
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const row = (name: string) =>
+    connections
+      .getByTestId("connection-row")
+      .filter({ has: page.getByText(name, { exact: true }) });
+  const keep = (name: string) => row(name).getByRole("button", { name: "Keep it", exact: true });
+
+  await end(row(lower), lower);
+  await expect(keep(lower)).toBeFocused();
+  await end(row(upper), upper);
+  await expect(keep(upper)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(
+    row(upper).getByRole("button", { name: `More for ${upper}`, exact: true }),
+  ).toBeFocused();
+  // The other mark stays until it is taken off too, and nothing is ended.
+  await keep(lower).click();
+  await expect(connections.getByRole("button", { name: "Keep it", exact: true })).toHaveCount(0);
 });

@@ -15,6 +15,10 @@ import {
 // "Show earlier" under the Trash's items and under Changes' lines hands the focus it held to the
 // first it brought, whether it stays for a page after it or goes (section 8.4). A page is 50.
 
+// Routes stand in for the server's answers here, and a request from a page the service worker controls
+// goes past them once it has claimed the page, as it may by then under load.
+test.use({ serviceWorkers: "block" });
+
 /**
  * Press "Show earlier" from the keyboard, the focus on it at the bottom of what scrolls, so what it
  * brings in its place runs past the view.
@@ -107,6 +111,32 @@ test("in Changes, each Show earlier, whether it stays or goes, puts the focus on
   await callContextTool(page, id, "record_entry", { words: "Made meanwhile." });
   await expect(lines.first()).toContainText("Made meanwhile.");
   await expect(line("Change 1.")).toBeFocused();
+});
+
+test("in Changes, a first line brought that is taller than the section takes the focus and scrolls nothing", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes tall");
+  // Each Task its call made is a line of its own, so this one change runs past any screen.
+  await callContextTool(page, id, "record_entry", {
+    words: "The whole move.",
+    tasks: Array.from({ length: 60 }, (_, at) => ({ title: `Box ${at + 1}.` })),
+  });
+  await changesMade(page, id, 50);
+  await page.goto("/");
+  const changes = await openSettings(page, "Changes");
+  const lines = changes.getByTestId("change");
+  const earlier = changes.getByRole("button", { name: "Show earlier", exact: true });
+  await expect(lines).toHaveCount(50);
+  await earlier.focus();
+  await earlier.evaluate((button) => button.scrollIntoView({ block: "end" }));
+  const before = (await boxOf(lines.nth(49))).y;
+  await page.keyboard.press("Enter");
+  await expect(lines).toHaveCount(51);
+  await expect(lines.filter({ hasText: "The whole move." })).toBeFocused();
+  await drawn(page);
+  const moved = Math.abs((await boxOf(lines.nth(49))).y - before);
+  expect(moved, "the last line shown before, where it was").toBeLessThanOrEqual(1);
 });
 
 test("in Changes, a page read with a change made while it was out still hands the focus to the first line it brought, not to the change", async ({
