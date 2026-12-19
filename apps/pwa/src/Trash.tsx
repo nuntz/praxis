@@ -12,10 +12,12 @@ import {
 import { Fold } from "./design/Fold.tsx";
 import { Problem, placeBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
+import { keptAsShown } from "./kept-as-shown.ts";
 import type { Current } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
 import { openSettings } from "./place.ts";
 import { SettingsSection, sectionChanges } from "./SettingsSection.tsx";
+import { earlierFocus } from "./show-earlier.ts";
 import { type CallTool, useCallTool } from "./tools.ts";
 
 /** What each kind of record is called, in the glossary's words, one and many. */
@@ -89,7 +91,17 @@ export function Trash(props: {
   const listed = followedRead({
     page: (cursor) => callTool("list_trash", cursor === null ? {} : { cursor }),
     unreachedSaid: "The Trash needs the network.",
-    onShown: () => setRestoredHere(new Set<string>()),
+    onShown() {
+      earlier.shown();
+      setRestoredHere(new Set<string>());
+    },
+    onFailed: () => earlier.failed(),
+  });
+  // Show earlier hands the focus to the Restore of the first item it brought.
+  const earlier = earlierFocus({
+    rows: ".trash-item",
+    openerOf: (item) => item.querySelector(".trash-words > button"),
+    more: listed.more,
   });
   const problem = listed.problem;
   /** The items as read, less those restored since, each kept as the object already shown. */
@@ -282,8 +294,9 @@ export function Trash(props: {
                     <button
                       type="button"
                       class="quiet"
-                      onClick={() => {
+                      onClick={(event) => {
                         setSaid(null);
+                        earlier.pressed(event.currentTarget);
                         void listed.readEarlier();
                       }}
                     >
@@ -424,18 +437,6 @@ function restoredWords(item: TrashItem): string {
   const parts = [named, ...countedByKind(item.went_with)];
   const where = kind === "entry" || kind === "task" ? " in the Journal" : "";
   return `${inWords(parts)} ${parts.length === 1 ? "is" : "are"} back${where}.`;
-}
-
-/**
- * The items as read, each kept as the object already shown where it reads the same, so a row the
- * person has the focus in stays the element it was.
- */
-function keptAsShown(shown: TrashItem[], read: TrashItem[]): TrashItem[] {
-  const byId = new Map(shown.map((item) => [item.record.id, item]));
-  return read.map((item) => {
-    const was = byId.get(item.record.id);
-    return was && JSON.stringify(was) === JSON.stringify(item) ? was : item;
-  });
 }
 
 /**

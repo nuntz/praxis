@@ -5,7 +5,7 @@ import {
   type ToolInput,
   type ToolResult,
 } from "@praxis/domain";
-import { createSignal, For, Match, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, onMount, Show, Switch } from "solid-js";
 import {
   callerName,
   changeCaller,
@@ -16,8 +16,10 @@ import {
 import { Fold } from "./design/Fold.tsx";
 import { Problem } from "./design/SettingRows.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
+import { keptAsShown } from "./kept-as-shown.ts";
 import { useLive } from "./live-context.ts";
 import { SettingsSection } from "./SettingsSection.tsx";
+import { earlierFocus } from "./show-earlier.ts";
 import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
 
 /** Who the list is narrowed to: every caller, or one, a Connection by its id. */
@@ -136,17 +138,27 @@ export function Changes(props: { timeZone: string }) {
     },
     readAgainOn: (change) => madeBy(change, narrowed()),
     unreachedSaid: "The Changes need the network.",
-    onShown: () => setDropped(false),
+    onShown() {
+      earlier.shown();
+      setDropped(false);
+    },
     onFailed() {
+      earlier.failed();
       if (listed.about() !== asked()) setDropped(true);
     },
   });
+  // Show earlier hands the focus to the first line it brought.
+  const earlier = earlierFocus({ rows: ".change-line", more: listed.more });
   const problem = listed.problem;
   /** Whether there is a list to show, as narrowed now or, until that is read, as before. */
   const loaded = () => listed.answered() !== null && !dropped();
   /** Whether the list shown is the one before, the one narrowed to still out. */
   const busy = () => loaded() && listed.about() !== asked();
-  const answeredLines = () => listed.answered() ?? [];
+  /** The lines as read, each kept as the object already shown. */
+  const answeredLines = createMemo<Line[]>(
+    (shown) => keptAsShown(shown, listed.answered() ?? []),
+    [],
+  );
 
   /** The Connections the list can be narrowed to: this Context's, and any seen in it, ended or not. */
   const connectionOptions = () => {
@@ -256,7 +268,14 @@ export function Changes(props: { timeZone: string }) {
         </Show>
         {/* Its cursor is the list's shown, so it is not offered while another is read. */}
         <Show when={!busy() && listed.more()}>
-          <button type="button" class="quiet" onClick={() => void listed.readEarlier()}>
+          <button
+            type="button"
+            class="quiet"
+            onClick={(event) => {
+              earlier.pressed(event.currentTarget);
+              void listed.readEarlier();
+            }}
+          >
             Show earlier
           </button>
         </Show>
@@ -268,11 +287,12 @@ export function Changes(props: { timeZone: string }) {
 
 /**
  * One change: who made it and when, and what happened, in words: each Effect the call made a line
- * of its own, and a rule's of one kind and what folded into one.
+ * of its own, and a rule's of one kind and what folded into one. A line of the list is focusable by
+ * script alone, as "Show earlier" hands the focus on to it: no Tab stop of its own.
  */
 function ChangeLine(props: { change: Change; time: Intl.DateTimeFormat }) {
   return (
-    <li class="change-line" data-testid="change">
+    <li class="change-line" data-testid="change" tabindex="-1">
       <p class="change-meta">
         {changeCaller(props.change.caller, props.change.tool)},{" "}
         {props.time.format(new Date(props.change.at))}
@@ -320,7 +340,7 @@ function EffectItem(props: { line: EffectLine }) {
 /** One read by a Connection: what it did, and how many records came back or what it was answered. */
 function ReadLine(props: { call: ConnectionCall; time: Intl.DateTimeFormat }) {
   return (
-    <li class="change-line" data-testid="connection-read">
+    <li class="change-line" data-testid="connection-read" tabindex="-1">
       <p class="change-meta">
         {callerName(props.call.caller)}, {props.time.format(new Date(props.call.at))}
       </p>

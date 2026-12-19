@@ -52,3 +52,53 @@ function ringInView(item: HTMLElement) {
   if (own.top < top) column.scrollTop -= top - own.top;
   else if (own.bottom > bottom) column.scrollTop += own.bottom - bottom;
 }
+
+/**
+ * The focus "Show earlier" hands on under a list of Settings, newest first, as the Trash's and
+ * Changes' are: to the first row its page brought, or to what `openerOf` finds in it, whether the
+ * button stays for a page after it or goes, so the next Tab goes on through what came. The view
+ * says when it is pressed, and from its read (`followedRead()`) when a list is shown or a read
+ * failed: the page may come with a change's read that overtook it, rows newer than any shown with
+ * it, so the first it brought is the one after the last that stood there before.
+ */
+export function earlierFocus(list: {
+  /** What finds the list's rows beside the button. A row still listed stays the element it was. */
+  rows: string;
+  openerOf?: (row: HTMLElement) => HTMLElement | null;
+  /** Whether earlier ones are left, so the button stays. */
+  more: () => boolean;
+}) {
+  let pressed: HTMLElement | null = null;
+  return {
+    pressed(button: HTMLElement) {
+      pressed = button;
+    },
+    /** A list is about to be drawn, the page pressed for in it (`onShown`). */
+    shown() {
+      const button = pressed;
+      pressed = null;
+      const within = button?.parentElement;
+      // Only the focus it held, as `showEarlier()` has it.
+      if (!within || !focusIn(button)) return;
+      const rows = () => [...within.querySelectorAll<HTMLElement>(list.rows)];
+      const before = new Set(rows());
+      queueMicrotask(() => {
+        if (!focusInOrLost(button)) return;
+        const now = rows();
+        const last = now.findLastIndex((row) => before.has(row));
+        // Bringing none, as when what was left went meanwhile, the button that stays keeps the
+        // focus, and one that goes gives it to the last row shown.
+        const row = now[last + 1] ?? (list.more() ? undefined : now[last]);
+        const to = row && (list.openerOf ? list.openerOf(row) : row);
+        if (!to) return;
+        to.focus({ preventScroll: true });
+        // No further than its ring needs to be drawn whole, its own `scroll-margin` the reach.
+        to.scrollIntoView({ block: "nearest" });
+      });
+    },
+    /** The page pressed for could not be read: the focus stays on the button (`onFailed`). */
+    failed() {
+      pressed = null;
+    },
+  };
+}

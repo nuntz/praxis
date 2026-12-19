@@ -1120,6 +1120,11 @@ button.accent-swatch[aria-pressed="true"] {
   min-width: 0;
 }
 
+/* The focus handed to a Restore scrolls it in with the reach of its outline. */
+.trash-words > button {
+  scroll-margin-block: var(--space-1);
+}
+
 .trash-removal {
   display: flex;
   min-width: 0;
@@ -1172,10 +1177,12 @@ button.accent-swatch[aria-pressed="true"] {
   text-overflow: ellipsis;
 }
 
+/* Focused, its outline is inside it, 5px from its edge, clear of the box's round corners, which cut. */
 .change-line {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  outline-offset: -7px;
 }
 
 .change-meta {
