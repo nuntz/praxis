@@ -15,6 +15,7 @@ import {
   openJournal,
   openSettings,
   showSection,
+  targetsApart,
   test,
 } from "./fixtures.ts";
 
@@ -262,6 +263,99 @@ test("Remove for good, the line once it is marked and Keep it stay inside their 
       expect(await wordsBroken(marked), `the marked line's words broken at ${width}px`).toEqual([]);
     }
   }
+});
+
+test("30 Tasks that went with an Entry fold into one line, which the keyboard opens and closes in place, Remove for good in view with Restore on a phone", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Folding");
+  const titles = Array.from({ length: 30 }, (_, n) => `Paint wall ${n + 1} of the hallway ${tag}`);
+  await trashed(page, id, `Repaint the hallway ${tag}`, titles);
+  if (onPhone(testInfo)) await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const item = trash.getByTestId("trash-item");
+  const restore = item.getByRole("button", { name: "Restore", exact: true });
+  const remove = item.getByRole("button", { name: "Remove for good", exact: true });
+  await expect(item.getByText(/^With it: /)).toHaveText("With it: 30 Tasks");
+  // Closed at first, its Tasks take no room: the item's two acts are on the screen as it opens.
+  const listed = item.getByRole("listitem");
+  await expect(listed).toHaveCount(0);
+  await expect(restore).toBeInViewport({ ratio: 1 });
+  await expect(remove).toBeInViewport({ ratio: 1 });
+
+  // From Restore, Tab reaches the fold, which Enter opens and Space closes, the focus staying.
+  const fold = item.locator("summary");
+  await restore.focus();
+  await page.keyboard.press("Tab");
+  await expect(fold).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(listed).toHaveText(titles.map((title) => `Task ${title}`));
+  await expect(fold).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(listed).toHaveCount(0);
+  await expect(fold).toBeFocused();
+
+  // A target of its own, which falls short of Restore's over it (DESIGN.md, the 44px Rule).
+  expect((await boxOf(fold)).height, "the fold's target").toBe(onPhone(testInfo) ? 44 : 40);
+  await targetsApart(restore, fold, "Restore over the fold");
+
+  // The list read again, as another item is deleted, the fold stays open and keeps the focus, and
+  // the journey ends on it open, as the accessibility check sees it.
+  await page.keyboard.press("Enter");
+  await trashed(page, id, `Fix the gate ${tag}`);
+  await expect(item).toHaveCount(2);
+  await expect(listed).toHaveCount(30);
+  await expect(fold).toBeFocused();
+});
+
+test("what went with an item is counted by kind, each listed by its kind and summary once opened, and one record is named with no fold, no name past its line", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await contextOfOwn(page, testInfo, "Counting");
+  // A name with no break in it, its widest letters among them, beside an ordinary one.
+  const unbroken = "W".repeat(80);
+  const titles = [`Buy paint ${tag}`, unbroken];
+  await trashed(page, id, `Repaint the hallway ${tag}`, titles);
+  await trashed(page, id, `Fix the gate ${tag}`, [unbroken]);
+  // No delete takes an Entry with it today, so two are added to what the Trash answers.
+  const entries = [`Which blue ${tag}`, `The second coat ${tag}`];
+  await page.route(/\/tools\/list_trash$/, async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    for (const item of answer.value.items) {
+      if (item.went_with.length < 2) continue;
+      item.went_with.unshift(
+        ...entries.map((summary) => ({ kind: "entry", id: crypto.randomUUID(), summary })),
+      );
+    }
+    await route.fulfill({ response, json: answer });
+  });
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  const items = trash.getByTestId("trash-item");
+  const one = items.filter({ hasText: `Fix the gate ${tag}` });
+  const alone = one.getByText(/^With it: /);
+  await expect(alone).toHaveText(`With it: Task ${unbroken}`);
+  const past = (line: Locator) =>
+    line.evaluate((shown) => Math.max(0, shown.scrollWidth - shown.clientWidth));
+  expect(await past(alone), "the one record's name, past its line").toBe(0);
+  await expect(one.locator("summary")).toHaveCount(0);
+
+  const several = items.filter({ hasText: `Repaint the hallway ${tag}` });
+  const fold = several.locator("summary");
+  await expect(fold).toHaveText("With it: 2 Entries and 2 Tasks");
+  await fold.click();
+  await expect(several.getByRole("listitem")).toHaveText([
+    ...entries.map((summary) => `Entry ${summary}`),
+    ...titles.map((title) => `Task ${title}`),
+  ]);
+  const last = several.getByRole("listitem").last();
+  expect(await past(last), "the last record's name, past its line").toBe(0);
 });
 
 test("Restore by keyboard says what came back where it stood, and the focus goes to it", async ({

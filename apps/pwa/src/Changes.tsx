@@ -5,7 +5,6 @@ import {
   type ToolInput,
   type ToolResult,
 } from "@praxis/domain";
-import { ChevronRight } from "lucide-solid";
 import { createSignal, For, Match, onMount, Show, Switch } from "solid-js";
 import {
   callerName,
@@ -14,6 +13,7 @@ import {
   effectLines,
   readWords,
 } from "./change-words.ts";
+import { Fold } from "./design/Fold.tsx";
 import { Problem } from "./design/SettingRows.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
 import { useLive } from "./live-context.ts";
@@ -307,15 +307,9 @@ function EffectItem(props: { line: EffectLine }) {
         </Match>
         <Match when={folded()}>
           {(line) => (
-            <details class="change-rule">
-              <summary>
-                <ChevronRight class="change-rule-chevron" size={14} aria-hidden="true" />
-                <span class="change-kind">{line().words}</span>
-              </summary>
-              <ul>
-                <For each={line().summaries}>{(summary) => <li>{summary}</li>}</For>
-              </ul>
-            </details>
+            <Fold words={<span class="change-kind">{line().words}</span>}>
+              <For each={line().summaries}>{(summary) => <li>{summary}</li>}</For>
+            </Fold>
           )}
         </Match>
       </Switch>

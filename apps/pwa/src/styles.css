@@ -1090,6 +1090,11 @@ button.accent-swatch[aria-pressed="true"] {
   overflow-wrap: anywhere;
 }
 
+/* What went with it, its names breaking as the record's own does. */
+.trash-with {
+  overflow-wrap: anywhere;
+}
+
 .trash-kind,
 .standing-day {
   color: var(--muted);
@@ -3352,8 +3357,11 @@ button.call-control {
   overflow-wrap: anywhere;
 }
 
-/* A rule's Effects folded into one line, with a muted chevron turned once open, as a Run's fold. */
-.change-rule summary {
+/*
+ * Several records folded into one line, as a rule's Effects and what went with an item in the
+ * Trash, with a muted chevron turned once open, as a Run's fold.
+ */
+.fold summary {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -3362,21 +3370,21 @@ button.call-control {
   cursor: pointer;
 }
 
-.change-rule summary::-webkit-details-marker {
+.fold summary::-webkit-details-marker {
   display: none;
 }
 
-.change-rule-chevron {
+.fold-chevron {
   flex-shrink: 0;
   color: var(--muted);
 }
 
-.change-rule[open] > summary > .change-rule-chevron {
+.fold[open] > summary > .fold-chevron {
   transform: rotate(90deg);
 }
 
 /* Each it folds is a plain line by its summary, indented, with no bullets. */
-.change-rule ul {
+.fold ul {
   margin: 0;
   padding-left: var(--space-4);
   list-style: none;
@@ -5419,7 +5427,7 @@ a.entry-mark.held-mark {
   .search-hit-body,
   .search-task-link,
   .run-calls summary,
-  .change-rule summary {
+  .fold summary {
     min-height: 44px;
   }
 
@@ -5662,13 +5670,13 @@ a.entry-mark.held-mark {
  * 40px high (the 44px Rule): grown round its words by padding that margins of the same size take
  * back, so its words and everything round it stay where they were, on one line or on two. Its own
  * height is its line's, or the 24px it is at least, or `--quiet-height` where a rule draws it
- * higher. So are a Run's fold and the fold of a change's Effects, quiet buttons in all but name. Attention's Reopen and
- * Undo are grown already, round the said line (`--said-target`).
+ * higher. So are a Run's fold and a fold of Changes or the Trash, quiet buttons in all but name.
+ * Attention's Reopen and Undo are grown already, round the said line (`--said-target`).
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   button.quiet:where(:not(.attention-said button)),
   .run-calls summary,
-  .change-rule summary {
+  .fold summary {
     --quiet-grown: max(0px, (40px - max(var(--quiet-height, 24px), 1lh)) / 2);
     min-height: 40px;
     padding-block: var(--quiet-grown);
@@ -5682,6 +5690,11 @@ a.entry-mark.held-mark {
 
   .settings-rows > :is(.settings-box, .settings-none) ~ button.quiet {
     margin-top: calc(var(--space-2) - var(--quiet-grown));
+  }
+
+  /* Under an item's Restore in the Trash, a quiet button too: their grown targets only meet. */
+  .trash-with .fold summary {
+    margin-top: calc(var(--quiet-grown) - var(--space-1));
   }
 
   /*

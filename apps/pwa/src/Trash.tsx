@@ -1,5 +1,15 @@
 import type { RecordKind, RecordNamed, TrashItem } from "@praxis/domain";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js";
+import { Fold } from "./design/Fold.tsx";
 import { Problem, placeBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
 import type { Current } from "./latest-read.ts";
@@ -354,11 +364,7 @@ function TrashRow(props: {
         >
           Restore
         </button>
-        <Show when={props.item.went_with.length > 0}>
-          <p class="settings-note">
-            With it: <WentWith records={props.item.went_with} />
-          </p>
-        </Show>
+        <WentWith records={props.item.went_with} />
         <p class="settings-note">
           Deleted {props.dates.deleted.format(new Date(props.item.deleted_at))} · Stays until{" "}
           {props.dates.stays.format(new Date(props.item.removed_at))}
@@ -399,20 +405,25 @@ function TrashRow(props: {
   );
 }
 
+/** How many records of each kind, the kind met first counted first: "2 Entries", "30 Tasks". */
+function countedByKind(records: RecordNamed[]): string[] {
+  const counted = new Map<RecordKind, number>();
+  for (const { kind } of records) counted.set(kind, (counted.get(kind) ?? 0) + 1);
+  return [...counted].map(([kind, n]) => `${n} ${n === 1 ? KIND[kind] : KIND_PLURAL[kind]}`);
+}
+
+/** Parts of a sentence as it lists them: "2 Entries and 30 Tasks". */
+function inWords(parts: string[]): string {
+  return new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
+}
+
 /** What a restore brought back, as said where it stood: "“Paint the hall” and 2 Tasks are back…". */
 function restoredWords(item: TrashItem): string {
   const { kind, summary } = item.record;
   const named = kind === "entry" || kind === "task" ? `“${summary}”` : summary;
-  const counted = new Map<RecordKind, number>();
-  for (const record of item.went_with)
-    counted.set(record.kind, (counted.get(record.kind) ?? 0) + 1);
-  const parts = [
-    named,
-    ...[...counted].map(([of, n]) => `${n} ${n === 1 ? KIND[of] : KIND_PLURAL[of]}`),
-  ];
-  const which = new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
+  const parts = [named, ...countedByKind(item.went_with)];
   const where = kind === "entry" || kind === "task" ? " in the Journal" : "";
-  return `${which} ${parts.length === 1 ? "is" : "are"} back${where}.`;
+  return `${inWords(parts)} ${parts.length === 1 ? "is" : "are"} back${where}.`;
 }
 
 /**
@@ -427,17 +438,26 @@ function keptAsShown(shown: TrashItem[], read: TrashItem[]): TrashItem[] {
   });
 }
 
-/** What went with a deleted record, each named by its kind and its summary. */
+/**
+ * What went with a deleted record: one named by its kind and its summary, two or more folded into
+ * one line that counts them by kind and opens in place to list each, so the item's acts stay in
+ * reach however much went with it.
+ */
 function WentWith(props: { records: RecordNamed[] }) {
+  const named = (record: RecordNamed) => `${KIND[record.kind]} ${record.summary}`;
   return (
-    <For each={props.records}>
-      {(record, index) => (
-        <>
-          {index() > 0 && "; "}
-          {KIND[record.kind]} {record.summary}
-        </>
-      )}
-    </For>
+    <Switch>
+      <Match when={props.records.length === 1 && props.records[0]}>
+        {(record) => <p class="settings-note trash-with">With it: {named(record())}</p>}
+      </Match>
+      <Match when={props.records.length > 1}>
+        <div class="settings-note trash-with">
+          <Fold words={`With it: ${inWords(countedByKind(props.records))}`}>
+            <For each={props.records}>{(record) => <li>{named(record)}</li>}</For>
+          </Fold>
+        </div>
+      </Match>
+    </Switch>
   );
 }
 
