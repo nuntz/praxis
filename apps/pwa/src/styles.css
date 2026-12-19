@@ -981,6 +981,18 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   gap: var(--space-3);
 }
 
+/*
+ * On a phone a Connection's words have the row's width, its Reading only and More on a line under
+ * them. So has the name of any record being changed: its field across the row, Rename and Cancel
+ * under it.
+ */
+@media (width < 720px) {
+  .record-row > .settings-row-words:is(:has(> .record-rename), :has(+ * > .record-switch)),
+  .record-rename input {
+    flex-basis: 100%;
+  }
+}
+
 /* A Connection's whole address, in mono, broken anywhere, with its Copy after it. */
 .record-address {
   display: flex;

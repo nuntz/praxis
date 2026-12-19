@@ -10,9 +10,10 @@ import { focusOnMarking, MarkedLine } from "./leaving.tsx";
 /**
  * A Context, a Connection or a Device in its list in Settings, drawn as a setting's row is: its
  * name as the title, a Context's beside its swatch, its details as the note, then the one act it is
- * for, and the rest behind a More button, Rename first. Rename turns the title into the name's
- * field in place, the focus in it, and the field goes, the focus it held back on More, once the name
- * is kept or the person leaves it with Cancel or Escape. Marked to end or retire as its section is
+ * for, and the rest behind a More button, Rename first. On a phone a Connection's Reading only and
+ * More go under its words. Rename turns the title into the name's field in place, across the row on
+ * a phone, the focus in it, and the field goes, the focus it held back on More, once the name is
+ * kept or the person leaves it with Cancel or Escape. Marked to end or retire as its section is
  * left (ADR 0028), it says so in place of its acts, beside a Keep it that takes the focus as it is
  * marked and gives it back to More.
  */

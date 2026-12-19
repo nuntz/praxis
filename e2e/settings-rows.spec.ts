@@ -36,6 +36,24 @@ async function besideItsWords(words: Locator, control: Locator) {
     .toBe("beside");
 }
 
+/** The controls sit on one line under the words that name them, starting where they start. */
+async function underItsWords(words: Locator, controls: Locator[]) {
+  await expect
+    .poll(async () => {
+      const [named, ...shown] = await Promise.all(
+        [words, ...controls].map((each) => each.boundingBox()),
+      );
+      const [first, ...rest] = shown;
+      if (!named || !first || rest.includes(null)) return "not shown";
+      if (first.y < named.y + named.height) return "the controls are not under their words";
+      if (Math.abs(first.x - named.x) > 1) return "the controls do not start where the words do";
+      const middle = first.y + first.height / 2;
+      const oneLine = rest.every((box) => box && box.y < middle && middle < box.y + box.height);
+      return oneLine ? "under" : "the controls are not on one line";
+    })
+    .toBe("under");
+}
+
 /** Turn a switch as the person does: with Space from the keyboard, or with a tap or a click. */
 async function turn(page: Page, toggle: Locator, how: "space" | "tap", testInfo: TestInfo) {
   if (how === "space") {
@@ -373,7 +391,7 @@ async function thisDevice(page: Page): Promise<string> {
   return id;
 }
 
-test("a Context's and a Connection's act lies right of its words, More beside it", async ({
+test("a Context's and a Connection's act lies right of its words, More beside it, a Connection's under them on a phone", async ({
   page,
 }, testInfo) => {
   const context = await contextOfOwn(page, testInfo, "Rows");
@@ -396,20 +414,28 @@ test("a Context's and a Connection's act lies right of its words, More beside it
     contextRow.getByRole("button", { name: `More for ${context.name}`, exact: true }),
   );
 
-  // A Connection's is its Reading only switch.
+  // A Connection's is its Reading only switch, under its words on a phone (DESIGN.md, Settings).
   const connections = await showSection(page, "Connections");
   const connectionRow = connections
     .getByTestId("connection-row")
     .filter({ has: page.getByText(name, { exact: true }) });
   await expect(connectionRow.getByText(`in ${context.name}`, { exact: true })).toBeVisible();
-  await besideItsWords(
-    connectionRow.getByText(name, { exact: true }),
-    connectionRow.getByRole("switch", { name: "Reading only", exact: true }),
-  );
-  await besideItsWords(
-    connectionRow.getByText(name, { exact: true }),
-    connectionRow.getByRole("button", { name: `More for ${name}`, exact: true }),
-  );
+  const toggle = connectionRow.getByRole("switch", { name: "Reading only", exact: true });
+  const more = connectionRow.getByRole("button", { name: `More for ${name}`, exact: true });
+  if (onPhone(testInfo)) {
+    await underItsWords(connectionRow.getByText(`in ${context.name}`, { exact: true }), [
+      connectionRow.getByText("Reading only", { exact: true }),
+      toggle,
+      more,
+    ]);
+    return;
+  }
+  // Beside them from 720px up.
+  for (const width of [1280, 720]) {
+    await page.setViewportSize({ width, height: 800 });
+    await besideItsWords(connectionRow.getByText(name, { exact: true }), toggle);
+    await besideItsWords(connectionRow.getByText(name, { exact: true }), more);
+  }
 });
 
 test("a Device's Remove lies right of its words, it is renamed behind More, and removed in one tap, said in its row's place", async ({
