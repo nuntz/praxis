@@ -326,6 +326,35 @@ test("a recurring Task finished from its round control in Attention is said with
   );
 });
 
+test("a recurring Task finished with no network, when it was finished elsewhere first and its Due Date then taken off, is said with no Reopen, which would leave two open", async ({
+  page,
+}, testInfo) => {
+  const title = "Flush the boiler";
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  const [boiler] = tasks;
+  const today = await todayOf(page, id);
+  await callContextTool(page, id, "set_task_dates", { id: boiler?.id, due_date: today });
+  await callContextTool(page, id, "set_recurrence", {
+    id: boiler?.id,
+    recurrence: { kind: "days", every: 10 },
+  });
+
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const round = attention.getByRole("checkbox", { name: title, exact: true });
+  await expect(round).toBeVisible();
+  await page.context().setOffline(true);
+  await round.click();
+  const said = attention.getByRole("status").filter({ hasText: title });
+  await expect(said).toHaveText(`Finished “${title}”. Reopen`);
+
+  await callContextTool(page, id, "finish_task", { id: boiler?.id });
+  await callContextTool(page, id, "set_task_dates", { id: boiler?.id, due_date: null });
+  await accepted(page, "finish_task", () => page.context().setOffline(false));
+  await expect(said).toHaveText(`Finished “${title}”.`);
+  await expect(said.getByRole("button")).toHaveCount(0);
+});
+
 test("a recurring Task finished from search is said with the day its next Occurrence is Deferred until", async ({
   page,
 }, testInfo) => {

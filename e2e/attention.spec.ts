@@ -1526,6 +1526,8 @@ test("on a 320px phone the said line takes no room at rest, and long said lines,
   await expect(said).toHaveText(`Finished “${books}”. Reopen`);
   expect(await linesOf(said)).toBe(2);
   expect(await boxOf(top)).toEqual(topAt);
+  // The row gone before the next press: Playwright scrolls the list to reach a row still moving.
+  await expect(attention.getByRole("checkbox", { name: books, exact: true })).toHaveCount(0);
 
   await accepted(page, "finish_task", () =>
     attention.getByRole("checkbox", { name: bins, exact: true }).check(),
@@ -1534,6 +1536,7 @@ test("on a 320px phone the said line takes no room at rest, and long said lines,
   await expect(said).toHaveText(`Finished “${bins}”. Next due ${due}, Deferred until ${deferred}.`);
   expect(await linesOf(said)).toBe(3);
   expect(await boxOf(top)).toEqual(topAt);
+  await expect(attention.getByRole("checkbox", { name: bins, exact: true })).toHaveCount(0);
 
   await attention.getByRole("button", { name: opensPage("Kitchen") }).click();
   await accepted(page, "finish_project", () =>

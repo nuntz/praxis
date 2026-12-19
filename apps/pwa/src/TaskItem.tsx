@@ -139,13 +139,13 @@ export type SendAgain = () => Promise<string | null>;
  */
 export function madeNextOccurrence(finish: Finish): finish is MadeNext {
   const { task, finished } = finish;
-  return finished !== null && task.recurrence !== null && finished.due_date !== null;
+  return finished !== null && task.recurrence !== null;
 }
 
-/** A finish that made its Task's next Occurrence: reached the server, with a Recurrence and a Due Date. */
+/** A finish that made its Task's next Occurrence: reached the server, with a Recurrence. */
 type MadeNext = {
   task: Finish["task"] & { recurrence: NonNullable<Task["recurrence"]> };
-  finished: Task & { due_date: NonNullable<Task["due_date"]> };
+  finished: Task;
 };
 
 /**
@@ -153,13 +153,15 @@ type MadeNext = {
  * has made the next Occurrence, that Occurrence's Due Date and the day it is Deferred until, worked
  * out as the Worker's close did: from the day it closed the Task, and from the dates it closed it
  * with, as its answer gives them, since they may have been changed elsewhere meanwhile. The rule is
- * the one the Task had here, as the close takes it off the one finished.
+ * the one the Task had here, as the close takes it off the one finished. A Task finished elsewhere
+ * first answers as it stands now, so its Due Date may be gone: then no day is said.
  */
 export function finishedSaid(finish: Finish, timeZone: string): string {
   const text = `Finished “${finish.task.title}”.`;
   if (!madeNextOccurrence(finish)) return text;
   const { task, finished } = finish;
   const { due_date, defer_date } = finished;
+  if (due_date === null) return text;
   const today = todayIn(timeZone);
   const closedOn =
     finished.state.is === "finished" ? dayIn(Date.parse(finished.state.at), timeZone) : today;
