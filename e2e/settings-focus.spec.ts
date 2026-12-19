@@ -10,7 +10,9 @@ import {
   makeContext,
   offlineCopySwitch,
   openSettings,
+  outlineCut,
   sentTo,
+  showSection,
   switchTo,
   test,
 } from "./fixtures.ts";
@@ -380,4 +382,105 @@ test("this Device's Offline Copy turned with Space, on and off, keeps the focus 
     await expect(copy).toBeChecked({ checked: on });
   }
   expect(sent.map(({ on }) => on)).toEqual([true, false]);
+});
+
+test("the time zone field scrolled out of view is scrolled in with its ring whole as Use this Device's zone gives it the focus", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Ringed");
+  await page.goto("/");
+  const general = await openSettings(page, "General");
+  const device = testInfo.project.use.timezoneId as string;
+  const use = general.getByRole("button", { name: `Use ${device}`, exact: true });
+  const field = general.getByRole("combobox", { name: "This Context", exact: true });
+  await expect(use).toBeVisible();
+  // Room under it to scroll, as a section longer than its room has.
+  await general.evaluate((section) => {
+    section.style.paddingBottom = "1200px";
+  });
+  await use.focus();
+  await use.evaluate((button) => button.scrollIntoView({ block: "start" }));
+  await expect(field).not.toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await drawn(page);
+  expect(await outlineCut(field)).toBe(0);
+});
+
+test("Keep it, Keep them and what they give the focus back to each stand whole, ring and all, in a list longer than its room", async ({
+  page,
+}, testInfo) => {
+  const { id, name } = await contextOfOwn(page, testInfo, "Whole");
+  await Promise.all(
+    Array.from({ length: 12 }, async (_, n) => {
+      const { record } = await callContextTool(page, id, "record_entry", { words: `Old ${n}.` });
+      await callContextTool(page, id, "delete_entry", { id: record.id });
+      await callDeploymentTool(page, "create_connection", {
+        name: `Agent ${n} of ${name}`,
+        context_id: id,
+        reading_only: false,
+      });
+    }),
+  );
+  await page.goto("/");
+  const whole = async (control: Locator, what: string) => {
+    await expect(control).toBeFocused();
+    await drawn(page);
+    expect(await outlineCut(control), what).toBe(0);
+  };
+  /** Mark from the keyboard and take it back with Escape, the one pressed at its room's `edge`. */
+  const markedAndKept = async (
+    pressed: Locator,
+    edge: "start" | "end",
+    mark: () => Promise<void>,
+    keep: Locator,
+    what: string,
+  ) => {
+    await pressed.focus();
+    await pressed.evaluate((button, block) => button.scrollIntoView({ block }), edge);
+    await mark();
+    await whole(keep, `${what}, its way back, from the ${edge}`);
+    await page.keyboard.press("Escape");
+    await whole(pressed, `${what}, from the ${edge}`);
+  };
+  const enter = () => page.keyboard.press("Enter");
+
+  const trash = await openSettings(page, "Trash");
+  const items = trash.getByTestId("trash-item");
+  await expect(items).toHaveCount(12);
+  const item = items.nth(6);
+  const end = async () => {
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("menu", { name: /^More for / })
+      .getByRole("menuitem", { name: "End", exact: true })
+      .press("Enter");
+  };
+  for (const edge of ["start", "end"] as const) {
+    await markedAndKept(
+      item.getByRole("button", { name: "Remove for good", exact: true }),
+      edge,
+      enter,
+      item.getByRole("button", { name: "Keep it", exact: true }),
+      "Remove for good",
+    );
+    await markedAndKept(
+      trash.getByRole("button", { name: "Empty the Trash", exact: true }),
+      edge,
+      enter,
+      trash.getByRole("button", { name: "Keep them", exact: true }),
+      "Empty the Trash",
+    );
+  }
+  const connections = await showSection(page, "Connections");
+  const row = connections.getByTestId("connection-row").filter({ hasText: `Agent 6 of ${name}` });
+  for (const edge of ["start", "end"] as const) {
+    await markedAndKept(
+      row.getByRole("button", { name: /^More for / }),
+      edge,
+      end,
+      row.getByRole("button", { name: "Keep it", exact: true }),
+      "More",
+    );
+  }
 });

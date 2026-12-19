@@ -252,8 +252,8 @@ test("narrowed to a caller who changed nothing, Changes says who, though others 
 });
 
 test.describe(() => {
-  // Its route stands in for the server's answer, and a request from a page the service worker
-  // controls goes past it once it has claimed the page, as it may by then under load.
+  // Their routes hold the server's answer or stand in for it, and a request from a page the service
+  // worker controls goes past them once it has claimed the page, as it may by then under load.
   test.use({ serviceWorkers: "block" });
 
   test("narrowed, Changes keeps the lines before, marked busy, until the new ones are read", async ({
@@ -310,45 +310,39 @@ test.describe(() => {
     await expect(list).toHaveAttribute("aria-busy", "true");
     await expect(lines).toHaveText([new RegExp(words)]);
   });
-});
 
-test("a Connection that ended, known from the list alone, stays chosen while its narrowed list is read", async ({
-  page,
-}, testInfo) => {
-  const { id } = await contextOfOwn(page, testInfo, "Changes by one ended");
-  const agentName = `Claude ${crypto.randomUUID().slice(0, 8)}`;
-  const { record: connection } = await callDeploymentTool(page, "create_connection", {
-    name: agentName,
-    context_id: id,
-    reading_only: false,
+  test("a Connection that ended, known from the list alone, stays chosen while its narrowed list is read", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Changes by one ended");
+    const agentName = `Claude ${crypto.randomUUID().slice(0, 8)}`;
+    const { record: connection } = await callDeploymentTool(page, "create_connection", {
+      name: agentName,
+      context_id: id,
+      reading_only: false,
+    });
+    await page.goto("/");
+    const agent = await connectTo(new URL(connection.address, page.url()).href);
+    const theirs = "Noted from elsewhere";
+    await agent.callTool({ name: "record_entry", arguments: { words: theirs } });
+    await callDeploymentTool(page, "end_connection", { id: connection.id });
+    await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
+
+    const changes = await openSettings(page, "Changes");
+    const lines = changes.getByTestId("change");
+    const madeBy = changes.getByRole("combobox", { name: "Made by" });
+    const chosen = madeBy.getByRole("option", { selected: true });
+    await expect(lines).toHaveCount(2);
+    const held = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/list_changes$`));
+    await madeBy.selectOption({ label: agentName });
+    await held.asked();
+    await expect(chosen).toHaveText(agentName);
+    await expect(lines).toHaveCount(2);
+    await held.release();
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toContainText(theirs);
+    await expect(chosen).toHaveText(agentName);
   });
-  await page.goto("/");
-  const agent = await connectTo(new URL(connection.address, page.url()).href);
-  const theirs = "Noted from elsewhere";
-  await agent.callTool({ name: "record_entry", arguments: { words: theirs } });
-  await callDeploymentTool(page, "end_connection", { id: connection.id });
-  await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
-
-  const changes = await openSettings(page, "Changes");
-  const lines = changes.getByTestId("change");
-  const madeBy = changes.getByRole("combobox", { name: "Made by" });
-  const chosen = madeBy.getByRole("option", { selected: true });
-  await expect(lines).toHaveCount(2);
-  const held = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/list_changes$`));
-  await madeBy.selectOption({ label: agentName });
-  await held.asked();
-  await expect(chosen).toHaveText(agentName);
-  await expect(lines).toHaveCount(2);
-  await held.release();
-  await expect(lines).toHaveCount(1);
-  await expect(lines).toContainText(theirs);
-  await expect(chosen).toHaveText(agentName);
-});
-
-test.describe(() => {
-  // Its route stands in for the server's answer, and a request from a page the service worker
-  // controls goes past it once it has claimed the page, as it may by then under load.
-  test.use({ serviceWorkers: "block" });
 
   test("a narrowed list that could not be read says so where the old lines were, and shows none of them", async ({
     page,

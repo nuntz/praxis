@@ -204,6 +204,53 @@ test("an Entry unmarked is said where it stood though the list is read without i
   await expect(rows).toContainText([first, `“${second}” is no longer standing.`, third]);
 });
 
+test("an Entry marked standing again elsewhere before its unmarking's answer is in keeps its row, and is not said to stand no longer", async ({
+  page,
+}, testInfo) => {
+  const [first, second] = ["Call before visiting", "Repaint the hallway"];
+  const { id, ids, rows, unmark, said } = await standingOf(page, testInfo, [first, second]);
+  const answer = await holdNext(page, /\/tools\/unmark_standing$/);
+  await unmark(first).focus();
+  await page.keyboard.press("Enter");
+  // The live channel brings the unmarking first, then the mark made elsewhere.
+  await expect(rows).toHaveCount(1);
+  await callContextTool(page, id, "mark_standing", { id: ids.get(first) });
+  await expect(rows).toHaveCount(2);
+  await answer.release();
+  await expect(unmark(first)).toBeFocused();
+  await drawn(page);
+  await expect(rows).toContainText([first, second]);
+  await expect(said).toHaveCount(0);
+});
+
+test("an Entry unmarked and marked standing again elsewhere before the list is read once is a row again as soon as it is", async ({
+  page,
+}, testInfo) => {
+  const [first, second] = ["Call before visiting", "Repaint the hallway"];
+  const { id, ids, rows, unmark, said } = await standingOf(page, testInfo, [first, second]);
+  const listing = /\/tools\/list_entries$/;
+  const answer = await holdNext(page, /\/tools\/unmark_standing$/);
+  // The read the unmarking brings, held before it reaches the server, finds both made, as the one
+  // the mark brings after it does.
+  let read = 0;
+  page.on("requestfinished", (request) => {
+    if (listing.test(request.url())) read += 1;
+  });
+  const both = await holdCall(page, listing);
+  await unmark(first).focus();
+  await page.keyboard.press("Enter");
+  await both.asked();
+  await callContextTool(page, id, "mark_standing", { id: ids.get(first) });
+  both.letGo();
+  await expect.poll(() => read).toBe(2);
+  await drawn(page);
+  await expect(rows).toHaveCount(2);
+  await answer.release();
+  await expect(unmark(first)).toBeFocused();
+  await expect(said).toHaveCount(0);
+  await expect(rows).toContainText([first, second]);
+});
+
 test("an Entry unmarked, then marked standing elsewhere, is a row again with no line beside it, its Unmark taking the focus the line held", async ({
   page,
 }, testInfo) => {

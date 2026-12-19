@@ -19,7 +19,7 @@ import {
 } from "solid-js";
 import { ChangeButton, SettingRow, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
-import { focusIn, handFocusAsItGoes } from "./hand-focus.ts";
+import { focusIn, focusInView, handFocusAsItGoes } from "./hand-focus.ts";
 import { latestRead } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
 import { useLive } from "./live-context.ts";
@@ -34,8 +34,9 @@ import { useCallTool } from "./tools.ts";
  * settings it answered with: every tool that changes them answers as `set_time_zone` does. It holds
  * nothing: the control that sent it says so itself while it is out, and the rest send after it.
  * `send` is given the settings as the changes before it left them, held here since it may be sent
- * once the section has gone, which the screen's settings no longer reach. Says whether it went
- * through.
+ * once the section has gone, which the screen's settings no longer reach. One that chooses a value
+ * names its `field`, so a later choice there that goes through ends what the one before met. Says
+ * whether it went through.
  */
 function changeSettings(
   changes: SectionChanges,
@@ -49,8 +50,12 @@ function changeSettings(
   return async (
     at: string,
     send: (held: Settings) => Promise<ToolResult<{ record: Settings }>>,
+    field?: string,
   ) => {
-    const changed = await changes.change(at, () => send(held), { holds: false });
+    const changed = await changes.change(at, () => send(held), {
+      holds: false,
+      ...(field === undefined ? {} : { field }),
+    });
     if (changed === null) return false;
     held = changed.record;
     onChanged(changed.record);
@@ -108,7 +113,7 @@ export function GeneralSettings(props: {
   const asked = lastAsked<string>();
   const setZone = (zone: string) =>
     asked.whileOut(zone, () =>
-      change("time-zone", () => callTool("set_time_zone", { time_zone: zone })),
+      change("time-zone", () => callTool("set_time_zone", { time_zone: zone }), "time zone"),
     );
 
   return (
@@ -180,19 +185,26 @@ export function BriefAndReview(props: {
     change("review", () => callTool("set_review_time", { time: on ? reviewTime() : null }));
   // A time picked as its switch is turned off leaves it off: it is the one kept for it.
   const setBriefAt = (time: string) =>
-    change("brief", ({ brief_time }) =>
-      callTool("set_brief_time", { time: brief_time === null ? null : time }),
+    change(
+      "brief",
+      ({ brief_time }) => callTool("set_brief_time", { time: brief_time === null ? null : time }),
+      "brief time",
     );
   const setReviewAt = (time: string) =>
-    change("review", ({ review_time }) =>
-      callTool("set_review_time", { time: review_time === null ? null : time }),
+    change(
+      "review",
+      ({ review_time }) =>
+        callTool("set_review_time", { time: review_time === null ? null : time }),
+      "review time",
     );
   const askedDay = lastAsked<Weekday>();
   /** The Review's day, with its time as the changes before it leave it, a time just sent among them. */
   const setReviewDay = (day: Weekday) =>
     askedDay.whileOut(day, () =>
-      change("review", ({ review_time }) =>
-        callTool("set_review_time", { day, time: review_time }),
+      change(
+        "review",
+        ({ review_time }) => callTool("set_review_time", { day, time: review_time }),
+        "review day",
       ),
     );
 
@@ -410,7 +422,7 @@ export function ConversationAndSearch(props: {
                   of={everyMessage}
                   onKeep={() => {
                     clearing.clear();
-                    clearButton?.focus();
+                    if (clearButton) focusInView(clearButton);
                   }}
                   keepRef={keepRef}
                 />

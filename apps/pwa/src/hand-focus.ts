@@ -68,6 +68,15 @@ export function focusInView(item: HTMLElement) {
 }
 
 /**
+ * Hand the focus on from what has just been taken away, as by the answer to what was pressed in it,
+ * only if it went with it: one the person has moved on meanwhile, as to the Keep it of another row,
+ * where Escape keeps and elsewhere leaves Settings, stays where it is.
+ */
+export function focusIfLost(to: HTMLElement | null | undefined) {
+  if (to && focusInOrLost(null)) focusInView(to);
+}
+
+/**
  * Scroll the column holding `item` only as far as its focus ring needs to be drawn whole: to the
  * edges the column keeps clear for the ring, and for a day's caption pinned over it
  * (`scroll-padding`), or by the reach `item` keeps round itself (`scroll-margin`), so an item at one
@@ -90,8 +99,9 @@ function ringInView(item: HTMLElement) {
     bottom: box.bottom + px(ownStyle.scrollMarginBottom),
   };
   if (own.bottom - own.top > bottom - top) return;
-  if (own.top < top) column.scrollTop -= top - own.top;
-  else if (own.bottom > bottom) column.scrollTop += own.bottom - bottom;
+  // In whole pixels, as a browser may scroll by no less, and drop a half one the ring still needs.
+  if (own.top < top) column.scrollTop -= Math.ceil(top - own.top);
+  else if (own.bottom > bottom) column.scrollTop += Math.ceil(own.bottom - bottom);
 }
 
 /**

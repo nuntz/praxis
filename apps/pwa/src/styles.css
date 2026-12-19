@@ -1118,10 +1118,10 @@ button.accent-swatch[aria-pressed="true"] {
 }
 
 /* What Settings hands the focus to is scrolled in with the reach of its outline. */
-.trash-words > button,
-.standing-actions > button,
+.settings button,
+.settings .switch,
 .settings-said-row > p,
-.settings-row-control > .switch {
+.zone-picker input {
   scroll-margin-block: var(--space-1);
 }
 

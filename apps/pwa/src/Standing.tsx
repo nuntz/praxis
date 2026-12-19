@@ -15,7 +15,7 @@ import {
   SettingsGroup,
 } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
-import { focusIn, focusInOrLost, focusInView } from "./hand-focus.ts";
+import { focusIfLost, focusIn, focusInView } from "./hand-focus.ts";
 import type { Current } from "./latest-read.ts";
 import { contextCopy, readFromCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
@@ -77,6 +77,7 @@ export function Standing(props: {
     answered: entries,
     problem,
     amend,
+    read,
   } = followedRead({
     read: (current) => readStanding(current, callTool),
     // With no network the list is the Offline Copy's, as last fetched (section 8.8).
@@ -126,24 +127,41 @@ export function Standing(props: {
     return at === -1 ? null : (listed[at + 1]?.id ?? null);
   }
 
+  // The Entries whose unmarking is out, and whether the list has been read without each since.
+  const unmarking = new Map<string, boolean>();
+  createComputed(() => {
+    const listed = new Set((entries() ?? []).map((entry) => entry.id));
+    for (const id of unmarking.keys()) if (!listed.has(id)) unmarking.set(id, true);
+  });
+
   /**
    * Unmark an Entry: the line saying so takes its row's place, and the focus its press left there,
-   * never one the person has moved on since, as to another Entry's Unmark.
+   * never one the person has moved on since, as to another Entry's Unmark. One marked standing again
+   * before the answer is in keeps its row, and nothing is said of it.
    */
   async function unmark(entry: Entry) {
-    const button = document.getElementById(unmarkId(entry.id));
     setUnmarked(null);
     const followedBy = after(entry.id);
+    const listed = entries();
+    unmarking.set(entry.id, false);
     const answer = await change("standing", () => callTool("unmark_standing", { id: entry.id }), {
       holds: false,
     });
+    const left = unmarking.get(entry.id) === true;
+    unmarking.delete(entry.id);
     if (answer === null) return;
+    const listedStill = byId(entry.id) !== undefined;
+    // Read without it and then with it: its row is of an Entry standing anew.
+    if (left && listedStill) return focusIfLost(document.getElementById(unmarkId(entry.id)));
     // Where it stands now, or stood as it was pressed: the live channel can bring the change first.
-    const before = byId(entry.id) ? after(entry.id) : followedBy;
-    const held = focusInOrLost(button);
+    const before = listedStill ? after(entry.id) : followedBy;
+    const entriesRead = entries();
     amend((shown) => shown?.filter((each) => each.id !== entry.id) ?? null);
     setUnmarked({ entry: answer.record, before });
-    if (held) focusOn(saidId);
+    focusIfLost(document.getElementById(saidId));
+    // A list read meanwhile that holds it may be from before its unmarking, or from after it stood
+    // again: read once more, it says which.
+    if (listedStill && entriesRead !== listed) void read();
   }
 
   /**

@@ -12,12 +12,12 @@ import {
 import { Fold } from "./design/Fold.tsx";
 import { Problem, placedBefore, SaidRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followedRead } from "./followed-read.ts";
-import { focusInView } from "./hand-focus.ts";
+import { focusIfLost, focusIn, focusInView } from "./hand-focus.ts";
 import { keptAsShown } from "./kept-as-shown.ts";
 import type { Current } from "./latest-read.ts";
 import { focusOnMarking, MarkedLine, marksSentOnLeaving } from "./leaving.tsx";
 import { openSettings } from "./place.ts";
-import { SettingsSection, sectionChanges } from "./SettingsSection.tsx";
+import { SettingsSection, sectionChanges, sectionHeadingId } from "./SettingsSection.tsx";
 import { earlierFocus } from "./show-earlier.ts";
 import { type CallTool, useCallTool } from "./tools.ts";
 
@@ -171,7 +171,8 @@ export function Trash(props: {
     }),
   };
 
-  // The item a record shown from elsewhere is in, its Restore taking the focus once drawn.
+  // The item a record shown from elsewhere is in, its Restore taking the focus once drawn, unless
+  // the person has moved on in the Trash while the earlier items were read, as to a Keep it.
   const [shownItem, setShownItem] = createSignal<string | null>(null);
   createEffect(() => {
     const id = toShow();
@@ -182,6 +183,8 @@ export function Trash(props: {
     );
     if (item) {
       setToShow(null);
+      const heading = document.getElementById(sectionHeadingId("trash"));
+      if (focusIn(heading?.closest("section")) && !focusIn(heading)) return;
       setShownItem(item.record.id);
       // Once only: a row drawn afresh by a later read leaves the focus where it is.
       return queueMicrotask(() => setShownItem(null));
@@ -203,8 +206,8 @@ export function Trash(props: {
   }
 
   /**
-   * Bring an item back, whole. What it brought back is said where it stood, and takes the focus;
-   * a refusal leaves the focus on Restore, with the problem said.
+   * Bring an item back, whole. What it brought back is said where it stood, and takes the focus
+   * that went with its row; a refusal leaves the focus on Restore, with the problem said.
    */
   async function restore(item: TrashItem) {
     // Pressed again while one is on its way, it asks nothing more.
@@ -226,8 +229,7 @@ export function Trash(props: {
         said: restoredWords(restored.record),
         before: shown[at + 1]?.record.id ?? null,
       });
-      const line = document.getElementById(saidId);
-      if (line) focusInView(line);
+      focusIfLost(document.getElementById(saidId));
       // A read still out answers from before the restore, and this one overtakes it.
       void listed.read();
     } finally {
@@ -260,7 +262,7 @@ export function Trash(props: {
                 onKeep={() => {
                   setSaid(null);
                   marks.clear();
-                  emptyButton?.focus();
+                  if (emptyButton) focusInView(emptyButton);
                 }}
               />
             </Show>
@@ -406,7 +408,7 @@ function TrashRow(props: {
               props.mark === "one"
                 ? () => {
                     props.onMark(false);
-                    removeButton?.focus();
+                    if (removeButton) focusInView(removeButton);
                   }
                 : undefined
             }

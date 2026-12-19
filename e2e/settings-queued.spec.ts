@@ -6,12 +6,13 @@ import {
   expect,
   holdCall,
   openSettings,
+  showSection,
   test,
 } from "./fixtures.ts";
 
 // The changes of a section of Settings go one after another (section 8.6): each is weighed against
 // what was asked last, not what was answered last, and what one was refused with is said until a
-// change made after it was said goes through.
+// change made after it was said, or a later choice in the same field, goes through.
 
 // One of its routes stands in for the server's answer, and a request from a page the service worker
 // controls goes past it once it has claimed the page, as it may by then under load.
@@ -117,4 +118,80 @@ test("a change refused is said though one pressed after it, before its answer, g
   await told.press("Space");
   await expect(settings.getByRole("alert")).toHaveCount(0);
   await expect(told).toBeChecked();
+});
+
+test("a zone, a Day or a Time refused is said no more once one picked after it in the same field, before its answer, goes through", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Chosen over");
+  await page.goto("/");
+  const unreached = (route: Route) => route.abort();
+
+  const general = await openSettings(page, "General");
+  const zone = general.getByRole("combobox", { name: "This Context", exact: true });
+  const zones = general.getByRole("listbox", { name: "Time zones", exact: true });
+  const lost = await holdCall(page, ZONE_SET, unreached);
+  for (const name of ["Asia/Tokyo", "Europe/Paris"]) {
+    await zone.fill(name);
+    await expect(zones.getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(zone).toHaveValue(name);
+  }
+  await lost.asked();
+  const paris = page.waitForResponse(ZONE_SET);
+  lost.letGo();
+  expect((await (await paris).json()).ok).toBe(true);
+  await drawn(page);
+  await expect(zone).toHaveValue("Europe/Paris");
+  await expect(general.getByRole("alert")).toHaveCount(0);
+
+  const settings = await showSection(page, "Brief and Review");
+  const review = settings.getByRole("group", { name: "Review, each week", exact: true });
+  const day = review.getByRole("combobox", { name: "Day", exact: true });
+  const time = review.getByLabel("Time", { exact: true });
+  const reviewSet = /\/tools\/set_review_time$/;
+  const choices = [
+    () => day.selectOption("monday"),
+    () => day.selectOption("tuesday"),
+    async () => {
+      await time.fill("09:30");
+      await time.blur();
+    },
+    async () => {
+      await time.fill("10:30");
+      await time.blur();
+    },
+  ];
+  for (const [first, second] of [choices.slice(0, 2), choices.slice(2)] as [
+    () => Promise<unknown>,
+    () => Promise<unknown>,
+  ][]) {
+    const refused = await holdCall(page, reviewSet, unreached);
+    await first();
+    await refused.asked();
+    await second();
+    const through = page.waitForResponse(reviewSet);
+    refused.letGo();
+    expect((await (await through).json()).ok).toBe(true);
+    await drawn(page);
+    await expect(settings.getByRole("alert")).toHaveCount(0);
+  }
+  expect(await callContextTool(page, id, "get_settings", {})).toMatchObject({
+    time_zone: "Europe/Paris",
+    review_day: "tuesday",
+    review_time: "10:30",
+  });
+
+  // Of two fields, the first one's is still said: nothing was picked in its place.
+  const refused = await holdCall(page, reviewSet, unreached);
+  await day.selectOption("friday");
+  await refused.asked();
+  await time.fill("11:30");
+  await time.blur();
+  const through = page.waitForResponse(reviewSet);
+  refused.letGo();
+  expect((await (await through).json()).ok).toBe(true);
+  await drawn(page);
+  await expect(review.getByRole("alert")).toBeVisible();
+  await expect(day).toHaveValue("tuesday");
 });

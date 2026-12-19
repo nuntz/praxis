@@ -136,7 +136,9 @@ test("Notifications switched on as soon as this Device is removed are on with a 
   const { subscription } = (await on).postDataJSON();
   await expect(notifications).toBeEnabled();
   await expect(notifications).toBeChecked();
-  // Past the time the one before takes to be given up.
+  // Past the time the one before takes to be given up, which the browser no longer has.
   await page.waitForTimeout(1_200);
-  expect((await push()).endpoint, "the subscription the browser has").toBe(subscription.endpoint);
+  const second = "https://push.example/2";
+  expect((await push()).endpoint, "the subscription the browser has").toBe(second);
+  expect(subscription.endpoint, "the subscription sent").toBe(second);
 });

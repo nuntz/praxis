@@ -8,6 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js";
+import { focusInView } from "./hand-focus.ts";
 import { online } from "./online.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { SignInLapsed, Unreachable } from "./tools.ts";
@@ -151,7 +152,7 @@ export function focusOnMarking(marked: () => boolean): (button: HTMLButtonElemen
     on(
       createMemo(marked),
       (now) => {
-        if (now) keep?.focus();
+        if (now && keep) focusInView(keep);
       },
       { defer: true },
     ),

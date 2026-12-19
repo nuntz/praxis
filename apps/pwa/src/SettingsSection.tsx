@@ -51,8 +51,8 @@ export function SettingsSection(props: { note?: JSX.Element; children?: JSX.Elem
   );
 }
 
-/** What went wrong with a change, and where it came from. */
-type Said = { at: string; message: string };
+/** What went wrong with a change, where it came from, and the field it chose a value in, if one. */
+type Said = { at: string; message: string; field?: string | undefined };
 
 /**
  * A section's changes as they are sent (CODING_STANDARDS.md, Reads and changes): whether one is
@@ -71,12 +71,13 @@ export function sectionChanges() {
    * section holds nothing, so no control drops the focus, and a press on another waits behind it.
    * It answers with what the tool gave, or null once a refusal or an outage is said at `at`, the
    * group it came from; one that goes through clears what was said before it was pressed, and
-   * leaves what a change before it in the queue was refused with since, which no one has read yet.
+   * leaves what a change before it in the queue was refused with since, which no one has read yet,
+   * unless both chose a value in one `field`: the choice that went through is then in its place.
    */
   function change<T>(
     at: string,
     send: () => Promise<ToolResult<T>>,
-    { holds = true } = {},
+    { holds = true, field }: { holds?: boolean; field?: string } = {},
   ): Promise<T | null> {
     if (holds) setHolding((count) => count + 1);
     const saidBefore = problem();
@@ -89,7 +90,7 @@ export function sectionChanges() {
       }),
     );
     const sent = queued
-      .then(() => sendNow(at, send, landed, saidBefore))
+      .then(() => sendNow({ at, field }, send, landed, saidBefore))
       .finally(() => {
         if (holds) setHolding((count) => count - 1);
       });
@@ -99,7 +100,7 @@ export function sectionChanges() {
   }
 
   async function sendNow<T>(
-    at: string,
+    from: Pick<Said, "at" | "field">,
     send: () => Promise<ToolResult<T>>,
     landed: (did: boolean) => void,
     saidBefore: Said | null,
@@ -108,15 +109,17 @@ export function sectionChanges() {
       const result = await send();
       landed(result.ok);
       if (!result.ok) {
-        setProblem({ at, message: result.error.message });
+        setProblem({ ...from, message: result.error.message });
         return null;
       }
-      if (problem() === saidBefore) setProblem(null);
+      const said = problem();
+      const replaced = from.field !== undefined && said?.field === from.field;
+      if (said === saidBefore || replaced) setProblem(null);
       return result.value;
     } catch (error) {
       // A lapsed sign-in lets a reload go on, to Access's login page and back.
       landed(error instanceof SignInLapsed);
-      setProblem({ at, message: unreachableMessage(error) });
+      setProblem({ ...from, message: unreachableMessage(error) });
       return null;
     }
   }

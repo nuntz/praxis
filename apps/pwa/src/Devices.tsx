@@ -18,7 +18,7 @@ import {
   unsubscribeHere,
 } from "./device.ts";
 import { followedRead } from "./followed-read.ts";
-import { focusInView } from "./hand-focus.ts";
+import { focusIfLost } from "./hand-focus.ts";
 import { clearCopy, copyProblem, offlineCopy, startCopy } from "./offline-copy.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import { SettingsLink } from "./SettingsLink.tsx";
@@ -152,7 +152,7 @@ export function Devices() {
   /**
    * Remove a Device, from any Device; this one also gives up its copy, and its push subscription
    * as a part of the change, before one made after it is sent: Notifications switched on meanwhile
-   * subscribe anew. Its row is replaced by a line saying so, which takes the focus.
+   * subscribe anew. Its row is replaced by a line saying so, which takes the focus that went with it.
    */
   function remove(device: Device) {
     setSaid(null);
@@ -172,8 +172,7 @@ export function Devices() {
         said: `${device.name} is removed. It is listed again when Notifications or an Offline Copy is switched on there.`,
         before: next,
       });
-      const line = document.getElementById(saidId);
-      if (line) focusInView(line);
+      focusIfLost(document.getElementById(saidId));
       return true;
     };
     if (device.id === here) void clearingCopy(removing);
