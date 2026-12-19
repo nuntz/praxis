@@ -36,7 +36,7 @@ export function RecordRow(props: {
   act?: JSX.Element;
   /** What More holds after Rename. */
   more: Action[];
-  /** Under the row, across its width: what an act behind More opened, as the accents are. */
+  /** Under the row, across its width: what an act of it opened, as Accent or a Device's Remove does. */
   under?: JSX.Element;
   /** Whether a change of its section is out, which holds its acts. */
   sending: boolean;

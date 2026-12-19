@@ -323,7 +323,7 @@ An accent is used three ways. Solid, under `on-accent`, for the one primary butt
 ### Hierarchy
 - **Screen title** (700, 26px/32px, −0.02em): on a phone, Settings' heading over its list of sections, and a section's heading.
 - **Wordmark** (700, 22px/28px, −0.02em): "Praxis" beside the mark in the top bar, from 720px up.
-- **Column title** (700, 20px/26px, −0.01em): the head of each peer, and in Settings from 720px up, "Settings" at the head of its list of sections and a section's heading.
+- **Column title** (700, 20px/26px, −0.01em): the head of each peer, in Settings from 720px up, "Settings" at the head of its list of sections and a section's heading, and on the first-Context screen, at every width, the heading of each of its two parts.
 - **Words** (400, 17px/26px): an Entry's words, the person's own, one step larger than the interface, and an Entry found's excerpt. Also the size they are drafted at, in the Journal's composer at every width, so a draft wraps as the Entry it becomes, and edited at, on an Entry's page and in its editor.
 - **Body on a phone** (400, 16px/23px): the base size below 720px, where it takes Body's place in each of Body's roles, and the Conversation's composer's text at every width, on the Words' 26px line, since a Message is set smaller than it, never larger.
 - **Body** (400, 15px/22px): the interface's base on a desktop. From 720px up, a Message's words, the person's and the Agent's; a Notice's words, in the Conversation and in a standing Notice in Attention, the standing Notice's title at 700 at the same size; and the empty line of each column, Attention's "Nothing is open to act on." under its sections as the Journal's and the Conversation's centred in theirs. Below 720px each is Body on a phone.
@@ -361,7 +361,7 @@ The Journal and the Conversation keep time order, oldest first, and open at thei
 
 ## Elevation & Depth
 
-Praxis is flat, by rule. Depth is told by tone: the `ground` behind, a `surface` panel on it, an `inset` row inside the panel. A `rule` hairline gives an edge where tone alone is not enough: a menu, a picker, the context list, Attention when it opens over the Journal. `box-shadow` appears only as a ring, never as a cast shadow: the `surface` ring that lifts the Call's dot off its tint, and the 1px inset `edge` ring round a field on an Entry's page and in Settings, round a date field on a record's page, and round the fields in a chip's picker, the range's two days and the find field, which the focus turns to a 2px `ink` one where a row holds the field.
+Praxis is flat, by rule. Depth is told by tone: the `ground` behind, a `surface` panel on it, an `inset` row inside the panel. A `rule` hairline gives an edge where tone alone is not enough: a menu, a picker, the context list, Attention when it opens over the Journal. `box-shadow` appears only as a ring, never as a cast shadow: the `surface` ring that lifts the Call's dot off its tint, and the 1px inset `edge` ring round a field on an Entry's page, in Settings and on the first-Context screen, round a date field on a record's page, and round the fields in a chip's picker, the range's two days and the find field, which the focus turns to a 2px `ink` one where a row holds the field.
 
 **The Flat Rule.** No drop shadows, no blur, no glow, no gradients for depth. If something must stand above what is under it, it takes `surface` and a `rule` hairline.
 

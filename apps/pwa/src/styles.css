@@ -1388,7 +1388,7 @@ button.accent-swatch[aria-pressed="true"] {
   contain: inline-size;
 }
 
-/* A Deployment with no Context yet: only the form that makes the first. */
+/* A Deployment with no Context yet: the form that makes the first, and restoring an Export. */
 .first-context {
   align-self: center;
   width: min(420px, 100%);
