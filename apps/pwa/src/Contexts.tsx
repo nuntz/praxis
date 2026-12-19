@@ -13,7 +13,7 @@ import { createSignal, createUniqueId, For, Match, onMount, Show, Switch } from 
 import type { Action } from "./design/Menu.tsx";
 import { ChangeButton, Problem, SettingsGroup } from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
-import { MakeExport } from "./Export.tsx";
+import { ExportMade, MakeExport } from "./Export.tsx";
 import { typedNewName } from "./follow-record.ts";
 import { focusIfLost } from "./hand-focus.ts";
 import { latestRead } from "./latest-read.ts";
@@ -361,6 +361,7 @@ function DeleteContext(props: {
   onKept: () => void;
 }) {
   const [typed, setTyped] = createSignal("");
+  const [exported, setExported] = createSignal<string | null>(null);
   const sending = () => props.changes.sending();
   // What went wrong here, the Export offered or the delete, is said in this form.
   const at = `delete ${props.context.id}`;
@@ -385,9 +386,10 @@ function DeleteContext(props: {
         its Run records and its Conversation, what search holds of it, and its Connections. There is
         no Trash for it and no way back. An Export keeps a copy.
       </p>
-      <div>
+      <div class="delete-context-export">
         {/* Quiet beside the form's one solid button, Delete for good (section 8.6). */}
-        <MakeExport changes={props.changes} at={at} quiet />
+        <MakeExport changes={props.changes} at={at} onMade={setExported} quiet />
+        <ExportMade name={exported()} />
       </div>
       <p class="settings-note">
         {DOWNLOADED} Its files in Backups go as those Backups age out, within 30 days.

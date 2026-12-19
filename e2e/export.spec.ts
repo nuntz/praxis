@@ -6,9 +6,13 @@ import {
   callDeploymentTool,
   drawn,
   expect,
+  holdNext,
+  lastShown,
   makeContext,
+  onPhone,
   openSettings,
   sentTo,
+  sharedContext,
   test,
 } from "./fixtures.ts";
 
@@ -177,4 +181,90 @@ test("with a Backup made in the last three days, Backups and Export opens on wha
   await expect(note(section)).toHaveText(
     /^Praxis backs up the whole Deployment by itself each day\./,
   );
+});
+
+test.describe("an Export made is said", () => {
+  // Its answers are held and refused by routes, which a request from a page the service worker
+  // controls goes past.
+  test.use({ serviceWorkers: "block" });
+
+  const asked = /\/tools\/make_export$/;
+
+  /** Press Enter on the button that makes an Export: the name the browser is given its file under. */
+  async function madeWith(page: Page, make: Locator) {
+    const downloaded = page.waitForEvent("download");
+    await make.press("Enter");
+    const name = (await downloaded).suggestedFilename();
+    expect(name).toMatch(/^praxis-export-\d{4}-\d{2}-\d{2}\.zip$/);
+    return name;
+  }
+
+  test("under its group with its file's name, the focus on the button, until another is asked for, and not for one refused", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const section = (await openSettings(page, "Backups and Export")).getByRole("region", {
+      name: "Export",
+    });
+    // "Make an Export", or "Making the Export…" while it is out.
+    const make = section.getByRole("button", { name: /^Mak(e|ing)/ });
+    const said = section.getByRole("status");
+
+    const first = await madeWith(page, make);
+    await expect(said).toHaveText(`The Export is made: ${first}.`);
+    await drawn(page);
+    await expect(make).toBeFocused();
+
+    await page.route(
+      asked,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
+      { times: 1 },
+    );
+    await make.press("Enter");
+    await expect(section.getByRole("alert")).toHaveText("Not now.");
+    await expect(section.getByText("The Export is made")).toHaveCount(0);
+
+    await expect(said).toHaveText(`The Export is made: ${await madeWith(page, make)}.`);
+    await expect(section.getByRole("alert")).toHaveCount(0);
+    const held = await holdNext(page, asked);
+    const again = madeWith(page, make);
+    await held.asked();
+    await expect(make).toHaveText("Making the Export…");
+    await expect(section.getByText("The Export is made")).toHaveCount(0);
+    await held.release();
+    await expect(said).toHaveText(`The Export is made: ${await again}.`);
+    await expect(make).toBeFocused();
+  });
+
+  test("beside the button in a Context's Delete form, which keeps the name typed", async ({
+    page,
+  }, testInfo) => {
+    const name = `Kept ${crypto.randomUUID().slice(0, 8)}`;
+    const old = await makeContext(page, { name, time_zone: "UTC", accent: "slate" });
+    await callDeploymentTool(page, "retire_context", { id: old.id });
+    await lastShown(page, (await sharedContext(page)).id);
+    await page.goto("/");
+    const contexts = await openSettings(page, "Contexts");
+    await contexts.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
+    const form = contexts.getByRole("form", { name: `Delete ${name}` });
+    const typed = form.getByRole("textbox", { name: `Type ${name} to delete it` });
+    await typed.fill(name);
+
+    const make = form.getByRole("button", { name: /^Mak(e|ing)/ });
+    const file = await madeWith(page, make);
+    const said = form.getByRole("status");
+    await expect(said).toHaveText(`The Export is made: ${file}.`);
+    await expect(make).toBeFocused();
+    await expect(typed).toHaveValue(name);
+    await expect(form.getByRole("button", { name: `Delete ${name} for good` })).toBeEnabled();
+
+    // Beside the button, or under it on a phone, where it has no room there.
+    const button = await make.boundingBox();
+    const line = await said.boundingBox();
+    if (!button || !line) throw new Error("The button or what was said is not drawn");
+    if (onPhone(testInfo)) expect(line.y).toBeGreaterThanOrEqual(button.y + button.height);
+    else expect(line.x).toBeGreaterThanOrEqual(button.x + button.width);
+  });
 });

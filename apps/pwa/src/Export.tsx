@@ -21,12 +21,18 @@ export function download(blob: Blob, name: string): void {
  * Context in it, as a zip of Praxis's own JSON files the person keeps. Only their hand makes one.
  */
 export function ExportSettings(props: { changes: SectionChanges }) {
+  const [made, setMade] = createSignal<string | null>(null);
   return (
-    <SettingsGroup heading="Export" region="export" problem={props.changes.problemAt("export")}>
+    <SettingsGroup
+      heading="Export"
+      region="export"
+      problem={props.changes.problemAt("export")}
+      below={<ExportMade name={made()} />}
+    >
       <SettingRow
         title="The whole Deployment, as a zip"
         description="Every Context in it, retired ones too: the Journal with its Versions, the Trash and the Run records. Never a Conversation or a key. It is not encrypted, and once downloaded it is yours: Praxis cannot reach it."
-        control={() => <MakeExport changes={props.changes} at="export" />}
+        control={() => <MakeExport changes={props.changes} at="export" onMade={setMade} />}
       />
     </SettingsGroup>
   );
@@ -34,18 +40,27 @@ export function ExportSettings(props: { changes: SectionChanges }) {
 
 /**
  * The button that makes an Export and hands it to the person as a download, through its section's
- * changes, which say at `at` what stood in the way if it could not. Offered in the settings, and
- * before a Context is deleted.
+ * changes, which say at `at` what stood in the way if it could not. `onMade` is given the file's
+ * name once it is handed over, for `ExportMade` to say, and null as another is asked for. Offered
+ * in the settings, and before a Context is deleted.
  */
-export function MakeExport(props: { changes: SectionChanges; at: string; quiet?: boolean }) {
+export function MakeExport(props: {
+  changes: SectionChanges;
+  at: string;
+  onMade: (name: string | null) => void;
+  quiet?: boolean;
+}) {
   const [making, setMaking] = createSignal(false);
 
   async function make() {
+    props.onMade(null);
     setMaking(true);
     const made = await props.changes.change(props.at, () => callDeploymentTool("make_export", {}));
     setMaking(false);
     if (made === null) return;
-    download(new Blob([exportZip(made)], { type: "application/zip" }), exportZipName(made));
+    const name = exportZipName(made);
+    download(new Blob([exportZip(made)], { type: "application/zip" }), name);
+    props.onMade(name);
   }
 
   return (
@@ -56,6 +71,18 @@ export function MakeExport(props: { changes: SectionChanges; at: string; quiet?:
     >
       {making() ? "Making the Export…" : "Make an Export"}
     </ChangeButton>
+  );
+}
+
+/**
+ * That an Export is made, by its file's name (section 8.6), drawn empty before, so a screen reader
+ * hears it come. Never "downloaded": Praxis cannot know that the browser kept the file.
+ */
+export function ExportMade(props: { name: string | null }) {
+  return (
+    <p class="settings-said" role="status">
+      {props.name === null ? "" : `The Export is made: ${props.name}.`}
+    </p>
   );
 }
 
