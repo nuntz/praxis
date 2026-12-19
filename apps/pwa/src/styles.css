@@ -1306,6 +1306,7 @@ button.accent-swatch[aria-pressed="true"] {
   margin: auto 0;
   color: var(--muted);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 /* Under the empty Journal's line, what its words can hold, a step smaller. */

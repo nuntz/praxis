@@ -96,6 +96,18 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     for (const said of [line, hint]) await expect(said).toBeInViewport({ ratio: 1 });
   });
 
+  test("wraps a Context's name of one long word inside the column, where there is room for the line", async ({
+    page,
+  }, testInfo) => {
+    const { name } = await contextOfOwn(page, testInfo, "Outbuilding".repeat(8));
+    await page.setViewportSize({ ...SIDEWAYS, height: 700 });
+    const { line } = await emptyJournal(page, name);
+    await enterSearch(page);
+    await expect(line).toBeInViewport({ ratio: 1 });
+    const past = await line.evaluate((shown) => shown.scrollWidth - shown.clientWidth);
+    expect(past, "how far its words run past its side").toBe(0);
+  });
+
   test("with every Entry shown deleted and earlier ones left, still scrolls to Show earlier Entries", async ({
     page,
   }, testInfo) => {
