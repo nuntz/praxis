@@ -35,6 +35,8 @@ export function RecordRow(props: {
   under?: JSX.Element;
   /** Whether a change of its section is out, which holds its acts. */
   sending: boolean;
+  /** Rename was chosen, and its field opens. */
+  onRenaming?: () => void;
   /** Send the name typed; whether it was kept. */
   onRename: (name: string) => Promise<boolean>;
   /** Its More button, for an act opened from it to give the focus back to. */
@@ -96,7 +98,10 @@ export function RecordRow(props: {
                     label: "Rename",
                     icon: Pencil,
                     disabled: props.sending,
-                    onSelect: () => setRenaming(true),
+                    onSelect: () => {
+                      props.onRenaming?.();
+                      setRenaming(true);
+                    },
                   },
                   ...props.more,
                 ]}

@@ -9,13 +9,28 @@ import Archive from "lucide-solid/icons/archive";
 import ArchiveRestore from "lucide-solid/icons/archive-arrow-up";
 import Palette from "lucide-solid/icons/palette";
 import Trash from "lucide-solid/icons/trash";
-import { createSignal, createUniqueId, For, Match, onMount, Show, Switch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Match,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js";
 import type { Action } from "./design/Menu.tsx";
-import { ChangeButton, Problem, SettingsGroup } from "./design/SettingRows.tsx";
+import {
+  ChangeButton,
+  Problem,
+  placedBefore,
+  SaidRow,
+  SettingsGroup,
+} from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { ExportMade, MakeExport } from "./Export.tsx";
 import { typedNewName } from "./follow-record.ts";
-import { focusIfLost } from "./hand-focus.ts";
+import { focusIfLost, focusOpened } from "./hand-focus.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { closedByEscape } from "./opened-form.ts";
@@ -43,6 +58,9 @@ type ContextChange = Extract<
 
 /** The note of the only Context not retired, which `retire_context` refuses (section 4.11). */
 const ONLY_ONE = "The only Context: make another to retire it.";
+
+/** A Context deleted here, said where its row stood: before the row that followed it, or last. */
+type Said = { said: string; before: string | null };
 
 /**
  * What a Context marked to retire says until Contexts is left (ADR 0028): what else ends with it,
@@ -72,7 +90,8 @@ let madeHere = false;
  * said so, renamed, given another accent, retired or brought back here, and a new one made from a
  * form opened on demand. Retiring hides a Context and deletes nothing; a retired one can then be
  * deleted for good (section 10.4). Retiring also ends its Connections, which bringing it back does
- * not, so Retire only marks it, and it retires as Contexts is left (ADR 0028).
+ * not, so Retire only marks it, and it retires as Contexts is left (ADR 0028). One deleted is said
+ * where its row stood, until the person's next act here: a change sent, a mark, or what they open.
  */
 export function Contexts(props: {
   contexts: ContextListing[];
@@ -82,7 +101,17 @@ export function Contexts(props: {
   /** Says what the screen must say once Contexts is no longer shown to say it. */
   onProblem: (message: string) => void;
 }) {
-  const changes = sectionChanges();
+  // A Context deleted, said where its row stood until the person's next act.
+  const [said, setSaid] = createSignal<Said | null>(null);
+  const saidId = createUniqueId();
+  const sent = sectionChanges();
+  const changes: SectionChanges = {
+    ...sent,
+    change: (at, send, options) => {
+      setSaid(null);
+      return sent.change(at, send, options);
+    },
+  };
   const current = useContextId();
   const retiring = marksSentOnLeaving<string>({
     sends: (marked) =>
@@ -116,40 +145,71 @@ export function Contexts(props: {
   const staying = () =>
     props.contexts.filter((context) => !context.retired && !retiring.has(context.id));
 
+  /**
+   * The rows: each Context by its id, so one changed keeps its row, and what is open in it; and what
+   * a deletion said where its row stood.
+   */
+  const rows = createMemo((): (string | Said)[] => {
+    const ids = props.contexts.map((context) => context.id);
+    const line = said();
+    return line === null ? ids : placedBefore(ids, (id) => id, line, line.before);
+  });
+
+  /** A Context is deleted: the line saying so takes its row's place, and the focus that went with it. */
+  function deleted({ id, name }: ContextListing) {
+    const ids = props.contexts.map((context) => context.id);
+    const before = ids[ids.indexOf(id) + 1] ?? null;
+    props.onDeleted(id);
+    setSaid({ said: `${name} is deleted for good.`, before });
+    focusIfLost(document.getElementById(saidId));
+  }
+
   return (
     <SettingsSection note="Each Context keeps a Journal, a Conversation and settings of its own. Retiring one hides it and ends its Connections, and deletes nothing.">
       <SettingsGroup
         heading="Contexts"
         problem={changes.problemAt("contexts")}
         list={{
-          // By id, so a Context changed keeps its row, and what is open in it.
-          each: props.contexts.map((context) => context.id),
+          each: rows(),
           empty: "No Context is made yet.",
-          row: (id) => (
-            <Show when={byId(id)}>
-              {(context) => (
-                <ContextRow
-                  context={context()}
-                  current={id === current}
-                  only={staying().length === 1 && staying()[0]?.id === id}
-                  changes={changes}
-                  onChanged={props.onChanged}
-                  onDeleted={props.onDeleted}
-                  retiring={retiring.has(id) ? retires(connected.of(id)) : null}
-                  onRetire={(on) => {
-                    retiring.mark(id, on);
-                    if (on) void connected.read();
-                  }}
-                />
-              )}
-            </Show>
-          ),
+          row: (row) =>
+            typeof row === "string" ? (
+              <Show when={byId(row)}>
+                {(context) => (
+                  <ContextRow
+                    context={context()}
+                    current={row === current}
+                    only={staying().length === 1 && staying()[0]?.id === row}
+                    changes={changes}
+                    onOpen={() => setSaid(null)}
+                    onChanged={props.onChanged}
+                    onDeleted={deleted}
+                    retiring={retiring.has(row) ? retires(connected.of(row)) : null}
+                    onRetire={(on) => {
+                      setSaid(null);
+                      retiring.mark(row, on);
+                      if (on) void connected.read();
+                    }}
+                  />
+                )}
+              </Show>
+            ) : (
+              <SaidRow id={saidId} said={row.said} />
+            ),
         }}
       />
       <Show
         when={making()}
         fallback={
-          <button ref={newButton} type="button" class="quiet" onClick={() => setMaking(true)}>
+          <button
+            ref={newButton}
+            type="button"
+            class="quiet"
+            onClick={() => {
+              setSaid(null);
+              setMaking(true);
+            }}
+          >
             New Context…
           </button>
         }
@@ -184,8 +244,10 @@ function ContextRow(props: {
   /** Whether it is the only Context not retired, which cannot be retired. */
   only: boolean;
   changes: SectionChanges;
+  /** An act behind More that opens something in the row was chosen: Rename, Accent or Delete…. */
+  onOpen: () => void;
   onChanged: (context: ContextListing) => void;
-  onDeleted: (id: string) => void;
+  onDeleted: (context: ContextListing) => void;
   /** What it says while marked to retire as Contexts is left, or null. */
   retiring: string | null;
   /** Mark it to retire, or take the mark off. */
@@ -195,6 +257,11 @@ function ContextRow(props: {
   // What an act behind More opened under the row.
   const [opened, setOpened] = createSignal<"accent" | "delete" | null>(null);
   let more: HTMLButtonElement | undefined;
+
+  function open(what: "accent" | "delete") {
+    props.onOpen();
+    setOpened(what);
+  }
 
   function close() {
     setOpened(null);
@@ -231,7 +298,7 @@ function ContextRow(props: {
           label: "Delete…",
           icon: Trash,
           disabled: sending(),
-          onSelect: () => setOpened("delete"),
+          onSelect: () => open("delete"),
         },
       ];
     }
@@ -253,6 +320,7 @@ function ContextRow(props: {
         </>
       }
       sending={sending()}
+      onRenaming={props.onOpen}
       onRename={async (name) =>
         (await send("rename_context", { id: props.context.id, name })) !== null
       }
@@ -269,7 +337,7 @@ function ContextRow(props: {
           label: "Accent",
           icon: Palette,
           disabled: sending(),
-          onSelect: () => setOpened("accent"),
+          onSelect: () => open("accent"),
         },
         ...ending(),
       ]}
@@ -353,14 +421,18 @@ function AccentChoice(props: {
 /**
  * Deleting a retired Context for good (section 10.4): the person is offered an Export first, told
  * what cannot be reached, and deletes it only once they have typed its name, which the tool checks
- * too. Keep it, or Escape, closes it.
+ * too. It opens with the focus on its first words, not in the name's field, whose keyboard on a
+ * phone would cover them and the Export. Keep it, or Escape, closes it.
  */
 function DeleteContext(props: {
   context: ContextListing;
   changes: SectionChanges;
-  onDeleted: (id: string) => void;
+  onDeleted: (context: ContextListing) => void;
   onKept: () => void;
 }) {
+  let shown!: HTMLFormElement;
+  let firstWords!: HTMLParagraphElement;
+  onMount(() => focusOpened(shown, firstWords));
   const [typed, setTyped] = createSignal("");
   const [exported, setExported] = createSignal<string | null>(null);
   const sending = () => props.changes.sending();
@@ -370,25 +442,27 @@ function DeleteContext(props: {
   async function remove(event: SubmitEvent) {
     event.preventDefault();
     const name = typed();
+    const context = props.context;
     const deleted = await props.changes.change(at, () =>
-      callDeploymentTool("delete_context", { id: props.context.id, name }),
+      callDeploymentTool("delete_context", { id: context.id, name }),
     );
-    if (deleted !== null) props.onDeleted(props.context.id);
+    if (deleted !== null) props.onDeleted(context);
   }
 
   return (
     <form
       // As Keep it does, so nothing while a change is out.
-      ref={(form) =>
+      ref={(form) => {
+        shown = form;
         closedByEscape(form, () => {
           if (!sending()) props.onKept();
-        })
-      }
+        });
+      }}
       class="delete-context"
       aria-label={`Delete ${props.context.name}`}
       onSubmit={(event) => void remove(event)}
     >
-      <p class="settings-note">
+      <p ref={firstWords} class="settings-note" tabIndex={-1}>
         Deleting {props.context.name} removes everything in it for good: its Journal and its Trash,
         its Run records and its Conversation, what search holds of it, and its Connections. There is
         no Trash for it and no way back. An Export keeps a copy.
