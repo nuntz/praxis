@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   callDeploymentTool,
   contextOfOwn,
@@ -602,4 +603,24 @@ test("Contexts and Connections show their one solid button only while a form is 
   await expect(search.getByRole("button", { name: "Rebuild from the Journal" })).toBeVisible();
   await expect(search.getByRole("button", { name: "Clear the Conversation" })).toBeVisible();
   expect(await solid(search)).toEqual([]);
+});
+
+test("what Set cap, Make an Export and Rebuild did is said in a status that is there before, and takes no room until it says something", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openSettings(page, "General");
+  for (const [section, role, name] of [
+    ["Spend", "group", "The cap"],
+    ["Backups and Export", "region", "Export"],
+    ["Conversation and search", "group", "Search by meaning"],
+  ] as const) {
+    const shown = (await showSection(page, section)).getByRole(role, { name, exact: true });
+    const said = shown.getByRole("status");
+    await expect(said, name).toHaveCount(1);
+    await expect(said).toHaveText("");
+    const whole = await boxOf(shown);
+    const rows = await boxOf(shown.locator(".settings-box"));
+    expect(whole.y + whole.height, name).toBeCloseTo(rows.y + rows.height, 0);
+  }
 });

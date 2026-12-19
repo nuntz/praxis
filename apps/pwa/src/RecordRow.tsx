@@ -21,6 +21,11 @@ import { focusOnMarking, MarkedLine } from "./leaving.tsx";
 export function RecordRow(props: {
   testId: "context-row" | "connection-row" | "device-row";
   name: string;
+  /**
+   * The id of its name's words, given where its act is described by them: they stay for it while
+   * the name's field is in their place, not shown.
+   */
+  nameId?: string;
   /** A Context's accent, drawn as its swatch beside its name. */
   accent?: Accent;
   /** Its details, as a line under its name. */
@@ -45,7 +50,7 @@ export function RecordRow(props: {
   marked?: { says: string; onKeep: () => void } | undefined;
 }) {
   const [renaming, setRenaming] = createSignal(false);
-  const nameId = createUniqueId();
+  const nameId = props.nameId ?? createUniqueId();
   let more: HTMLButtonElement | undefined;
   // Marked, the focus goes to its Keep it, which gives it back to More.
   const keepRef = focusOnMarking(() => props.marked !== undefined);
@@ -58,19 +63,17 @@ export function RecordRow(props: {
   return (
     <li class="settings-row record-row" data-testid={props.testId}>
       <div class="settings-row-words">
-        <Show
-          when={renaming()}
-          fallback={
-            <span class="settings-row-title record-title">
-              <Show when={props.accent}>
-                {(accent) => <span class={`swatch accent-${accent()}`} aria-hidden="true" />}
-              </Show>
-              <span id={nameId} class="record-name">
-                {props.name}
-              </span>
+        <Show when={!renaming() || props.nameId !== undefined}>
+          <span class="settings-row-title record-title" hidden={renaming()}>
+            <Show when={props.accent}>
+              {(accent) => <span class={`swatch accent-${accent()}`} aria-hidden="true" />}
+            </Show>
+            <span id={nameId} class="record-name">
+              {props.name}
             </span>
-          }
-        >
+          </span>
+        </Show>
+        <Show when={renaming()}>
           <RenameField
             name={props.name}
             sending={props.sending}

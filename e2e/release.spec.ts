@@ -624,6 +624,22 @@ test("a field in Settings typed into and not saved is named; typed back as it wa
   await expect(lossBox(page)).toHaveCount(0);
 });
 
+test("the cap it has, typed another way and sent, is nothing typed and not saved: the tap reloads at once", async ({
+  page,
+}, testInfo) => {
+  await openControlled(page, testInfo);
+  const spend = await openSettings(page, "Spend");
+  const field = spend.getByLabel("Monthly cap, US dollars", { exact: true });
+  await expect(field).not.toHaveValue("");
+  await field.fill(`$${await field.inputValue()}`);
+  await field.press("Enter");
+  await stageRelease(page, "same-cap");
+  await markBeforeReload(page);
+  await releaseButton(page).click();
+  await reloaded(page);
+  await expect(lossBox(page)).toHaveCount(0);
+});
+
 /** A Connection of its own in this Context, made as the setup wizard would, and its row. */
 async function connectionIn(page: Page, contextId: string) {
   const name = `Agent ${crypto.randomUUID().slice(0, 8)}`;

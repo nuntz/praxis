@@ -420,8 +420,9 @@ function DeleteContext(props: {
   const [typed, setTyped] = createSignal("");
   const [exported, setExported] = createSignal<string | null>(null);
   const sending = () => props.changes.sending();
-  // What went wrong here, the Export offered or the delete, is said in this form.
-  const at = `delete ${props.context.id}`;
+  // What went wrong here, the Export offered or the delete, is said in this form alone: opened again,
+  // it starts with nothing said.
+  const at = createUniqueId();
 
   async function remove(event: SubmitEvent) {
     event.preventDefault();
@@ -500,6 +501,9 @@ export function NewContext(props: {
   onCancel?: () => void;
 }) {
   const { change, sending, problemAt } = props.changes;
+  // Said in this form alone: opened again, it starts with nothing said, and a refusal that lands
+  // once it is closed is not the next one's.
+  const at = createUniqueId();
   const [zone, setZone] = createSignal(deviceTimeZone());
   const zoneId = createUniqueId();
   // Until the person picks one, the accent stays free as the Contexts listed above the form are
@@ -523,7 +527,7 @@ export function NewContext(props: {
       time_zone: zone(),
       accent: accent(),
     };
-    const made = await change("new-context", () => callDeploymentTool("create_context", input));
+    const made = await change(at, () => callDeploymentTool("create_context", input));
     if (made === null) return;
     form.reset();
     name?.made();
@@ -586,7 +590,7 @@ export function NewContext(props: {
           </Show>
         </span>
       </div>
-      <Problem message={problemAt("new-context")} />
+      <Problem message={problemAt(at)} />
     </form>
   );
 }

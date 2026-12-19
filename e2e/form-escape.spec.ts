@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import {
   behindMore,
   callDeploymentTool,
@@ -190,4 +190,89 @@ test("Escape in the cap's field leaves Settings at once, with nothing sent", asy
   await expect(field).toBeFocused();
   await closeSettings(page);
   expect(sent).toEqual([]);
+});
+
+/**
+ * Send a form opened in a section, which is refused, and close it by Escape, then by its own button
+ * (`close`): each time it is opened again it says nothing.
+ */
+async function opensWithNothingSaid(
+  page: Page,
+  form: Locator,
+  { open, fill, close }: { open: () => Promise<void>; fill: () => Promise<void>; close: string },
+) {
+  for (const closes of ["Escape", close]) {
+    await open();
+    await fill();
+    await page.keyboard.press("Enter");
+    await expect(form.getByRole("alert")).toHaveText("Not now.");
+    if (closes === "Escape") await page.keyboard.press("Escape");
+    else await form.getByRole("button", { name: closes, exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await open();
+    await expect(form).toBeVisible();
+    await expect(form.getByRole("alert"), `closed by ${closes}`).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+  }
+}
+
+const refused = (route: Route) =>
+  route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } });
+
+for (const { section, names, tool } of [
+  { section: "Contexts", names: "New Context", tool: "create_context" },
+  { section: "Connections", names: "New Connection", tool: "create_connection" },
+]) {
+  test(`${names}, refused and closed by Escape or Cancel, opens again with nothing said, as it does when the refusal lands once it is closed`, async ({
+    page,
+  }) => {
+    const address = new RegExp(`/tools/${tool}$`);
+    await page.route(address, refused);
+    await page.goto("/");
+    const shown = await openSettings(page, section);
+    const form = shown.getByRole("form", { name: names });
+    const opens = shown.getByRole("button", { name: `${names}…`, exact: true });
+    const open = () => opens.press("Enter");
+    const fill = () => form.getByRole("textbox", { name: "Name", exact: true }).fill("Never made");
+    await opensWithNothingSaid(page, form, { open, fill, close: "Cancel" });
+
+    for (const lands of ["before it is opened again", "once it is opened again"]) {
+      await open();
+      await fill();
+      const held = await holdCall(page, address, refused);
+      await page.keyboard.press("Enter");
+      await held.asked();
+      await page.keyboard.press("Escape");
+      await expect(form).toHaveCount(0);
+      if (lands === "once it is opened again") await open();
+      const landed = page.waitForResponse(address);
+      held.letGo();
+      await landed;
+      await drawn(page);
+      if (lands === "before it is opened again") await open();
+      await expect(form).toBeVisible();
+      await expect(form.getByRole("alert"), lands).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(form).toHaveCount(0);
+    }
+  });
+}
+
+test("a Context's Delete form, refused and closed by Escape or Keep it, opens again with nothing said", async ({
+  page,
+}) => {
+  const retired = `Retired ${crypto.randomUUID().slice(0, 8)}`;
+  const { id } = await contextNamed(page, retired);
+  await callDeploymentTool(page, "retire_context", { id });
+  await page.route(/\/tools\/delete_context$/, refused);
+  await page.goto("/");
+  const contexts = await openSettings(page, "Contexts");
+  const row = rowOf(contexts, "context", retired);
+  const form = contexts.getByRole("form", { name: `Delete ${retired}`, exact: true });
+  await opensWithNothingSaid(page, form, {
+    open: () => behindMore(row, retired, "Delete…"),
+    fill: () => form.getByRole("textbox", { name: `Type ${retired} to delete it` }).fill(retired),
+    close: "Keep it",
+  });
 });

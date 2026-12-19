@@ -1,6 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { Locator, Page, Route } from "@playwright/test";
 import {
+  behindMore,
   boxesOf,
   callDeploymentTool,
   closeSettings,
@@ -256,6 +257,39 @@ test("each Reading only in the list is described by its own Connection's name, a
   await expect(field).toHaveCount(0);
   await expect(readingOnlyOf(renamed)).toHaveAccessibleDescription(renamed);
   await expect(readingOnlyOf(second)).toHaveAccessibleDescription(second);
+});
+
+test("each Reading only is described by its row's own name, which is there once, its name's field open too", async ({
+  page,
+}, testInfo) => {
+  const own = await contextOfOwn(page, testInfo, "Described once");
+  const name = `Once ${crypto.randomUUID().slice(0, 8)}`;
+  await callDeploymentTool(page, "create_connection", {
+    name,
+    context_id: own.id,
+    reading_only: false,
+  });
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const row = connections
+    .getByTestId("connection-row")
+    .filter({ has: page.getByRole("button", { name: `More for ${name}`, exact: true }) });
+  const readingOnly = row.getByRole("switch", { name: "Reading only", exact: true });
+  const words = row.getByText(name, { exact: true });
+  /** The words it names as its description, wherever they stand. */
+  const describedBy = () =>
+    readingOnly.evaluate((control) =>
+      control.ariaDescribedByElements?.map((words) => words.textContent),
+    );
+
+  expect(await describedBy()).toEqual([name]);
+  await expect(words).toHaveCount(1);
+  await expect(words).toBeVisible();
+  await behindMore(row, name, "Rename");
+  await expect(row.getByRole("textbox", { name: `Name of ${name}`, exact: true })).toBeFocused();
+  expect(await describedBy()).toEqual([name]);
+  await expect(words).toHaveCount(1);
+  await expect(words).toBeHidden();
 });
 
 /** The section as it stands around its list: what it says of none, and its way to a new one. */

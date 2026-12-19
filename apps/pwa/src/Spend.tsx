@@ -1,5 +1,5 @@
 import type { Spend } from "@praxis/domain";
-import { batch, createSignal, createUniqueId, Show } from "solid-js";
+import { batch, createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { ChangeButton, Problem, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
 import { latestRead } from "./latest-read.ts";
@@ -11,8 +11,8 @@ import { callDeploymentTool, unreachableMessage } from "./tools.ts";
 /**
  * The Deployment's spend this month against its cap (section 5.7), as last read. It is the whole
  * Deployment's, whatever Context is current, so one copy serves the settings, Attention and the
- * Conversation. It is read when the screen opens or comes back into view, after a Run ends and
- * after the cap is set, so a month that turned or a cap raised elsewhere shows.
+ * Conversation. It is read when the screen opens or comes back into view, as the network returns,
+ * after a Run ends and after the cap is set, so a month that turned or a cap raised elsewhere shows.
  */
 const [spend, setSpend] = createSignal<Spend | null>(null);
 
@@ -53,14 +53,21 @@ export const { read: readSpend } = latestRead(async (current) => {
   }
 });
 
-/** Read the spend now, and again each time the screen comes back into view. Returns the stop. */
+/**
+ * Read the spend now, and again each time the screen comes back into view or the network returns,
+ * so a read that failed without one is made good. Returns the stop.
+ */
 export function followSpend(): () => void {
   void readSpend();
   const again = () => {
     if (document.visibilityState === "visible") void readSpend();
   };
   document.addEventListener("visibilitychange", again);
-  return () => document.removeEventListener("visibilitychange", again);
+  window.addEventListener("online", again);
+  return () => {
+    document.removeEventListener("visibilitychange", again);
+    window.removeEventListener("online", again);
+  };
 }
 
 /**
@@ -90,7 +97,7 @@ export function spendListed(): string | null {
 const NOT_AN_AMOUNT = "Type an amount in US dollars, such as 40.";
 
 /** What it says of an amount of 0. */
-const NOTHING = "The cap must be more than 0.";
+const NOT_ABOVE_ZERO = "The cap must be more than 0.";
 
 /** Whole dollars, with a comma before each group of three digits or none, and cents after a point. */
 const CENTS_AFTER_POINT = /^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/;
@@ -129,23 +136,35 @@ export function SpendSettings() {
     },
   );
 
+  // Opened with none read since a read failed, it reads again; one still out is waited for.
+  onMount(() => {
+    if (spend() === null && notRead() !== null) void readSpend();
+  });
+
   async function save() {
     const dollars = dollarsTyped(field.value);
     if (!dollars) {
-      say("cap", dollars === null ? NOT_AN_AMOUNT : NOTHING);
+      say("cap", dollars === null ? NOT_AN_AMOUNT : NOT_ABOVE_ZERO);
       return;
     }
     unsay("cap");
-    if (dollars === capHeld()) return;
-    // Kept, the cap is shown from what the write answered, should the read after it fail.
-    await cap.send(async () => {
+    // The cap it has, however it is typed, is no change: the field shows it as Praxis holds it.
+    if (dollars === capHeld()) {
+      cap.showRecord();
+      return;
+    }
+    // Kept, the cap is shown from what the write answered, should the read after it fail, and said
+    // unless another was sent meanwhile.
+    let kept = dollars;
+    const last = await cap.send(async () => {
       const set = await change("cap", () => callDeploymentTool("set_spend_cap", { cap: dollars }));
       if (set === null) return false;
-      setCapKept(set.record.cap);
+      kept = set.record.cap;
+      setCapKept(kept);
       await Promise.all([readSpend(), readNotices()]);
-      setSaid(`The cap is now ${money.format(set.record.cap)}.`);
       return true;
     });
+    if (last) setSaid(`The cap is now ${money.format(kept)}.`);
   }
 
   return (
@@ -191,7 +210,7 @@ export function SpendSettings() {
                   id={ids.id}
                   aria-describedby={problem() ? `${problemId} ${ids.describedBy}` : ids.describedBy}
                   aria-invalid={
-                    problem() === NOT_AN_AMOUNT || problem() === NOTHING ? "true" : undefined
+                    problem() === NOT_AN_AMOUNT || problem() === NOT_ABOVE_ZERO ? "true" : undefined
                   }
                   class="settings-amount"
                   type="text"

@@ -181,6 +181,7 @@ function ConnectionRow(props: {
 }) {
   const sending = () => props.changes.sending();
   const readingOnly = createUniqueId();
+  const nameId = createUniqueId();
 
   async function send<N extends ConnectionChange>(tool: N, input: DeploymentToolInput<N>) {
     const changed = await props.changes.change("connections", () =>
@@ -199,6 +200,7 @@ function ConnectionRow(props: {
   return (
     <RecordRow
       testId="connection-row"
+      nameId={nameId}
       name={props.connection.name}
       note={note()}
       detail={<Address connection={props.connection} />}
@@ -207,8 +209,7 @@ function ConnectionRow(props: {
           <label for={readingOnly}>Reading only</label>
           <SwitchInput
             id={readingOnly}
-            // In words, not by the row's title, which is gone while its name's field is open.
-            aria-description={props.connection.name}
+            aria-describedby={nameId}
             checked={props.connection.reading_only}
             onTurn={async (on) => {
               const input = { id: props.connection.id, reading_only: on };
@@ -281,6 +282,8 @@ function NewConnection(props: {
   onCancel: () => void;
 }) {
   const { change, sending, problemAt } = props.changes;
+  // Said in this form alone, as New Context has it.
+  const at = createUniqueId();
   const readingOnly = createUniqueId();
   const staysId = createUniqueId();
   // Held here: the current Context renamed elsewhere has its choice drawn anew, which must neither
@@ -300,9 +303,7 @@ function NewConnection(props: {
       context_id: String(fields.get("context_id") ?? ""),
       reading_only: fields.get("reading_only") !== null,
     };
-    const made = await change("new-connection", () =>
-      callDeploymentTool("create_connection", input),
-    );
+    const made = await change(at, () => callDeploymentTool("create_connection", input));
     if (made === null) return;
     form.reset();
     name.made();
@@ -358,7 +359,7 @@ function NewConnection(props: {
           </button>
         </span>
       </div>
-      <Problem message={problemAt("new-connection")} />
+      <Problem message={problemAt(at)} />
     </form>
   );
 }

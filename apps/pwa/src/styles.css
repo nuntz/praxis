@@ -936,6 +936,11 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   gap: var(--space-2);
 }
 
+/* Its name's field in its place, the words stay for what they describe. */
+.record-title[hidden] {
+  display: none;
+}
+
 .record-name,
 .record-row .settings-row-note {
   min-width: 0;
@@ -4181,8 +4186,12 @@ button.chip.set .chip-end {
   font: var(--type-meta);
 }
 
+/*
+ * With nothing said it stays for a screen reader, which then hears it filled, but out of the flow,
+ * so it takes no room and no gap of its group's.
+ */
 .settings-said:empty {
-  display: none;
+  position: absolute;
 }
 
 /* Search's notes and lines never end on one word. */
