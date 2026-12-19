@@ -77,20 +77,30 @@ export function focusIfLost(to: HTMLElement | null | undefined) {
 }
 
 /**
- * Scroll the column holding `item` only as far as its focus ring needs to be drawn whole: to the
- * edges the column keeps clear for the ring, and for a day's caption pinned over it
- * (`scroll-padding`), or by the reach `item` keeps round itself (`scroll-margin`), so an item at one
- * of them has its ring drawn whole inside it. One taller than the room between those edges is left
- * where it came, as no scroll shows its whole ring, and a browser's own scroll to it would take
- * what is in view away.
+ * Scroll the column holding `item`, then the page, which scrolls too on a screen too short for its
+ * columns (`scrollsAsPage()`): Settings is then as tall as what it holds, and only the page scrolls.
  */
 function ringInView(item: HTMLElement) {
+  const page = document.documentElement;
   const column = scrollerOf(item);
-  if (!column) return;
+  if (column && column !== page) ringInside(column, item);
+  ringInside(page, item);
+}
+
+/**
+ * Scroll `column` only as far as the focus ring of `item` needs to be drawn whole: to the edges the
+ * column keeps clear for the ring, and for a day's caption pinned over it (`scroll-padding`), or by
+ * the reach `item` keeps round itself (`scroll-margin`), so an item at one of them has its ring
+ * drawn whole inside it. One taller than the room between those edges is left where it came, as no
+ * scroll shows its whole ring, and a browser's own scroll to it would take what is in view away.
+ */
+function ringInside(column: HTMLElement, item: HTMLElement) {
   const columnStyle = getComputedStyle(column);
   const ownStyle = getComputedStyle(item);
   const px = (length: string) => Number.parseFloat(length) || 0;
-  const inside = column.getBoundingClientRect().top + column.clientTop;
+  // The page's own box moves as it scrolls: what it shows is the window's height, from its top.
+  const inside =
+    column === document.documentElement ? 0 : column.getBoundingClientRect().top + column.clientTop;
   const top = inside + px(columnStyle.scrollPaddingTop);
   const bottom = inside + column.clientHeight - px(columnStyle.scrollPaddingBottom);
   const box = item.getBoundingClientRect();

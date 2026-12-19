@@ -120,6 +120,59 @@ test("a change refused is said though one pressed after it, before its answer, g
   await expect(told).toBeChecked();
 });
 
+test("two changes refused one after the other are each said under their own group, until a change made after both is answered", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Both refused");
+  await page.goto("/");
+  const settings = await openSettings(page, "Brief and Review");
+  const group = (name: string) => settings.getByRole("group", { name, exact: true });
+  const brief = group("Brief, each day");
+  const review = group("Review, each week");
+  const notifications = group("Notifications");
+  const refusedWith = (message: string) => (route: Route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message } } });
+
+  const first = await holdCall(page, /\/tools\/set_brief_time$/, refusedWith("No Brief now."));
+  const second = await holdCall(page, /\/tools\/set_notifications$/, refusedWith("Not told now."));
+  const dailyBrief = brief.getByRole("switch", { name: "Daily Brief", exact: true });
+  await dailyBrief.press("Space");
+  await first.asked();
+  await notifications.getByRole("switch", { name: /^Tell my Devices/ }).press("Space");
+  first.letGo();
+  await second.asked();
+  second.letGo();
+  await expect(notifications.getByRole("alert")).toHaveText("Not told now.");
+  await expect(brief.getByRole("alert")).toHaveText("No Brief now.");
+  await expect(dailyBrief).toBeChecked();
+
+  // A Time, then two Days, of which only the last reaches Praxis: the Time's is still said.
+  const unreached = (route: Route) => route.abort();
+  const reviewSet = /\/tools\/set_review_time$/;
+  const day = review.getByRole("combobox", { name: "Day", exact: true });
+  const time = review.getByLabel("Time", { exact: true });
+  const before = await time.inputValue();
+  // The hold set last takes the first call.
+  const dayLost = await holdCall(page, reviewSet, unreached);
+  const timeLost = await holdCall(page, reviewSet, unreached);
+  await time.fill("09:30");
+  await time.blur();
+  await timeLost.asked();
+  await day.selectOption("tuesday");
+  await day.selectOption("wednesday");
+  timeLost.letGo();
+  await dayLost.asked();
+  const through = page.waitForResponse(reviewSet);
+  dayLost.letGo();
+  expect((await (await through).json()).ok).toBe(true);
+  await drawn(page);
+  await expect(day).toHaveValue("wednesday");
+  await expect(time).toHaveValue(before);
+  await expect(review.getByRole("alert")).toBeVisible();
+  // What was said before them has gone.
+  await expect(settings.getByRole("alert")).toHaveCount(1);
+});
+
 test("a zone, a Day or a Time refused is said no more once one picked after it in the same field, before its answer, goes through", async ({
   page,
 }, testInfo) => {

@@ -11,6 +11,7 @@ import {
   offlineCopySwitch,
   openSettings,
   outlineCut,
+  scrollsAsAPage,
   sentTo,
   showSection,
   switchTo,
@@ -405,6 +406,43 @@ test("the time zone field scrolled out of view is scrolled in with its ring whol
   await expect(field).toBeFocused();
   await drawn(page);
   expect(await outlineCut(field)).toBe(0);
+});
+
+test("at 400% zoom, where the page scrolls in place of Settings, what is handed the focus is scrolled in, ring and all", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Zoomed");
+  await Promise.all(
+    Array.from({ length: 6 }, async (_, n) => {
+      const { record } = await callContextTool(page, id, "record_entry", { words: `Old ${n}.` });
+      await callContextTool(page, id, "delete_entry", { id: record.id });
+    }),
+  );
+  // A 1280px window at 400% zoom.
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  await expect(trash.getByTestId("trash-item")).toHaveCount(6);
+  await expect.poll(() => scrollsAsAPage(page)).toBe(true);
+
+  const empty = trash.getByRole("button", { name: "Empty the Trash", exact: true });
+  const keep = trash.getByRole("button", { name: "Keep them", exact: true });
+  // Pressed with the page scrolled away from it, to either end.
+  for (const end of ["top", "foot"] as const) {
+    for (const [pressed, given] of [
+      [empty, keep],
+      [keep, empty],
+    ] as const) {
+      await pressed.focus();
+      await page.evaluate((to) => {
+        window.scrollTo(0, to === "top" ? 0 : document.documentElement.scrollHeight);
+      }, end);
+      await page.keyboard.press("Enter");
+      await expect(given).toBeFocused();
+      await drawn(page);
+      expect(await outlineCut(given), `from the page's ${end}`).toBe(0);
+    }
+  }
 });
 
 test("Keep it, Keep them and what they give the focus back to each stand whole, ring and all, in a list longer than its room", async ({
