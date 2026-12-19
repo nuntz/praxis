@@ -969,7 +969,10 @@ function ChoiceLine(props: {
     >
       <Dynamic component={props.icon} size={18} aria-hidden="true" />
       <span class="inspector-line-label">{props.label}</span>
-      <span class="inspector-line-value">{props.value}</span>
+      {/* Heard apart from what follows it by the marks' comma, which is not drawn. */}
+      <span class="inspector-line-value" classList={{ told: !!props.clauses?.length }}>
+        {props.value}
+      </span>
       <ChevronRight size={16} aria-hidden="true" />
       <Show when={props.clauses?.length}>
         <span class="inspector-line-sub">

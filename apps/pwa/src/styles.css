@@ -1914,9 +1914,10 @@ button.task-open {
 
 /*
  * A Task's marks are drawn apart by their gap and heard apart by a comma, which is not drawn: "Due
- * 26 Nov, Overdue, Recurring", with nothing after the last (Marks in TaskItem.tsx).
+ * 26 Nov, Overdue, Recurring", with nothing after the last (Marks in TaskItem.tsx). So is what is
+ * chosen on a line of a Task's page from what follows from it (ChoiceLine in Inspector.tsx).
  */
-.task-mark.told::after {
+:is(.task-mark, .inspector-line-value).told::after {
   content: "" / ", ";
 }
 

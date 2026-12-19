@@ -1,5 +1,7 @@
+import type { Locator } from "@playwright/test";
 import {
   accepted,
+  atTextSize,
   boxOf,
   callContextTool,
   contextWith,
@@ -15,6 +17,24 @@ import {
   test,
   todayOf,
 } from "./fixtures.ts";
+
+/** On how many lines each day a line of words says, with its year, is drawn. */
+function daysByLines(line: Locator): Promise<Record<string, number>> {
+  return line.evaluate((shown) => {
+    const days: Record<string, number> = {};
+    const texts = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+      for (const day of (text as Text).data.matchAll(/\d+\s\w+\s\d{4}/g)) {
+        const range = document.createRange();
+        range.setStart(text, day.index);
+        range.setEnd(text, day.index + day[0].length);
+        const tops = [...range.getClientRects()].map((box) => Math.round(box.top));
+        days[day[0].replace(/\s/g, " ")] = new Set(tops).size;
+      }
+    }
+    return days;
+  });
+}
 
 test("a recurring Task's page says when its next Occurrence is due and the day it is Deferred until, and once its day is over in the Context, as if it were closed today", async ({
   page,
@@ -53,13 +73,26 @@ test("a recurring Task's page says when its next Occurrence is due and the day i
   const opened = attention.getByRole("dialog", { name: title });
   const recurrence = opened.getByRole("button", { name: /^Recurrence Every year on / });
   await expect(recurrence).toHaveAccessibleName(
-    / Next due 8 Mar 2028, Deferred until 2 Feb 2028\.$/,
+    /^Recurrence Every year on (8 March|March 8), Next due 8\sMar\s2028, Deferred until 2\sFeb\s2028\.$/,
   );
 
   await page.clock.fastForward("10:00");
   await expect(recurrence).toHaveAccessibleName(
-    / Closed today, next due 8 Mar 2028, Deferred until 2 Feb 2028\.$/,
+    /^Recurrence Every year on (8 March|March 8), Closed today, next due 8\sMar\s2028, Deferred until 2\sFeb\s2028\.$/,
   );
+
+  // On the narrowest phone, at the screen's own text size and at twice it, each day is whole on its
+  // line and nothing runs past the row.
+  const size = page.viewportSize();
+  if (!size) throw new Error("The page has a size");
+  await page.setViewportSize({ width: 320, height: size.height });
+  const line = recurrence.locator(".inspector-line-sub");
+  expect(await daysByLines(line)).toEqual({ "8 Mar 2028": 1, "2 Feb 2028": 1 });
+  const drawn = await line.evaluate((shown) => Number.parseFloat(getComputedStyle(shown).fontSize));
+  await atTextSize(line, drawn * 2);
+  expect(await daysByLines(line)).toEqual({ "8 Mar 2028": 1, "2 Feb 2028": 1 });
+  expect(await line.evaluate((shown) => shown.scrollWidth <= shown.clientWidth)).toBe(true);
+  await page.setViewportSize(size);
   // Left on it, so the accessibility check sees the line.
   await settled(opened);
 });
