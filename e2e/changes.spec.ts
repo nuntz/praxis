@@ -2,11 +2,13 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import {
   callContextTool,
   callDeploymentTool,
+  closeSettings,
   expect,
   holdNext,
   lastShown,
   makeContext,
   openSettings,
+  switchTo,
   test,
   tripleClickSelects,
 } from "./fixtures.ts";
@@ -138,4 +140,79 @@ test("the person sees what a delete and a restore did in words, with what a rule
   const selected = await tripleClickSelects(fold);
   for (const word of ["Tasks", "rule"]) expect(selected).not.toContain(word);
   for (const title of titles) await expect(deleted.getByText(title)).toBeHidden();
+});
+
+test("a Task finished and one renamed are each said so, not only changed", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id } = await makeContext(page, {
+    name: `Changes said ${testInfo.project.name} ${tag}`,
+    time_zone: "UTC",
+    accent: "teal",
+  });
+  await lastShown(page, id);
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: `Plan the move ${tag}`,
+    tasks: [{ title: `Book a van ${tag}` }],
+  });
+  const [task] = record.tasks;
+  const renamed = `Book the big van ${tag}`;
+  await callContextTool(page, id, "rename_task", { id: task.id, title: renamed });
+  await callContextTool(page, id, "finish_task", { id: task.id });
+  await page.goto("/");
+
+  const changes = await openSettings(page, "Changes");
+  const lines = changes.getByRole("list", { name: "Changes and reads" }).getByTestId("change");
+  await expect(lines).toHaveCount(3);
+  await expect(lines.nth(0).getByRole("listitem")).toHaveText([`Task finished ${renamed}`]);
+  await expect(lines.nth(1).getByRole("listitem")).toHaveText([`Task renamed ${renamed}`]);
+});
+
+test("an Entry moved with its Tasks reads as moved in both Contexts' Changes, neither deleted nor made", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const made = (name: string) =>
+    makeContext(page, {
+      name: `${name} ${testInfo.project.name} ${tag}`,
+      time_zone: "UTC",
+      accent: "teal",
+    });
+  const work = await made("Moved from");
+  const home = await made("Moved to");
+  await lastShown(page, work.id);
+  const words = `Fix the gate ${tag}`;
+  const titles = [`Buy hinges ${tag}`, `Oil the latch ${tag}`];
+  const { record: entry } = await callContextTool(page, work.id, "record_entry", {
+    words,
+    tasks: titles.map((title) => ({ title })),
+  });
+  const record = { kind: "entry", id: entry.id };
+  const { unit } = await callContextTool(page, work.id, "get_move_unit", record);
+  await callDeploymentTool(page, "move_record", {
+    from: work.id,
+    to: home.id,
+    record,
+    unit: (unit as { id: string }[]).map((moving) => moving.id),
+  });
+  await page.goto("/");
+
+  // The Context left keeps none of the unit's words, so what went with the Entry opens on nothing.
+  const left = await openSettings(page, "Changes");
+  const leaving = left.getByTestId("change").first();
+  await expect(leaving.getByRole("listitem")).toHaveText([
+    "Entry moved to another Context",
+    "and 2 Tasks moved to another Context by a rule",
+  ]);
+  await closeSettings(page);
+
+  await switchTo(page, home.name);
+  const reached = await openSettings(page, "Changes");
+  const arriving = reached.getByTestId("change");
+  await expect(arriving).toHaveCount(1);
+  await expect(arriving).toContainText(`Entry moved here from another Context ${words}`);
+  const fold = arriving.getByText("and 2 Tasks moved here from another Context by a rule");
+  await fold.click();
+  for (const title of titles) await expect(arriving.getByText(title)).toBeVisible();
 });

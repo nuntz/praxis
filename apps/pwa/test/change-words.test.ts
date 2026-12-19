@@ -7,7 +7,13 @@ import {
   toolNames,
   tools,
 } from "@praxis/domain";
-import { changeCaller, effectLines, effectWords, readWords } from "../src/change-words.ts";
+import {
+  changeCaller,
+  changeHeading,
+  effectLines,
+  effectWords,
+  readWords,
+} from "../src/change-words.ts";
 
 // How Changes says what happened (section 8.6): each Effect as stored, read with the tool of the
 // change it is in, in the glossary's words.
@@ -22,9 +28,59 @@ const effect = (over: Partial<Effect>): Effect => ({
 });
 
 describe("effectWords", () => {
-  test("a record made or changed says so", () => {
+  test("a record made says so", () => {
     expect(effectWords("record_entry", effect({}))).toBe("Entry made");
-    expect(effectWords("edit_entry", effect({ what: "changed" }))).toBe("Entry changed");
+  });
+
+  test.each([
+    ["edit_entry", "entry", "Entry edited"],
+    ["add_link", "entry", "Entry link added"],
+    ["remove_link", "entry", "Entry link removed"],
+    ["mark_standing", "entry", "Entry marked Standing"],
+    ["unmark_standing", "entry", "Entry no longer Standing"],
+    ["finish_task", "task", "Task finished"],
+    ["drop_task", "task", "Task dropped"],
+    ["reopen_task", "task", "Task reopened"],
+    ["rename_task", "task", "Task renamed"],
+    ["set_task_dates", "task", "Task dates set"],
+    ["set_recurrence", "task", "Task Recurrence set"],
+    ["remove_recurrence", "task", "Task Recurrence removed"],
+    ["delegate_task", "task", "Task delegated"],
+    ["take_back_task", "task", "Task taken back"],
+    ["wait_on", "task", "Task set Waiting"],
+    ["stop_waiting", "task", "Task no longer Waiting"],
+    ["move_task", "task", "Task moved"],
+    ["finish_project", "project", "Project finished"],
+    ["drop_project", "project", "Project dropped"],
+    ["reopen_project", "project", "Project reopened"],
+    ["rename_project", "project", "Project renamed"],
+    ["set_project_due_date", "project", "Project Due Date set"],
+    ["rename_person", "person", "Person renamed"],
+    ["set_time_zone", "context", "Context time zone set"],
+    ["set_brief_time", "context", "Context Brief's time set"],
+    ["set_review_time", "context", "Context Review's time set"],
+    ["set_notifications", "context", "Context Notifications switched"],
+  ] as const)("what %s itself changed is said by the tool", (tool, kind, words) => {
+    expect(effectWords(tool, effect({ kind, what: "changed" }))).toBe(words);
+  });
+
+  test("anything else a call changed stays changed", () => {
+    // The Task a Project is made from is put in it, which the Project's own line says.
+    expect(effectWords("make_project_from_task", effect({ kind: "task", what: "changed" }))).toBe(
+      "Task changed",
+    );
+    expect(effectWords("rename_context", effect({ kind: "context", what: "changed" }))).toBe(
+      "Context changed",
+    );
+    // The log does not keep which edit the tap on a Held Change made.
+    expect(effectWords("make_held_change", effect({ what: "changed" }))).toBe("Entry changed");
+  });
+
+  test("what a rule changed keeps its words, whatever the tool", () => {
+    const byRule = effect({ kind: "task", what: "changed", by: "rule" });
+    for (const tool of ["finish_task", "drop_task", "finish_project", "delete_person"]) {
+      expect(effectWords(tool, byRule)).toBe("Task changed by a rule");
+    }
   });
 
   test("a record deleted by a delete went to the Trash", () => {
@@ -168,6 +224,77 @@ describe("effectLines", () => {
         summaries: ["", ""],
       },
     ]);
+  });
+
+  test("a unit moved to another Context left this one, what went with it folded", () => {
+    const left = (over: Partial<Effect>) => effect({ what: "deleted", summary: "", ...over });
+    const lines = effectLines("move_record", [
+      left({}),
+      left({ id: "e2", by: "rule" }),
+      left({ kind: "task", id: "t1", by: "rule" }),
+      left({ kind: "task", id: "t2", by: "rule" }),
+      task("t3", { what: "changed" }),
+      effect({ kind: "held_change", id: "h1", what: "deleted", summary: "Edit", by: "rule" }),
+    ]);
+    expect(lines).toEqual([
+      { kind: "one", words: "Entry moved to another Context", summary: "" },
+      { kind: "one", words: "Entry moved to another Context by a rule", summary: "" },
+      {
+        kind: "folded",
+        words: "and 2 Tasks moved to another Context by a rule",
+        summaries: ["", ""],
+      },
+      // What stays and lost its wait on what left, and what lapsed, were not moved.
+      { kind: "one", words: "Task changed by a rule", summary: "Task t3" },
+      { kind: "one", words: "Held Change lapsed", summary: "Edit" },
+    ]);
+  });
+
+  test("a unit moved here arrived from another Context, what came with it folded", () => {
+    const lines = effectLines("move_record", [
+      effect({ kind: "project", id: "p1", summary: "Shed" }),
+      effect({ by: "rule" }),
+      task("t1", { what: "made" }),
+      task("t2", { what: "made" }),
+    ]);
+    expect(lines).toEqual([
+      { kind: "one", words: "Project moved here from another Context", summary: "Shed" },
+      {
+        kind: "one",
+        words: "Entry moved here from another Context by a rule",
+        summary: "Called the plumber",
+      },
+      {
+        kind: "folded",
+        words: "and 2 Tasks moved here from another Context by a rule",
+        summaries: ["Task t1", "Task t2"],
+      },
+    ]);
+  });
+
+  test("a unit that came back, its Context deleted, was made by a rule, none of it by the call", () => {
+    const lines = effectLines("move_record", [
+      effect({ by: "rule" }),
+      task("t1", { what: "made" }),
+      task("t2", { what: "made" }),
+    ]);
+    expect(lines.map((line) => line.words)).toEqual([
+      "Entry made by a rule",
+      "and 2 Tasks made by a rule",
+    ]);
+  });
+});
+
+describe("changeHeading", () => {
+  test("a Run's fold keeps its own words, its line above naming the tool", () => {
+    const changed = (over: Partial<Effect> = {}) => effect({ what: "changed", ...over });
+    expect(changeHeading("edit_entry", changed())).toBe("Changed");
+    expect(changeHeading("finish_task", changed({ kind: "task" }))).toBe("Changed");
+    expect(changeHeading("finish_task", changed({ kind: "task", by: "rule" }))).toBe(
+      "Changed by a rule",
+    );
+    expect(changeHeading("set_brief_time", changed({ kind: "context" }))).toBe("Changed");
+    expect(changeHeading("restore_entry_version", changed())).toBe("Words restored to a Version");
   });
 });
 
