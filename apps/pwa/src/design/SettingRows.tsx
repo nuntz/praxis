@@ -201,7 +201,10 @@ function changeOut() {
 export function ChangeButton(
   props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type" | "aria-disabled"> & {
     onPress?: () => unknown;
-    /** A change is out though this press did not send it, as another button's of its section. */
+    /**
+     * A change is out though this press did not send it, as another button's of its section, or
+     * what it would change is still to be read, as the cap is for Set cap.
+     */
     sending?: boolean;
   },
 ) {

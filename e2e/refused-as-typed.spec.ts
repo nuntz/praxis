@@ -168,6 +168,22 @@ test("a cap refused, or that cannot reach Praxis, stays in its field, Set cap se
   expect(sent).toEqual([{ cap: 55.5 }, { cap: 55.5 }, { cap: 55.5 }]);
 });
 
+test("a cap kept is shown as Praxis holds it, in its field and against the spend, though the spend could not be read after it", async ({
+  page,
+}) => {
+  const { spend, field } = await spendAt(page, 40);
+  await page.route(/\/tools\/set_spend_cap$/, (route) =>
+    route.fulfill({ json: { ok: true, value: { record: { cap: 55.5 }, effects: [] } } }),
+  );
+  await page.route(/\/tools\/get_spend$/, unreached);
+  await field.fill("55.50");
+  await setCap(spend).click();
+
+  await expect(spend.getByRole("status")).toHaveText("The cap is now $55.50.");
+  await expect(field).toHaveValue("55.5");
+  await expect(spend.getByTestId("spend-against-cap")).toHaveText(/ of \$55\.50$/);
+});
+
 test("a cap refused stays in its field though the cap was read again, changed elsewhere, while it was out", async ({
   page,
 }) => {

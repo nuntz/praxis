@@ -1,6 +1,6 @@
 import type { Spend } from "@praxis/domain";
-import { createSignal, Show } from "solid-js";
-import { ChangeButton, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
+import { batch, createSignal, Show } from "solid-js";
+import { ChangeButton, Problem, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
 import { latestRead } from "./latest-read.ts";
 import { capWords, money, readNotices } from "./Notices.tsx";
@@ -18,13 +18,38 @@ const [spend, setSpend] = createSignal<Spend | null>(null);
 
 export { spend };
 
-/** Read the month's spend afresh. A read that fails leaves what was shown. */
+/**
+ * The cap as a write kept it, until the spend is read after it: the Notice the new cap gives is
+ * the server's to say (ADR 0020), so the spend stays as last read beside it.
+ */
+const [capKept, setCapKept] = createSignal<number | null>(null);
+
+/** The cap as Praxis holds it, or null unread. */
+const capHeld = () => capKept() ?? spend()?.cap ?? null;
+
+/** What went wrong with the last read of the spend, until one is read. */
+const [notRead, setNotRead] = createSignal<string | null>(null);
+
+/**
+ * Read the month's spend afresh. A read that fails leaves what was shown, and with none read
+ * before is said in its place (`SpendSettings`).
+ */
 export const { read: readSpend } = latestRead(async (current) => {
   try {
     const result = await callDeploymentTool("get_spend", {});
-    if (current() && result.ok) setSpend(result.value);
+    if (!current()) return;
+    if (!result.ok) {
+      setNotRead(result.error.message);
+      return;
+    }
+    batch(() => {
+      setSpend(result.value);
+      setCapKept(null);
+      setNotRead(null);
+    });
   } catch (error) {
-    unreachableMessage(error);
+    const message = unreachableMessage(error);
+    if (current()) setNotRead(message);
   }
 });
 
@@ -58,7 +83,7 @@ export function CapNotice() {
 /** The month's spend against its cap, as in "$4.00 of $20.00", or null unread. */
 export function spendListed(): string | null {
   const spent = spend();
-  return spent && `${money.format(spent.spent)} of ${money.format(spent.cap)}`;
+  return spent && `${money.format(spent.spent)} of ${money.format(capHeld() ?? spent.cap)}`;
 }
 
 /** What the cap's field says of what was typed in it that is not an amount. */
@@ -70,7 +95,7 @@ const AN_AMOUNT = /^\d+(\.\d{1,2})?$/;
 /**
  * The spend cap in the Deployment's settings (section 8.6): the month's spend against it, and the
  * cap set here, by the person's hand, its field holding the cap as last read. Raising it takes
- * effect at once.
+ * effect at once. Until the spend is read no cap is set, since the one it replaces is not known.
  */
 export function SpendSettings() {
   const { change, sending, problemAt, say, unsay } = sectionChanges();
@@ -80,8 +105,8 @@ export function SpendSettings() {
   const cap = followRecord(
     () => field,
     () => {
-      const read = spend();
-      return read ? String(read.cap) : "";
+      const held = capHeld();
+      return held === null ? "" : String(held);
     },
   );
 
@@ -94,11 +119,12 @@ export function SpendSettings() {
       return;
     }
     unsay("cap");
-    if (dollars === spend()?.cap) return;
-    // Kept, the field shows the cap again once the spend is read after it.
+    if (dollars === capHeld()) return;
+    // Kept, the cap is shown from what the write answered, should the read after it fail.
     await cap.send(async () => {
       const set = await change("cap", () => callDeploymentTool("set_spend_cap", { cap: dollars }));
       if (set === null) return false;
+      setCapKept(set.record.cap);
       await Promise.all([readSpend(), readNotices()]);
       setSaid(`The cap is now ${money.format(set.record.cap)}.`);
       return true;
@@ -107,16 +133,18 @@ export function SpendSettings() {
 
   return (
     <SettingsSection note="At the cap the Agent starts no new Run; the Journal and Connections keep working. Set a spend limit with your model's provider too: it is the hard backstop.">
-      <SettingsGroup heading="This month">
-        <SettingRow
-          title="Spent this month"
-          control={() => (
-            <span class="settings-row-value" data-testid="spend-against-cap">
-              {spendListed() ?? "Reading…"}
-            </span>
-          )}
-        />
-      </SettingsGroup>
+      <Show when={spend() || !notRead()} fallback={<Problem message={notRead()} />}>
+        <SettingsGroup heading="This month">
+          <SettingRow
+            title="Spent this month"
+            control={() => (
+              <span class="settings-row-value" data-testid="spend-against-cap">
+                {spendListed() ?? "Reading…"}
+              </span>
+            )}
+          />
+        </SettingsGroup>
+      </Show>
       <SettingsGroup
         heading="The cap"
         problem={problemAt("cap")}
@@ -154,7 +182,7 @@ export function SpendSettings() {
                     cap.typed();
                   }}
                 />
-                <ChangeButton sending={sending()}>Set cap</ChangeButton>
+                <ChangeButton sending={sending() || spend() === null}>Set cap</ChangeButton>
               </>
             )}
           />
