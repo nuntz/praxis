@@ -3466,6 +3466,37 @@ button.call-control {
   .journal-search:not(.in-use) .search-chips {
     display: none;
   }
+
+  /*
+   * Open over an empty Journal on a short screen, as a phone held sideways, the search leaves what
+   * the Journal says too little room. The column does not scroll there, so nothing on the screen
+   * scrolls with nothing in it the keyboard can reach, and no line is cut: the words are a column
+   * that wraps from under an empty first item as wide as it is, so a paragraph that does not fit
+   * under what is above it goes past its side, where it is clipped.
+   */
+  .journal-search.in-use ~ .peer-body:has(> .peer-empty) {
+    overflow-y: clip;
+  }
+
+  .journal-search.in-use ~ .peer-body > .peer-empty {
+    display: flex;
+    flex: 1;
+    flex-flow: column wrap;
+    align-content: flex-start;
+    justify-content: center;
+    min-height: 0;
+    margin: 0;
+    overflow: clip;
+  }
+
+  .journal-search.in-use ~ .peer-body > .peer-empty::before {
+    content: "";
+  }
+
+  .journal-search.in-use ~ .peer-body > .peer-empty > *,
+  .journal-search.in-use ~ .peer-body > .peer-empty::before {
+    width: 100%;
+  }
 }
 
 /* The field, after the back arrow a phone gives it while the search is open. */
