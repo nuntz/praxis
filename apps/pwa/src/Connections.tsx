@@ -15,7 +15,7 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
+import { ChangeButton, Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import { typedNewName } from "./follow-record.ts";
 import { followedRead } from "./followed-read.ts";
 import { focusIfLost } from "./hand-focus.ts";
@@ -319,9 +319,7 @@ function NewConnection(props: {
           <SwitchInput id={readingOnly} name="reading_only" />
         </span>
         <span class="new-record-acts">
-          <button type="submit" disabled={sending()}>
-            Make the Connection
-          </button>
+          <ChangeButton sending={sending()}>Make the Connection</ChangeButton>
           <button type="button" class="quiet" onClick={() => props.onCancel()}>
             Cancel
           </button>

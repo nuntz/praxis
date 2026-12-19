@@ -1,6 +1,6 @@
 import { type ContextListing, exportZip, exportZipName } from "@praxis/domain";
 import { createSignal, Show } from "solid-js";
-import { SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
+import { ChangeButton, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
 import type { SectionChanges } from "./SettingsSection.tsx";
 import { callDeploymentTool, writeToDeployment } from "./tools.ts";
 
@@ -49,14 +49,13 @@ export function MakeExport(props: { changes: SectionChanges; at: string; quiet?:
   }
 
   return (
-    <button
-      type="button"
+    <ChangeButton
       classList={{ quiet: props.quiet === true }}
-      disabled={props.changes.sending()}
-      onClick={() => void make()}
+      sending={props.changes.sending()}
+      onPress={make}
     >
       {making() ? "Making the Export…" : "Make an Export"}
-    </button>
+    </ChangeButton>
   );
 }
 
@@ -101,9 +100,7 @@ export function RestoreExport(props: { onRestored: (contexts: ContextListing[]) 
         Export or Backup
         <input name="file" type="file" accept=".zip,application/zip" required />
       </label>
-      <button type="submit" disabled={restoring()}>
-        {restoring() ? "Restoring…" : "Restore it"}
-      </button>
+      <ChangeButton sending={restoring()}>{restoring() ? "Restoring…" : "Restore it"}</ChangeButton>
       <Show when={problem()}>
         {(message) => (
           <p class="problem" role="alert">

@@ -11,7 +11,7 @@ import Palette from "lucide-solid/icons/palette";
 import Trash from "lucide-solid/icons/trash";
 import { createSignal, createUniqueId, For, Match, onMount, Show, Switch } from "solid-js";
 import type { Action } from "./design/Menu.tsx";
-import { Problem, SettingsGroup } from "./design/SettingRows.tsx";
+import { ChangeButton, Problem, SettingsGroup } from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
 import { MakeExport } from "./Export.tsx";
 import { typedNewName } from "./follow-record.ts";
@@ -306,7 +306,7 @@ function ContextRow(props: {
 function AccentChoice(props: {
   context: ContextListing;
   sending: boolean;
-  onPick: (accent: Accent) => void;
+  onPick: (accent: Accent) => Promise<void>;
   onDone: () => void;
 }) {
   const now = createUniqueId();
@@ -329,14 +329,13 @@ function AccentChoice(props: {
       <span class="accent-swatches">
         <For each={ACCENTS}>
           {(accent) => (
-            <button
-              type="button"
+            <ChangeButton
               class={`accent-swatch accent-${accent}`}
               aria-label={accentName(accent)}
               title={accentName(accent)}
               aria-pressed={accent === props.context.accent}
-              disabled={props.sending}
-              onClick={() =>
+              sending={props.sending}
+              onPress={() =>
                 accent === props.context.accent ? props.onDone() : props.onPick(accent)
               }
             />
@@ -404,12 +403,12 @@ function DeleteContext(props: {
         />
       </label>
       <div class="delete-context-actions">
-        <button type="submit" disabled={sending() || typed() !== props.context.name}>
+        <ChangeButton disabled={typed() !== props.context.name} sending={sending()}>
           Delete {props.context.name} for good
-        </button>
-        <button type="button" class="quiet" disabled={sending()} onClick={() => props.onKept()}>
+        </ChangeButton>
+        <ChangeButton class="quiet" sending={sending()} onPress={() => props.onKept()}>
           Keep it
-        </button>
+        </ChangeButton>
       </div>
       <Problem message={props.changes.problemAt(at)} />
     </form>
@@ -490,9 +489,7 @@ export function NewContext(props: {
           </select>
         </label>
         <span class="new-record-acts">
-          <button type="submit" disabled={sending()}>
-            Make the Context
-          </button>
+          <ChangeButton sending={sending()}>Make the Context</ChangeButton>
           <Show when={props.onCancel}>
             {(cancel) => (
               <button type="button" class="quiet" onClick={() => cancel()()}>

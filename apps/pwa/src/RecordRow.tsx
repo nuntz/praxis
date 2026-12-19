@@ -3,6 +3,7 @@ import Ellipsis from "lucide-solid/icons/ellipsis";
 import Pencil from "lucide-solid/icons/pencil";
 import { createSignal, createUniqueId, type JSX, onMount, Show } from "solid-js";
 import { type Action, Menu } from "./design/Menu.tsx";
+import { ChangeButton } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
 import { focusIfLost, focusInView } from "./hand-focus.ts";
 import { focusOnMarking, MarkedLine } from "./leaving.tsx";
@@ -165,9 +166,9 @@ function RenameField(props: {
         required
       />
       <span class="record-rename-acts">
-        <button type="submit" class="quiet" disabled={props.sending}>
+        <ChangeButton class="quiet" sending={props.sending}>
           Rename
-        </button>
+        </ChangeButton>
         <button type="button" class="quiet" onClick={() => props.onDone()}>
           Cancel
         </button>

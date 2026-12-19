@@ -194,22 +194,28 @@ function changeOut() {
 
 /**
  * A button that sends a change, which a press meanwhile does not send again: out until what
- * `onPress` gives is settled, it is said to be unavailable and keeps the focus (`changeOut`).
+ * `onPress` gives is settled, it is said to be unavailable and keeps the focus (`changeOut`). With
+ * no `onPress` it submits its form, and `sending` says when that is out: the browser clicks it for
+ * Enter in the form's fields too, so neither sends the form again.
  */
 export function ChangeButton(
   props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type" | "aria-disabled"> & {
-    onPress: () => Promise<unknown>;
+    onPress?: () => unknown;
+    /** A change is out though this press did not send it, as another button's of its section. */
+    sending?: boolean;
   },
 ) {
-  const [own, button] = splitProps(props, ["onPress"]);
-  const { out, whileOut } = changeOut();
+  const [own, button] = splitProps(props, ["onPress", "sending"]);
+  const pressed = changeOut();
+  const out = () => pressed.out() || own.sending === true;
   return (
     <button
       {...button}
-      type="button"
+      type={own.onPress ? "button" : "submit"}
       aria-disabled={out() ? "true" : undefined}
-      onClick={() => {
-        if (!out()) void whileOut(own.onPress);
+      onClick={(event) => {
+        if (out()) event.preventDefault();
+        else if (own.onPress) void pressed.whileOut(own.onPress);
       }}
     />
   );

@@ -1,6 +1,7 @@
 import { type Device, failure, type PushSubscription } from "@praxis/domain";
 import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
 import {
+  ChangeButton,
   Problem,
   placedBefore,
   SaidRow,
@@ -153,8 +154,9 @@ export function Devices() {
    * Remove a Device, from any Device; this one also gives up its copy, and its push subscription
    * as a part of the change, before one made after it is sent: Notifications switched on meanwhile
    * subscribe anew. Its row is replaced by a line saying so, which takes the focus that went with it.
+   * Says whether it is removed: not yet, while it asks.
    */
-  function remove(device: Device) {
+  function remove(device: Device): Promise<boolean> {
     setSaid(null);
     const removing = async () => {
       const at = device.id === here ? "this-device" : "devices";
@@ -175,8 +177,7 @@ export function Devices() {
       focusIfLost(document.getElementById(saidId));
       return true;
     };
-    if (device.id === here) void clearingCopy(removing);
-    else void removing();
+    return device.id === here ? clearingCopy(removing) : removing();
   }
 
   /** Rename a Device: whether the name was kept. */
@@ -392,7 +393,7 @@ function DeviceRow(props: {
   here: boolean;
   changes: SectionChanges;
   onRename: (name: string) => Promise<boolean>;
-  onRemove: () => void;
+  onRemove: () => Promise<boolean>;
 }) {
   const sending = () => props.changes.sending();
   return (
@@ -407,15 +408,14 @@ function DeviceRow(props: {
         </>
       }
       act={
-        <button
-          type="button"
+        <ChangeButton
           class="quiet"
           aria-label={`Remove ${props.device.name}`}
-          disabled={sending()}
-          onClick={() => props.onRemove()}
+          sending={sending()}
+          onPress={() => props.onRemove()}
         >
           Remove
-        </button>
+        </ChangeButton>
       }
       more={[]}
       sending={sending()}

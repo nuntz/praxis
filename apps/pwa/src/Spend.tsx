@@ -1,6 +1,6 @@
 import type { Spend } from "@praxis/domain";
 import { createSignal, Show } from "solid-js";
-import { SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
+import { ChangeButton, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
 import { latestRead } from "./latest-read.ts";
 import { capWords, money, readNotices } from "./Notices.tsx";
@@ -153,9 +153,7 @@ export function SpendSettings() {
                     cap.typed();
                   }}
                 />
-                <button type="submit" disabled={sending()}>
-                  Set cap
-                </button>
+                <ChangeButton sending={sending()}>Set cap</ChangeButton>
               </>
             )}
           />

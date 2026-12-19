@@ -134,12 +134,14 @@ button {
  * A control that cannot be pressed is at half strength by a filter, not by its opacity, which is
  * the press's alone: the press's fade back takes the opacity, so a control that can be pressed again
  * is at full strength at once, with no fade (DESIGN.md, Motion). So is every button said to be
- * disabled, so it keeps the focus: one of Settings' while its change is out, the Move form's while a
- * move is out or it cannot be confirmed, the Call button shown but not pressable, offline or at the
- * cap, so its reason is heard, and a Version's and a Held Change's while a restore or a tap is out.
+ * disabled, so it keeps the focus: one of Settings' or of the first-Context screen's while its
+ * change is out, the Move form's while a move is out or it cannot be confirmed, the Call button
+ * shown but not pressable, offline or at the cap, so its reason is heard, and a Version's and a Held
+ * Change's while a restore or a tap is out.
  */
 button:disabled,
 .settings button[aria-disabled="true"],
+.first-context button[aria-disabled="true"],
 .move-record button[aria-disabled="true"],
 button.call-button[aria-disabled="true"],
 .versions button[aria-disabled="true"],

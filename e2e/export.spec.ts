@@ -4,9 +4,11 @@ import type { StandingNotice } from "@praxis/domain";
 import {
   callContextTool,
   callDeploymentTool,
+  drawn,
   expect,
   makeContext,
   openSettings,
+  sentTo,
   test,
 } from "./fixtures.ts";
 
@@ -59,7 +61,7 @@ test("the person makes an Export in settings and keeps a zip of the whole Deploy
   expect(context.entries).toEqual([expect.objectContaining({ words })]);
 });
 
-test("an Export that cannot be made is said under its group, and its button is held while it is out", async ({
+test("an Export that cannot be made is said under its group, and its button keeps the focus while it is out, a press meanwhile sending nothing", async ({
   page,
 }) => {
   let answer: () => void = () => {};
@@ -75,12 +77,24 @@ test("an Export that cannot be made is said under its group, and its button is h
   });
   // "Make an Export", or "Making the Export…" while it is out.
   const make = section.getByRole("button", { name: /^Mak(e|ing)/ });
-  await make.click();
+  const sent = sentTo(page, "make_export");
+  await make.focus();
+  await page.keyboard.press("Enter");
+  await expect(make).toHaveText("Making the Export…");
   await expect(make).toBeDisabled();
+  // A browser drops the focus of a control as it draws it disabled, not before.
+  await drawn(page);
+  await expect(make).toBeFocused();
+  await expect(make).toHaveCSS("filter", "opacity(0.5)");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent.length).toBe(1);
   answer();
 
   await expect(section.getByRole("alert")).toHaveCount(1);
   await expect(make).toBeEnabled();
+  await drawn(page);
+  await expect(make).toBeFocused();
+  expect(sent).toHaveLength(1);
 });
 
 test("the Deployment's settings say when the last Backup was made", async ({ page }) => {

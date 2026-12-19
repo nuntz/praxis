@@ -68,8 +68,9 @@ export function sectionChanges() {
   /**
    * A change, sent once every change before it is answered, so they land in the order they were
    * made, and `send` reads the state as the ones before it left it. One made by a button of the
-   * Deployment's sections holds those beside it while it is out (`holds`). One of a Context's
-   * section holds nothing, so no control drops the focus, and a press on another waits behind it.
+   * Deployment's sections holds those beside it while it is out (`holds`), each said to be
+   * unavailable and keeping the focus (`ChangeButton`). One of a Context's section holds nothing,
+   * and a press on another waits behind it.
    * It answers with what the tool gave, or null once a refusal or an outage is said at `at`, the
    * group it came from. Either way its answer clears what was said before it was pressed, and
    * leaves what a change before it in the queue was refused with since, which no one has read yet,
