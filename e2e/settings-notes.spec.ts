@@ -34,36 +34,40 @@ const NOTES: Record<(typeof CONTEXTS_SECTIONS)[number], number> = {
 
 const notesOf = (section: Locator) => section.locator(".settings-note");
 
-/** Each line of an element's words as drawn, read letter by letter from where each one stands. */
-function linesOf(element: Locator) {
-  return element.evaluate((shown) => {
-    const lines: { bottom: number; words: string }[] = [];
-    const texts = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT);
-    for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
-      const words = text.textContent ?? "";
-      for (let at = 0; at < words.length; at++) {
-        const letter = document.createRange();
-        letter.setStart(text, at);
-        letter.setEnd(text, at + 1);
-        const box = letter.getBoundingClientRect();
-        if (box.width === 0) continue;
-        const line = lines.at(-1);
-        // A letter whose top is under the line's foot starts the next.
-        if (line && box.top < line.bottom - 1) line.words += words[at];
-        else lines.push({ bottom: box.bottom, words: words[at] ?? "" });
+/**
+ * Each line of every note's words as drawn, read letter by letter from where each one stands. All
+ * in one look: a note shown until a read answers, as "No outside agent is connected.", may go
+ * between two.
+ */
+function linesOfNotes(section: Locator) {
+  return notesOf(section).evaluateAll((notes) =>
+    notes.flatMap((shown) => {
+      const lines: { bottom: number; words: string }[] = [];
+      const texts = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT);
+      for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+        const words = text.textContent ?? "";
+        for (let at = 0; at < words.length; at++) {
+          const letter = document.createRange();
+          letter.setStart(text, at);
+          letter.setEnd(text, at + 1);
+          const box = letter.getBoundingClientRect();
+          if (box.width === 0) continue;
+          const line = lines.at(-1);
+          // A letter whose top is under the line's foot starts the next.
+          if (line && box.top < line.bottom - 1) line.words += words[at];
+          else lines.push({ bottom: box.bottom, words: words[at] ?? "" });
+        }
       }
-    }
-    return lines.map(({ words }) => words.trim());
-  });
+      return lines.map(({ words }) => words.trim());
+    }),
+  );
 }
 
 /** Every note a section shows, at least `atLeast` of them, has no line over 65 characters. */
 async function keepsToItsLine(section: Locator, named: string, atLeast = 1) {
   await expect(notesOf(section).nth(atLeast - 1), `${named}'s notes`).toBeVisible();
-  for (const note of await notesOf(section).all()) {
-    for (const line of await linesOf(note)) {
-      expect(line.length, `${named}: "${line}"`).toBeLessThanOrEqual(LINE);
-    }
+  for (const line of await linesOfNotes(section)) {
+    expect(line.length, `${named}: "${line}"`).toBeLessThanOrEqual(LINE);
   }
 }
 
