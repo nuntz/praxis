@@ -156,11 +156,13 @@ button.call-button[aria-disabled="true"],
  * one that cannot be pressed, nor a link that is a row, such as a section of Settings or an
  * Attention row's open button, which takes its hover tone instead. The words of a button, a
  * choice or a fold, a Run's or a change's Effects', quiet buttons in all but name, are not text to
- * select, so a long press on one selects nothing and opens no callout. A choice and a round
- * control are named in `:where()`, so these rules weigh what they did for a button alone, and a
- * later `button.…` rule still takes their place.
+ * select, so a long press on one selects nothing and opens no callout. Nor are those of what a
+ * search found: an Entry's and a Task's are links, whose address is the main screen's, so iOS's
+ * callout would show, open, copy and share Attention, not the hit (#542). A choice, a round control
+ * and a hit's link are named in `:where()`, so these rules weigh what they did for a button alone,
+ * and a later `button.…` rule still takes their place.
  */
-:is(button, summary, :where([role="option"])) {
+:is(button, summary, :where([role="option"], .search-hit a)) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
