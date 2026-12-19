@@ -1147,6 +1147,15 @@ button.accent-swatch[aria-pressed="true"] {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  max-width: 100%;
+}
+
+/*
+ * As wide as its longest choice, never wider than the column: a longer one is cut in the closed
+ * field, and whole in its list (the One Line Rule).
+ */
+.changes-by select {
+  text-overflow: ellipsis;
 }
 
 .change-line {

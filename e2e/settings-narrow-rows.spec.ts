@@ -138,12 +138,8 @@ test("on the narrowest phone, at its own text size and at twice it, no section o
     const shown = await showSection(page, section);
     const boxes = shown.locator(".settings-box");
     await expect(boxes.or(shown.locator(".settings-none")).first()).toBeVisible();
-    // What scrolls is the section's column. Changes' "Made by", as wide as its longest name, is
-    // #571's, so its list alone is measured.
-    const column =
-      section === "Changes"
-        ? shown.getByRole("list", { name: "Changes and reads" })
-        : page.locator(".settings-shown");
+    // What scrolls is the section's column.
+    const column = page.locator(".settings-shown");
     for (const size of ["its own text size", "twice its text size"]) {
       if (size !== "its own text size") await atTextSize(shown, 32);
       const at = `${section}, at ${size}`;

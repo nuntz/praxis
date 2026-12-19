@@ -194,12 +194,16 @@ export function Changes(props: { timeZone: string }) {
           <option value="hand">You</option>
           <option value="agent">The Agent</option>
           <option value="clock">The clock, in a Brief or a Review</option>
+          {/* Each read makes these afresh, so the one narrowed to says it is chosen itself. */}
           <For each={connectionOptions()}>
-            {(connection) => (
-              <option value={optionOf({ kind: "connection", id: connection.id })}>
-                {connection.name}
-              </option>
-            )}
+            {(connection) => {
+              const option = optionOf({ kind: "connection", id: connection.id });
+              return (
+                <option value={option} selected={option === optionOf(narrowed())}>
+                  {connection.name}
+                </option>
+              );
+            }}
           </For>
         </select>
       </label>
