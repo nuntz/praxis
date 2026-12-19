@@ -50,6 +50,15 @@ function accentName(accent: Accent): string {
   return accent[0]?.toUpperCase() + accent.slice(1);
 }
 
+/**
+ * The accent a new Context starts on: the first that no Context in use has, so that colour tells
+ * them apart. A retired Context's is free; with none free, it is the first of them all.
+ */
+function firstFreeAccent(contexts: ContextListing[]): Accent {
+  const taken = new Set(contexts.filter(({ retired }) => !retired).map(({ accent }) => accent));
+  return ACCENTS.find((accent) => !taken.has(accent)) ?? ACCENTS[0];
+}
+
 /** A Deployment tool that changes one Context, and returns it as it now is. */
 type ContextChange = Extract<
   DeploymentToolName,
@@ -216,6 +225,7 @@ export function Contexts(props: {
       >
         <NewContext
           heading="New Context"
+          contexts={props.contexts}
           changes={changes}
           onMade={(made) => {
             setMaking(false);
@@ -500,7 +510,7 @@ function DeleteContext(props: {
 
 /**
  * Make a Context with its name, its time zone, picked from the list and starting as this Device's,
- * and its accent.
+ * and its accent, starting as the first that no Context in use has.
  * It is also how the first Context is made, in a Deployment that has none yet, where it sends
  * through changes of its own and stays open; in Settings, through its section's, opened on demand
  * under a heading of its own, brought into view with the focus in its first field, and closed once
@@ -508,6 +518,8 @@ function DeleteContext(props: {
  */
 export function NewContext(props: {
   heading: string;
+  /** The Deployment's Contexts, the retired ones too: none given where the first is made. */
+  contexts?: ContextListing[];
   changes?: SectionChanges;
   onMade: (context: ContextListing) => void;
   /** Close it unmade: given where it was opened on demand. */
@@ -516,6 +528,10 @@ export function NewContext(props: {
   const { change, sending, problemAt } = props.changes ?? sectionChanges();
   const [zone, setZone] = createSignal(deviceTimeZone());
   const zoneId = createUniqueId();
+  // Until the person picks one, the accent stays free as the Contexts listed above the form are
+  // given others, brought back or deleted. One picked is theirs, whatever those take.
+  const [picked, setPicked] = createSignal<Accent | null>(null);
+  const accent = () => picked() ?? firstFreeAccent(props.contexts ?? []);
   // A name typed in Settings and not made: the first Context's own screen is no section of it.
   const name = props.changes ? typedNewName() : null;
   let shown!: HTMLFormElement;
@@ -531,13 +547,14 @@ export function NewContext(props: {
     const input = {
       name: String(fields.get("name") ?? ""),
       time_zone: zone(),
-      accent: String(fields.get("accent") ?? "") as Accent,
+      accent: accent(),
     };
     const made = await change("new-context", () => callDeploymentTool("create_context", input));
     if (made === null) return;
     form.reset();
     name?.made();
     setZone(deviceTimeZone());
+    setPicked(null);
     props.onMade(made.record);
   }
 
@@ -571,9 +588,13 @@ export function NewContext(props: {
         </div>
         <label>
           Accent
-          <select name="accent">
+          <select onChange={(event) => setPicked(event.currentTarget.value as Accent)}>
             <For each={ACCENTS}>
-              {(accent) => <option value={accent}>{accentName(accent)}</option>}
+              {(each) => (
+                <option value={each} selected={each === accent()}>
+                  {accentName(each)}
+                </option>
+              )}
             </For>
           </select>
         </label>
