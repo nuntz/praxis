@@ -240,7 +240,10 @@ export function SwitchInput(
   > & {
     /** The switch was turned on or off: whether the change it was turned for went through. */
     onTurn?: (on: boolean) => Promise<boolean> | boolean;
-    /** Its change is out though this press did not send it, as one sent once a question is answered. */
+    /**
+     * Its change is out though this press did not send it, as one sent once a question is answered,
+     * or waits for that answer.
+     */
     sending?: boolean;
   },
 ) {

@@ -1,6 +1,7 @@
 /**
  * What was opened in a section of Settings and is closed by Escape, with how each is closed
- * (section 8.6): New Context, New Connection and a Context's Delete form.
+ * (section 8.6): New Context, New Connection, a Context's Delete form and the question about
+ * Unsent writes in Devices.
  */
 const closes = new WeakMap<Element, () => void>();
 

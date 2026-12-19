@@ -5374,6 +5374,18 @@ a.entry-mark.held-mark {
   margin: var(--space-1) 0 0;
 }
 
+/* In Devices it takes the focus, scrolled in with the reach of its outline as what else does. */
+.settings .clearing-copy {
+  scroll-margin-block: var(--space-1);
+}
+
+/* Asked by a Device's Remove: under its row, across the full width, its words where the row's start. */
+.record-row > .clearing-copy {
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 0;
+}
+
 .unsent-count {
   color: var(--ink);
   font-weight: 600;
