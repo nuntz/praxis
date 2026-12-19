@@ -5,7 +5,7 @@ import { createSignal, createUniqueId, type JSX, onMount, Show } from "solid-js"
 import { type Action, Menu } from "./design/Menu.tsx";
 import { ChangeButton } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
-import { focusIfLost, focusInView } from "./hand-focus.ts";
+import { focusIfLost, focusInView, focusOpened } from "./hand-focus.ts";
 import { focusOnMarking, MarkedLine } from "./leaving.tsx";
 
 /**
@@ -132,9 +132,10 @@ export function RecordRow(props: {
 }
 
 /**
- * A record's name as a field, in its title's place, the focus in it as it opens. What is typed is
- * the person's until it is kept (`followRecord`), and stays if it is refused; kept, or left by
- * Cancel or Escape, the field goes.
+ * A record's name as a field, in its title's place, the focus in it and its name selected as it
+ * opens, brought into view with its buttons: on a phone the More it opens from may be in view with
+ * the name above the screen. What is typed is the person's until it is kept (`followRecord`), and
+ * stays if it is refused; kept, or left by Cancel or Escape, the field goes.
  */
 function RenameField(props: {
   name: string;
@@ -142,12 +143,16 @@ function RenameField(props: {
   onRename: (name: string) => Promise<boolean>;
   onDone: () => void;
 }) {
+  let opened!: HTMLFormElement;
   let field!: HTMLInputElement;
   const name = followRecord(
     () => field,
     () => props.name,
   );
-  onMount(() => field.select());
+  onMount(() => {
+    focusOpened(opened, field);
+    field.select();
+  });
 
   async function rename(event: SubmitEvent) {
     event.preventDefault();
@@ -156,6 +161,7 @@ function RenameField(props: {
 
   return (
     <form
+      ref={opened}
       class="record-rename"
       aria-label={`Rename ${props.name}`}
       onSubmit={(event) => void rename(event)}

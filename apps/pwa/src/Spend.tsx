@@ -136,7 +136,8 @@ export function SpendSettings() {
     },
   );
 
-  // Opened with none read since a read failed, it reads again; one still out is waited for.
+  // Opened with none read once a read has failed, it reads again. Before any has been answered, the
+  // one sent as the screen opened is on its way.
   onMount(() => {
     if (spend() === null && notRead() !== null) void readSpend();
   });
@@ -154,7 +155,7 @@ export function SpendSettings() {
       return;
     }
     // Kept, the cap is shown from what the write answered, should the read after it fail, and said
-    // unless another was sent meanwhile.
+    // unless another was sent meanwhile, or what was typed since is said to be wrong.
     let kept = dollars;
     const last = await cap.send(async () => {
       const set = await change("cap", () => callDeploymentTool("set_spend_cap", { cap: dollars }));
@@ -164,7 +165,7 @@ export function SpendSettings() {
       await Promise.all([readSpend(), readNotices()]);
       return true;
     });
-    if (last) setSaid(`The cap is now ${money.format(kept)}.`);
+    if (last && problem() === null) setSaid(`The cap is now ${money.format(kept)}.`);
   }
 
   return (

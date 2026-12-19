@@ -584,3 +584,26 @@ for (const { ends, answer, alert, said } of SECOND) {
     await expect(spend.getByText(/^The cap is now /)).toHaveText(said ? [said] : []);
   });
 }
+
+test("what is no amount, sent while the spend is still read after a cap is kept, is said alone, the cap kept not said beside it", async ({
+  page,
+}) => {
+  const spend = await spendOfItsOwn(page);
+  const field = capIn(spend);
+  const read = await holdCall(page, /\/tools\/get_spend$/, spent(40));
+  const notices = page.waitForResponse(/\/list_notices$/);
+  await field.fill("40");
+  await field.press("Enter");
+  await read.asked();
+  await notices;
+  await field.fill("forty");
+  await field.press("Enter");
+  await expect(spend.getByRole("alert")).toHaveText(NOT_AN_AMOUNT);
+
+  read.letGo();
+  await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+  await drawn(page);
+  await expect(spend.getByRole("alert")).toHaveText(NOT_AN_AMOUNT);
+  await expect(spend.getByText(/^The cap is now /)).toHaveCount(0);
+  await expect(field).toHaveValue("forty");
+});

@@ -44,14 +44,14 @@ test("on a phone, each tab fits the screen's width, the Conversation's long Mess
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const rows = attention.getByRole("region", { name: "Loose", exact: true }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
-  expect(await spills(page, attention)).toEqual([]);
+  expect(await spills(page, attention, { cutShort: true })).toEqual([]);
   await expectAcross(page, attention, rows);
 
   const journal = await openTab(page, "Journal", "Journal");
   await expect(
     journal.getByTestId("entry").filter({ hasText: "Errands for the house" }),
   ).toBeVisible();
-  expect(await spills(page, journal)).toEqual([]);
+  expect(await spills(page, journal, { cutShort: true })).toEqual([]);
 
   // The person's own Message, and the Agent's answer as Markdown, each long and with a long word.
   const conversation = await openTab(page, "Agent", "Conversation");
@@ -63,7 +63,7 @@ test("on a phone, each tab fits the screen's width, the Conversation's long Mess
   const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
   await expect(messages).toHaveCount(2);
   await expect(messages.last().getByText(tag, { exact: false })).toBeVisible();
-  expect(await spills(page, conversation)).toEqual([]);
+  expect(await spills(page, conversation, { cutShort: true })).toEqual([]);
 });
 
 test.describe(() => {
@@ -81,7 +81,7 @@ test.describe(() => {
     const made = page.getByRole("form", { name: "Make your first Context" });
     await expect(made).toBeVisible();
     const panel = page.locator("main.first-context");
-    expect(await spills(page, panel)).toEqual([]);
+    expect(await spills(page, panel, { cutShort: true })).toEqual([]);
     // Nor past the left edge, where a panel wider than the screen and centred on it starts: all of
     // it inside the phone's 16px gutters.
     const boxes = await panel.evaluate((main) =>

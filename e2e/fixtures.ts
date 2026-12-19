@@ -234,13 +234,22 @@ export async function atTextSize(scope: Locator, px: number) {
  * What in the page and in this column spills past the screen's right edge, or scrolls sideways.
  * The edge is the Device's, since a phone's browser widens the page's own to fit what spills, and
  * zooms out to show it all: what the page measures of itself then always fits. `scrolling` are the
- * one-line fields whose words here are longer than they are, which each scrolls within itself.
+ * one-line fields whose words here are longer than they are, which each holds within itself, and
+ * `cutShort` says that the column cuts lines short with an ellipsis, as a composer's label is, which
+ * holds its overflow by design.
  */
-export async function spills(page: Page, column: Locator, scrolling: Locator[] = []) {
+export async function spills(
+  page: Page,
+  column: Locator,
+  { scrolling = [], cutShort = false }: { scrolling?: Locator[]; cutShort?: boolean } = {},
+) {
   const width = page.viewportSize()?.width;
   if (!width) throw new Error("The phone has a width");
   const fields = await Promise.all(scrolling.map((field) => field.elementHandle()));
-  const within = (region: Element, { width, fields }: { width: number; fields: unknown[] }) => {
+  const within = (
+    region: Element,
+    { width, fields, cutShort }: { width: number; fields: unknown[]; cutShort: boolean },
+  ) => {
     const named = (element: Element) =>
       `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 40)}"`;
     const found: string[] = [];
@@ -254,8 +263,7 @@ export async function spills(page: Page, column: Locator, scrolling: Locator[] =
       // Search's chips are one row that scrolls sideways on a phone, by design (section 8.4).
       if (element.closest('[aria-label="Narrow the search"]')) continue;
       if (box.right > width + 0.5) found.push(`${named(element)} ends at ${box.right}px`);
-      // A line cut short with an ellipsis, as a composer's label is, holds its overflow by design.
-      if (getComputedStyle(element).textOverflow === "ellipsis") continue;
+      if (cutShort && getComputedStyle(element).textOverflow === "ellipsis") continue;
       if (fields.includes(element)) continue;
       if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
         found.push(`${named(element)} scrolls sideways`);
@@ -263,7 +271,7 @@ export async function spills(page: Page, column: Locator, scrolling: Locator[] =
     }
     return found;
   };
-  return column.evaluate(within, { width, fields });
+  return column.evaluate(within, { width, fields, cutShort });
 }
 
 /** Which of these targets reach into one another, a switch's grown round its pill. */

@@ -541,7 +541,7 @@ test("at 320px, Contexts and Connections scroll nowhere sideways, with long name
   const field = contexts.getByRole("textbox", { name: `Name of ${unbroken.name}` });
   await expect(field).toBeFocused();
   // The field scrolls the name, which is longer than it.
-  expect(await spills(page, contexts, [field])).toEqual([]);
+  expect(await spills(page, contexts, { scrolling: [field] })).toEqual([]);
   await page.keyboard.press("Escape");
   await contexts.getByRole("button", { name: "New Context…", exact: true }).click();
   await expect(contexts.getByRole("form", { name: "New Context" })).toBeVisible();

@@ -158,7 +158,7 @@ test("a Connection marked while another is renamed, or a new one made, keeps the
   const keep = button(row(minded), "Keep it");
 
   const renaming = await holdCall(page, /\/tools\/rename_connection$/);
-  // By its form while its title is a field, and its name no text of the row.
+  // By its More: its name's words are not shown while its field is in their place.
   const naming = connections.getByTestId("connection-row").filter({
     has: page.getByRole("button", { name: `More for ${named}`, exact: true }),
   });

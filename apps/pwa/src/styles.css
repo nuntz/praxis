@@ -1159,6 +1159,7 @@ button.accent-swatch[aria-pressed="true"] {
 .settings-said-row > p,
 .delete-context,
 .new-record,
+.record-rename,
 .zone-picker input {
   scroll-margin-block: var(--space-1);
 }

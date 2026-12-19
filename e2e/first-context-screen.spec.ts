@@ -265,11 +265,12 @@ test("with no Context, the screen scrolls nowhere sideways at 320px, nor at twic
     twice.replaceSync("::file-selector-button { font-size: 32px !important; }");
     document.adoptedStyleSheets.push(twice);
   });
-  // The zone's name may then be longer than its field, which scrolls it.
-  const zone = [fields["Time zone"]];
-  expect(await spills(page, screen, zone), "at 320px, at twice the text size").toEqual([]);
+  // The zone's name and the file's may then be longer than their fields: one scrolls it, and the
+  // browser cuts the other short.
+  const longer = { scrolling: [fields["Time zone"], file] };
+  expect(await spills(page, screen, longer), "at 320px, at twice the text size").toEqual([]);
   await page.setViewportSize({ width, height });
-  expect(await spills(page, screen, zone), `at ${width}px, at twice the text size`).toEqual([]);
+  expect(await spills(page, screen, longer), `at ${width}px, at twice the text size`).toEqual([]);
 });
 
 test("with a restore out, Make the Context and Enter in its name send nothing, and once it is refused the Context can be made", async ({

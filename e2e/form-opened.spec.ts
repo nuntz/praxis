@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ContextListing } from "@praxis/domain";
 import {
+  behindMore,
   boxesOf,
   boxOf,
   expect,
@@ -14,8 +15,8 @@ import {
   test,
 } from "./fixtures.ts";
 
-// The forms opened on demand in Settings, New Context and New Connection (section 8.6): brought
-// into view as they open, and still as a time zone is picked in one.
+// The forms opened on demand in Settings, New Context, New Connection and a record's Rename (section
+// 8.6): brought into view as they open, and still as a time zone is picked in one.
 
 // What is listed is the journey's own, by routes the service worker must not answer past: other
 // journeys make theirs meanwhile, and the place of a form under its list is told here.
@@ -110,6 +111,36 @@ for (const { section, opens, named, makes, row } of [
     expect(await outlineCut(name)).toBe(0);
   });
 }
+
+test("on a phone, Rename chosen on a Connection whose name is above the screen brings its field and its buttons into view, the name selected", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "A Connection's More is under its name on a phone's width.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await listing(page, 14);
+  const connections = await openSettings(page, "Connections");
+  const name = "Made up 6";
+  const more = page.getByRole("button", { name: `More for ${name}`, exact: true });
+  const row = connections.getByTestId("connection-row").filter({ has: more });
+  const form = row.getByRole("form", { name: `Rename ${name}`, exact: true });
+  const field = form.getByRole("textbox", { name: `Name of ${name}`, exact: true });
+
+  for (const by of ["press", "keyboard"] as const) {
+    await more.evaluate((button) => button.scrollIntoView({ block: "start" }));
+    await expect(row.getByText(name, { exact: true })).not.toBeInViewport();
+    await behindMore(row, name, "Rename", by);
+    await expect(field).toBeFocused();
+    await expect(form).toBeInViewport({ ratio: 1 });
+    expect(await outlineCut(field)).toBe(0);
+    expect(
+      await field.evaluate((input: HTMLInputElement) =>
+        input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0),
+      ),
+    ).toBe(name);
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+  }
+});
 
 /** The fields of the form that makes a Context, where it asks for one. */
 function fieldsOf(form: Locator) {
