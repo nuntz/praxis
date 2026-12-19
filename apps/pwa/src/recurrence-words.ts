@@ -87,7 +87,8 @@ export function recurrenceWords(rule: NewRecurrence | Recurrence, from?: Day): s
  * 2 Feb 2028." An interval counts from the closing day, and so does a schedule once its Task is
  * Overdue, so those say the day they are reckoned from: "Closed today, next due …". A Defer Date
  * already come by today defers nothing, so it is not said. In its clauses, so a line too narrow for
- * them all breaks between them, and each day kept whole on its line by no-break spaces; none for a Task with no Recurrence.
+ * them all breaks between them, and each day kept whole on its line by no-break spaces; none for a
+ * Task with no Recurrence.
  */
 export function nextOccurrenceWords(
   task: Pick<Task, "recurrence" | "due_date" | "defer_date">,
