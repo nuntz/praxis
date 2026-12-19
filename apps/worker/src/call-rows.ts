@@ -1,7 +1,7 @@
 import type { CallEnd, CallRecord, EndHeardBy, ProviderEnd } from "@praxis/domain";
 import { instantToIso } from "@praxis/domain";
 import { type CallLine, logCallEnded } from "./log.ts";
-import { VOICE_PRICE_PER_MINUTE } from "./voice/gpt-live-1.1.ts";
+import { VOICE_PRICE_PER_MINUTE } from "./voice/gpt-live-1.2.ts";
 
 /**
  * A Call's row (steps/context-0002.ts, context-0003.ts). Every write that ends one names the

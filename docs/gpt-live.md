@@ -1,10 +1,22 @@
-# GPT-Live: the new version against the Call's design
+# GPT-Live and Calls
+
+Praxis uses [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) for audio-only Calls at $0.05 per active minute. The [upgrade](https://developers.openai.com/api/docs/changelog) changes only the model id in the Live session request. The WebRTC offer carries microphone audio, and the Device still hands the transcript to the Agent.
+
+Read on **2026-12-19**: the [model page](https://developers.openai.com/api/docs/models/gpt-live-1.2) and the changelog's entry of 2026-12-18.
+
+- **New in 1.2, and not used:** video from the caller's camera, at $0.07 a minute while it is shared; ten more voices; `session.delegation.responses.include_input_audio`, for a delegation Praxis does not use; and `session.speech_eagerness`, how soon the voice starts to reply in a pause, which is `"medium"` when left out, as Praxis leaves it.
+- **Not found on those pages:** whether 1.2's defaults, limits, client events or prompting differ from 1.1's. The instructions, written for 1.1, are unchanged.
+- **Seen by hand against OpenAI on 1.2**, with `e2e/voice-contract.spec.ts`: the Device's channel answers an `error` to an event not in `allowed_client_events`, and to an append under a handover the provider never made, and `session.close` ends the session with `close_requested`. In a real Call a yawn was written out in the transcript, as `[yawn`.
+
+Everything below was read for 1.1 and not read again for 1.2. Section 6's rules and section 7's wire shapes are still what Praxis relies on.
+
+## The reading of November 2026, for GPT-Live-1.1
 
 Sources read on **2026-11-20**. They are OpenAI's own pages: developers.openai.com docs, the API reference, the changelog and pricing, the system card, the ChatGPT release notes, and the official `openai-node` SDK. The forum threads that turned up in search are not used. This is for #79 (SPEC section 6, ADR 0021). It answers one question: is moving to the new version only a new model name and price, or does it change something the design depends on?
 
 **Short answer:** it is a new model id and a prompt change, and the price is the same. Nothing the design depends on changed with 1.1. Two things the ADR's wording takes for granted are looser in the docs than it reads; see the last section.
 
-## 1. The newest version
+## 1. The version reviewed in November 2026
 
 **`gpt-live-1.1`** (GPT-Live-1.1) came to the API on **2026-11-19**. The one before it is `gpt-live-1`.
 
@@ -115,7 +127,7 @@ Read the same day, from the same kind of source. The API reference covers only t
 
 Decided on 2026-11-20 for #79; SPEC section 6 and ADR 0021 say so.
 
-- Only `gpt-live-1.1`, fixed in the code with its price and its instructions. No standby.
+- Only one voice model, fixed in the code with its price and its instructions: `gpt-live-1.1` then, `gpt-live-1.2` now. No standby.
 - The Device may send only `session.commentary.append`, under an open handover, and `session.close`. A long answer goes in several appends.
 - The Device ends a Call with `session.close` and says whether it saw `session.closed`. The object closes through the sideband only when it did not, when the Device went silent, or at the cap. Mute turns off the Device's microphone track.
 - At the cap the object attaches to the sideband and sends `session.commentary.append` with `delegation_id: null` and one sentence, then `session.close` some 8 seconds later (#80, `apps/worker/src/voice.ts`). Whether the voice speaks commentary given outside a handover, and in time, is **not found**: the docs say only that it adds context outside any handover. It is checked by hand in real Calls (`docs/voice-evals.md`).
