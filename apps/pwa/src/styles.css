@@ -807,6 +807,18 @@ input[type="checkbox"].switch {
   cursor: pointer;
 }
 
+/*
+ * Its target, grown over and under the pill with nothing moved or drawn (the 44px Rule): 40px with
+ * a mouse and 44px on a touch screen, below. The pill is wider than either.
+ */
+input[type="checkbox"].switch::before {
+  --switch-target: 40px;
+
+  content: "";
+  position: absolute;
+  inset: calc((100% - var(--switch-target)) / 2) 0;
+}
+
 input[type="checkbox"].switch::after {
   content: "";
   position: absolute;
@@ -5358,6 +5370,11 @@ a.entry-mark.held-mark {
   button.task-dates-toggle,
   button.send-button {
     width: 44px;
+  }
+
+  /* A switch's, grown round its pill. */
+  input[type="checkbox"].switch::before {
+    --switch-target: 44px;
   }
 
   /* The Edited mark and Settings' Done, quiet buttons of one word, are 44px targets both ways. */
