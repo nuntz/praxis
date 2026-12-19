@@ -183,6 +183,52 @@ test("with a Backup made in the last three days, Backups and Export opens on wha
   );
 });
 
+test.describe("the last Backup's row", () => {
+  // Its answers stand in for the server's, and a request from a page the service worker controls
+  // goes past them.
+  test.use({ serviceWorkers: "block" });
+
+  const day = 24 * 60 * 60 * 1000;
+  const cases: { having: string; ago: number | null; overdue: boolean }[] = [
+    { having: "a Backup made", ago: day / 24, overdue: false },
+    { having: "none yet", ago: null, overdue: false },
+    { having: "none recent", ago: 4 * day, overdue: true },
+  ];
+  for (const { having, ago, overdue } of cases) {
+    test(`with ${having}, ends by saying that one restores only into a Deployment that holds nothing yet`, async ({
+      page,
+    }, testInfo) => {
+      const made_at = ago === null ? null : new Date(Date.now() - ago).toISOString();
+      await page.route(/\/tools\/get_last_backup$/, (route) =>
+        route.fulfill({ json: { ok: true, value: { made_at } } }),
+      );
+      await noticesAre(page, overdue ? [{ kind: "no_backup", last_made: made_at }] : []);
+      await page.goto("/");
+      const section = await openSettings(page, "Backups and Export");
+      const backups = section.getByRole("region", { name: "Backups" });
+      await expect(backups.getByTestId("last-backup")).toHaveText(
+        made_at === null ? "None yet" : /\d:\d\d/,
+      );
+
+      await expect(backups.locator(".settings-row-note")).toHaveText(
+        "Praxis makes one each day by itself, the same file as an Export, and keeps each for 30 days in the Deployment's R2 bucket, on your own Cloudflare account. It restores only into a Deployment that holds nothing yet.",
+      );
+
+      if (!onPhone(testInfo)) return;
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(
+          // What scrolls is the box the section is in.
+          await section.evaluate(({ parentElement: scrolls }) =>
+            scrolls ? scrolls.scrollWidth - scrolls.clientWidth : null,
+          ),
+          `${width}px, sideways`,
+        ).toBe(0);
+      }
+    });
+  }
+});
+
 test.describe("an Export made is said", () => {
   // Its answers are held and refused by routes, which a request from a page the service worker
   // controls goes past.

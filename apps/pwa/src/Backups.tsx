@@ -82,7 +82,7 @@ function BackupSettings() {
     <SettingsGroup heading="Backups" region="last-backup">
       <SettingRow
         title="Last Backup"
-        description="Praxis makes one each day by itself, the same file as an Export, and keeps each for 30 days in the Deployment's R2 bucket, on your own Cloudflare account. There is no switch."
+        description="Praxis makes one each day by itself, the same file as an Export, and keeps each for 30 days in the Deployment's R2 bucket, on your own Cloudflare account. It restores only into a Deployment that holds nothing yet."
         control={() => (
           // A read that fails is said in place of what it could not read.
           <Show when={!problem()} fallback={<Problem message={problem()} />}>
