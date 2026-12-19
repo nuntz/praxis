@@ -11,14 +11,30 @@ import {
   Show,
 } from "solid-js";
 import { choiceKeys } from "./Pickers.tsx";
+import { RENAMED_ZONES } from "./renamed-zones.ts";
 
-/** A time zone as the list offers it: its IANA name, and its offset from UTC now. */
-type Zone = { name: string; offset: string };
+/**
+ * A time zone as the list offers it: its name as the browser lists it, its current one when that is
+ * a former name, and its offset from UTC now.
+ */
+type Zone = { name: string; renamed: string | undefined; offset: string };
 
 /** The zones a Context can be put in, as this browser knows them, UTC among them. */
 function knownZones(): string[] {
   const listed = Intl.supportedValuesOf("timeZone");
   return listed.includes("UTC") ? listed : [...listed, "UTC"].sort();
+}
+
+/** The city a zone is named for, as it is written: "Ho Chi Minh" of Asia/Ho_Chi_Minh. */
+function cityOf(name: string): string {
+  return name.slice(name.lastIndexOf("/") + 1).replaceAll("_", " ");
+}
+
+/** The city of a zone's current name, where its former one does not say it already. */
+function renamedCity(zone: Zone): string | null {
+  if (zone.renamed === undefined) return null;
+  const city = cityOf(zone.renamed);
+  return city === cityOf(zone.name) ? null : city;
 }
 
 /** A zone's offset from UTC at an instant, as the list says it: "UTC+05:45", "UTC-03:00", "UTC". */
@@ -35,17 +51,20 @@ function heard(words: string): string {
   return words.toLowerCase().replaceAll("_", " ");
 }
 
-/** The zones whose name or offset holds what was typed, every one when nothing is. */
+/** The zones a name of which, or the offset, holds what was typed, every one when nothing is. */
 function zonesHolding(zones: Zone[], typed: string): Zone[] {
   const asked = heard(typed.trim());
   if (asked === "") return zones;
-  return zones.filter((zone) => heard(`${zone.name} ${zone.offset}`).includes(asked));
+  return zones.filter(({ name, renamed, offset }) =>
+    [name, renamed].some((each) => each && heard(`${each} ${offset}`).includes(asked)),
+  );
 }
 
 /**
  * A time zone picked from a list (section 3.1): a field that shows the zone it holds while it is
  * left alone, and, typed in, lists the browser's IANA zones whose name or offset holds what was
- * typed, each with its offset now. The arrows move through them, or open the whole list from a field not typed
+ * typed, each with its offset now. A zone the browser lists by a former name is found by its current
+ * one too, and shows both. The arrows move through them, or open the whole list from a field not typed
  * in, with its zone highlighted; Enter or a tap picks one, and Escape puts the list away and the
  * field back to its zone. Nothing typed is ever sent: only a zone the list offered is picked.
  */
@@ -73,7 +92,11 @@ export function TimeZonePicker(props: {
   const zones = createMemo(() => {
     if (!open()) return [];
     const now = Date.now();
-    return knownZones().map((name) => ({ name, offset: offsetAt(name, now) }));
+    return knownZones().map((name) => ({
+      name,
+      renamed: RENAMED_ZONES.get(name),
+      offset: offsetAt(name, now),
+    }));
   });
   const offered = createMemo(() => zonesHolding(zones(), typed() ?? ""));
   const listed = () => open() && offered().length > 0;
@@ -190,7 +213,7 @@ export function TimeZonePicker(props: {
                 }}
               >
                 <span class="zone-name">
-                  {/* A long name breaks after a slash, never inside a word. */}
+                  {/* A long name breaks after a slash, or before its current one, never inside a word. */}
                   <For each={zone.name.split("/")}>
                     {(part, at) => (
                       <>
@@ -200,6 +223,7 @@ export function TimeZonePicker(props: {
                       </>
                     )}
                   </For>
+                  <Show when={renamedCity(zone)}>{(city) => ` (${city()})`}</Show>
                 </span>{" "}
                 <span class="zone-offset">{zone.offset}</span>
               </div>

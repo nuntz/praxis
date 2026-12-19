@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  atTextSize,
   boxOf,
   callContextTool,
   closeSettings,
@@ -249,4 +250,126 @@ test("a new Context's time zone is picked from the same list, starting at this D
   await expect(general.getByRole("combobox", { name: "This Context", exact: true })).toHaveValue(
     PICKED,
   );
+});
+
+/** A zone the journeys' browser lists by a former name: its current one, and its row in the list. */
+const RENAMED = [
+  // Kyiv keeps summer time.
+  { now: "Kyiv", once: "Kiev", row: /^Europe\/Kiev \(Kyiv\)\s*UTC\+0[23]:00$/ },
+  { now: "Kolkata", once: "Calcutta", row: /^Asia\/Calcutta \(Kolkata\)\s*UTC\+05:30$/ },
+  { now: "Ho Chi Minh", once: "Saigon", row: /^Asia\/Saigon \(Ho Chi Minh\)\s*UTC\+07:00$/ },
+];
+
+test("General finds a renamed time zone by its current name and its former one, its row showing both, and holds the name the browser lists", async ({
+  page,
+}, testInfo) => {
+  const context = await contextOfOwn(page, testInfo, "Zoned");
+  await page.goto("/settings/general");
+  const general = page.getByRole("region", { name: "General", exact: true });
+  const field = general.getByRole("combobox", { name: "This Context", exact: true });
+  const zones = general.getByRole("listbox", { name: "Time zones", exact: true });
+  await expect(field).toHaveValue("UTC");
+
+  for (const { now, once, row } of RENAMED) {
+    for (const typed of [now, once]) {
+      await field.fill(typed);
+      await expect(zones.getByRole("option"), `the zones found by ${typed}`).toHaveText([row]);
+    }
+  }
+  // The whole of its current name finds it too, as the whole of any zone's does.
+  await field.fill("Europe/Kyiv");
+  await expect(zones.getByRole("option")).toHaveText([/^Europe\/Kiev \(Kyiv\)/]);
+
+  // A city that names no zone is not found by the zone it is in.
+  await field.fill("Seattle");
+  await expect(general.getByText(NONE_NAMED, { exact: true })).toBeVisible();
+  await expect(zones).toHaveCount(0);
+
+  await field.fill("Kyiv");
+  const sent = page.waitForResponse(/\/tools\/set_time_zone$/);
+  await page.keyboard.press("Enter");
+  expect((await (await sent).json()).ok).toBe(true);
+  await expect(field).toHaveValue("Europe/Kiev");
+  const settings = await callContextTool(page, context.id, "get_settings", {});
+  expect(settings.time_zone).toBe("Europe/Kiev");
+
+  // Left with both names shown, for the accessibility check.
+  await field.fill("Kolkata");
+  await expect(zones.getByRole("option")).toHaveCount(1);
+});
+
+test("a new Context's form finds a renamed time zone by its current name", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Zoned");
+  await page.goto("/");
+  const contexts = await openSettings(page, "Contexts");
+  await contexts.getByRole("button", { name: "New Context…", exact: true }).click();
+  const form = contexts.getByRole("form", { name: "New Context" });
+  const field = form.getByRole("combobox", { name: "Time zone", exact: true });
+  await expect(field).toHaveValue(deviceZone(testInfo));
+  await field.fill("Kyiv");
+  const zones = form.getByRole("listbox", { name: "Time zones", exact: true });
+  const kyiv = zones.getByRole("option");
+  await expect(kyiv).toHaveText([/^Europe\/Kiev \(Kyiv\)/]);
+  await kyiv.click();
+  await expect(field).toHaveValue("Europe/Kiev");
+});
+
+test("a browser that lists a renamed time zone by its current name shows that name alone", async ({
+  page,
+}, testInfo) => {
+  // As Firefox lists it. The journeys' browser still lists Europe/Kiev.
+  await page.addInitScript(() => {
+    const listed = Intl.supportedValuesOf;
+    Intl.supportedValuesOf = (key) =>
+      listed(key).map((name) => (name === "Europe/Kiev" ? "Europe/Kyiv" : name));
+  });
+  await contextOfOwn(page, testInfo, "Zoned");
+  await page.goto("/settings/general");
+  const general = page.getByRole("region", { name: "General", exact: true });
+  const field = general.getByRole("combobox", { name: "This Context", exact: true });
+  const zones = general.getByRole("listbox", { name: "Time zones", exact: true });
+  await field.fill("Kyiv");
+  await expect(zones.getByRole("option")).toHaveText([/^Europe\/Kyiv\s*UTC\+0[23]:00$/]);
+});
+
+/** How many lines each word of a zone's row is drawn on: a name's parts, its slash with the first. */
+function linesOfWords(row: Locator) {
+  return row.evaluate((option) => {
+    const words: { word: string; lines: number }[] = [];
+    const texts = document.createTreeWalker(option, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      for (const found of (text.textContent ?? "").matchAll(/[^\s/]+/g)) {
+        const range = document.createRange();
+        range.setStart(text, found.index);
+        range.setEnd(text, found.index + found[0].length);
+        const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.y)));
+        words.push({ word: found[0], lines: tops.size });
+      }
+    }
+    return words;
+  });
+}
+
+test("at 320px a renamed time zone's row breaks between its words, within the list", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await contextOfOwn(page, testInfo, "Zoned");
+  await page.goto("/settings/general");
+  const general = page.getByRole("region", { name: "General", exact: true });
+  const field = general.getByRole("combobox", { name: "This Context", exact: true });
+  const zones = general.getByRole("listbox", { name: "Time zones", exact: true });
+  const option = zones.getByRole("option");
+  const runsPast = () => zones.evaluate((list) => list.scrollWidth - list.clientWidth);
+  for (const { now, row } of RENAMED) {
+    await field.fill(now);
+    await expect(option).toHaveText([row]);
+    const broken = (await linesOfWords(option)).filter(({ lines }) => lines !== 1);
+    expect(broken, `the words of ${now}'s row broken inside`).toEqual([]);
+    expect(await runsPast(), `what runs past the list for ${now}`).toBe(0);
+    await atTextSize(zones, 32);
+    expect(await runsPast(), `what runs past the list for ${now} at twice the text size`).toBe(0);
+  }
 });
