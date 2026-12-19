@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { Locator, Page } from "@playwright/test";
 import {
-  boxOf,
+  boxesOf,
   callDeploymentTool,
   closeSettings,
   contextOfOwn,
@@ -189,10 +189,14 @@ test("what New Connection says of its Context stands under that field, and leave
   const connections = await openSettings(page, "Connections");
   await connections.getByRole("button", { name: "New Connection…", exact: true }).click();
   const form = connections.getByRole("form", { name: "New Connection" });
-  const context = await boxOf(form.getByRole("combobox", { name: "Context", exact: true }));
-  const said = await boxOf(form.getByText("This cannot be changed later.", { exact: true }));
-  const name = await boxOf(form.getByRole("textbox", { name: "Name", exact: true }));
-  const readingOnly = await boxOf(form.getByRole("switch", { name: "Reading only", exact: true }));
+  // At one moment, as the Connections read, or read again, meanwhile move the form under them.
+  const [context, said, name, readingOnly] = await boxesOf(
+    page,
+    form.getByRole("combobox", { name: "Context", exact: true }),
+    form.getByText("This cannot be changed later.", { exact: true }),
+    form.getByRole("textbox", { name: "Name", exact: true }),
+    form.getByRole("switch", { name: "Reading only", exact: true }),
+  );
 
   expect(said.x).toBeCloseTo(context.x, 0);
   expect(said.y).toBeGreaterThanOrEqual(context.y + context.height);

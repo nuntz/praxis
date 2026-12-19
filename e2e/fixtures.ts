@@ -152,6 +152,23 @@ export async function boxOf(locator: Locator) {
 }
 
 /**
+ * Where several things shown are at one same moment, in the order given: told against each other,
+ * what moves them all between two reads, as a list landing over them, never shows as one of them
+ * moved.
+ */
+export async function boxesOf<T extends Locator[]>(
+  page: Page,
+  ...locators: T
+): Promise<{ [K in keyof T]: { x: number; y: number; width: number; height: number } }> {
+  const shown = await Promise.all(locators.map((locator) => locator.elementHandle()));
+  const boxes = await page.evaluate(
+    (elements) => elements.map((element) => element?.getBoundingClientRect().toJSON()),
+    shown,
+  );
+  return boxes as { [K in keyof T]: { x: number; y: number; width: number; height: number } };
+}
+
+/**
  * The circle of a Task's round control, as drawn: by the control itself, by what it holds (a Task
  * found), or where the control is a target wider than its circle, after it (`::after`), as a
  * phone's Attention rows and a mouse's rows draw theirs.

@@ -1153,6 +1153,7 @@ button.accent-swatch[aria-pressed="true"] {
 .settings .switch,
 .settings-said-row > p,
 .delete-context,
+.new-record,
 .zone-picker input {
   scroll-margin-block: var(--space-1);
 }
@@ -1252,6 +1253,14 @@ button.accent-swatch[aria-pressed="true"] {
   max-width: 100%;
 }
 
+/*
+ * Lined up by their tops, so what stands or opens under one, as a time zone's list, moves none of
+ * those beside it.
+ */
+.new-record-fields {
+  align-items: flex-start;
+}
+
 .new-context h3,
 .new-context .problem,
 .new-record-fields {
@@ -1281,22 +1290,19 @@ button.accent-swatch[aria-pressed="true"] {
 }
 
 /*
- * That line leaves the fields beside it where they were: their tops line up, and a switch, which has
- * no label over it, is centred. The line and its gap are as high as a label and its own, so the
- * middle of the row is the middle of its fields.
+ * A switch has no label over it, so it is centred. The line under a field and its gap are as high
+ * as a label and its own, so the middle of the row is the middle of its fields.
  */
-.new-record-fields:has(> .new-record-field) {
-  align-items: flex-start;
-}
-
 .new-record-fields > .record-switch {
   align-self: center;
 }
 
+/* The buttons have no label over them: beside a field, they end where it does. */
 .new-record-acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  align-self: flex-end;
   gap: var(--space-2) var(--space-4);
 }
 
@@ -1336,6 +1342,19 @@ button.accent-swatch[aria-pressed="true"] {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/*
+ * The time zone takes the room its line has left, up to the picker's width, so its list has that
+ * width too; what opens under the field never widens it.
+ */
+.new-context-zone {
+  flex-grow: 1;
+  max-width: min(20rem, 100%);
+}
+
+.new-context-zone .zone-picker > :not(input) {
+  contain: inline-size;
 }
 
 /* A Deployment with no Context yet: only the form that makes the first. */

@@ -18,7 +18,7 @@ import {
 import { ChangeButton, Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import { typedNewName } from "./follow-record.ts";
 import { followedRead } from "./followed-read.ts";
-import { focusIfLost } from "./hand-focus.ts";
+import { focusIfLost, focusOpened } from "./hand-focus.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { closedByEscape } from "./opened-form.ts";
 import { RecordRow } from "./RecordRow.tsx";
@@ -137,6 +137,7 @@ export function Connections(props: {
           }}
         />
       </Show>
+      {/* Opened before the list is read, the form is moved down as it lands: #591 shows both at once. */}
       <Show when={shown().length > 0}>
         <Show
           when={making()}
@@ -281,8 +282,9 @@ function NewConnection(props: {
   // take the place of another one picked nor lose its own.
   const [picked, setPicked] = createSignal(useContextId());
   const name = typedNewName();
+  let shown!: HTMLFormElement;
   let nameField!: HTMLInputElement;
-  onMount(() => nameField.focus());
+  onMount(() => focusOpened(shown, nameField));
 
   async function make(event: SubmitEvent) {
     event.preventDefault();
@@ -304,7 +306,10 @@ function NewConnection(props: {
 
   return (
     <form
-      ref={(form) => closedByEscape(form, () => props.onCancel())}
+      ref={(form) => {
+        shown = form;
+        closedByEscape(form, () => props.onCancel());
+      }}
       class="new-context new-record"
       aria-label="New Connection"
       onSubmit={(event) => void make(event)}

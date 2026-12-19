@@ -503,8 +503,8 @@ function DeleteContext(props: {
  * and its accent.
  * It is also how the first Context is made, in a Deployment that has none yet, where it sends
  * through changes of its own and stays open; in Settings, through its section's, opened on demand
- * under a heading of its own, the focus in its first field, and closed once made, or cancelled by
- * its Cancel or Escape.
+ * under a heading of its own, brought into view with the focus in its first field, and closed once
+ * made, or cancelled by its Cancel or Escape.
  */
 export function NewContext(props: {
   heading: string;
@@ -518,9 +518,10 @@ export function NewContext(props: {
   const zoneId = createUniqueId();
   // A name typed in Settings and not made: the first Context's own screen is no section of it.
   const name = props.changes ? typedNewName() : null;
+  let shown!: HTMLFormElement;
   let nameField!: HTMLInputElement;
   onMount(() => {
-    if (props.onCancel) nameField.focus();
+    if (props.onCancel) focusOpened(shown, nameField);
   });
 
   async function make(event: SubmitEvent) {
@@ -543,6 +544,7 @@ export function NewContext(props: {
   return (
     <form
       ref={(form) => {
+        shown = form;
         if (props.onCancel) closedByEscape(form, () => props.onCancel?.());
       }}
       class="new-context"
