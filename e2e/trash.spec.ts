@@ -17,6 +17,7 @@ import {
   openJournal,
   openSettings,
   ringedRoundItsWords,
+  ringedRoundThePill,
   sentTo,
   showSection,
   targetsApart,
@@ -206,6 +207,27 @@ test("the Trash's box, its note and Empty the Trash stand space-2 apart", async 
     "text-decoration-line",
     "underline",
   );
+});
+
+test("a quiet button's focus ring goes round the whole pill, in the bar, in a row and on the page", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Ringed");
+  await trashed(page, id, `Ringed ${crypto.randomUUID().slice(0, 8)}`);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  for (const [named, pill] of [
+    ["Done", page.getByRole("button", { name: "Done", exact: true })],
+    ["Restore", trash.getByRole("button", { name: "Restore", exact: true })],
+    ["Empty the Trash", trash.getByRole("button", { name: "Empty the Trash", exact: true })],
+  ] as const) {
+    // Back on it by the keyboard, since the press that opened Settings left its focus unringed.
+    await pill.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await ringedRoundThePill(pill, testInfo, named);
+  }
 });
 
 /** The words in `line` drawn on more than one line each, broken in two where they had to wrap. */

@@ -466,6 +466,33 @@ export async function ringedRoundItsWords(target: Locator, testInfo: TestInfo, n
 }
 
 /**
+ * A focused quiet pill is ringed round all of it (DESIGN.md, Buttons): the ring is the pill's own
+ * outline, 2px off its edge, so it is as high as the pill and clear of its words on both sides,
+ * and nothing cuts it.
+ */
+export async function ringedRoundThePill(pill: Locator, testInfo: TestInfo, named: string) {
+  const cut = await outlineCut(pill);
+  const { beside, ...ring } = await pill.evaluate((shown) => {
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(shown);
+    const box = shown.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(shown);
+    const words = range.getBoundingClientRect();
+    return {
+      outline: `${outlineStyle} ${outlineWidth}, ${outlineOffset} off`,
+      round: box.height,
+      beside: Math.min(words.left - box.left, box.right - words.right),
+    };
+  });
+  expect(ring, `${named}'s ring`).toEqual({
+    outline: "solid 2px, 2px off",
+    round: onPhone(testInfo) ? 44 : 40,
+  });
+  expect(beside, `${named}'s words, inside the ring's sides`).toBeGreaterThanOrEqual(16);
+  expect(cut, `${named}'s ring, cut`).toBe(0);
+}
+
+/**
  * The target of an act in text or a fold with a mouse, 40px high, grown round its line (DESIGN.md,
  * the 44px Rule): its words, and where its line ends, are where they are with the target drawn at
  * its old 24px, as it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
