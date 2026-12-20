@@ -4,6 +4,7 @@ import {
   boxOf,
   callContextTool,
   contextOfOwn,
+  drawnAsFold,
   enterSearch,
   expect,
   grownRoundItsLine,
@@ -14,7 +15,7 @@ import {
   test,
 } from "./fixtures.ts";
 
-// Search drawn by DESIGN.md's rules (section 8.4): Close in meaning's fold an act in text, the cap's
+// Search drawn by DESIGN.md's rules (section 8.4): Close in meaning's fold drawn as every fold, the cap's
 // line leading to the cap, a finger's size for the range's fields on a phone, the note under the
 // field aligned with the chips, and none of its notes ending on one word.
 
@@ -93,33 +94,21 @@ test("an Entry found's excerpt is set at Words, as an Entry's words are in the J
   expect(await typeOf(excerpt)).toEqual(inJournal);
 });
 
-test("Close in meaning's fold is an act in text with its chevron, and its hairline parts it from the Entries", async ({
+test("Close in meaning's fold is drawn as every fold, shut and open, and its hairline parts it from the Entries", async ({
   page,
 }, testInfo) => {
   const { close } = await closeInMeaning(page, testInfo);
   const fold = close.getByRole("button", { name: "Show 2 Entries" });
-  // Words in ink at 600, underlined, with no fill, on a phone's ground too (DESIGN.md, Buttons).
-  const drawn = await fold.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      fill: style.backgroundColor,
-      underline: style.textDecorationLine,
-      weight: style.fontWeight,
-      chevrons: element.querySelectorAll("svg").length,
-    };
-  });
-  expect(drawn).toEqual({
-    fill: "rgba(0, 0, 0, 0)",
-    underline: "underline",
-    weight: "600",
-    chevrons: 1,
-  });
+  await drawnAsFold(fold, "Show 2 Entries", { open: false });
   if (onPhone(testInfo)) expect((await boxOf(fold)).height).toBeGreaterThanOrEqual(44);
   else await grownRoundItsLine(fold, "Close in meaning's fold");
   // Unfolded, its target never reaches into the first Entry it shows.
   await fold.click();
+  await page.mouse.move(0, 0);
+  const unfolded = close.getByRole("button", { name: "Hide 2 Entries" });
+  await drawnAsFold(unfolded, "Hide 2 Entries", { open: true });
   await targetsApart(
-    close.getByRole("button", { name: "Hide 2 Entries" }),
+    unfolded,
     close.getByRole("listitem").first(),
     "The first Entry close in meaning",
   );

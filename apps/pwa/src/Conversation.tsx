@@ -12,7 +12,6 @@ import type {
 } from "@praxis/domain";
 import { followEdit, runTranscriptName } from "@praxis/domain";
 import ArrowUp from "lucide-solid/icons/arrow-up";
-import ChevronRight from "lucide-solid/icons/chevron-right";
 import MicIcon from "lucide-solid/icons/mic";
 import MicOffIcon from "lucide-solid/icons/mic-off";
 import PhoneIcon from "lucide-solid/icons/phone";
@@ -30,6 +29,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { DeviceCall } from "./call.ts";
 import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { partIntoDays } from "./days.tsx";
+import { FoldChevron } from "./design/Fold.tsx";
 import { Peer, PeerBody } from "./design/Peer.tsx";
 import { download } from "./Export.tsx";
 import { followNewest } from "./follow-newest.tsx";
@@ -1443,10 +1443,12 @@ function AgentMessageItem(props: {
       <Show when={run().calls.length > 0 || run().cost !== null}>
         <details class="run-calls">
           {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is the fold's own button; its click, from a pointer, a tap, Return or Space, comes before the fold opens or closes. */}
-          <summary onClick={() => props.onFold()}>
-            <ChevronRight size={14} aria-hidden="true" />
-            {toolsUsed(run().calls)}
-            <Show when={run().ended === null}> so far</Show>
+          <summary class="fold-words" onClick={() => props.onFold()}>
+            <span>
+              {toolsUsed(run().calls)}
+              <Show when={run().ended === null}> so far</Show>
+            </span>
+            <FoldChevron />
           </summary>
           <Show when={run().calls.length > 0}>
             <ToolsUsed calls={run().calls} onShowRecord={props.onShowRecord} onSay={props.onSay} />

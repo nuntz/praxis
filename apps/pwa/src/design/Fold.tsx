@@ -1,5 +1,13 @@
-import { ChevronRight } from "lucide-solid";
+import ChevronDown from "lucide-solid/icons/chevron-down";
 import type { JSX } from "solid-js";
+
+/**
+ * What ends the words of every fold, a button or a summary of class `fold-words` (DESIGN.md,
+ * Buttons): down while it is shut, up once it is open.
+ */
+export function FoldChevron() {
+  return <ChevronDown class="fold-chevron" size={14} aria-hidden="true" />;
+}
 
 /**
  * Several records said in one line of a section of Settings, closed at first, which opens in place
@@ -9,9 +17,9 @@ import type { JSX } from "solid-js";
 export function Fold(props: { words: JSX.Element; children: JSX.Element }) {
   return (
     <details class="fold">
-      <summary>
-        <ChevronRight class="fold-chevron" size={14} aria-hidden="true" />
+      <summary class="fold-words">
         {props.words}
+        <FoldChevron />
       </summary>
       <ul>{props.children}</ul>
     </details>

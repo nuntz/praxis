@@ -8,6 +8,7 @@ import {
   contextOfOwn,
   contextWith,
   dayAfter,
+  drawnAsFold,
   drawnAt,
   expect,
   firstSectionAt,
@@ -302,6 +303,7 @@ test("the weeks ahead head each day as the Journal dates one, and draw where the
   // sits on the ground itself, as its rows are.
   await expect(open).toHaveAttribute("aria-expanded", "true");
   await expect(open).toHaveText("The weeks ahead");
+  await drawnAsFold(open, "The weeks ahead", { open: true, ink: true, filled: true });
   await expect(open).toHaveCSS(
     "background-color",
     onPhone(testInfo) ? "rgb(255, 255, 255)" : "rgb(244, 245, 248)",

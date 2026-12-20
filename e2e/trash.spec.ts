@@ -293,6 +293,8 @@ test("30 Tasks that went with an Entry fold into one line, which the keyboard op
 
   // From Restore, Tab reaches the fold, which Enter opens and Space closes, the focus staying.
   const fold = item.locator("summary");
+  // Its chevron ends its words, as every fold's does.
+  await expect(fold.locator("> :last-child")).toHaveClass(/fold-chevron/);
   await restore.focus();
   await page.keyboard.press("Tab");
   await expect(fold).toBeFocused();

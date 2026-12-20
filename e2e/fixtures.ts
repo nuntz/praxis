@@ -384,7 +384,38 @@ export async function drawnAsPill(button: Locator, testInfo: TestInfo, named: st
 }
 
 /**
- * The target of an act in text with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
+ * A fold as it is drawn everywhere (DESIGN.md, Buttons): words in meta at 600 with no fill and no
+ * underline, in muted unless `ink`, then its chevron, down while it is shut and up once it is open.
+ * In light.
+ */
+export async function drawnAsFold(
+  fold: Locator,
+  named: string,
+  { open, ink = false, filled = false }: { open: boolean; ink?: boolean; filled?: boolean },
+) {
+  const { fill, ...look } = await fold.evaluate((shown) => {
+    const style = getComputedStyle(shown);
+    const last = shown.lastElementChild;
+    const turned = last && getComputedStyle(last).transform;
+    return {
+      fill: style.backgroundColor,
+      type: `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`,
+      word: style.color,
+      underline: style.textDecorationLine,
+      chevron: last?.matches("svg.fold-chevron") && (turned === "none" ? "down" : "up"),
+    };
+  });
+  expect(look, named).toEqual({
+    type: "600 13px/18px",
+    word: ink ? "rgb(26, 29, 35)" : MUTED,
+    underline: "none",
+    chevron: open ? "up" : "down",
+  });
+  if (!filled) expect(fill, `${named}'s fill`).toBe("rgba(0, 0, 0, 0)");
+}
+
+/**
+ * The target of an act in text or a fold with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
  * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
  * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
  * own style draws it so for the measure.
@@ -396,7 +427,7 @@ export async function grownRoundItsLine(target: Locator, named: string) {
       const range = document.createRange();
       range.selectNodeContents(shown);
       const line = shown.parentElement;
-      if (!line) throw new Error("An act in text is drawn on a line");
+      if (!line) throw new Error("What is grown is drawn on a line");
       return {
         words: range.getBoundingClientRect().top,
         lineEnds: line.getBoundingClientRect().bottom,

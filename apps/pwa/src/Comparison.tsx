@@ -1,5 +1,6 @@
 import { compareWords, foldUnchanged } from "@praxis/domain";
 import { createMemo, createSignal, For, Match, Switch } from "solid-js";
+import { FoldChevron } from "./design/Fold.tsx";
 
 /**
  * The words now compared with the words a tap brings, as a Version's and a Held Change's are
@@ -54,8 +55,9 @@ function Folded(props: { text: string; lines: number }) {
         </span>
       </Match>
       <Match when={!open()}>
-        <button type="button" class="text-act comparison-fold" onClick={() => setOpen(true)}>
-          … {props.lines} lines unchanged …
+        <button type="button" class="fold-words comparison-fold" onClick={() => setOpen(true)}>
+          <span>… {props.lines} lines unchanged …</span>
+          <FoldChevron />
         </button>
       </Match>
     </Switch>

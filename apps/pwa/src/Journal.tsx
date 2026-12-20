@@ -22,6 +22,7 @@ import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
 import { Composer } from "./Composer.tsx";
 import { DayCaption, dayAndTimeIn, markDayAndTimeIn, markDayIn } from "./days.tsx";
+import { FoldChevron } from "./design/Fold.tsx";
 import { PeerBody } from "./design/Peer.tsx";
 import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
@@ -1313,11 +1314,14 @@ function EntryItem(props: {
           {(edited) => (
             <button
               type="button"
-              class="text-act entry-mark"
+              class="fold-words entry-mark"
               aria-expanded={showingVersions()}
               onClick={() => setShowingVersions((shown) => !shown)}
             >
-              {edited().by.kind === "person" ? "Edited" : `Edited by ${authorName(edited().by)}`}
+              <span>
+                {edited().by.kind === "person" ? "Edited" : `Edited by ${authorName(edited().by)}`}
+              </span>
+              <FoldChevron />
             </button>
           )}
         </Show>

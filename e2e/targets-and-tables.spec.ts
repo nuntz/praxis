@@ -6,6 +6,7 @@ import {
   capStandIn,
   contextOfOwn,
   drawn,
+  drawnAsFold,
   drawnAsPill,
   expect,
   grownRoundItsLine,
@@ -341,6 +342,10 @@ test("with a mouse, a Run's fold is a 40px target grown round its line", async (
   const fold = answer.locator("summary");
   await expect(fold).toBeVisible();
   await grownRoundItsLine(fold, "A Run's fold");
+  await drawnAsFold(fold, "A Run's fold", { open: false });
+  await fold.click();
+  await page.mouse.move(0, 0);
+  await drawnAsFold(fold, "A Run's fold, open", { open: true });
 });
 
 /**

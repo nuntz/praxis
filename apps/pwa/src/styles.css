@@ -157,7 +157,7 @@ button.call-button[aria-disabled="true"],
  * a button though drawn as a circle, since the browser's tap box is gone for all of them, but not
  * one that cannot be pressed, nor a link that is a row, such as a section of Settings or an
  * Attention row's open button, which takes its hover tone instead. The words of a button, a
- * choice or a fold, a Run's or a change's Effects', acts in all but name, are not text to
+ * choice or a fold, a Run's or a change's Effects' among them, are not text to
  * select, so a long press on one selects nothing and opens no callout. Nor are those of what a
  * search found: an Entry's and a Task's are links, whose address is the main screen's, so iOS's
  * callout would show, open, copy and share Attention, not the hit (#542). A choice, a round control
@@ -258,6 +258,48 @@ button.text-act {
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/*
+ * A fold opens more in place: its words in meta, muted, with no underline, then a chevron, down
+ * while it is shut and up once it is open. It is a button, or a summary, which takes the browser's
+ * own marker away.
+ */
+.fold-words {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--type-meta);
+  font-weight: 600;
+  text-align: start;
+  list-style: none;
+  cursor: pointer;
+}
+
+.fold-words::-webkit-details-marker {
+  display: none;
+}
+
+.fold-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+:is([aria-expanded="true"], details[open] > summary) > .fold-chevron {
+  transform: rotate(180deg);
+}
+
+/* Hovered its words turn ink, as its chevron does, so it is told from the words beside it. */
+@media (hover: hover) and (pointer: fine) {
+  .fold-words:hover,
+  .fold-words:hover > .fold-chevron {
+    color: var(--ink);
+  }
 }
 
 /* A circle: in a row short of room, as the top bar is on a phone, it never gives up its width. */
@@ -2290,13 +2332,15 @@ button.task-dates-toggle[aria-expanded="true"] {
 }
 
 /*
- * Their toggle, an act in text beside Due's heading, draws them open on inset, keeping its words.
+ * Their toggle, a fold beside Due's heading, in ink since the heading is muted, draws them open on
+ * inset, keeping its words.
  * It is padded shut too, so opening it moves nothing. No margin takes the padding back: one past
  * the heading's box would have it scroll sideways on a phone.
  */
 button.weeks-ahead-toggle {
   padding-inline: var(--space-3);
   border-radius: var(--radius-pill);
+  color: var(--ink);
 }
 
 button.weeks-ahead-toggle[aria-expanded="true"] {
@@ -3513,58 +3557,21 @@ button.call-control {
 
 /*
  * Several records folded into one line, as a rule's Effects and what went with an item in the
- * Trash, with a muted chevron turned once open, as a Run's fold.
+ * Trash. Its words are the record itself, so they keep the type and the colour of the lines beside
+ * them, and each record it folds is a plain line under them, indented, with no bullets.
  */
-.fold summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  list-style: none;
-  cursor: pointer;
+.fold > .fold-words {
+  color: inherit;
+  font: inherit;
 }
 
-.fold summary::-webkit-details-marker {
-  display: none;
-}
-
-.fold-chevron {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.fold[open] > summary > .fold-chevron {
-  transform: rotate(90deg);
-}
-
-/* Each it folds is a plain line by its summary, indented, with no bullets. */
 .fold ul {
   margin: 0;
   padding-left: var(--space-4);
   list-style: none;
 }
 
-/* A Run's fold: a meta line with a muted chevron, turned once open, and no browser marker. */
-.run-calls summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  color: var(--muted);
-  font: var(--type-meta);
-  list-style: none;
-  cursor: pointer;
-}
-
-.run-calls summary::-webkit-details-marker {
-  display: none;
-}
-
-.run-calls[open] > summary svg {
-  transform: rotate(90deg);
-}
-
-/* Its tools and their changes are plain lines, each level indented, with no bullets. */
+/* In a Run's fold, its tools and their changes are plain lines, each level indented, with no bullets. */
 .run-calls ul {
   margin: var(--space-1) 0 0;
   padding-left: var(--space-4);
@@ -4540,17 +4547,9 @@ button.search-hit-body {
   font: var(--type-meta);
 }
 
-/* Its fold is an act in text in `meta`, its chevron after its words. */
-button.text-act.search-fold {
+button.search-fold {
   align-self: flex-start;
-  gap: 6px;
   margin-top: var(--space-1);
-  font: var(--type-meta);
-  font-weight: 600;
-}
-
-.search-fold-chevron {
-  color: var(--muted);
 }
 
 /*
@@ -4641,16 +4640,8 @@ button.text-act.search-fold {
   min-height: 32px;
 }
 
-/*
- * The Edited mark starts at the left, as text does: a Connection's long name wraps from the start
- * of its line, kept whole, never centred as a button's words are.
- */
-button.text-act.entry-mark {
-  justify-content: flex-start;
-  color: var(--muted);
-  font: var(--type-meta);
-  font-weight: 600;
-  text-align: start;
+/* In the Edited mark a Connection's long name is kept whole, wrapping from the start of its line. */
+button.entry-mark {
   overflow-wrap: anywhere;
 }
 
@@ -5373,9 +5364,10 @@ button.entry-page-add-button {
   margin-inline-start: 0.3em;
 }
 
-.comparison-fold {
-  font: var(--type-meta);
-  font-weight: 600;
+/* On a line of its own, where the lines it folds are, so it never runs into the words beside it. */
+button.comparison-fold {
+  display: flex;
+  width: fit-content;
 }
 
 /* A Held Change: on the accent's tint, where the person decides, its words as typed and never
@@ -5591,6 +5583,7 @@ a.entry-mark.held-mark {
   .icon-button,
   button,
   button.text-act,
+  .fold-words,
   button.accent-swatch,
   button.search-tick,
   button.search-clear,
@@ -5611,9 +5604,7 @@ a.entry-mark.held-mark {
   .choice-field,
   .link-picker [role="option"],
   .search-hit-body,
-  .search-task-link,
-  .run-calls summary,
-  .fold summary {
+  .search-task-link {
     min-height: 44px;
   }
 
@@ -5645,8 +5636,8 @@ a.entry-mark.held-mark {
     --switch-target: 44px;
   }
 
-  /* The Edited mark, an act of one word, is a 44px target both ways. */
-  button.text-act.entry-mark {
+  /* The Edited mark, a fold of one word, is a 44px target both ways. */
+  button.entry-mark {
     min-width: 44px;
   }
 
@@ -5859,17 +5850,16 @@ a.entry-mark.held-mark {
 }
 
 /*
- * With a mouse or a trackpad alone, an act in text keeps its look and its line, and its target is
+ * With a mouse or a trackpad alone, an act in text or a fold keeps its look and its line, and its target is
  * 40px high (the 44px Rule): grown round its words by padding that margins of the same size take
  * back, so its words and everything round it stay where they were, on one line or on two. Its own
  * height is its line's, or the 24px it is at least, or `--drawn-height` where a rule draws it
- * higher. So are a Run's fold and a fold of Changes or the Trash, acts in text in all but name.
+ * higher.
  * Attention's Reopen and Undo are grown already, round the said line (`--said-target`).
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   button.text-act:where(:not(.attention-said button)),
-  .run-calls summary,
-  .fold summary {
+  .fold-words {
     --target-grown: max(0px, (40px - max(var(--drawn-height, 24px), 1lh)) / 2);
     min-height: 40px;
     padding-block: var(--target-grown);
@@ -5877,12 +5867,12 @@ a.entry-mark.held-mark {
   }
 
   /* Each keeps the space over it its own rule gives it, less what its target grows. */
-  button.text-act.search-fold {
+  button.search-fold {
     margin-top: calc(var(--space-1) - var(--target-grown));
   }
 
   /* Under an item's Restore in the Trash its target reaches up to Restore's pill, and no further. */
-  .trash-with .fold summary {
+  .trash-with .fold-words {
     margin-top: calc(-1 * var(--space-2));
   }
 
@@ -5902,7 +5892,7 @@ a.entry-mark.held-mark {
   }
 
   /* Close in meaning's fold over the first Entry it shows: the group's 6px gap grows to space-2. */
-  button.text-act.search-fold + .search-hits {
+  button.search-fold + .search-hits {
     margin-top: calc(var(--space-2) - 6px);
   }
 
