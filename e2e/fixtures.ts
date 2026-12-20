@@ -152,6 +152,23 @@ export async function boxOf(locator: Locator) {
 }
 
 /**
+ * Where several things shown are at one same moment, in the order given: told against each other,
+ * what moves them all between two reads, as a list landing over them, never shows as one of them
+ * moved.
+ */
+export async function boxesOf<T extends Locator[]>(
+  page: Page,
+  ...locators: T
+): Promise<{ [K in keyof T]: { x: number; y: number; width: number; height: number } }> {
+  const shown = await Promise.all(locators.map((locator) => locator.elementHandle()));
+  const boxes = await page.evaluate(
+    (elements) => elements.map((element) => element?.getBoundingClientRect().toJSON()),
+    shown,
+  );
+  return boxes as { [K in keyof T]: { x: number; y: number; width: number; height: number } };
+}
+
+/**
  * The circle of a Task's round control, as drawn: by the control itself, by what it holds (a Task
  * found), or where the control is a target wider than its circle, after it (`::after`), as a
  * phone's Attention rows and a mouse's rows draw theirs.
@@ -211,6 +228,78 @@ export async function atTextSize(scope: Locator, px: number) {
       }
     }
   }, px);
+}
+
+/**
+ * What in the page and in this column spills past the screen's right edge, or scrolls sideways.
+ * The edge is the Device's, since a phone's browser widens the page's own to fit what spills, and
+ * zooms out to show it all: what the page measures of itself then always fits. `scrolling` are the
+ * one-line fields whose words here are longer than they are, which each holds within itself, and
+ * `cutShort` says that the column cuts lines short with an ellipsis, as a composer's label is, which
+ * holds its overflow by design.
+ */
+export async function spills(
+  page: Page,
+  column: Locator,
+  { scrolling = [], cutShort = false }: { scrolling?: Locator[]; cutShort?: boolean } = {},
+) {
+  const width = page.viewportSize()?.width;
+  if (!width) throw new Error("The phone has a width");
+  const fields = await Promise.all(scrolling.map((field) => field.elementHandle()));
+  const within = (
+    region: Element,
+    { width, fields, cutShort }: { width: number; fields: unknown[]; cutShort: boolean },
+  ) => {
+    const named = (element: Element) =>
+      `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 40)}"`;
+    const found: string[] = [];
+    if (document.documentElement.scrollWidth > width) {
+      found.push(`the page, ${document.documentElement.scrollWidth}px wide in ${width}px`);
+    }
+    for (const element of [region, ...region.querySelectorAll("*")]) {
+      const box = element.getBoundingClientRect();
+      // Nothing shown, or a name kept for a screen reader alone, in a box of a pixel.
+      if (box.width <= 1 && box.height <= 1) continue;
+      // Search's chips are one row that scrolls sideways on a phone, by design (section 8.4).
+      if (element.closest('[aria-label="Narrow the search"]')) continue;
+      if (box.right > width + 0.5) found.push(`${named(element)} ends at ${box.right}px`);
+      if (cutShort && getComputedStyle(element).textOverflow === "ellipsis") continue;
+      if (fields.includes(element)) continue;
+      if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
+        found.push(`${named(element)} scrolls sideways`);
+      }
+    }
+    return found;
+  };
+  return column.evaluate(within, { width, fields, cutShort });
+}
+
+/** Which of these targets reach into one another, a switch's grown round its pill. */
+export async function overlapping(targets: Locator[]): Promise<string[]> {
+  const boxes = await Promise.all(
+    targets.map(async (each) => {
+      const box = await boxOf(each);
+      const reach = await each.evaluate((element) =>
+        element.getAttribute("role") === "switch"
+          ? Number.parseFloat(getComputedStyle(element, "::before").height)
+          : 0,
+      );
+      const grown = Math.max(0, (reach - box.height) / 2);
+      return { named: `${each}`, ...box, y: box.y - grown, height: box.height + 2 * grown };
+    }),
+  );
+  return boxes.flatMap((one, at) =>
+    boxes
+      .slice(at + 1)
+      .filter(
+        (other) =>
+          one.x < other.x + other.width &&
+          other.x < one.x + one.width &&
+          one.y < other.y + other.height &&
+          other.y < one.y + one.height,
+      )
+      .map((other) => `${one.named} and ${other.named}`),
+  );
 }
 
 /**
@@ -685,6 +774,37 @@ export const DEPLOYMENTS_SECTIONS = [
   "Spend",
   "Backups and Export",
 ] as const;
+
+/**
+ * Choose an act behind the More of the Context, the Connection or the Device of this name, with a
+ * press, as the person does, or from the keyboard.
+ */
+export async function behindMore(
+  row: Locator,
+  name: string,
+  act: string,
+  by: "press" | "keyboard" = "press",
+) {
+  const more = row.getByRole("button", { name: `More for ${name}`, exact: true });
+  const chosen = row
+    .page()
+    .getByRole("menu", { name: `More for ${name}`, exact: true })
+    .getByRole("menuitem", { name: act, exact: true });
+  for (const control of [more, chosen]) {
+    if (by === "press") await control.click();
+    else await control.press("Enter");
+  }
+}
+
+/**
+ * Answer the screen that the Deployment has no Context, as it is before its first, which only the
+ * setup's first run sees. The journey blocks the service worker, which would answer past the route.
+ */
+export function noContexts(page: Page) {
+  return page.route(/\/tools\/list_contexts$/, (route) =>
+    route.fulfill({ json: { ok: true, value: { items: [] } } }),
+  );
+}
 
 /** This Device's Offline Copy switch, in Devices. */
 export function offlineCopySwitch(devices: Locator) {

@@ -15,11 +15,12 @@ import {
   onMount,
   Show,
 } from "solid-js";
-import { Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
+import { ChangeButton, Problem, SettingsGroup, SwitchInput } from "./design/SettingRows.tsx";
 import { typedNewName } from "./follow-record.ts";
 import { followedRead } from "./followed-read.ts";
-import { focusIfLost } from "./hand-focus.ts";
+import { focusIfLost, focusOpened } from "./hand-focus.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
+import { closedByEscape } from "./opened-form.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import {
   listedCount,
@@ -27,7 +28,7 @@ import {
   SettingsSection,
   sectionChanges,
 } from "./SettingsSection.tsx";
-import { callDeploymentTool } from "./tools.ts";
+import { callDeploymentTool, useContextId } from "./tools.ts";
 
 /** A Deployment tool that changes one Connection, and returns it as it now is. */
 type ConnectionChange = Extract<
@@ -66,6 +67,7 @@ export function Connections(props: {
     followsLive: false,
   });
   const connections = () => listed.answered() ?? [];
+  const everRead = () => listed.answered() !== null;
   const problem = listed.problem;
   const changes = sectionChanges();
   const ending = marksSentOnLeaving<string>({
@@ -112,31 +114,34 @@ export function Connections(props: {
   return (
     <SettingsSection note="An outside agent, such as Claude or ChatGPT, works in one Context through a Connection. Paste its address into the agent, and sign in there as yourself.">
       <Show when={!problem()} fallback={<Problem message={problem()} />}>
-        <SettingsGroup
-          heading="Connections"
-          problem={changes.problemAt("connections")}
-          list={{
-            // By id, so a Connection changed keeps its row, and what is open in it.
-            each: connections().map((connection) => connection.id),
-            empty: "No outside agent is connected.",
-            row: (id) => (
-              <Show when={byId(id)}>
-                {(connection) => (
-                  <ConnectionRow
-                    connection={connection()}
-                    contextName={contextName(connection().context_id)}
-                    changes={changes}
-                    onChanged={show}
-                    ending={ending.has(id)}
-                    onEnd={(on) => ending.mark(id, on)}
-                  />
-                )}
-              </Show>
-            ),
-          }}
-        />
+        <Show when={everRead()}>
+          <SettingsGroup
+            heading="Connections"
+            problem={changes.problemAt("connections")}
+            list={{
+              // By id, so a Connection changed keeps its row, and what is open in it.
+              each: connections().map((connection) => connection.id),
+              empty: "No outside agent is connected.",
+              row: (id) => (
+                <Show when={byId(id)}>
+                  {(connection) => (
+                    <ConnectionRow
+                      connection={connection()}
+                      contextName={contextName(connection().context_id)}
+                      changes={changes}
+                      onChanged={show}
+                      ending={ending.has(id)}
+                      onEnd={(on) => ending.mark(id, on)}
+                    />
+                  )}
+                </Show>
+              ),
+            }}
+          />
+        </Show>
       </Show>
-      <Show when={shown().length > 0}>
+      {/* With the list or what its read met, never before: what lands would move it down. */}
+      <Show when={(everRead() || problem()) && shown().length > 0}>
         <Show
           when={making()}
           fallback={
@@ -176,6 +181,7 @@ function ConnectionRow(props: {
 }) {
   const sending = () => props.changes.sending();
   const readingOnly = createUniqueId();
+  const nameId = createUniqueId();
 
   async function send<N extends ConnectionChange>(tool: N, input: DeploymentToolInput<N>) {
     const changed = await props.changes.change("connections", () =>
@@ -194,6 +200,7 @@ function ConnectionRow(props: {
   return (
     <RecordRow
       testId="connection-row"
+      nameId={nameId}
       name={props.connection.name}
       note={note()}
       detail={<Address connection={props.connection} />}
@@ -202,6 +209,7 @@ function ConnectionRow(props: {
           <label for={readingOnly}>Reading only</label>
           <SwitchInput
             id={readingOnly}
+            aria-describedby={nameId}
             checked={props.connection.reading_only}
             onTurn={async (on) => {
               const input = { id: props.connection.id, reading_only: on };
@@ -263,7 +271,10 @@ function Address(props: { connection: Connection }) {
   );
 }
 
-/** Make a Connection with its name, its Context, which never changes, and whether it reads only. */
+/**
+ * Make a Connection with its name, its Context, which starts as the current one and never changes
+ * once it is made, and whether it reads only.
+ */
 function NewConnection(props: {
   contexts: ContextListing[];
   changes: SectionChanges;
@@ -271,10 +282,17 @@ function NewConnection(props: {
   onCancel: () => void;
 }) {
   const { change, sending, problemAt } = props.changes;
+  // Said in this form alone, as New Context has it.
+  const at = createUniqueId();
   const readingOnly = createUniqueId();
+  const staysId = createUniqueId();
+  // Held here: the current Context renamed elsewhere has its choice drawn anew, which must neither
+  // take the place of another one picked nor lose its own.
+  const [picked, setPicked] = createSignal(useContextId());
   const name = typedNewName();
+  let shown!: HTMLFormElement;
   let nameField!: HTMLInputElement;
-  onMount(() => nameField.focus());
+  onMount(() => focusOpened(shown, nameField));
 
   async function make(event: SubmitEvent) {
     event.preventDefault();
@@ -285,9 +303,7 @@ function NewConnection(props: {
       context_id: String(fields.get("context_id") ?? ""),
       reading_only: fields.get("reading_only") !== null,
     };
-    const made = await change("new-connection", () =>
-      callDeploymentTool("create_connection", input),
-    );
+    const made = await change(at, () => callDeploymentTool("create_connection", input));
     if (made === null) return;
     form.reset();
     name.made();
@@ -296,6 +312,10 @@ function NewConnection(props: {
 
   return (
     <form
+      ref={(form) => {
+        shown = form;
+        closedByEscape(form, () => props.onCancel());
+      }}
       class="new-context new-record"
       aria-label="New Connection"
       onSubmit={(event) => void make(event)}
@@ -306,28 +326,40 @@ function NewConnection(props: {
           Name
           <input ref={nameField} name="name" type="text" required onInput={name.input} />
         </label>
-        <label>
-          Context
-          <select name="context_id">
-            <For each={props.contexts}>
-              {(context) => <option value={context.id}>{context.name}</option>}
-            </For>
-          </select>
-        </label>
+        {/* What is said of the field is outside its label: it describes the field, not names it. */}
+        <div class="new-record-field">
+          <label>
+            Context
+            <select
+              name="context_id"
+              aria-describedby={staysId}
+              onChange={(event) => setPicked(event.currentTarget.value)}
+            >
+              <For each={props.contexts}>
+                {(context) => (
+                  <option value={context.id} selected={context.id === picked()}>
+                    {context.name}
+                  </option>
+                )}
+              </For>
+            </select>
+          </label>
+          <span id={staysId} class="settings-row-note">
+            This cannot be changed later.
+          </span>
+        </div>
         <span class="record-switch">
           <label for={readingOnly}>Reading only</label>
           <SwitchInput id={readingOnly} name="reading_only" />
         </span>
         <span class="new-record-acts">
-          <button type="submit" disabled={sending()}>
-            Make the Connection
-          </button>
+          <ChangeButton sending={sending()}>Make the Connection</ChangeButton>
           <button type="button" class="quiet" onClick={() => props.onCancel()}>
             Cancel
           </button>
         </span>
       </div>
-      <Problem message={problemAt("new-connection")} />
+      <Problem message={problemAt(at)} />
     </form>
   );
 }

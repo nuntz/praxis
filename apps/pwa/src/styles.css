@@ -134,12 +134,14 @@ button {
  * A control that cannot be pressed is at half strength by a filter, not by its opacity, which is
  * the press's alone: the press's fade back takes the opacity, so a control that can be pressed again
  * is at full strength at once, with no fade (DESIGN.md, Motion). So is every button said to be
- * disabled, so it keeps the focus: one of Settings' while its change is out, the Move form's while a
- * move is out or it cannot be confirmed, the Call button shown but not pressable, offline or at the
- * cap, so its reason is heard, and a Version's and a Held Change's while a restore or a tap is out.
+ * disabled, so it keeps the focus: one of Settings' or of the first-Context screen's while its
+ * change is out, the Move form's while a move is out or it cannot be confirmed, the Call button
+ * shown but not pressable, offline or at the cap, so its reason is heard, and a Version's and a Held
+ * Change's while a restore or a tap is out.
  */
 button:disabled,
 .settings button[aria-disabled="true"],
+.first-context button[aria-disabled="true"],
 .move-record button[aria-disabled="true"],
 button.call-button[aria-disabled="true"],
 .versions button[aria-disabled="true"],
@@ -899,11 +901,11 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 }
 
 /*
- * A field in Settings is edged by a 1px inset ring in `edge`, as a field on an Entry's page is by
- * its ring, so an empty one still shows where it is: 3:1 on surface and inset, where `rule` is not.
- * Its border stays, transparent, for the colours a Device forces.
+ * A field in Settings, or on the first-Context screen, is edged by a 1px inset ring in `edge`, as a
+ * field on an Entry's page is by its ring, so an empty one still shows where it is: 3:1 on surface
+ * and inset, where `rule` is not. Its border stays, transparent, for the colours a Device forces.
  */
-.settings :is(input:not(.switch), select),
+:is(.settings, .first-context) :is(input:not(.switch), select),
 .move-record select {
   border-color: transparent;
   background-clip: padding-box;
@@ -932,6 +934,11 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* Its name's field in its place, the words stay for what they describe. */
+.record-title[hidden] {
+  display: none;
 }
 
 .record-name,
@@ -981,6 +988,18 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   gap: var(--space-3);
 }
 
+/*
+ * On a phone a Connection's words have the row's width, its Reading only and More on a line under
+ * them. So has the name of any record being changed: its field across the row, Rename and Cancel
+ * under it.
+ */
+@media (width < 720px) {
+  .record-row > .settings-row-words:is(:has(> .record-rename), :has(+ * > .record-switch)),
+  .record-rename input {
+    flex-basis: 100%;
+  }
+}
+
 /* A Connection's whole address, in mono, broken anywhere, with its Copy after it. */
 .record-address {
   display: flex;
@@ -996,6 +1015,15 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   font: var(--type-meta);
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
+}
+
+/*
+ * Copy's word is 37px wide: its target reaches space-1 past it on each side, so it is as wide as it
+ * is high (the 44px Rule), and its margins take that back, so nothing round it moves.
+ */
+.record-address > button.quiet {
+  margin-inline: calc(-1 * var(--space-1));
+  padding-inline: var(--space-1);
 }
 
 .record-copied {
@@ -1030,8 +1058,8 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 }
 
 button.accent-swatch {
-  width: 32px;
-  min-height: 32px;
+  width: 40px;
+  min-height: 40px;
   padding: 0;
   background: var(--accent);
 }
@@ -1060,6 +1088,14 @@ button.accent-swatch[aria-pressed="true"] {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* Make an Export, and beside it what it made, under it where it has no room there. */
+.delete-context-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
 
 .delete-context .problem {
@@ -1121,6 +1157,9 @@ button.accent-swatch[aria-pressed="true"] {
 .settings button,
 .settings .switch,
 .settings-said-row > p,
+.delete-context,
+.new-record,
+.record-rename,
 .zone-picker input {
   scroll-margin-block: var(--space-1);
 }
@@ -1220,7 +1259,15 @@ button.accent-swatch[aria-pressed="true"] {
   max-width: 100%;
 }
 
-.new-context h3,
+/*
+ * Lined up by their tops, so what stands or opens under one, as a time zone's list, moves none of
+ * those beside it.
+ */
+.new-record-fields {
+  align-items: flex-start;
+}
+
+.new-context :is(h2, h3),
 .new-context .problem,
 .new-record-fields {
   flex-basis: 100%;
@@ -1239,10 +1286,29 @@ button.accent-swatch[aria-pressed="true"] {
   max-width: 100%;
 }
 
+/* A field of such a form with a line said of it under it, as a Connection's Context. */
+.new-record-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/*
+ * A switch has no label over it, so it is centred. The line under a field and its gap are as high
+ * as a label and its own, so the middle of the row is the middle of its fields.
+ */
+.new-record-fields > .record-switch {
+  align-self: center;
+}
+
+/* The buttons have no label over them: beside a field, they end where it does. */
 .new-record-acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  align-self: flex-end;
   gap: var(--space-2) var(--space-4);
 }
 
@@ -1265,6 +1331,32 @@ button.accent-swatch[aria-pressed="true"] {
   background: var(--surface);
 }
 
+/* The first-Context screen's headings, each a column title as a section's of Settings is. */
+.first-context h2 {
+  font: var(--type-column-title);
+  letter-spacing: var(--tracking-column-title);
+}
+
+/*
+ * A file's field, its button the browser's own, drawn as the Call button is, a `surface` pill with a
+ * `rule` edge, within the field: the field's 4px over, under and before it, at either height.
+ */
+.first-context input[type="file"] {
+  padding-inline-start: var(--space-1);
+}
+
+.first-context ::file-selector-button {
+  height: 30px;
+  margin: 0 var(--space-3) 0 0;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-button);
+  cursor: pointer;
+}
+
 /* Restoring an Export, offered below making the first Context, in its place. */
 .first-context .new-context + .new-context {
   margin-top: var(--space-5);
@@ -1284,7 +1376,20 @@ button.accent-swatch[aria-pressed="true"] {
   gap: var(--space-1);
 }
 
-/* A Deployment with no Context yet: only the form that makes the first. */
+/*
+ * The time zone takes the room its line has left, up to the picker's width, so its list has that
+ * width too; what opens under the field never widens it.
+ */
+.new-context-zone {
+  flex-grow: 1;
+  max-width: min(20rem, 100%);
+}
+
+.new-context-zone .zone-picker > :not(input) {
+  contain: inline-size;
+}
+
+/* A Deployment with no Context yet: the form that makes the first, and restoring an Export. */
 .first-context {
   align-self: center;
   width: min(420px, 100%);
@@ -4082,8 +4187,12 @@ button.chip.set .chip-end {
   font: var(--type-meta);
 }
 
+/*
+ * With nothing said it stays for a screen reader, which then hears it filled, but out of the flow,
+ * so it takes no room and no gap of its group's.
+ */
 .settings-said:empty {
-  display: none;
+  position: absolute;
 }
 
 /* Search's notes and lines never end on one word. */
@@ -5321,6 +5430,18 @@ a.entry-mark.held-mark {
   margin: var(--space-1) 0 0;
 }
 
+/* In Devices it takes the focus, scrolled in with the reach of its outline as what else does. */
+.settings .clearing-copy {
+  scroll-margin-block: var(--space-1);
+}
+
+/* Asked by a Device's Remove: under its row, across the full width, its words where the row's start. */
+.record-row > .clearing-copy {
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 0;
+}
+
 .unsent-count {
   color: var(--ink);
   font-weight: 600;
@@ -5427,7 +5548,7 @@ a.entry-mark.held-mark {
   .task.entry-page-add input,
   .task label,
   .settings-to-list,
-  .settings :is(input, select),
+  :is(.settings, .first-context) :is(input, select),
   .move-record select,
   .choice-field,
   .link-picker [role="option"],
@@ -5436,6 +5557,14 @@ a.entry-mark.held-mark {
   .run-calls summary,
   .fold summary {
     min-height: 44px;
+  }
+
+  /*
+   * The file field's pill, as much taller as its field is. The target is the field, which chooses a
+   * file wherever it is pressed.
+   */
+  .first-context ::file-selector-button {
+    height: 34px;
   }
 
   /* A Context in the list: one line is the 44px, its wrapped lines keeping that room round them. */

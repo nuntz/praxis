@@ -1,4 +1,5 @@
 import {
+  createMemo,
   createSignal,
   createUniqueId,
   For,
@@ -8,6 +9,7 @@ import {
   Switch,
   splitProps,
 } from "solid-js";
+import { focusIfLost } from "../hand-focus.ts";
 
 /**
  * A group of settings, as the design system's Settings pattern draws it: a heading in `muted`,
@@ -35,6 +37,8 @@ export function SettingsGroup<T>(props: {
   };
   /** What went wrong with a change made in it, under the box. */
   problem?: string | null | undefined;
+  /** The problem's id, where it describes the field it is about. */
+  problemId?: string;
   /** Under the box, after the problem. */
   below?: JSX.Element;
 }) {
@@ -45,7 +49,7 @@ export function SettingsGroup<T>(props: {
         <fieldset class="settings-rows">
           <legend class="settings-rows-heading">{props.heading}</legend>
           <div class="settings-box">{props.children}</div>
-          <Problem message={props.problem} />
+          <Problem id={props.problemId} message={props.problem} />
           {props.below}
         </fieldset>
       }
@@ -64,7 +68,7 @@ export function SettingsGroup<T>(props: {
             <Show when={list().none ?? list().each.length === 0}>
               <p class="settings-note settings-none">{list().empty}</p>
             </Show>
-            <Problem message={props.problem} />
+            <Problem id={props.problemId} message={props.problem} />
             {props.below}
           </div>
         )}
@@ -76,7 +80,7 @@ export function SettingsGroup<T>(props: {
               {props.heading}
             </h3>
             <div class="settings-box">{props.children}</div>
-            <Problem message={props.problem} />
+            <Problem id={props.problemId} message={props.problem} />
             {props.below}
           </section>
         )}
@@ -117,12 +121,46 @@ export function placedBefore<Row, One>(
   return [...rows.slice(0, index), one, ...rows.slice(index)];
 }
 
+/** What an act said in its row's place: before the row that followed it, by its id, or last. */
+type SaidInPlace = { said: string; before: string | null };
+
+/**
+ * A list's rows, and what an act that took one of them away says in its place, as a Device removed,
+ * a Context deleted or an item of the Trash restored: one line at a time, until `unsay`, which the
+ * person's next act calls. `id` is the line's (`SaidRow`).
+ */
+export function saidInPlace<Row>(rows: () => readonly Row[], idOf: (row: Row) => string) {
+  const [line, setLine] = createSignal<SaidInPlace | null>(null);
+  const id = createUniqueId();
+  return {
+    id,
+    /** The rows, the line among them where one is said. */
+    rows: createMemo((): readonly (Row | SaidInPlace)[] => {
+      const shown = rows();
+      const said = line();
+      return said === null ? shown : placedBefore(shown, idOf, said, said.before);
+    }),
+    /**
+     * Say it where the row of this id stands as it is called, which `take` takes away, and give the
+     * line the focus that went with the row.
+     */
+    say(rowId: string, said: string, take: () => void) {
+      const shown = rows();
+      const next = shown[shown.findIndex((row) => idOf(row) === rowId) + 1];
+      take();
+      setLine({ said, before: next === undefined ? null : idOf(next) });
+      focusIfLost(document.getElementById(id));
+    },
+    unsay: () => setLine(null),
+  };
+}
+
 /** What went wrong, said where it happened as an alert, or nothing. */
-export function Problem(props: { message: string | null | undefined }) {
+export function Problem(props: { message: string | null | undefined; id?: string | undefined }) {
   return (
     <Show when={props.message}>
       {(message) => (
-        <p class="problem" role="alert">
+        <p id={props.id} class="problem" role="alert">
           {message()}
         </p>
       )}
@@ -194,22 +232,31 @@ function changeOut() {
 
 /**
  * A button that sends a change, which a press meanwhile does not send again: out until what
- * `onPress` gives is settled, it is said to be unavailable and keeps the focus (`changeOut`).
+ * `onPress` gives is settled, it is said to be unavailable and keeps the focus (`changeOut`). With
+ * no `onPress` it submits its form, and `sending` says when that is out: the browser clicks it for
+ * Enter in the form's fields too, so neither sends the form again.
  */
 export function ChangeButton(
   props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type" | "aria-disabled"> & {
-    onPress: () => Promise<unknown>;
+    onPress?: () => unknown;
+    /**
+     * A change is out though this press did not send it, as another button's of its section, or
+     * what it would change is still to be read, as the cap is for Set cap.
+     */
+    sending?: boolean;
   },
 ) {
-  const [own, button] = splitProps(props, ["onPress"]);
-  const { out, whileOut } = changeOut();
+  const [own, button] = splitProps(props, ["onPress", "sending"]);
+  const pressed = changeOut();
+  const out = () => pressed.out() || own.sending === true;
   return (
     <button
       {...button}
-      type="button"
+      type={own.onPress ? "button" : "submit"}
       aria-disabled={out() ? "true" : undefined}
-      onClick={() => {
-        if (!out()) void whileOut(own.onPress);
+      onClick={(event) => {
+        if (out()) event.preventDefault();
+        else if (own.onPress) void pressed.whileOut(own.onPress);
       }}
     />
   );
@@ -229,7 +276,10 @@ export function SwitchInput(
   > & {
     /** The switch was turned on or off: whether the change it was turned for went through. */
     onTurn?: (on: boolean) => Promise<boolean> | boolean;
-    /** Its change is out though this press did not send it, as one sent once a question is answered. */
+    /**
+     * Its change is out though this press did not send it, as one sent once a question is answered,
+     * or waits for that answer.
+     */
     sending?: boolean;
   },
 ) {

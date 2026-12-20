@@ -1,12 +1,13 @@
 import { type Device, failure, type PushSubscription } from "@praxis/domain";
-import { createMemo, createSignal, createUniqueId, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import {
+  ChangeButton,
   Problem,
-  placedBefore,
   SaidRow,
   SettingRow,
   SettingsGroup,
   SwitchInput,
+  saidInPlace,
 } from "./design/SettingRows.tsx";
 import {
   askToNotify,
@@ -18,8 +19,9 @@ import {
   unsubscribeHere,
 } from "./device.ts";
 import { followedRead } from "./followed-read.ts";
-import { focusIfLost } from "./hand-focus.ts";
+import { focusIfLost, focusInView } from "./hand-focus.ts";
 import { clearCopy, copyProblem, offlineCopy, startCopy } from "./offline-copy.ts";
+import { closedByEscape } from "./opened-form.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import { SettingsLink } from "./SettingsLink.tsx";
 import {
@@ -56,19 +58,21 @@ export function Devices() {
   const here = thisDevice();
   const hereListed = () => devices().find((device) => device.id === here);
   // What clears the copy here, waiting for the person to say what becomes of the Unsent writes.
-  const [asking, setAsking] = createSignal<(() => Promise<boolean>) | null>(null);
+  const [asking, setAsking] = createSignal<Asked | null>(null);
+  const questionId = createUniqueId();
+  let copySwitch!: HTMLInputElement;
   // What clears the copy here is on its way, once the person has said so.
   const [clearing, setClearing] = createSignal(false);
-  // A Device removed, said where its row stood until the person's next act.
-  const [said, setSaid] = createSignal<Said | null>(null);
-  const saidId = createUniqueId();
+  // The rows of Every Device, each by its id, and a Device removed, said where its row stood until the
+  // person's next act.
+  const every = saidInPlace(
+    () => devices().map((device) => device.id),
+    (id) => id,
+  );
   const byId = (id: string) => devices().find((device) => device.id === id);
-
-  /** The rows of Every Device: each by its id, and what a removal said where its row stood. */
-  const rows = createMemo((): (string | Said)[] => {
-    const ids = devices().map((device) => device.id);
-    const line = said();
-    return line === null ? ids : placedBefore(ids, (id) => id, line, line.before);
+  // Asked by Remove, it goes with its row, as once nothing is switched on here any more.
+  createEffect(() => {
+    if (asking()?.by === "remove" && !hereListed()) setAsking(null);
   });
 
   /** Show a Device as a write returned it, or take it off the list once it has left. */
@@ -91,7 +95,7 @@ export function Devices() {
    * once the changes before this one are answered. Says whether they are on.
    */
   async function switchOnHere(key: string): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
     const asked = askToNotify();
     const switched = await change("this-device", async () => {
@@ -121,29 +125,42 @@ export function Devices() {
 
   /**
    * Clear the copy here once a write that switches it off has gone through, asking first what
-   * becomes of the Unsent writes this Device holds, if any. Says whether it is switched off: not
-   * yet, while it asks.
+   * becomes of the Unsent writes this Device holds, if any: the question takes the focus, and none
+   * of its buttons does, so a key pressed twice answers nothing. Says whether it is switched off:
+   * not yet, while it asks.
    */
-  async function clearingCopy(switchOff: () => Promise<boolean>): Promise<boolean> {
+  async function clearingCopy(asked: Asked): Promise<boolean> {
     if (offlineCopy() !== null && unsent().length > 0) {
-      setAsking(() => switchOff);
+      setAsking(asked);
+      const question = document.getElementById(questionId);
+      if (question) focusInView(question);
       return false;
     }
-    const done = await switchOff();
+    const done = await asked.switchOff();
     if (done) clearCopy();
     return done;
   }
 
-  /** The person said what becomes of the Unsent writes: the copy is switched off and cleared. */
+  /** The question goes, answered or cancelled, and puts the focus it held back on what asked it. */
+  function putAway(): Asked | null {
+    const asked = asking();
+    setAsking(null);
+    focusIfLost(asked?.from);
+    return asked;
+  }
+
+  /**
+   * The person said what becomes of the Unsent writes: the copy is switched off and cleared. What
+   * asked has the focus meanwhile, and keeps it if the change is refused.
+   */
   async function answered(discard: boolean) {
-    setSaid(null);
-    const switchOff = asking();
+    every.unsay();
     // Only the writes the person was asked about: one made while the switch is out is kept.
     const askedAbout = unsent().map((write) => write.id);
-    setAsking(null);
-    if (!switchOff) return;
+    const asked = putAway();
+    if (!asked) return;
     setClearing(true);
-    const done = await switchOff().finally(() => setClearing(false));
+    const done = await asked.switchOff().finally(() => setClearing(false));
     if (!done) return;
     if (discard) discardUnsentWrites(askedAbout);
     clearCopy();
@@ -153,9 +170,10 @@ export function Devices() {
    * Remove a Device, from any Device; this one also gives up its copy, and its push subscription
    * as a part of the change, before one made after it is sent: Notifications switched on meanwhile
    * subscribe anew. Its row is replaced by a line saying so, which takes the focus that went with it.
+   * Says whether it is removed: not yet, while it asks. `from` is its Remove button.
    */
-  function remove(device: Device) {
-    setSaid(null);
+  function remove(device: Device, from: HTMLElement): Promise<boolean> {
+    every.unsay();
     const removing = async () => {
       const at = device.id === here ? "this-device" : "devices";
       const removed = await change(at, async () => {
@@ -164,19 +182,16 @@ export function Devices() {
         return result;
       });
       if (removed === null) return false;
-      // Where its row stands now, read once the removal is answered.
-      const ids = devices().map((each) => each.id);
-      const next = ids[ids.indexOf(device.id) + 1] ?? null;
-      show(device.id, null);
-      setSaid({
-        said: `${device.name} is removed. It is listed again when Notifications or an Offline Copy is switched on there.`,
-        before: next,
-      });
-      focusIfLost(document.getElementById(saidId));
+      every.say(
+        device.id,
+        `${device.name} is removed. It is listed again when Notifications or an Offline Copy is switched on there.`,
+        () => show(device.id, null),
+      );
       return true;
     };
-    if (device.id === here) void clearingCopy(removing);
-    else void removing();
+    return device.id === here
+      ? clearingCopy({ by: "remove", from, switchOff: removing })
+      : removing();
   }
 
   /** Rename a Device: whether the name was kept. */
@@ -194,7 +209,7 @@ export function Devices() {
    * Says whether it is on.
    */
   async function switchCopyOnHere(): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
     const switched = await change("this-device", () =>
       callDeploymentTool("set_device_offline_copy", {
@@ -215,21 +230,22 @@ export function Devices() {
    * it is off.
    */
   async function switchCopyOffHere(): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
-    return clearingCopy(async () => {
+    const switchOff = async () => {
       const off = await change("this-device", () =>
         callDeploymentTool("set_device_offline_copy", { id: here, on: false }),
       );
       if (off === null) return false;
       show(here, off.record);
       return true;
-    });
+    };
+    return clearingCopy({ by: "switch", from: copySwitch, switchOff });
   }
 
   /** Switch Notifications off here, and give up the push subscription. Says whether they are off. */
   async function switchOffHere(): Promise<boolean> {
-    setSaid(null);
+    every.unsay();
     if (here === null) return false;
     const off = await change("this-device", () =>
       callDeploymentTool("set_device_notifications", { id: here, on: false }),
@@ -240,6 +256,18 @@ export function Devices() {
     return true;
   }
 
+  /** The question, drawn where what asked it stands. */
+  const question = (by: Asked["by"]) => (
+    <Show when={asking()?.by === by}>
+      <ClearingQuestion
+        id={questionId}
+        by={by}
+        onAnswer={(discard) => void answered(discard)}
+        onCancel={() => putAway()}
+      />
+    </Show>
+  );
+
   return (
     <SettingsSection note="A Device is listed while Notifications or an Offline Copy is switched on there. With Notifications it is told when the Agent leaves a Brief or a Review, in a Context whose Notifications are on, and of nothing else.">
       <Show when={!problem()} fallback={<Problem message={problem()} />}>
@@ -247,27 +275,7 @@ export function Devices() {
           <SettingsGroup
             heading="This Device"
             problem={problemAt("this-device") ?? copyProblem()}
-            below={
-              <Show when={asking()}>
-                <fieldset class="clearing-copy" aria-labelledby="clearing-copy-question">
-                  <p id="clearing-copy-question">
-                    Switching off clears the Offline Copy from this browser.{" "}
-                    {unsentKeptQuestion(unsent().length)}
-                  </p>
-                  <div class="held-change-actions">
-                    <button type="button" onClick={() => void answered(false)}>
-                      Keep Unsent writes
-                    </button>
-                    <button type="button" class="quiet" onClick={() => void answered(true)}>
-                      Discard them too
-                    </button>
-                    <button type="button" class="quiet" onClick={() => setAsking(null)}>
-                      Cancel
-                    </button>
-                  </div>
-                </fieldset>
-              </Show>
-            }
+            below={question("switch")}
           >
             <ThisDevice
               listed={hereListed()}
@@ -281,11 +289,12 @@ export function Devices() {
               labels
               control={(ids) => (
                 <SwitchInput
+                  ref={copySwitch}
                   id={ids.id}
                   aria-describedby={ids.describedBy}
                   checked={hereListed()?.offline_copy ?? false}
-                  disabled={here === null || asking() !== null}
-                  sending={clearing()}
+                  disabled={here === null}
+                  sending={clearing() || asking() !== null}
                   onTurn={(on) => (on ? switchCopyOnHere() : switchCopyOffHere())}
                 />
               )}
@@ -295,7 +304,7 @@ export function Devices() {
             heading="Every Device"
             problem={problemAt("devices")}
             list={{
-              each: rows(),
+              each: every.rows(),
               empty: "No Device has Notifications or an Offline Copy switched on.",
               row: (row) =>
                 typeof row === "string" ? (
@@ -306,15 +315,16 @@ export function Devices() {
                         here={row === here}
                         changes={changes}
                         onRename={(name) => {
-                          setSaid(null);
+                          every.unsay();
                           return rename(row, name);
                         }}
-                        onRemove={() => remove(device())}
+                        onRemove={(from) => remove(device(), from)}
+                        under={<Show when={row === here}>{question("remove")}</Show>}
                       />
                     )}
                   </Show>
                 ) : (
-                  <SaidRow id={saidId} said={row.said} />
+                  <SaidRow id={every.id} said={row.said} />
                 ),
             }}
             below={
@@ -384,16 +394,66 @@ function ThisDevice(props: {
   );
 }
 
-/** What a removal said where its Device's row stood, and the row it stood before. */
-type Said = { said: string; before: string | null };
+/**
+ * What clears the copy here once the person has said what becomes of the Unsent writes: which
+ * control asked, the switch or this Device's Remove, and the control itself.
+ */
+type Asked = {
+  by: "switch" | "remove";
+  from: HTMLElement;
+  switchOff: () => Promise<boolean>;
+};
+
+/**
+ * What becomes of the Unsent writes kept beside the Offline Copy, asked before what clears it here
+ * (section 8.8): named by its words, so it is read out as it takes the focus, by script alone.
+ * Escape in it cancels it, as its Cancel does.
+ */
+function ClearingQuestion(props: {
+  id: string;
+  by: Asked["by"];
+  onAnswer: (discard: boolean) => void;
+  onCancel: () => void;
+}) {
+  const wordsId = createUniqueId();
+  return (
+    <fieldset
+      ref={(question) => closedByEscape(question, () => props.onCancel())}
+      id={props.id}
+      class="clearing-copy"
+      aria-labelledby={wordsId}
+      tabindex="-1"
+    >
+      <p id={wordsId}>
+        {props.by === "switch" ? "Switching off" : "Removing this Device"} clears the Offline Copy
+        from this browser. {unsentKeptQuestion(unsent().length)}
+      </p>
+      <div class="held-change-actions">
+        <button type="button" onClick={() => props.onAnswer(false)}>
+          Keep Unsent writes
+        </button>
+        <button type="button" class="quiet" onClick={() => props.onAnswer(true)}>
+          Discard them too
+        </button>
+        <button type="button" class="quiet" onClick={() => props.onCancel()}>
+          Cancel
+        </button>
+      </div>
+    </fieldset>
+  );
+}
 
 function DeviceRow(props: {
   device: Device;
   here: boolean;
   changes: SectionChanges;
   onRename: (name: string) => Promise<boolean>;
-  onRemove: () => void;
+  /** Remove it, given its Remove button. */
+  onRemove: (from: HTMLElement) => Promise<boolean>;
+  /** Under the row: what its Remove asks first. */
+  under: JSX.Element;
 }) {
+  let removeButton!: HTMLButtonElement;
   const sending = () => props.changes.sending();
   return (
     <RecordRow
@@ -407,17 +467,18 @@ function DeviceRow(props: {
         </>
       }
       act={
-        <button
-          type="button"
+        <ChangeButton
+          ref={removeButton}
           class="quiet"
           aria-label={`Remove ${props.device.name}`}
-          disabled={sending()}
-          onClick={() => props.onRemove()}
+          sending={sending()}
+          onPress={() => props.onRemove(removeButton)}
         >
           Remove
-        </button>
+        </ChangeButton>
       }
       more={[]}
+      under={props.under}
       sending={sending()}
       onRename={props.onRename}
     />

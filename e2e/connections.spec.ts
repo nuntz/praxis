@@ -1,20 +1,34 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import {
+  behindMore,
+  boxesOf,
   callDeploymentTool,
   closeSettings,
+  contextOfOwn,
+  drawn,
   expect,
+  holdAnswers,
+  holdNext,
   lastShown,
   leaveByDone,
   makeContext,
+  onPhone,
   openSettings,
   sentTo,
   showSection,
+  switcherOf,
   test,
 } from "./fixtures.ts";
 
 // The person makes a Connection in the Deployment's settings, for an outside agent to work in one
 // Context, and pastes its address into the agent (sections 7.2 and 8.6, ADR 0009).
+
+// Its routes hold the server's answers or stand in for them, which a service worker that claims the
+// page would take past them (CODING_STANDARDS.md, Browser journeys).
+test.use({ serviceWorkers: "block" });
+
+const LIST = /\/tools\/list_connections$/;
 
 /**
  * An outside agent with the address pasted into it, signed in through Access as the person: the
@@ -38,7 +52,8 @@ test("the person makes a Connection to one Context, and its address reaches that
   context: browser,
 }) => {
   const tag = crypto.randomUUID().slice(0, 8);
-  const work = await makeContext(page, { name: `Work ${tag}`, time_zone: "UTC", accent: "teal" });
+  const made = await makeContext(page, { name: `Desk ${tag}`, time_zone: "UTC", accent: "teal" });
+  const work = { ...made, name: `Work ${tag}` };
   await lastShown(page, work.id);
   await browser.grantPermissions(["clipboard-read", "clipboard-write"]);
   const connections = page.getByRole("region", { name: "Connections" });
@@ -46,24 +61,21 @@ test("the person makes a Connection to one Context, and its address reaches that
   const row = connections.getByTestId("connection-row").filter({
     has: page.getByText(name, { exact: true }),
   });
-  // The settings' first read of the Connections answers only once the new one shows, as it can
-  // on a busy Deployment: what it answers was read before the Connection was made.
-  await page.route(
-    /\/list_connections$/,
-    async (route) => {
-      const answer = await route.fetch();
-      await row.waitFor();
-      await route.fulfill({ response: answer });
-    },
-    { times: 1 },
-  );
   await page.goto("/");
   await openSettings(page, "Connections");
 
   // The form is opened on demand, its first field focused.
   const form = connections.getByRole("form", { name: "New Connection" });
+  const opens = connections.getByRole("button", { name: "New Connection…", exact: true });
+  await expect(opens).toBeVisible();
   await expect(form).toHaveCount(0);
-  await connections.getByRole("button", { name: "New Connection…", exact: true }).click();
+  // The Connections are read again as their Context is renamed from elsewhere, and that read answers
+  // only once the new one shows, as it can on a busy Deployment: what it answers was read before the
+  // Connection was made.
+  const older = await holdNext(page, LIST);
+  await callDeploymentTool(page, "rename_context", { id: work.id, name: work.name });
+  await older.asked();
+  await opens.click();
   await expect(form.getByLabel("Name", { exact: true })).toBeFocused();
   await form.getByLabel("Name", { exact: true }).fill(name);
   await form
@@ -73,6 +85,9 @@ test("the person makes a Connection to one Context, and its address reaches that
   // Made, the form closes.
   await expect(form).toHaveCount(0);
 
+  await expect(row.getByText(`in ${work.name}`, { exact: true })).toBeVisible();
+  await older.release();
+  await drawn(page);
   await expect(row.getByText(`in ${work.name}`, { exact: true })).toBeVisible();
   await expect(row.getByRole("switch", { name: "Reading only", exact: true })).not.toBeChecked();
   // An address under /mcp on this Deployment, holding an opaque id that never names the Context,
@@ -127,6 +142,295 @@ test("the person makes a Connection to one Context, and its address reaches that
   await showSection(page, "Connections");
   await expect(row).toHaveCount(0);
   await expect(call(agent, "get_settings")).rejects.toThrow(/Make a new Connection in Praxis/);
+});
+
+test("New Connection starts on the current Context, says under it that it stays there, and keeps another one picked", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const other = await makeContext(page, { name: `Other ${tag}`, time_zone: "UTC", accent: "plum" });
+  // Made last, so not the first listed.
+  const own = await contextOfOwn(page, testInfo, "Current");
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const opens = connections.getByRole("button", { name: "New Connection…", exact: true });
+  const form = connections.getByRole("form", { name: "New Connection" });
+  const name = form.getByRole("textbox", { name: "Name", exact: true });
+  const context = form.getByRole("combobox", { name: "Context", exact: true });
+  const readingOnly = form.getByRole("switch", { name: "Reading only", exact: true });
+  const make = form.getByRole("button", { name: "Make the Connection" });
+  const rowOf = (named: string) =>
+    connections.getByTestId("connection-row").filter({
+      has: page.getByText(named, { exact: true }),
+    });
+
+  await opens.click();
+  await expect(context).toHaveValue(own.id);
+  await expect(context).toHaveAccessibleDescription("This cannot be changed later.");
+  await expect(form.getByText("This cannot be changed later.", { exact: true })).toBeVisible();
+  await expect(readingOnly).not.toBeChecked();
+  // Its Context not touched, it is the current one's.
+  await name.fill(`Untouched ${tag}`);
+  await make.click();
+  await expect(form).toHaveCount(0);
+  await expect(
+    rowOf(`Untouched ${tag}`).getByText(`in ${own.name}`, { exact: true }),
+  ).toBeVisible();
+
+  // Another one picked stays picked as the current one is renamed from elsewhere, which the top
+  // bar shows.
+  await opens.click();
+  await expect(context).toHaveValue(own.id);
+  await name.fill(`Picked ${tag}`);
+  await context.selectOption({ label: other.name });
+  const renamed = `Renamed ${tag}`;
+  await callDeploymentTool(page, "rename_context", { id: own.id, name: renamed });
+  await expect(switcherOf(page)).toContainText(renamed);
+  await expect(context).toHaveValue(other.id);
+  await make.click();
+  await expect(form).toHaveCount(0);
+  await expect(rowOf(`Picked ${tag}`).getByText(`in ${other.name}`, { exact: true })).toBeVisible();
+});
+
+test("what New Connection says of its Context stands under that field, and leaves those beside it on its line", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Placed");
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  await connections.getByRole("button", { name: "New Connection…", exact: true }).click();
+  const form = connections.getByRole("form", { name: "New Connection" });
+  // At one moment, as the Connections read again meanwhile move the form under them.
+  const [context, said, name, readingOnly] = await boxesOf(
+    page,
+    form.getByRole("combobox", { name: "Context", exact: true }),
+    form.getByText("This cannot be changed later.", { exact: true }),
+    form.getByRole("textbox", { name: "Name", exact: true }),
+    form.getByRole("switch", { name: "Reading only", exact: true }),
+  );
+
+  expect(said.x).toBeCloseTo(context.x, 0);
+  expect(said.y).toBeGreaterThanOrEqual(context.y + context.height);
+  if (onPhone(testInfo)) {
+    // One under another, what follows is clear of the line.
+    expect(context.y).toBeGreaterThan(name.y + name.height);
+    expect(readingOnly.y).toBeGreaterThan(said.y + said.height);
+    return;
+  }
+  expect(name.y).toBeCloseTo(context.y, 0);
+  expect(readingOnly.x).toBeGreaterThan(context.x + context.width);
+  const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
+  expect(Math.abs(middle(readingOnly) - middle(context))).toBeLessThanOrEqual(1);
+});
+
+test("each Reading only in the list is described by its own Connection's name, as it is renamed too, and by the new name once it is", async ({
+  page,
+}, testInfo) => {
+  const own = await contextOfOwn(page, testInfo, "Described");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const [first, second, renamed] = [`First ${tag}`, `Second ${tag}`, `Renamed ${tag}`];
+  for (const name of [first, second]) {
+    await callDeploymentTool(page, "create_connection", {
+      name,
+      context_id: own.id,
+      reading_only: false,
+    });
+  }
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  // Found by its More, which stays while the row's name gives way to its field.
+  const readingOnlyOf = (name: string) =>
+    connections
+      .getByTestId("connection-row")
+      .filter({ has: page.getByRole("button", { name: `More for ${name}`, exact: true }) })
+      .getByRole("switch", { name: "Reading only", exact: true });
+
+  await expect(readingOnlyOf(first)).toHaveAccessibleDescription(first);
+  await expect(readingOnlyOf(second)).toHaveAccessibleDescription(second);
+
+  await connections.getByRole("button", { name: `More for ${first}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const field = connections.getByRole("textbox", { name: `Name of ${first}`, exact: true });
+  await field.fill(renamed);
+  await expect(readingOnlyOf(first)).toHaveAccessibleDescription(first);
+  await field.press("Enter");
+  await expect(field).toHaveCount(0);
+  await expect(readingOnlyOf(renamed)).toHaveAccessibleDescription(renamed);
+  await expect(readingOnlyOf(second)).toHaveAccessibleDescription(second);
+});
+
+test("each Reading only is described by its row's own name, which is there once, its name's field open too", async ({
+  page,
+}, testInfo) => {
+  const own = await contextOfOwn(page, testInfo, "Described once");
+  const name = `Once ${crypto.randomUUID().slice(0, 8)}`;
+  await callDeploymentTool(page, "create_connection", {
+    name,
+    context_id: own.id,
+    reading_only: false,
+  });
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const row = connections
+    .getByTestId("connection-row")
+    .filter({ has: page.getByRole("button", { name: `More for ${name}`, exact: true }) });
+  const readingOnly = row.getByRole("switch", { name: "Reading only", exact: true });
+  const words = row.getByText(name, { exact: true });
+  /** The words it names as its description, wherever they stand. */
+  const describedBy = () =>
+    readingOnly.evaluate((control) =>
+      control.ariaDescribedByElements?.map((words) => words.textContent),
+    );
+
+  expect(await describedBy()).toEqual([name]);
+  await expect(words).toHaveCount(1);
+  await expect(words).toBeVisible();
+  await behindMore(row, name, "Rename");
+  await expect(row.getByRole("textbox", { name: `Name of ${name}`, exact: true })).toBeFocused();
+  expect(await describedBy()).toEqual([name]);
+  await expect(words).toHaveCount(1);
+  await expect(words).toBeHidden();
+});
+
+/** The section as it stands around its list: what it says of none, and its way to a new one. */
+function aroundTheList(connections: Locator) {
+  return {
+    note: connections.getByText(
+      /^An outside agent, such as Claude or ChatGPT, works in one Context/,
+    ),
+    none: connections.getByText("No outside agent is connected.", { exact: true }),
+    opens: connections.getByRole("button", { name: "New Connection…", exact: true }),
+    rows: connections.getByTestId("connection-row"),
+    problem: connections.getByRole("alert"),
+  };
+}
+
+/** Each way the first read of the Connections ends, with what then stands in the list's place. */
+const FIRST_READ: {
+  ends: string;
+  answer: (contextId: string) => (route: Route) => Promise<void>;
+  shows: "rows" | "none" | "problem";
+  says: string;
+}[] = [
+  {
+    ends: "lists one",
+    answer: (contextId) => (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          value: {
+            items: [
+              {
+                id: "made-up",
+                name: "Made up",
+                context_id: contextId,
+                reading_only: false,
+                address: "/mcp/made-up",
+              },
+            ],
+          },
+        },
+      }),
+    shows: "rows",
+    says: "Made up",
+  },
+  {
+    ends: "lists none",
+    answer: () => (route) => route.fulfill({ json: { ok: true, value: { items: [] } } }),
+    shows: "none",
+    says: "No outside agent is connected.",
+  },
+  {
+    ends: "is refused",
+    answer: () => (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
+    shows: "problem",
+    says: "Not now.",
+  },
+  {
+    ends: "has no network",
+    answer: () => (route) => route.abort("internetdisconnected"),
+    shows: "problem",
+    says: "Praxis could not be reached: this needs the network.",
+  },
+];
+
+for (const { ends, answer, shows, says } of FIRST_READ) {
+  test(`Connections shows its heading and its note alone until its first read, which ${ends}, lands, then that with New Connection… under it`, async ({
+    page,
+  }, testInfo) => {
+    const own = await contextOfOwn(page, testInfo, "First read");
+    let land!: () => void;
+    const lands = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    // Every read, as a phone's list of the sections reads the Connections too, for their count.
+    await page.route(LIST, async (route) => {
+      await lands;
+      await answer(own.id)(route);
+    });
+    await page.goto("/");
+    const connections = await openSettings(page, "Connections");
+    const { note, none, opens, rows, problem } = aroundTheList(connections);
+    await expect(connections.getByRole("heading", { name: "Connections" }).first()).toBeVisible();
+    await expect(note).toBeVisible();
+    await drawn(page);
+    await expect(none.or(opens)).toHaveCount(0);
+    await expect(rows.or(problem)).toHaveCount(0);
+
+    land();
+    const inPlace = { rows, none, problem };
+    await expect(inPlace[shows]).toContainText(says);
+    await expect(opens).toBeVisible();
+    for (const [kind, shown] of Object.entries(inPlace)) {
+      await expect(shown, kind).toHaveCount(kind === shows ? 1 : 0);
+    }
+    const [noted, said, under] = await boxesOf(page, note, inPlace[shows], opens);
+    expect(said.y).toBeGreaterThanOrEqual(noted.y + noted.height);
+    expect(under.y).toBeGreaterThanOrEqual(said.y + said.height);
+  });
+}
+
+test("the Connections read again, as once their Context is renamed elsewhere, stay shown with New Connection… and its form open until that read lands", async ({
+  page,
+}, testInfo) => {
+  const own = await contextOfOwn(page, testInfo, "Read again");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const [before, since] = [`Before ${tag}`, `Since ${tag}`];
+  const connect = (name: string) =>
+    callDeploymentTool(page, "create_connection", {
+      name,
+      context_id: own.id,
+      reading_only: false,
+    });
+  await connect(before);
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  const { opens, problem } = aroundTheList(connections);
+  const row = (name: string) => connections.getByText(name, { exact: true });
+  await expect(row(before)).toBeVisible();
+  await expect(opens).toBeVisible();
+
+  const again = await holdAnswers(page, "list_connections");
+  await connect(since);
+  const renamed = `Renamed ${tag}`;
+  await callDeploymentTool(page, "rename_context", { id: own.id, name: renamed });
+  await again.sent({});
+  await expect(connections.getByText(`in ${renamed}`, { exact: true })).toBeVisible();
+  await expect(row(before)).toBeVisible();
+  await expect(row(since)).toHaveCount(0);
+  await expect(problem).toHaveCount(0);
+  await opens.click();
+  const name = connections
+    .getByRole("form", { name: "New Connection" })
+    .getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Half typed");
+
+  await again.stop();
+  await expect(row(since)).toBeVisible();
+  await expect(row(before)).toBeVisible();
+  await expect(name).toHaveValue("Half typed");
+  await expect(name).toBeFocused();
 });
 
 /** End a Connection from behind its row's More, as the person does. */

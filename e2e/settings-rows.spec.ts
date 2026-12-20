@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  boxOf,
   callContextTool,
   callDeploymentTool,
   contextOfOwn,
@@ -10,6 +11,7 @@ import {
   onPhone,
   openSettings,
   showSection,
+  spills,
   test,
 } from "./fixtures.ts";
 
@@ -34,6 +36,24 @@ async function besideItsWords(words: Locator, control: Locator) {
       return sameRow ? "beside" : "the control is not on its words' row";
     })
     .toBe("beside");
+}
+
+/** The controls sit on one line under the words that name them, starting where they start. */
+async function underItsWords(words: Locator, controls: Locator[]) {
+  await expect
+    .poll(async () => {
+      const [named, ...shown] = await Promise.all(
+        [words, ...controls].map((each) => each.boundingBox()),
+      );
+      const [first, ...rest] = shown;
+      if (!named || !first || rest.includes(null)) return "not shown";
+      if (first.y < named.y + named.height) return "the controls are not under their words";
+      if (Math.abs(first.x - named.x) > 1) return "the controls do not start where the words do";
+      const middle = first.y + first.height / 2;
+      const oneLine = rest.every((box) => box && box.y < middle && middle < box.y + box.height);
+      return oneLine ? "under" : "the controls are not on one line";
+    })
+    .toBe("under");
 }
 
 /** Turn a switch as the person does: with Space from the keyboard, or with a tap or a click. */
@@ -373,7 +393,7 @@ async function thisDevice(page: Page): Promise<string> {
   return id;
 }
 
-test("a Context's and a Connection's act lies right of its words, More beside it", async ({
+test("a Context's and a Connection's act lies right of its words, More beside it, a Connection's under them on a phone", async ({
   page,
 }, testInfo) => {
   const context = await contextOfOwn(page, testInfo, "Rows");
@@ -396,20 +416,28 @@ test("a Context's and a Connection's act lies right of its words, More beside it
     contextRow.getByRole("button", { name: `More for ${context.name}`, exact: true }),
   );
 
-  // A Connection's is its Reading only switch.
+  // A Connection's is its Reading only switch, under its words on a phone (DESIGN.md, Settings).
   const connections = await showSection(page, "Connections");
   const connectionRow = connections
     .getByTestId("connection-row")
     .filter({ has: page.getByText(name, { exact: true }) });
   await expect(connectionRow.getByText(`in ${context.name}`, { exact: true })).toBeVisible();
-  await besideItsWords(
-    connectionRow.getByText(name, { exact: true }),
-    connectionRow.getByRole("switch", { name: "Reading only", exact: true }),
-  );
-  await besideItsWords(
-    connectionRow.getByText(name, { exact: true }),
-    connectionRow.getByRole("button", { name: `More for ${name}`, exact: true }),
-  );
+  const toggle = connectionRow.getByRole("switch", { name: "Reading only", exact: true });
+  const more = connectionRow.getByRole("button", { name: `More for ${name}`, exact: true });
+  if (onPhone(testInfo)) {
+    await underItsWords(connectionRow.getByText(`in ${context.name}`, { exact: true }), [
+      connectionRow.getByText("Reading only", { exact: true }),
+      toggle,
+      more,
+    ]);
+    return;
+  }
+  // Beside them from 720px up.
+  for (const width of [1280, 720]) {
+    await page.setViewportSize({ width, height: 800 });
+    await besideItsWords(connectionRow.getByText(name, { exact: true }), toggle);
+    await besideItsWords(connectionRow.getByText(name, { exact: true }), more);
+  }
 });
 
 test("a Device's Remove lies right of its words, it is renamed behind More, and removed in one tap, said in its row's place", async ({
@@ -473,34 +501,6 @@ test("a Device's Remove lies right of its words, it is renamed behind More, and 
   await expect(row).toHaveCount(1);
 });
 
-/**
- * What in this section spills past the screen's right edge, or scrolls sideways, as
- * `e2e/phone-width.spec.ts` finds for a column.
- */
-async function spills(page: Page, section: Locator) {
-  const width = page.viewportSize()?.width;
-  if (!width) throw new Error("The phone has a width");
-  return section.evaluate((region, width) => {
-    const named = (element: Element) =>
-      `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 40)}"`;
-    const found: string[] = [];
-    if (document.documentElement.scrollWidth > width) {
-      found.push(`the page, ${document.documentElement.scrollWidth}px wide in ${width}px`);
-    }
-    for (const element of [region, ...region.querySelectorAll("*")]) {
-      const box = element.getBoundingClientRect();
-      if (box.width <= 1 && box.height <= 1) continue;
-      if (box.right > width + 0.5) found.push(`${named(element)} ends at ${box.right}px`);
-      // A field scrolls its own words, by design.
-      if (element instanceof HTMLInputElement) continue;
-      if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
-        found.push(`${named(element)} scrolls sideways`);
-      }
-    }
-    return found;
-  }, width);
-}
-
 test("at 320px, Contexts and Connections scroll nowhere sideways, with long names, one with no break in it, and their forms open", async ({
   page,
 }, testInfo) => {
@@ -538,8 +538,10 @@ test("at 320px, Contexts and Connections scroll nowhere sideways, with long name
     .getByRole("menu", { name: `More for ${unbroken.name}` })
     .getByRole("menuitem", { name: "Rename", exact: true })
     .click();
-  await expect(contexts.getByRole("textbox", { name: `Name of ${unbroken.name}` })).toBeFocused();
-  expect(await spills(page, contexts)).toEqual([]);
+  const field = contexts.getByRole("textbox", { name: `Name of ${unbroken.name}` });
+  await expect(field).toBeFocused();
+  // The field scrolls the name, which is longer than it.
+  expect(await spills(page, contexts, { scrolling: [field] })).toEqual([]);
   await page.keyboard.press("Escape");
   await contexts.getByRole("button", { name: "New Context…", exact: true }).click();
   await expect(contexts.getByRole("form", { name: "New Context" })).toBeVisible();
@@ -601,4 +603,24 @@ test("Contexts and Connections show their one solid button only while a form is 
   await expect(search.getByRole("button", { name: "Rebuild from the Journal" })).toBeVisible();
   await expect(search.getByRole("button", { name: "Clear the Conversation" })).toBeVisible();
   expect(await solid(search)).toEqual([]);
+});
+
+test("what Set cap, Make an Export and Rebuild did is said in a status that is there before, and takes no room until it says something", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openSettings(page, "General");
+  for (const [section, role, name] of [
+    ["Spend", "group", "The cap"],
+    ["Backups and Export", "region", "Export"],
+    ["Conversation and search", "group", "Search by meaning"],
+  ] as const) {
+    const shown = (await showSection(page, section)).getByRole(role, { name, exact: true });
+    const said = shown.getByRole("status");
+    await expect(said, name).toHaveCount(1);
+    await expect(said).toHaveText("");
+    const whole = await boxOf(shown);
+    const rows = await boxOf(shown.locator(".settings-box"));
+    expect(whole.y + whole.height, name).toBeCloseTo(rows.y + rows.height, 0);
+  }
 });

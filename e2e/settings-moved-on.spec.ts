@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Effect, MessagesPage } from "@praxis/domain";
 import {
+  behindMore,
   callContextTool,
   callDeploymentTool,
   closeSettings,
@@ -22,16 +23,6 @@ import {
 // Its routes hold calls, and a request from a page the service worker controls goes past a route
 // once it has claimed the page, as it may by then under load.
 test.use({ serviceWorkers: "block" });
-
-/** Choose an act behind a row's More, as the person does. */
-async function behindMore(row: Locator, name: string, act: string) {
-  await row.getByRole("button", { name: `More for ${name}`, exact: true }).click();
-  await row
-    .page()
-    .getByRole("menu", { name: `More for ${name}`, exact: true })
-    .getByRole("menuitem", { name: act, exact: true })
-    .click();
-}
 
 /** Rename a record in its row, up to sending the new name. */
 async function sendName(row: Locator, name: string, renamed: string) {
@@ -167,7 +158,7 @@ test("a Connection marked while another is renamed, or a new one made, keeps the
   const keep = button(row(minded), "Keep it");
 
   const renaming = await holdCall(page, /\/tools\/rename_connection$/);
-  // By its form while its title is a field, and its name no text of the row.
+  // By its More: its name's words are not shown while its field is in their place.
   const naming = connections.getByTestId("connection-row").filter({
     has: page.getByRole("button", { name: `More for ${named}`, exact: true }),
   });

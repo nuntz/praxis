@@ -4,9 +4,15 @@ import type { StandingNotice } from "@praxis/domain";
 import {
   callContextTool,
   callDeploymentTool,
+  drawn,
   expect,
+  holdNext,
+  lastShown,
   makeContext,
+  onPhone,
   openSettings,
+  sentTo,
+  sharedContext,
   test,
 } from "./fixtures.ts";
 
@@ -59,7 +65,7 @@ test("the person makes an Export in settings and keeps a zip of the whole Deploy
   expect(context.entries).toEqual([expect.objectContaining({ words })]);
 });
 
-test("an Export that cannot be made is said under its group, and its button is held while it is out", async ({
+test("an Export that cannot be made is said under its group, and its button keeps the focus while it is out, a press meanwhile sending nothing", async ({
   page,
 }) => {
   let answer: () => void = () => {};
@@ -75,12 +81,24 @@ test("an Export that cannot be made is said under its group, and its button is h
   });
   // "Make an Export", or "Making the Export…" while it is out.
   const make = section.getByRole("button", { name: /^Mak(e|ing)/ });
-  await make.click();
+  const sent = sentTo(page, "make_export");
+  await make.focus();
+  await page.keyboard.press("Enter");
+  await expect(make).toHaveText("Making the Export…");
   await expect(make).toBeDisabled();
+  // A browser drops the focus of a control as it draws it disabled, not before.
+  await drawn(page);
+  await expect(make).toBeFocused();
+  await expect(make).toHaveCSS("filter", "opacity(0.5)");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => sent.length).toBe(1);
   answer();
 
   await expect(section.getByRole("alert")).toHaveCount(1);
   await expect(make).toBeEnabled();
+  await drawn(page);
+  await expect(make).toBeFocused();
+  expect(sent).toHaveLength(1);
 });
 
 test("the Deployment's settings say when the last Backup was made", async ({ page }) => {
@@ -163,4 +181,136 @@ test("with a Backup made in the last three days, Backups and Export opens on wha
   await expect(note(section)).toHaveText(
     /^Praxis backs up the whole Deployment by itself each day\./,
   );
+});
+
+test.describe("the last Backup's row", () => {
+  // Its answers stand in for the server's, and a request from a page the service worker controls
+  // goes past them.
+  test.use({ serviceWorkers: "block" });
+
+  const day = 24 * 60 * 60 * 1000;
+  const cases: { having: string; ago: number | null; overdue: boolean }[] = [
+    { having: "a Backup made", ago: day / 24, overdue: false },
+    { having: "none yet", ago: null, overdue: false },
+    { having: "none recent", ago: 4 * day, overdue: true },
+  ];
+  for (const { having, ago, overdue } of cases) {
+    test(`with ${having}, ends by saying that one restores only into a Deployment that holds nothing yet`, async ({
+      page,
+    }, testInfo) => {
+      const made_at = ago === null ? null : new Date(Date.now() - ago).toISOString();
+      await page.route(/\/tools\/get_last_backup$/, (route) =>
+        route.fulfill({ json: { ok: true, value: { made_at } } }),
+      );
+      await noticesAre(page, overdue ? [{ kind: "no_backup", last_made: made_at }] : []);
+      await page.goto("/");
+      const section = await openSettings(page, "Backups and Export");
+      const backups = section.getByRole("region", { name: "Backups" });
+      await expect(backups.getByTestId("last-backup")).toHaveText(
+        made_at === null ? "None yet" : /\d:\d\d/,
+      );
+
+      await expect(backups.locator(".settings-row-note")).toHaveText(
+        "Praxis makes one each day by itself, the same file as an Export, and keeps each for 30 days in the Deployment's R2 bucket, on your own Cloudflare account. It restores only into a Deployment that holds nothing yet.",
+      );
+
+      if (!onPhone(testInfo)) return;
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(
+          // What scrolls is the box the section is in.
+          await section.evaluate(({ parentElement: scrolls }) =>
+            scrolls ? scrolls.scrollWidth - scrolls.clientWidth : null,
+          ),
+          `${width}px, sideways`,
+        ).toBe(0);
+      }
+    });
+  }
+});
+
+test.describe("an Export made is said", () => {
+  // Its answers are held and refused by routes, which a request from a page the service worker
+  // controls goes past.
+  test.use({ serviceWorkers: "block" });
+
+  const asked = /\/tools\/make_export$/;
+
+  /** Press Enter on the button that makes an Export: the name the browser is given its file under. */
+  async function madeWith(page: Page, make: Locator) {
+    const downloaded = page.waitForEvent("download");
+    await make.press("Enter");
+    const name = (await downloaded).suggestedFilename();
+    expect(name).toMatch(/^praxis-export-\d{4}-\d{2}-\d{2}\.zip$/);
+    return name;
+  }
+
+  test("under its group with its file's name, the focus on the button, until another is asked for, and not for one refused", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const section = (await openSettings(page, "Backups and Export")).getByRole("region", {
+      name: "Export",
+    });
+    // "Make an Export", or "Making the Export…" while it is out.
+    const make = section.getByRole("button", { name: /^Mak(e|ing)/ });
+    const said = section.getByRole("status");
+
+    const first = await madeWith(page, make);
+    await expect(said).toHaveText(`The Export is made: ${first}.`);
+    await drawn(page);
+    await expect(make).toBeFocused();
+
+    await page.route(
+      asked,
+      (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
+      { times: 1 },
+    );
+    await make.press("Enter");
+    await expect(section.getByRole("alert")).toHaveText("Not now.");
+    await expect(section.getByText("The Export is made")).toHaveCount(0);
+
+    await expect(said).toHaveText(`The Export is made: ${await madeWith(page, make)}.`);
+    await expect(section.getByRole("alert")).toHaveCount(0);
+    const held = await holdNext(page, asked);
+    const again = madeWith(page, make);
+    await held.asked();
+    await expect(make).toHaveText("Making the Export…");
+    await expect(section.getByText("The Export is made")).toHaveCount(0);
+    await held.release();
+    await expect(said).toHaveText(`The Export is made: ${await again}.`);
+    await expect(make).toBeFocused();
+  });
+
+  test("beside the button in a Context's Delete form, which keeps the name typed", async ({
+    page,
+  }, testInfo) => {
+    const name = `Kept ${crypto.randomUUID().slice(0, 8)}`;
+    const old = await makeContext(page, { name, time_zone: "UTC", accent: "slate" });
+    await callDeploymentTool(page, "retire_context", { id: old.id });
+    await lastShown(page, (await sharedContext(page)).id);
+    await page.goto("/");
+    const contexts = await openSettings(page, "Contexts");
+    await contexts.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
+    const form = contexts.getByRole("form", { name: `Delete ${name}` });
+    const typed = form.getByRole("textbox", { name: `Type ${name} to delete it` });
+    await typed.fill(name);
+
+    const make = form.getByRole("button", { name: /^Mak(e|ing)/ });
+    const file = await madeWith(page, make);
+    const said = form.getByRole("status");
+    await expect(said).toHaveText(`The Export is made: ${file}.`);
+    await expect(make).toBeFocused();
+    await expect(typed).toHaveValue(name);
+    await expect(form.getByRole("button", { name: `Delete ${name} for good` })).toBeEnabled();
+
+    // Beside the button, or under it on a phone, where it has no room there.
+    const button = await make.boundingBox();
+    const line = await said.boundingBox();
+    if (!button || !line) throw new Error("The button or what was said is not drawn");
+    if (onPhone(testInfo)) expect(line.y).toBeGreaterThanOrEqual(button.y + button.height);
+    else expect(line.x).toBeGreaterThanOrEqual(button.x + button.width);
+  });
 });

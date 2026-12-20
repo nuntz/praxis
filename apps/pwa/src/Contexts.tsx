@@ -11,13 +11,20 @@ import Palette from "lucide-solid/icons/palette";
 import Trash from "lucide-solid/icons/trash";
 import { createSignal, createUniqueId, For, Match, onMount, Show, Switch } from "solid-js";
 import type { Action } from "./design/Menu.tsx";
-import { Problem, SettingsGroup } from "./design/SettingRows.tsx";
+import {
+  ChangeButton,
+  Problem,
+  SaidRow,
+  SettingsGroup,
+  saidInPlace,
+} from "./design/SettingRows.tsx";
 import { deviceTimeZone } from "./device.ts";
-import { MakeExport } from "./Export.tsx";
+import { ExportMade, MakeExport } from "./Export.tsx";
 import { typedNewName } from "./follow-record.ts";
-import { focusIfLost } from "./hand-focus.ts";
+import { focusIfLost, focusOpened } from "./hand-focus.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
+import { closedByEscape } from "./opened-form.ts";
 import { RecordRow } from "./RecordRow.tsx";
 import {
   listedCount,
@@ -32,6 +39,15 @@ import { callDeploymentTool, useContextId } from "./tools.ts";
 /** An accent as the person reads it. */
 function accentName(accent: Accent): string {
   return accent[0]?.toUpperCase() + accent.slice(1);
+}
+
+/**
+ * The accent a new Context starts on: the first that no Context in use has, so that colour tells
+ * them apart. A retired Context's is free; with none free, it is the first of them all.
+ */
+function firstFreeAccent(contexts: ContextListing[]): Accent {
+  const taken = new Set(contexts.filter(({ retired }) => !retired).map(({ accent }) => accent));
+  return ACCENTS.find((accent) => !taken.has(accent)) ?? ACCENTS[0];
 }
 
 /** A Deployment tool that changes one Context, and returns it as it now is. */
@@ -71,7 +87,8 @@ let madeHere = false;
  * said so, renamed, given another accent, retired or brought back here, and a new one made from a
  * form opened on demand. Retiring hides a Context and deletes nothing; a retired one can then be
  * deleted for good (section 10.4). Retiring also ends its Connections, which bringing it back does
- * not, so Retire only marks it, and it retires as Contexts is left (ADR 0028).
+ * not, so Retire only marks it, and it retires as Contexts is left (ADR 0028). One deleted is said
+ * where its row stood, until the person's next act here: a change sent, a mark, or what they open.
  */
 export function Contexts(props: {
   contexts: ContextListing[];
@@ -81,7 +98,20 @@ export function Contexts(props: {
   /** Says what the screen must say once Contexts is no longer shown to say it. */
   onProblem: (message: string) => void;
 }) {
-  const changes = sectionChanges();
+  // The rows, each Context by its id, so one changed keeps its row, and what is open in it; and a
+  // Context deleted, said where its row stood until the person's next act.
+  const list = saidInPlace(
+    () => props.contexts.map((context) => context.id),
+    (id) => id,
+  );
+  const sent = sectionChanges();
+  const changes: SectionChanges = {
+    ...sent,
+    change: (at, send, options) => {
+      list.unsay();
+      return sent.change(at, send, options);
+    },
+  };
   const current = useContextId();
   const retiring = marksSentOnLeaving<string>({
     sends: (marked) =>
@@ -121,40 +151,55 @@ export function Contexts(props: {
         heading="Contexts"
         problem={changes.problemAt("contexts")}
         list={{
-          // By id, so a Context changed keeps its row, and what is open in it.
-          each: props.contexts.map((context) => context.id),
+          each: list.rows(),
           empty: "No Context is made yet.",
-          row: (id) => (
-            <Show when={byId(id)}>
-              {(context) => (
-                <ContextRow
-                  context={context()}
-                  current={id === current}
-                  only={staying().length === 1 && staying()[0]?.id === id}
-                  changes={changes}
-                  onChanged={props.onChanged}
-                  onDeleted={props.onDeleted}
-                  retiring={retiring.has(id) ? retires(connected.of(id)) : null}
-                  onRetire={(on) => {
-                    retiring.mark(id, on);
-                    if (on) void connected.read();
-                  }}
-                />
-              )}
-            </Show>
-          ),
+          row: (row) =>
+            typeof row === "string" ? (
+              <Show when={byId(row)}>
+                {(context) => (
+                  <ContextRow
+                    context={context()}
+                    current={row === current}
+                    only={staying().length === 1 && staying()[0]?.id === row}
+                    changes={changes}
+                    onOpen={list.unsay}
+                    onChanged={props.onChanged}
+                    onDeleted={({ id, name }) =>
+                      list.say(id, `${name} is deleted for good.`, () => props.onDeleted(id))
+                    }
+                    retiring={retiring.has(row) ? retires(connected.of(row)) : null}
+                    onRetire={(on) => {
+                      list.unsay();
+                      retiring.mark(row, on);
+                      if (on) void connected.read();
+                    }}
+                  />
+                )}
+              </Show>
+            ) : (
+              <SaidRow id={list.id} said={row.said} />
+            ),
         }}
       />
       <Show
         when={making()}
         fallback={
-          <button ref={newButton} type="button" class="quiet" onClick={() => setMaking(true)}>
+          <button
+            ref={newButton}
+            type="button"
+            class="quiet"
+            onClick={() => {
+              list.unsay();
+              setMaking(true);
+            }}
+          >
             New Context…
           </button>
         }
       >
         <NewContext
           heading="New Context"
+          contexts={props.contexts}
           changes={changes}
           onMade={(made) => {
             setMaking(false);
@@ -183,8 +228,10 @@ function ContextRow(props: {
   /** Whether it is the only Context not retired, which cannot be retired. */
   only: boolean;
   changes: SectionChanges;
+  /** An act behind More that opens something in the row was chosen: Rename, Accent or Delete…. */
+  onOpen: () => void;
   onChanged: (context: ContextListing) => void;
-  onDeleted: (id: string) => void;
+  onDeleted: (context: ContextListing) => void;
   /** What it says while marked to retire as Contexts is left, or null. */
   retiring: string | null;
   /** Mark it to retire, or take the mark off. */
@@ -194,6 +241,11 @@ function ContextRow(props: {
   // What an act behind More opened under the row.
   const [opened, setOpened] = createSignal<"accent" | "delete" | null>(null);
   let more: HTMLButtonElement | undefined;
+
+  function open(what: "accent" | "delete") {
+    props.onOpen();
+    setOpened(what);
+  }
 
   function close() {
     setOpened(null);
@@ -230,7 +282,7 @@ function ContextRow(props: {
           label: "Delete…",
           icon: Trash,
           disabled: sending(),
-          onSelect: () => setOpened("delete"),
+          onSelect: () => open("delete"),
         },
       ];
     }
@@ -252,6 +304,7 @@ function ContextRow(props: {
         </>
       }
       sending={sending()}
+      onRenaming={props.onOpen}
       onRename={async (name) =>
         (await send("rename_context", { id: props.context.id, name })) !== null
       }
@@ -268,7 +321,7 @@ function ContextRow(props: {
           label: "Accent",
           icon: Palette,
           disabled: sending(),
-          onSelect: () => setOpened("accent"),
+          onSelect: () => open("accent"),
         },
         ...ending(),
       ]}
@@ -306,7 +359,7 @@ function ContextRow(props: {
 function AccentChoice(props: {
   context: ContextListing;
   sending: boolean;
-  onPick: (accent: Accent) => void;
+  onPick: (accent: Accent) => Promise<void>;
   onDone: () => void;
 }) {
   const now = createUniqueId();
@@ -329,14 +382,13 @@ function AccentChoice(props: {
       <span class="accent-swatches">
         <For each={ACCENTS}>
           {(accent) => (
-            <button
-              type="button"
+            <ChangeButton
               class={`accent-swatch accent-${accent}`}
               aria-label={accentName(accent)}
               title={accentName(accent)}
               aria-pressed={accent === props.context.accent}
-              disabled={props.sending}
-              onClick={() =>
+              sending={props.sending}
+              onPress={() =>
                 accent === props.context.accent ? props.onDone() : props.onPick(accent)
               }
             />
@@ -353,42 +405,57 @@ function AccentChoice(props: {
 /**
  * Deleting a retired Context for good (section 10.4): the person is offered an Export first, told
  * what cannot be reached, and deletes it only once they have typed its name, which the tool checks
- * too.
+ * too. It opens with the focus on its first words, not in the name's field, whose keyboard on a
+ * phone would cover them and the Export. Keep it, or Escape, closes it.
  */
 function DeleteContext(props: {
   context: ContextListing;
   changes: SectionChanges;
-  onDeleted: (id: string) => void;
+  onDeleted: (context: ContextListing) => void;
   onKept: () => void;
 }) {
+  let shown!: HTMLFormElement;
+  let firstWords!: HTMLParagraphElement;
+  onMount(() => focusOpened(shown, firstWords));
   const [typed, setTyped] = createSignal("");
+  const [exported, setExported] = createSignal<string | null>(null);
   const sending = () => props.changes.sending();
-  // What went wrong here, the Export offered or the delete, is said in this form.
-  const at = `delete ${props.context.id}`;
+  // What went wrong here, the Export offered or the delete, is said in this form alone: opened again,
+  // it starts with nothing said.
+  const at = createUniqueId();
 
   async function remove(event: SubmitEvent) {
     event.preventDefault();
     const name = typed();
+    const context = props.context;
     const deleted = await props.changes.change(at, () =>
-      callDeploymentTool("delete_context", { id: props.context.id, name }),
+      callDeploymentTool("delete_context", { id: context.id, name }),
     );
-    if (deleted !== null) props.onDeleted(props.context.id);
+    if (deleted !== null) props.onDeleted(context);
   }
 
   return (
     <form
+      // As Keep it does, so nothing while a change is out.
+      ref={(form) => {
+        shown = form;
+        closedByEscape(form, () => {
+          if (!sending()) props.onKept();
+        });
+      }}
       class="delete-context"
       aria-label={`Delete ${props.context.name}`}
       onSubmit={(event) => void remove(event)}
     >
-      <p class="settings-note">
+      <p ref={firstWords} class="settings-note" tabIndex={-1}>
         Deleting {props.context.name} removes everything in it for good: its Journal and its Trash,
         its Run records and its Conversation, what search holds of it, and its Connections. There is
         no Trash for it and no way back. An Export keeps a copy.
       </p>
-      <div>
+      <div class="delete-context-export">
         {/* Quiet beside the form's one solid button, Delete for good (section 8.6). */}
-        <MakeExport changes={props.changes} at={at} quiet />
+        <MakeExport changes={props.changes} at={at} onMade={setExported} quiet />
+        <ExportMade name={exported()} />
       </div>
       <p class="settings-note">
         {DOWNLOADED} Its files in Backups go as those Backups age out, within 30 days.
@@ -404,12 +471,12 @@ function DeleteContext(props: {
         />
       </label>
       <div class="delete-context-actions">
-        <button type="submit" disabled={sending() || typed() !== props.context.name}>
+        <ChangeButton disabled={typed() !== props.context.name} sending={sending()}>
           Delete {props.context.name} for good
-        </button>
-        <button type="button" class="quiet" disabled={sending()} onClick={() => props.onKept()}>
+        </ChangeButton>
+        <ChangeButton class="quiet" sending={sending()} onPress={() => props.onKept()}>
           Keep it
-        </button>
+        </ChangeButton>
       </div>
       <Problem message={props.changes.problemAt(at)} />
     </form>
@@ -418,26 +485,37 @@ function DeleteContext(props: {
 
 /**
  * Make a Context with its name, its time zone, picked from the list and starting as this Device's,
- * and its accent.
- * It is also how the first Context is made, in a Deployment that has none yet, where it sends
- * through changes of its own and stays open; in Settings, through its section's, opened on demand
- * under a heading of its own, the focus in its first field, and closed once made or cancelled.
+ * and its accent, starting as the first that no Context in use has.
+ * It is also how the first Context is made, in a Deployment that has none yet, where it stays open
+ * and sends through the changes it shares with restoring an Export; in Settings, through its
+ * section's, opened on demand under a heading of its own, brought into view with the focus in its
+ * first field, and closed once made, or cancelled by its Cancel or Escape.
  */
 export function NewContext(props: {
   heading: string;
-  changes?: SectionChanges;
+  /** The Deployment's Contexts, the retired ones too: none given where the first is made. */
+  contexts?: ContextListing[];
+  changes: SectionChanges;
   onMade: (context: ContextListing) => void;
   /** Close it unmade: given where it was opened on demand. */
   onCancel?: () => void;
 }) {
-  const { change, sending, problemAt } = props.changes ?? sectionChanges();
+  const { change, sending, problemAt } = props.changes;
+  // Said in this form alone: opened again, it starts with nothing said, and a refusal that lands
+  // once it is closed is not the next one's.
+  const at = createUniqueId();
   const [zone, setZone] = createSignal(deviceTimeZone());
   const zoneId = createUniqueId();
+  // Until the person picks one, the accent stays free as the Contexts listed above the form are
+  // given others, brought back or deleted. One picked is theirs, whatever those take.
+  const [picked, setPicked] = createSignal<Accent | null>(null);
+  const accent = () => picked() ?? firstFreeAccent(props.contexts ?? []);
   // A name typed in Settings and not made: the first Context's own screen is no section of it.
-  const name = props.changes ? typedNewName() : null;
+  const name = props.onCancel ? typedNewName() : null;
+  let shown!: HTMLFormElement;
   let nameField!: HTMLInputElement;
   onMount(() => {
-    if (props.onCancel) nameField.focus();
+    if (props.onCancel) focusOpened(shown, nameField);
   });
 
   async function make(event: SubmitEvent) {
@@ -447,24 +525,32 @@ export function NewContext(props: {
     const input = {
       name: String(fields.get("name") ?? ""),
       time_zone: zone(),
-      accent: String(fields.get("accent") ?? "") as Accent,
+      accent: accent(),
     };
-    const made = await change("new-context", () => callDeploymentTool("create_context", input));
+    const made = await change(at, () => callDeploymentTool("create_context", input));
     if (made === null) return;
     form.reset();
     name?.made();
     setZone(deviceTimeZone());
+    setPicked(null);
     props.onMade(made.record);
   }
 
   return (
     <form
+      ref={(form) => {
+        shown = form;
+        if (props.onCancel) closedByEscape(form, () => props.onCancel?.());
+      }}
       class="new-context"
       classList={{ "new-record": props.onCancel !== undefined }}
       aria-label={props.heading}
       onSubmit={(event) => void make(event)}
     >
-      <h3 class="label">{props.heading}</h3>
+      {/* A heading of the page where the first is made, and of Contexts' section in Settings. */}
+      <Show when={props.onCancel} fallback={<h2>{props.heading}</h2>}>
+        <h3 class="label">{props.heading}</h3>
+      </Show>
       <div class="new-record-fields">
         <label>
           Name
@@ -483,16 +569,18 @@ export function NewContext(props: {
         </div>
         <label>
           Accent
-          <select name="accent">
+          <select onChange={(event) => setPicked(event.currentTarget.value as Accent)}>
             <For each={ACCENTS}>
-              {(accent) => <option value={accent}>{accentName(accent)}</option>}
+              {(each) => (
+                <option value={each} selected={each === accent()}>
+                  {accentName(each)}
+                </option>
+              )}
             </For>
           </select>
         </label>
         <span class="new-record-acts">
-          <button type="submit" disabled={sending()}>
-            Make the Context
-          </button>
+          <ChangeButton sending={sending()}>Make the Context</ChangeButton>
           <Show when={props.onCancel}>
             {(cancel) => (
               <button type="button" class="quiet" onClick={() => cancel()()}>
@@ -502,7 +590,7 @@ export function NewContext(props: {
           </Show>
         </span>
       </div>
-      <Problem message={problemAt("new-context")} />
+      <Problem message={problemAt(at)} />
     </form>
   );
 }

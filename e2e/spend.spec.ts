@@ -1,12 +1,17 @@
+import type { Locator, Page, Request, Route } from "@playwright/test";
 import { capInTheWay, dollars, type Spend, type StandingNotice } from "@praxis/domain";
 import {
+  boxOf,
   capStandIn,
   closeSettings,
+  drawn,
   expect,
   heard,
+  holdCall,
   lastShown,
   makeContext,
   openSettings,
+  sentTo,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -102,6 +107,282 @@ test("Set cap with nothing changed sends nothing, and a cap that is not an amoun
   await expect(spend.getByRole("alert")).toHaveCount(0);
   await expect(field).not.toHaveAttribute("aria-invalid", "true");
   expect(sent).toBe(0);
+});
+
+/** Each way the spend is not read, with what is said of it. */
+const NOT_READ: { ends: (route: Route) => Promise<void>; said: string }[] = [
+  {
+    ends: (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
+    said: "Not now.",
+  },
+  {
+    ends: (route) => route.fulfill({ status: 500, body: "" }),
+    said: "Praxis could not answer just now.",
+  },
+  {
+    ends: (route) => route.abort("internetdisconnected"),
+    said: "Praxis could not be reached: this needs the network.",
+  },
+];
+
+/** Answer the screen's reads of the spend as `ends` does now, until it is given another way. */
+async function spendReads(page: Page, ends: (route: Route) => Promise<void>) {
+  const reads = { ends };
+  await page.route(/\/tools\/get_spend$/, (route) => reads.ends(route));
+  return reads;
+}
+
+/** A spend of $4.00 against this cap, made up for this screen alone. */
+const spent = (cap: number) => (route: Route) =>
+  route.fulfill({
+    json: { ok: true, value: { month: "2026-12", spent: 4, cap, notice: null } satisfies Spend },
+  });
+
+const isSpendRead = (request: Request) => request.url().endsWith("/tools/get_spend");
+
+/** The screen comes back into view, which reads the spend again. */
+const backIntoView = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+const capIn = (spend: Locator) =>
+  spend.getByRole("textbox", { name: "Monthly cap, US dollars", exact: true });
+
+/**
+ * Press Set cap while the cap has not been read, from the keyboard, with a tap or a click, and by
+ * Enter in its field: it is said to be unavailable, keeps the focus, and sends nothing.
+ */
+async function setCapWaits(page: Page, spend: Locator) {
+  const sent = sentTo(page, "set_spend_cap");
+  const setCap = spend.getByRole("button", { name: "Set cap" });
+  await expect(setCap).toBeDisabled();
+  await capIn(spend).press("Enter");
+  await expect(capIn(spend)).toBeFocused();
+  await setCap.focus();
+  await page.keyboard.press("Enter");
+  await setCap.click({ force: true });
+  await drawn(page);
+  await expect(setCap).toBeFocused();
+  expect(sent).toEqual([]);
+}
+
+test("a spend that cannot be read is said in place of the amounts until it is read, and Set cap waits for it", async ({
+  page,
+}) => {
+  const reads = await spendReads(page, spent(40));
+  for (const { ends, said } of NOT_READ) {
+    reads.ends = ends;
+    await page.goto("/");
+    const spend = await openSettings(page, "Spend");
+    await expect(spend.getByRole("alert")).toHaveText(said);
+    await expect(spend.getByText("Reading…")).toHaveCount(0);
+    await expect(spend.getByTestId("spend-against-cap")).toHaveCount(0);
+    // It stands where the amounts would, above the cap.
+    const failed = await boxOf(spend.getByRole("alert"));
+    const cap = await boxOf(spend.getByRole("group", { name: "The cap" }));
+    expect(failed.y + failed.height).toBeLessThan(cap.y);
+    await expect(capIn(spend)).toHaveValue("");
+    await capIn(spend).fill("55");
+    await setCapWaits(page, spend);
+
+    // Read as the screen comes back into view, what was typed is still there to be set.
+    reads.ends = spent(40);
+    await backIntoView(page);
+    await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+    await expect(spend.getByRole("alert")).toHaveCount(0);
+    await expect(capIn(spend)).toHaveValue("55");
+    await expect(spend.getByRole("button", { name: "Set cap" })).toBeEnabled();
+  }
+
+  // The journey ends on a spend that could not be read, for its accessibility check.
+  reads.ends = (route) => route.abort("internetdisconnected");
+  await page.goto("/");
+  const spend = await openSettings(page, "Spend");
+  await expect(spend.getByRole("alert")).toBeVisible();
+});
+
+test("the spend read before stays shown when the next read fails, and the cap can still be set", async ({
+  page,
+}) => {
+  const reads = await spendReads(page, spent(40));
+  await page.goto("/");
+  const spend = await openSettings(page, "Spend");
+  await expect(capIn(spend)).toHaveValue("40");
+
+  for (const { ends } of NOT_READ) {
+    reads.ends = ends;
+    const answered = page.waitForEvent("requestfinished", isSpendRead);
+    const failed = page.waitForEvent("requestfailed", isSpendRead);
+    answered.catch(() => {});
+    failed.catch(() => {});
+    await backIntoView(page);
+    await Promise.race([answered, failed]);
+    await drawn(page);
+    await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+    await expect(spend.getByRole("alert")).toHaveCount(0);
+    await expect(capIn(spend)).toHaveValue("40");
+    await expect(spend.getByRole("button", { name: "Set cap" })).toBeEnabled();
+  }
+});
+
+test("a spend that could not be read is read again as the network returns, and the cap can then be set", async ({
+  page,
+}) => {
+  const reads = await spendReads(page, (route) => route.abort("internetdisconnected"));
+  await page.route(/\/tools\/set_spend_cap$/, (route) => {
+    reads.ends = spent(55);
+    return route.fulfill({ json: { ok: true, value: { record: { cap: 55 }, effects: [] } } });
+  });
+  await page.goto("/");
+  const spend = await openSettings(page, "Spend");
+  await expect(spend.getByRole("alert")).toBeVisible();
+  await page.context().setOffline(true);
+  reads.ends = spent(40);
+  await page.context().setOffline(false);
+
+  await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+  await expect(spend.getByRole("alert")).toHaveCount(0);
+  await expect(capIn(spend)).toHaveValue("40");
+  await capIn(spend).fill("55");
+  await spend.getByRole("button", { name: "Set cap" }).click();
+  await expect(spend.getByRole("status")).toHaveText("The cap is now $55.00.");
+});
+
+test("a spend that could not be read before is read again as Spend opens", async ({ page }) => {
+  const reads = await spendReads(page, (route) => route.abort("internetdisconnected"));
+  const failed = page.waitForEvent("requestfailed", isSpendRead);
+  await page.goto("/");
+  await failed;
+  await drawn(page);
+
+  reads.ends = spent(40);
+  const spend = await openSettings(page, "Spend");
+  await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+  await expect(spend.getByRole("alert")).toHaveCount(0);
+  await expect(capIn(spend)).toHaveValue("40");
+});
+
+const NOT_AN_AMOUNT = "Type an amount in US dollars, such as 40.";
+const NOT_ABOVE_ZERO = "The cap must be more than 0.";
+const RAISING = "Raising it takes effect at once";
+
+/** Spend opened on a cap of $20.00 that only this screen is told of, each cap set then held. */
+async function spendOfItsOwn(page: Page) {
+  const reads = await spendReads(page, spent(20));
+  await page.route(/\/tools\/set_spend_cap$/, async (route) => {
+    const { cap } = route.request().postDataJSON() as { cap: number };
+    reads.ends = spent(cap);
+    await route.fulfill({ json: { ok: true, value: { record: { cap }, effects: [] } } });
+  });
+  await page.goto("/");
+  const spend = await openSettings(page, "Spend");
+  await expect(capIn(spend)).toHaveValue("20");
+  return spend;
+}
+
+test("the cap is typed as it is written, with its dollar sign, its thousands' commas, and a point or a comma before its cents", async ({
+  page,
+}) => {
+  const spend = await spendOfItsOwn(page);
+  const sent = sentTo(page, "set_spend_cap");
+  const forms: [typed: string, cap: number, said: string][] = [
+    ["$40", 40, "$40.00"],
+    ["1,000", 1000, "$1,000.00"],
+    ["1,000.50", 1000.5, "$1,000.50"],
+    ["40,50", 40.5, "$40.50"],
+    ["40", 40, "$40.00"],
+    ["40.50", 40.5, "$40.50"],
+    ["$1,000,000", 1_000_000, "$1,000,000.00"],
+    ["40,5", 40.5, "$40.50"],
+    [" $1000,50 ", 1000.5, "$1,000.50"],
+  ];
+  for (const [typed, cap, said] of forms) {
+    await capIn(spend).fill(typed);
+    await capIn(spend).press("Enter");
+    await expect(spend.getByRole("status")).toHaveText(`The cap is now ${said}.`);
+    await expect(spend.getByRole("alert")).toHaveCount(0);
+    await expect(capIn(spend)).toHaveValue(String(cap));
+    expect(sent.at(-1)).toEqual({ cap });
+  }
+  expect(sent).toHaveLength(forms.length);
+});
+
+test("a cap of nothing is refused in words of its own, and what is wrong with the cap describes its field until it is mended", async ({
+  page,
+}) => {
+  const spend = await spendOfItsOwn(page);
+  const sent = sentTo(page, "set_spend_cap");
+  const field = capIn(spend);
+  await expect(field).toHaveAccessibleDescription(RAISING);
+  const refused = async (typed: string, said: string) => {
+    await field.fill(typed);
+    await field.press("Enter");
+    await expect(spend.getByRole("alert")).toHaveText(said);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(`${said} ${RAISING}`);
+    await expect(field).toHaveValue(typed);
+  };
+  const mended = async () => {
+    await expect(spend.getByRole("alert")).toHaveCount(0);
+    await expect(field).not.toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(RAISING);
+  };
+
+  await refused("forty", NOT_AN_AMOUNT);
+  await refused("0", NOT_ABOVE_ZERO);
+  // Each after a cap of nothing, so the words waited for are its own.
+  const unreadable = ["1,00,0", "1,000,50", "0x10", "1e3", "-5", "1000,000", "1.000,50", ".50"];
+  // "0,500" is half a dollar to whoever types it, so it is not taken for 500.
+  for (const typed of [...unreadable, "0,500", "$ 40", "$", ""]) {
+    await refused("$0.00", NOT_ABOVE_ZERO);
+    await refused(typed, NOT_AN_AMOUNT);
+  }
+  expect(sent).toEqual([]);
+
+  await field.fill("$40");
+  await field.press("Enter");
+  await expect(spend.getByRole("status")).toHaveText("The cap is now $40.00.");
+  await mended();
+  expect(sent).toEqual([{ cap: 40 }]);
+
+  // One that Praxis refuses, or that cannot reach it, is no invalid amount, and is heard there too.
+  await page.route(/\/tools\/set_spend_cap$/, (route) => route.abort("internetdisconnected"));
+  await field.fill("55");
+  await field.press("Enter");
+  const unreached = "Praxis could not be reached: this needs the network.";
+  await expect(field).toHaveAccessibleDescription(`${unreached} ${RAISING}`);
+  await expect(field).not.toHaveAttribute("aria-invalid", "true");
+  // The cap it has, typed again, mends it.
+  await field.fill("40");
+  await field.press("Enter");
+  await mended();
+
+  // The journey ends on a cap refused, for its accessibility check.
+  await refused("0", NOT_ABOVE_ZERO);
+});
+
+test("Set cap pressed while the spend is being read sends nothing, and sets the cap once it is read", async ({
+  page,
+}) => {
+  const held = await holdCall(page, /\/tools\/get_spend$/, spent(40));
+  await page.route(/\/tools\/set_spend_cap$/, (route) =>
+    route.fulfill({ json: { ok: true, value: { record: { cap: 55 }, effects: [] } } }),
+  );
+  await page.goto("/");
+  await held.asked();
+  const spend = await openSettings(page, "Spend");
+  await expect(spend.getByText("Reading…")).toBeVisible();
+  await capIn(spend).fill("55");
+  await setCapWaits(page, spend);
+
+  await spendReads(page, spent(55));
+  held.letGo();
+  await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+  const sent = sentTo(page, "set_spend_cap");
+  await page.keyboard.press("Enter");
+  await expect(spend.getByRole("status")).toHaveText("The cap is now $55.00.");
+  await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $55.00");
+  expect(sent).toEqual([{ cap: 55 }]);
 });
 
 test("at the cap, the Conversation's composer gives way to a Notice that opens the cap in settings, as Attention's Notice of it does", async ({
@@ -238,4 +519,92 @@ test("a Message refused at the cap is said once, by the cap's Notice in the comp
   await expect(
     conversation.getByRole("list", { name: "Messages" }).getByTestId("message"),
   ).toHaveCount(0);
+});
+
+test("the cap it has, typed another way and sent, changes nothing, and the field shows it as Praxis holds it", async ({
+  page,
+}) => {
+  const spend = await spendOfItsOwn(page);
+  const sent = sentTo(page, "set_spend_cap");
+  for (const typed of ["$20", "20.00", "20,0", " 20 "]) {
+    await capIn(spend).fill(typed);
+    await capIn(spend).press("Enter");
+    await expect(capIn(spend)).toHaveValue("20");
+  }
+  await expect(spend.getByRole("alert")).toHaveCount(0);
+  await expect(spend.getByText(/^The cap is now /)).toHaveCount(0);
+  expect(sent).toEqual([]);
+});
+
+/** Each way the second of two caps sent one after the other ends, with what is then said of it. */
+const SECOND = [
+  {
+    ends: "refused",
+    answer: { ok: false, error: { code: "refused", message: "Not now." } },
+    alert: ["Not now."],
+    said: "",
+  },
+  {
+    ends: "kept",
+    answer: { ok: true, value: { record: { cap: 60 }, effects: [] } },
+    alert: [],
+    said: "The cap is now $60.00.",
+  },
+];
+for (const { ends, answer, alert, said } of SECOND) {
+  test(`a second cap sent while the spend is still read after the first stays in its field, and, ${ends}, only what became of it is said`, async ({
+    page,
+  }) => {
+    const spend = await spendOfItsOwn(page);
+    const field = capIn(spend);
+    const first = await holdCall(page, /\/tools\/get_spend$/, spent(40));
+    const notices = page.waitForResponse(/\/list_notices$/);
+    await field.fill("40");
+    await field.press("Enter");
+    await first.asked();
+    await notices;
+
+    const second = await holdCall(page, /\/tools\/set_spend_cap$/, (route) =>
+      route.fulfill({ json: answer }),
+    );
+    await field.fill("60");
+    await field.press("Enter");
+    await second.asked();
+    first.letGo();
+    await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+    await drawn(page);
+    await expect(field).toHaveValue("60");
+    await expect(spend.getByText(/^The cap is now /)).toHaveCount(0);
+
+    await spendReads(page, spent(ends === "kept" ? 60 : 40));
+    second.letGo();
+    if (said) await expect(spend.getByRole("status")).toHaveText(said);
+    await expect(spend.getByRole("alert")).toHaveText(alert);
+    await drawn(page);
+    await expect(field).toHaveValue("60");
+    await expect(spend.getByText(/^The cap is now /)).toHaveText(said ? [said] : []);
+  });
+}
+
+test("what is no amount, sent while the spend is still read after a cap is kept, is said alone, the cap kept not said beside it", async ({
+  page,
+}) => {
+  const spend = await spendOfItsOwn(page);
+  const field = capIn(spend);
+  const read = await holdCall(page, /\/tools\/get_spend$/, spent(40));
+  const notices = page.waitForResponse(/\/list_notices$/);
+  await field.fill("40");
+  await field.press("Enter");
+  await read.asked();
+  await notices;
+  await field.fill("forty");
+  await field.press("Enter");
+  await expect(spend.getByRole("alert")).toHaveText(NOT_AN_AMOUNT);
+
+  read.letGo();
+  await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $40.00");
+  await drawn(page);
+  await expect(spend.getByRole("alert")).toHaveText(NOT_AN_AMOUNT);
+  await expect(spend.getByText(/^The cap is now /)).toHaveCount(0);
+  await expect(field).toHaveValue("forty");
 });

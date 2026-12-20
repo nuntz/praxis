@@ -77,14 +77,25 @@ export function focusIfLost(to: HTMLElement | null | undefined) {
 }
 
 /**
+ * Put the focus on `first` in what has just been opened in place, as a Context's Delete form is
+ * under its row, and scroll the whole of `opened` into view: only as far as it needs, and where the
+ * room is too short for it, to its top.
+ */
+export function focusOpened(opened: HTMLElement, first: HTMLElement) {
+  first.focus({ preventScroll: true });
+  ringInView(opened, true);
+}
+
+/**
  * Scroll the column holding `item`, then the page, which scrolls too on a screen too short for its
  * columns (`scrollsAsPage()`): Settings is then as tall as what it holds, and only the page scrolls.
+ * `topOfTaller` is `ringInside`'s.
  */
-function ringInView(item: HTMLElement) {
+function ringInView(item: HTMLElement, topOfTaller = false) {
   const page = document.documentElement;
   const column = scrollerOf(item);
-  if (column && column !== page) ringInside(column, item);
-  ringInside(page, item);
+  if (column && column !== page) ringInside(column, item, topOfTaller);
+  ringInside(page, item, topOfTaller);
 }
 
 /**
@@ -92,9 +103,10 @@ function ringInView(item: HTMLElement) {
  * column keeps clear for the ring, and for a day's caption pinned over it (`scroll-padding`), or by
  * the reach `item` keeps round itself (`scroll-margin`), so an item at one of them has its ring
  * drawn whole inside it. One taller than the room between those edges is left where it came, as no
- * scroll shows its whole ring, and a browser's own scroll to it would take what is in view away.
+ * scroll shows its whole ring, and a browser's own scroll to it would take what is in view away; or
+ * its top is put at the room's, for one read from there (`topOfTaller`).
  */
-function ringInside(column: HTMLElement, item: HTMLElement) {
+function ringInside(column: HTMLElement, item: HTMLElement, topOfTaller: boolean) {
   const columnStyle = getComputedStyle(column);
   const ownStyle = getComputedStyle(item);
   const px = (length: string) => Number.parseFloat(length) || 0;
@@ -108,9 +120,11 @@ function ringInside(column: HTMLElement, item: HTMLElement) {
     top: box.top - px(ownStyle.scrollMarginTop),
     bottom: box.bottom + px(ownStyle.scrollMarginBottom),
   };
-  if (own.bottom - own.top > bottom - top) return;
+  const taller = own.bottom - own.top > bottom - top;
+  if (taller && !topOfTaller) return;
   // In whole pixels, as a browser may scroll by no less, and drop a half one the ring still needs.
-  if (own.top < top) column.scrollTop -= Math.ceil(top - own.top);
+  if (taller) column.scrollTop += Math.floor(own.top - top);
+  else if (own.top < top) column.scrollTop -= Math.ceil(top - own.top);
   else if (own.bottom > bottom) column.scrollTop += Math.ceil(own.bottom - bottom);
 }
 

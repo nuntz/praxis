@@ -3,22 +3,29 @@ import Ellipsis from "lucide-solid/icons/ellipsis";
 import Pencil from "lucide-solid/icons/pencil";
 import { createSignal, createUniqueId, type JSX, onMount, Show } from "solid-js";
 import { type Action, Menu } from "./design/Menu.tsx";
+import { ChangeButton } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
-import { focusIfLost, focusInView } from "./hand-focus.ts";
+import { focusIfLost, focusInView, focusOpened } from "./hand-focus.ts";
 import { focusOnMarking, MarkedLine } from "./leaving.tsx";
 
 /**
  * A Context, a Connection or a Device in its list in Settings, drawn as a setting's row is: its
  * name as the title, a Context's beside its swatch, its details as the note, then the one act it is
- * for, and the rest behind a More button, Rename first. Rename turns the title into the name's
- * field in place, the focus in it, and the field goes, the focus it held back on More, once the name
- * is kept or the person leaves it with Cancel or Escape. Marked to end or retire as its section is
+ * for, and the rest behind a More button, Rename first. On a phone a Connection's Reading only and
+ * More go under its words. Rename turns the title into the name's field in place, across the row on
+ * a phone, the focus in it, and the field goes, the focus it held back on More, once the name is
+ * kept or the person leaves it with Cancel or Escape. Marked to end or retire as its section is
  * left (ADR 0028), it says so in place of its acts, beside a Keep it that takes the focus as it is
  * marked and gives it back to More.
  */
 export function RecordRow(props: {
   testId: "context-row" | "connection-row" | "device-row";
   name: string;
+  /**
+   * The id of its name's words, given where its act is described by them: they stay for it while
+   * the name's field is in their place, not shown.
+   */
+  nameId?: string;
   /** A Context's accent, drawn as its swatch beside its name. */
   accent?: Accent;
   /** Its details, as a line under its name. */
@@ -29,10 +36,12 @@ export function RecordRow(props: {
   act?: JSX.Element;
   /** What More holds after Rename. */
   more: Action[];
-  /** Under the row, across its width: what an act behind More opened, as the accents are. */
+  /** Under the row, across its width: what an act of it opened, as Accent or a Device's Remove does. */
   under?: JSX.Element;
   /** Whether a change of its section is out, which holds its acts. */
   sending: boolean;
+  /** Rename was chosen, and its field opens. */
+  onRenaming?: () => void;
   /** Send the name typed; whether it was kept. */
   onRename: (name: string) => Promise<boolean>;
   /** Its More button, for an act opened from it to give the focus back to. */
@@ -41,7 +50,7 @@ export function RecordRow(props: {
   marked?: { says: string; onKeep: () => void } | undefined;
 }) {
   const [renaming, setRenaming] = createSignal(false);
-  const nameId = createUniqueId();
+  const nameId = props.nameId ?? createUniqueId();
   let more: HTMLButtonElement | undefined;
   // Marked, the focus goes to its Keep it, which gives it back to More.
   const keepRef = focusOnMarking(() => props.marked !== undefined);
@@ -54,19 +63,17 @@ export function RecordRow(props: {
   return (
     <li class="settings-row record-row" data-testid={props.testId}>
       <div class="settings-row-words">
-        <Show
-          when={renaming()}
-          fallback={
-            <span class="settings-row-title record-title">
-              <Show when={props.accent}>
-                {(accent) => <span class={`swatch accent-${accent()}`} aria-hidden="true" />}
-              </Show>
-              <span id={nameId} class="record-name">
-                {props.name}
-              </span>
+        <Show when={!renaming() || props.nameId !== undefined}>
+          <span class="settings-row-title record-title" hidden={renaming()}>
+            <Show when={props.accent}>
+              {(accent) => <span class={`swatch accent-${accent()}`} aria-hidden="true" />}
+            </Show>
+            <span id={nameId} class="record-name">
+              {props.name}
             </span>
-          }
-        >
+          </span>
+        </Show>
+        <Show when={renaming()}>
           <RenameField
             name={props.name}
             sending={props.sending}
@@ -94,7 +101,10 @@ export function RecordRow(props: {
                     label: "Rename",
                     icon: Pencil,
                     disabled: props.sending,
-                    onSelect: () => setRenaming(true),
+                    onSelect: () => {
+                      props.onRenaming?.();
+                      setRenaming(true);
+                    },
                   },
                   ...props.more,
                 ]}
@@ -122,8 +132,10 @@ export function RecordRow(props: {
 }
 
 /**
- * A record's name as a field, in its title's place, the focus in it as it opens. What is typed is
- * the person's until it is sent (`followRecord`); kept, or left by Cancel or Escape, it goes.
+ * A record's name as a field, in its title's place, the focus in it and its name selected as it
+ * opens, brought into view with its buttons: on a phone the More it opens from may be in view with
+ * the name above the screen. What is typed is the person's until it is kept (`followRecord`), and
+ * stays if it is refused; kept, or left by Cancel or Escape, the field goes.
  */
 function RenameField(props: {
   name: string;
@@ -131,12 +143,16 @@ function RenameField(props: {
   onRename: (name: string) => Promise<boolean>;
   onDone: () => void;
 }) {
+  let opened!: HTMLFormElement;
   let field!: HTMLInputElement;
   const name = followRecord(
     () => field,
     () => props.name,
   );
-  onMount(() => field.select());
+  onMount(() => {
+    focusOpened(opened, field);
+    field.select();
+  });
 
   async function rename(event: SubmitEvent) {
     event.preventDefault();
@@ -145,6 +161,7 @@ function RenameField(props: {
 
   return (
     <form
+      ref={opened}
       class="record-rename"
       aria-label={`Rename ${props.name}`}
       onSubmit={(event) => void rename(event)}
@@ -164,9 +181,9 @@ function RenameField(props: {
         required
       />
       <span class="record-rename-acts">
-        <button type="submit" class="quiet" disabled={props.sending}>
+        <ChangeButton class="quiet" sending={props.sending}>
           Rename
-        </button>
+        </ChangeButton>
         <button type="button" class="quiet" onClick={() => props.onDone()}>
           Cancel
         </button>

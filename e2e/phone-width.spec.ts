@@ -1,41 +1,18 @@
 import type { Locator, Page } from "@playwright/test";
-import { callContextTool, expect, lastShown, makeContext, onPhone, test } from "./fixtures.ts";
+import {
+  callContextTool,
+  expect,
+  lastShown,
+  makeContext,
+  noContexts,
+  onPhone,
+  spills,
+  test,
+} from "./fixtures.ts";
 
 // On a phone each column fills the screen's width, one at a time behind three tabs (section 8.1),
 // and nothing in it reaches past the right edge: no page wider than the screen, and no column
 // scrolling sideways under its words.
-
-/**
- * What in the page and in this column spills past the screen's right edge, or scrolls sideways.
- * The edge is the Device's, since a phone's browser widens the page's own to fit what spills, and
- * zooms out to show it all: what the page measures of itself then always fits.
- */
-async function spills(page: Page, column: Locator) {
-  const width = page.viewportSize()?.width;
-  if (!width) throw new Error("The phone has a width");
-  return column.evaluate((region, width) => {
-    const named = (element: Element) =>
-      `${element.tagName.toLowerCase()} "${(element.textContent ?? "").trim().slice(0, 40)}"`;
-    const found: string[] = [];
-    if (document.documentElement.scrollWidth > width) {
-      found.push(`the page, ${document.documentElement.scrollWidth}px wide in ${width}px`);
-    }
-    for (const element of [region, ...region.querySelectorAll("*")]) {
-      const box = element.getBoundingClientRect();
-      // Nothing shown, or a name kept for a screen reader alone, in a box of a pixel.
-      if (box.width <= 1 && box.height <= 1) continue;
-      // Search's chips are one row that scrolls sideways on a phone, by design (section 8.4).
-      if (element.closest('[aria-label="Narrow the search"]')) continue;
-      if (box.right > width + 0.5) found.push(`${named(element)} ends at ${box.right}px`);
-      // A line cut short with an ellipsis, as a composer's label is, holds its overflow by design.
-      if (getComputedStyle(element).textOverflow === "ellipsis") continue;
-      if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
-        found.push(`${named(element)} scrolls sideways`);
-      }
-    }
-    return found;
-  }, width);
-}
 
 /** Choose a tab of the phone's three, and wait until its column shows. */
 async function openTab(page: Page, tab: string, column: string) {
@@ -67,14 +44,14 @@ test("on a phone, each tab fits the screen's width, the Conversation's long Mess
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const rows = attention.getByRole("region", { name: "Loose", exact: true }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
-  expect(await spills(page, attention)).toEqual([]);
+  expect(await spills(page, attention, { cutShort: true })).toEqual([]);
   await expectAcross(page, attention, rows);
 
   const journal = await openTab(page, "Journal", "Journal");
   await expect(
     journal.getByTestId("entry").filter({ hasText: "Errands for the house" }),
   ).toBeVisible();
-  expect(await spills(page, journal)).toEqual([]);
+  expect(await spills(page, journal, { cutShort: true })).toEqual([]);
 
   // The person's own Message, and the Agent's answer as Markdown, each long and with a long word.
   const conversation = await openTab(page, "Agent", "Conversation");
@@ -86,7 +63,7 @@ test("on a phone, each tab fits the screen's width, the Conversation's long Mess
   const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
   await expect(messages).toHaveCount(2);
   await expect(messages.last().getByText(tag, { exact: false })).toBeVisible();
-  expect(await spills(page, conversation)).toEqual([]);
+  expect(await spills(page, conversation, { cutShort: true })).toEqual([]);
 });
 
 test.describe(() => {
@@ -99,15 +76,12 @@ test.describe(() => {
   }, testInfo) => {
     test.skip(!onPhone(testInfo), "The narrowest phone is a phone's width.");
     await page.setViewportSize({ width: 320, height: 640 });
-    // The Deployment as it is before its first Context, which only the setup's first run sees.
-    await page.route(/\/tools\/list_contexts$/, (route) =>
-      route.fulfill({ json: { ok: true, value: { items: [] } } }),
-    );
+    await noContexts(page);
     await page.goto("/");
     const made = page.getByRole("form", { name: "Make your first Context" });
     await expect(made).toBeVisible();
     const panel = page.locator("main.first-context");
-    expect(await spills(page, panel)).toEqual([]);
+    expect(await spills(page, panel, { cutShort: true })).toEqual([]);
     // Nor past the left edge, where a panel wider than the screen and centred on it starts: all of
     // it inside the phone's 16px gutters.
     const boxes = await panel.evaluate((main) =>

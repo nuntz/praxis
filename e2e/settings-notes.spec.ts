@@ -36,8 +36,8 @@ const notesOf = (section: Locator) => section.locator(".settings-note");
 
 /**
  * Each line of every note's words as drawn, read letter by letter from where each one stands. All
- * in one look: a note shown until a read answers, as "No outside agent is connected.", may go
- * between two.
+ * in one look: a note may go between two, as "No outside agent is connected." does once another
+ * journey connects one.
  */
 function linesOfNotes(section: Locator) {
   return notesOf(section).evaluateAll((notes) =>

@@ -1,5 +1,6 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  accepted,
   atTextSize,
   boxOf,
   CONTEXTS_SECTIONS,
@@ -8,8 +9,10 @@ import {
   contextOfOwn,
   DEPLOYMENTS_SECTIONS,
   expect,
+  offlineCopySwitch,
   onPhone,
   openSettings,
+  overlapping,
   showSection,
   test,
 } from "./fixtures.ts";
@@ -142,6 +145,166 @@ test("on the narrowest phone, at its own text size and at twice it, no section o
     }
   }
 });
+
+test("on a phone, a Connection's name has its row's width, short or long, its Reading only, switch and More on one line under its words", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "a Connection's switch goes under its words on a phone's width");
+  const context = await contextOfOwn(page, testInfo, "Narrow Connections");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const long = `An agent with a long name that reads the whole Journal every morning ${tag}`;
+  const names = [`Agent ${tag}`, long];
+  for (const name of names) {
+    await callDeploymentTool(page, "create_connection", {
+      name,
+      context_id: context.id,
+      reading_only: false,
+    });
+  }
+  await page.goto("/");
+  const connections = await openSettings(page, "Connections");
+  for (const viewport of [PHONE, NARROWEST]) {
+    await page.setViewportSize(viewport);
+    const room = await roomIn(connections.getByRole("list", { name: "Connections", exact: true }));
+    for (const name of names) {
+      const at = `${name} at ${viewport.width}px`;
+      const row = connections
+        .getByTestId("connection-row")
+        .filter({ has: page.getByText(name, { exact: true }) });
+      const named = await boxOf(row.getByText(name, { exact: true }));
+      expect(named.x, `${at}: the name's start`).toBeCloseTo(room.start, 0);
+      if (name === long) {
+        expect(named.x + named.width, `${at}: the name's end`).toBeCloseTo(room.end, 0);
+      }
+      const note = await boxOf(row.getByText(`in ${context.name}`, { exact: true }));
+      const words = await boxOf(row.getByText("Reading only", { exact: true }));
+      expect(words.y, `${at}: under its words`).toBeGreaterThanOrEqual(note.y + note.height);
+      expect(words.x, `${at}: from where they start`).toBeCloseTo(room.start, 0);
+      const line = words.y + words.height / 2;
+      for (const control of [
+        row.getByRole("switch", { name: "Reading only", exact: true }),
+        row.getByRole("button", { name: `More for ${name}`, exact: true }),
+      ]) {
+        const box = await boxOf(control);
+        expect(box.y + box.height / 2, `${at}: on one line`).toBeCloseTo(line, 0);
+        expect(box.x, `${at}: after Reading only`).toBeGreaterThan(words.x + words.width);
+        expect(box.x + box.width, `${at}: in the row`).toBeLessThanOrEqual(room.end);
+      }
+    }
+  }
+});
+
+/** A row of one of the three lists of records, and what it holds beside its name's field. */
+type Listed = { list: string; name: string; row: Locator; beside: Locator[] };
+
+/** A Context, a Connection or this Device, with a long name, shown in its list. */
+async function listedIn(
+  page: Page,
+  testInfo: TestInfo,
+  section: "Contexts" | "Connections" | "Devices",
+): Promise<Listed> {
+  const context = await contextOfOwn(page, testInfo, "Narrow names");
+  const name = `Named at some length for the house on the hill ${crypto.randomUUID().slice(0, 8)}`;
+  const button = (row: Locator, named: string) =>
+    row.getByRole("button", { name: named, exact: true });
+  const rowIn = (shown: Locator, testId: string) =>
+    shown
+      .getByTestId(testId)
+      .filter({ has: page.getByRole("button", { name: `More for ${name}`, exact: true }) });
+  if (section === "Contexts") {
+    await callDeploymentTool(page, "rename_context", { id: context.id, name });
+    await page.goto("/");
+    const row = rowIn(await openSettings(page, section), "context-row");
+    return { list: "Contexts", name, row, beside: [row.getByText("Teal · Current")] };
+  }
+  if (section === "Connections") {
+    await callDeploymentTool(page, "create_connection", {
+      name,
+      context_id: context.id,
+      reading_only: false,
+    });
+    await page.goto("/");
+    const row = rowIn(await openSettings(page, section), "connection-row");
+    return {
+      list: "Connections",
+      name,
+      row,
+      beside: [
+        row.getByText(`in ${context.name}`, { exact: true }),
+        row.getByText("Reading only", { exact: true }),
+        row.getByRole("switch", { name: "Reading only", exact: true }),
+        button(row, `Copy the address of ${name}`),
+      ],
+    };
+  }
+  await page.goto("/");
+  const devices = await openSettings(page, section);
+  // Listed once something is switched on here.
+  await accepted(page, "set_device_offline_copy", () => offlineCopySwitch(devices).click());
+  const here = await page.evaluate(() => localStorage.getItem("praxis.device"));
+  await callDeploymentTool(page, "rename_device", { id: here, name });
+  await page.goto("/");
+  const row = rowIn(await openSettings(page, section), "device-row");
+  return {
+    list: "Every Device",
+    name,
+    row,
+    beside: [row.getByText(/^This Device · /), button(row, `Remove ${name}`)],
+  };
+}
+
+for (const section of ["Contexts", "Connections", "Devices"] as const) {
+  test(`on a phone, a name being changed in ${section} has a field across its row, Rename and Cancel under it, nothing overlapping or scrolling sideways`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(!onPhone(testInfo), "the field takes the row's width on a phone's");
+    await page.setViewportSize(PHONE);
+    const listed = await listedIn(page, testInfo, section);
+    const { name, row } = listed;
+    const shown = page.getByRole("region", { name: section, exact: true });
+    const more = row.getByRole("button", { name: `More for ${name}`, exact: true });
+    const field = row.getByRole("textbox", { name: `Name of ${name}`, exact: true });
+    const rename = async () => {
+      await more.click();
+      await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+      await expect(field).toBeFocused();
+    };
+    const acts = ["Rename", "Cancel"].map((act) =>
+      row.getByRole("button", { name: act, exact: true }),
+    );
+    const list = shown.getByRole("list", { name: listed.list, exact: true });
+    // What scrolls is the section's column.
+    const column = page.locator(".settings-shown");
+
+    const measured = async (at: string) => {
+      const room = await roomIn(list);
+      const typed = await boxOf(field);
+      expect(typed.x, `${at}: the field's start`).toBeCloseTo(room.start, 0);
+      expect(typed.x + typed.width, `${at}: the field's end`).toBeCloseTo(room.end, 0);
+      for (const act of acts) {
+        expect((await boxOf(act)).y, `${at}: under the field`).toBeGreaterThanOrEqual(
+          typed.y + typed.height,
+        );
+      }
+      const held = [field, ...acts, more, ...listed.beside];
+      expect(await overlapping(held), `${at}: what overlaps`).toEqual([]);
+      expect(await runsPast(column), `${at}: sideways`).toBe(0);
+      expect(await runsPast(list), `${at}: the list, sideways`).toBe(0);
+    };
+
+    await rename();
+    await measured("390px");
+    await page.setViewportSize(NARROWEST);
+    await measured("320px");
+    await page.keyboard.press("Escape");
+    await atTextSize(shown, 32);
+    expect(await runsPast(column), "twice the text size, at rest").toBe(0);
+    expect(await runsPast(list), "twice the text size, the list at rest").toBe(0);
+    await rename();
+    await atTextSize(shown, 32);
+    await measured("320px, at twice the text size");
+  });
+}
 
 test("from 720px up, a control that fits beside its words is at its row's end", async ({
   page,

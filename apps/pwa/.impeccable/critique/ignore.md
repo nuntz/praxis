@@ -1,6 +1,6 @@
 # Kept on purpose
 
-Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review and its third (#471), for the Conversation and the Call in theirs (#263) and their third (#498), for Search in its second review (#292), for the main screen's shell in its third (#440), for Attention in its third pass (#448), and for the current Context's half of Settings in its review (#560). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
+Findings a critique of the PWA drops, each with the line it rests on. Decided in #220, for the Journal and its composer in its second review and its third (#471), for the Conversation and the Call in theirs (#263) and their third (#498), for Search in its second review (#292), for the main screen's shell in its third (#440), for Attention in its third pass (#448), for the current Context's half of Settings in its review (#560), and for the Deployment's half in its own (#581). Type is as decided in the review of the three columns' type, which filed #309, #310 and #311.
 
 ## Attention in between, and the keys
 
@@ -127,6 +127,11 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 - A tap on the time zone field opens no list until something is typed: DESIGN.md, Time zone field, "Typed in, a picker opens under it in the flow".
 - On a phone, "‹ Settings" scrolls away with a long section: DESIGN.md, Settings, "a section opens with a header of its own, as a Task's page does".
 - "in Devices", in Brief and Review's Notifications, is a smaller target than a button: DESIGN.md, the 44px Rule, "A link within a line of text keeps the line's height".
+- Spend says nothing more near the cap or at it: SPEC 8.6, "A standing Notice shows in Attention only, and leads to the section that deals with it".
+- What went wrong with one row of a list is said under the whole list, which may be out of view: SPEC 8.6, "said once, under the group it came from".
+- A current Context marked to retire does not say which Context comes next: SPEC 8.6 gives the row's words, "Retires when you leave Contexts. Its 2 Connections end.".
+- A Context whose name holds a curly apostrophe or two spaces together is deleted only by typing exactly those: SPEC 10.4, "`delete_context` takes the name as typed, and refuses one that is not the Context's". It can be renamed first.
+- The first-Context screen does not say what a Context is: SPEC 8.6, "a Deployment with no Context shows only the form that makes one".
 
 ## Elsewhere
 
