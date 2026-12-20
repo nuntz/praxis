@@ -450,7 +450,10 @@ export async function endsItsLine(act: Locator, testInfo: TestInfo, named: strin
   );
 }
 
-/** The ring of an act in text or a fold that has the focus, round its words, not its target. */
+/**
+ * The ring of an act in text or a fold that has the focus, round its words, not its target: as high
+ * as its line, or the 24px it is at least.
+ */
 export async function ringedRoundItsWords(target: Locator, named: string) {
   const [ring, words] = await target.evaluate((shown) => {
     const { outlineStyle, height } = getComputedStyle(shown, "::after");
@@ -458,7 +461,8 @@ export async function ringedRoundItsWords(target: Locator, named: string) {
     const { lineHeight } = getComputedStyle(shown);
     return [Number.parseFloat(height), Number.parseFloat(lineHeight)];
   });
-  expect(ring, `${named}'s ring, beside its line`).toBeCloseTo(words ?? 0, 0);
+  expect(ring, `${named}'s ring`).toBeGreaterThanOrEqual((words ?? 0) - 0.5);
+  expect(ring, `${named}'s ring`).toBeLessThanOrEqual(Math.max(24, words ?? 0) + 0.5);
 }
 
 /**

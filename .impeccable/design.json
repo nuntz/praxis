@@ -920,7 +920,7 @@
       },
       {
         "name": "The Round Controls Rule",
-        "body": "Anything pressable is a pill or a circle. A square button, or a checkbox drawn as a square, never appears. A switch is a 46×28 pill, never a checkbox.",
+        "body": "Anything pressable with a shape is a pill or a circle; a link, a fold and an act in text are words, with none. A square button, or a checkbox drawn as a square, never appears. A switch is a 46×28 pill, never a checkbox.",
         "section": "shapes"
       }
     ],

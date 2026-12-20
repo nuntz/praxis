@@ -5713,7 +5713,7 @@ a.entry-mark.held-mark {
   /* One on a line of its own, and a fold, take up the room they grow, wrapped or not. */
   button.text-act,
   .fold-words {
-    --target-grown: max(0px, (44px - 1lh) / 2);
+    --target-grown: max(0px, (var(--act-target) - 1lh) / 2);
     padding-block: var(--target-grown);
   }
 
@@ -5884,8 +5884,8 @@ a.entry-mark.held-mark {
 @media (width >= 720px) and (not (any-pointer: coarse)) {
   button.text-act,
   .fold-words {
-    --target-grown: max(0px, (40px - max(var(--drawn-height, 24px), 1lh)) / 2);
-    min-height: 40px;
+    --target-grown: max(0px, (var(--act-target) - max(var(--drawn-height, 24px), 1lh)) / 2);
+    min-height: var(--act-target);
     padding-block: var(--target-grown);
     margin-block: calc(-1 * var(--target-grown));
   }
@@ -5895,17 +5895,22 @@ a.entry-mark.held-mark {
     margin-top: calc(var(--space-1) - var(--target-grown));
   }
 
-  /*
-   * Where two targets would reach into each other, the gap between them grows so they only meet:
-   * a composer's follow-up line over the next one, 16px for the 8px each grows into it. Over the
-   * composer's field, a follow-up line stands space-2 off, as far as its target reaches. The
-   * composer's parts are 6px apart (`.composer`'s gap), which each margin here adds to.
-   */
+  /* An image's line keeps the room its Show image grows: such lines may follow one another. */
+  .words-image > button.text-act {
+    margin-block: 0;
+  }
+
   /* Close in meaning's fold over the first Entry it shows: the group's 6px gap grows to space-2. */
   button.search-fold + .search-hits {
     margin-top: calc(var(--space-2) - 6px);
   }
 
+  /*
+   * Where two targets would reach into each other, the gap between them grows so they only meet: a
+   * composer's follow-up line over the next one, 16px for the 8px each grows into it, and over the
+   * composer's field, space-2. The composer's parts are 6px apart (`.composer`'s gap), which each
+   * margin here adds to.
+   */
   .composer > .composer-follow-up {
     margin-bottom: calc(var(--space-2) - 6px);
   }

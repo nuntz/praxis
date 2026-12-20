@@ -575,7 +575,7 @@ test("Contexts and Connections show their one solid button only while a form is 
 }, testInfo) => {
   await contextOfOwn(page, testInfo, "Rows");
   await page.goto("/");
-  /** The solid buttons shown: those with words on a fill, as only the primary is. */
+  /** The solid buttons shown: those whose words are on the accent, white, as only the primary's are. */
   const solid = (section: Locator) =>
     section
       .locator("button:visible")
@@ -584,7 +584,7 @@ test("Contexts and Connections show their one solid button only while a form is 
           .filter(
             (button) =>
               (button.textContent ?? "").trim() !== "" &&
-              getComputedStyle(button).backgroundColor !== "rgba(0, 0, 0, 0)",
+              getComputedStyle(button).color === "rgb(255, 255, 255)",
           )
           .map((button) => (button.textContent ?? "").trim()),
       );
