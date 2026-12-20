@@ -5007,7 +5007,17 @@ button.entry-mark {
   flex-direction: column;
   border-radius: inherit;
   background: var(--surface);
+  overflow-y: auto;
   animation: entry-page-in 220ms var(--ease-out);
+}
+
+/*
+ * Neither the header nor the question asked before leaving is squeezed: where the two leave the
+ * page no room, as on a phone's side at a large text size, the page itself scrolls to both.
+ */
+.entry-page-head,
+.entry-page-ask {
+  flex-shrink: 0;
 }
 
 @keyframes entry-page-in {

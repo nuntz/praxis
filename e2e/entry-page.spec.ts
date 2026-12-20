@@ -235,6 +235,44 @@ test("an Entry's page's question keeps its two answers together, under its words
   expect(await spills(page, opened)).toEqual([]);
 });
 
+test("the question asked before leaving an Entry's page never covers its header on a phone's side at a large text size: the page scrolls to both", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Each size is a phone's side.");
+  const { opened, field } = await pageOpened(page, testInfo, "Header clear");
+  await field.fill("Plant the bulbs by the wall");
+  const back = opened.getByRole("button", { name: "Back to the Journal" });
+  const save = opened.getByRole("button", { name: "Save", exact: true });
+  const asked = opened.getByRole("alertdialog", { name: "Your changes are not saved" });
+  await back.click();
+  await expect(asked).toBeVisible();
+
+  for (const [width, height, px] of [
+    [844, 390, 28],
+    [740, 360, 20],
+    [740, 360, 32],
+  ] as const) {
+    const at = `${width} by ${height}, ${px}px text`;
+    await page.setViewportSize({ width, height });
+    await atTextSize(opened, px);
+    const question = await boxOf(asked);
+    const header = await Promise.all([back, save].map(boxOf));
+    for (const control of header) {
+      expect
+        .soft(control.y + control.height, `header over the question, ${at}`)
+        .toBeLessThanOrEqual(question.y);
+    }
+    // Each is brought whole into view inside the page, which is all that scrolls.
+    for (const part of [save, asked.getByRole("button", { name: "Discard them", exact: true })]) {
+      await part.scrollIntoViewIfNeeded();
+      await expect.soft(part, at).toBeInViewport({ ratio: 1 });
+      await expect
+        .soft(page.getByRole("banner"), `the top bar, ${at}`)
+        .toBeInViewport({ ratio: 1 });
+    }
+  }
+});
+
 test("leaving an Entry's page, by Back or by Save, with a Task typed and not added asks first, its line naming what is at stake, and Discard them makes no Task", async ({
   page,
 }, testInfo) => {
