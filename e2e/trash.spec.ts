@@ -307,7 +307,7 @@ test("30 Tasks that went with an Entry fold into one line, which the keyboard op
   await restore.focus();
   await page.keyboard.press("Tab");
   await expect(fold).toBeFocused();
-  await ringedRoundItsWords(fold, "The fold");
+  await ringedRoundItsWords(fold, testInfo, "The fold");
   await page.keyboard.press("Enter");
   await expect(listed).toHaveText(titles.map((title) => `Task ${title}`));
   await expect(fold).toBeFocused();

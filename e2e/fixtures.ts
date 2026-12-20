@@ -451,18 +451,18 @@ export async function endsItsLine(act: Locator, testInfo: TestInfo, named: strin
 }
 
 /**
- * The ring of an act in text or a fold that has the focus, round its words, not its target: as high
- * as its line, or the 24px it is at least.
+ * The ring of an act in text or a fold that has the focus, round its words as they are drawn, not
+ * its target (DESIGN.md, Focus): with a mouse the 24px it is drawn at least, its target grown round
+ * that, and on a touch screen its line, which its target is grown round.
  */
-export async function ringedRoundItsWords(target: Locator, named: string) {
-  const [ring, words] = await target.evaluate((shown) => {
+export async function ringedRoundItsWords(target: Locator, testInfo: TestInfo, named: string) {
+  const { ring, line } = await target.evaluate((shown) => {
     const { outlineStyle, height } = getComputedStyle(shown, "::after");
     if (outlineStyle !== "solid") throw new Error("Its ring is drawn after it");
     const { lineHeight } = getComputedStyle(shown);
-    return [Number.parseFloat(height), Number.parseFloat(lineHeight)];
+    return { ring: Number.parseFloat(height), line: Number.parseFloat(lineHeight) };
   });
-  expect(ring, `${named}'s ring`).toBeGreaterThanOrEqual((words ?? 0) - 0.5);
-  expect(ring, `${named}'s ring`).toBeLessThanOrEqual(Math.max(24, words ?? 0) + 0.5);
+  expect(ring, `${named}'s ring`).toBeCloseTo(onPhone(testInfo) ? line : Math.max(24, line), 1);
 }
 
 /**
