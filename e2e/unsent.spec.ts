@@ -1,5 +1,7 @@
 import type { Page, Request, TestInfo } from "@playwright/test";
 import {
+  atTextSize,
+  boxOf,
   callContextTool,
   entryAction,
   expect,
@@ -10,6 +12,7 @@ import {
   settled,
   showTab,
   slowAnimations,
+  spills,
   test,
 } from "./fixtures.ts";
 
@@ -119,6 +122,35 @@ test("an Entry recorded with no network sits Unsent in the Journal, can be edite
   ).toBeVisible();
   const { items } = await callContextTool(page, id, "list_entries", {});
   expect(items).toHaveLength(1);
+});
+
+test("an Unsent Entry's Cancel goes under its Save where the two have no room on one line, at 320px and twice the text size", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The narrowest phone is the phone's Device at 320px.");
+  await contextWith(page, testInfo, []);
+  await page.goto("/");
+  const { journal, composer } = await openJournal(page, testInfo);
+  await expect(composer).toHaveAccessibleName(/^Record an Entry in Lift /);
+  await page.context().setOffline(true);
+  await composer.fill("Thought of in the lift");
+  await journal.getByRole("button", { name: "Record" }).click();
+  const unsent = journal.getByTestId("unsent-entry");
+  await (await entryAction(unsent, "Edit", testInfo)).click();
+  const save = unsent.getByRole("button", { name: "Save", exact: true });
+  const cancel = unsent.getByRole("button", { name: "Cancel", exact: true });
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect((await boxOf(cancel)).y, "one line at the screen's own text size").toBe(
+    (await boxOf(save)).y,
+  );
+
+  await atTextSize(unsent, 32);
+  const [entry, first, second] = [await boxOf(unsent), await boxOf(save), await boxOf(cancel)];
+  expect
+    .soft(second.x + second.width, "inside the Entry")
+    .toBeLessThanOrEqual(entry.x + entry.width);
+  expect.soft(await spills(page, unsent)).toEqual([]);
+  expect(second.y, "space-2 under Save").toBeCloseTo(first.y + first.height + 8, 0);
 });
 
 test("an Unsent Entry discarded is gone with nothing said, since it never reached Praxis and is not in the Trash", async ({
