@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-27T00:57:13.806Z",
+  "generatedAt": "2026-12-20T02:11:43.485Z",
   "title": "Design System: Praxis",
   "extensions": {
     "colorMeta": {
@@ -62,6 +62,21 @@
           "#A2A5AB",
           "#C7C9CD",
           "#EDEEF0"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "canonical": "oklch(61.9% 0.024 265.7)",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#22252B",
+          "#3D424D",
+          "#5B616F",
+          "#7B8291",
+          "#9FA5B2",
+          "#C5C9D2",
+          "#ECEEF2"
         ]
       },
       "ink": {
@@ -394,6 +409,21 @@
           "#EDEEF2"
         ]
       },
+      "edge-dark": {
+        "role": "neutral",
+        "displayName": "Edge (dark)",
+        "canonical": "oklch(55.5% 0.025 265.6)",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#22252B",
+          "#3D424D",
+          "#5A6170",
+          "#7B8292",
+          "#9FA5B3",
+          "#C5C9D2",
+          "#ECEEF3"
+        ]
+      },
       "ink-dark": {
         "role": "neutral",
         "displayName": "Ink (dark)",
@@ -696,7 +726,7 @@
       },
       "button": {
         "displayName": "Button",
-        "purpose": "Every button's word."
+        "purpose": "The word of every button with a shape. An act in text and a fold are 600, at their line's own size."
       },
       "label": {
         "displayName": "Label",
@@ -723,8 +753,8 @@
       },
       {
         "name": "ring-field",
-        "value": "inset 0 0 0 1px var(--rule)",
-        "purpose": "A ring, not a shadow: a field's edge on an Entry's page; 2px ink when focused."
+        "value": "inset 0 0 0 1px var(--edge)",
+        "purpose": "A ring, not a shadow: a field's edge on an Entry's page, in Settings, on the first-Context screen, on a record's page and in a chip's picker; 2px ink when a row that holds the field has the focus."
       }
     ],
     "motion": [
@@ -776,7 +806,7 @@
       "refersTo": "button-primary",
       "description": "The one primary act in a place: the solid Context accent under on-accent, its icon beside its word.",
       "html": "<button class=\"ds-btn-primary\" type=\"button\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Record</button>",
-      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 40px; padding: 0 16px; background: var(--accent, #2B55C4); color: var(--on-accent, #FFFFFF); } .ds-btn-primary:hover { filter: brightness(0.94); } .ds-btn-primary:active { filter: brightness(0.88); } .ds-btn-primary:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 40px; padding: 0 16px; background: var(--accent, #2B55C4); color: var(--on-accent, #FFFFFF); } .ds-btn-primary:active { opacity: 0.7; } .ds-btn-primary:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
     },
     {
       "name": "Send button",
@@ -784,7 +814,7 @@
       "refersTo": "button-primary",
       "description": "The Conversation's send: a 40px round accent button with the arrow-up icon alone, named for assistive tech.",
       "html": "<button class=\"ds-btn-send\" type=\"button\" aria-label=\"Send\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/></svg></button>",
-      "css": ".ds-btn-send { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; width: 40px; height: 40px; padding: 0; background: var(--accent, #2B55C4); color: var(--on-accent, #FFFFFF); } .ds-btn-send:hover { filter: brightness(0.94); } .ds-btn-send:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
+      "css": ".ds-btn-send { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; width: 40px; height: 40px; padding: 0; background: var(--accent, #2B55C4); color: var(--on-accent, #FFFFFF); } .ds-btn-send:active { opacity: 0.7; } .ds-btn-send:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
     },
     {
       "name": "Quiet button",
@@ -807,14 +837,15 @@
       "kind": "button",
       "description": "What opens more in place: words in meta at 600 in muted, then a chevron, down while it is shut and up once it is open.",
       "html": "<button class=\"ds-fold\" type=\"button\" aria-expanded=\"false\">1 tool used<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"/></svg></button>",
-      "css": ".ds-fold { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; cursor: pointer; background: none; color: var(--muted, #596070); font: 600 13px/18px \"Figtree Variable\", system-ui, sans-serif; } .ds-fold:hover { color: var(--ink, #1A1D23); } .ds-fold[aria-expanded=\"true\"] svg { transform: rotate(180deg); } .ds-fold:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
+      "css": ".ds-fold { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; cursor: pointer; background: none; color: var(--muted, #596070); font: 600 13px/18px \"Figtree Variable\", system-ui, sans-serif; } .ds-fold:hover { color: var(--ink, #1A1D23); } .ds-fold[aria-expanded=\"true\"] svg { transform: rotate(180deg); } .ds-fold:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }",
+      "refersTo": "fold"
     },
     {
       "name": "Composer",
       "kind": "input",
       "refersTo": "composer",
       "description": "The Journal's composer at rest: one line on the accent's tint, its label where the words will go, Record at its end.",
-      "html": "<form class=\"ds-composer\"><label class=\"ds-composer-label\" for=\"ds-c\">Write in Work</label><textarea id=\"ds-c\" rows=\"1\"></textarea><button class=\"ds-composer-send\" type=\"button\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Record</button></form>",
+      "html": "<form class=\"ds-composer\"><label class=\"ds-composer-label\" for=\"ds-c\">In Work</label><textarea id=\"ds-c\" rows=\"1\"></textarea><button class=\"ds-composer-send\" type=\"button\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Record</button></form>",
       "css": ".ds-composer { position: relative; display: flex; align-items: center; gap: 12px; max-width: 520px; padding: 6px 6px 6px 16px; border: 1.5px solid var(--accent, #2B55C4); border-radius: 20px; background: var(--accent-tint, #E6ECFA); } .ds-composer:focus-within { outline: 2px solid var(--accent, #2B55C4); outline-offset: 2px; } .ds-composer-label { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--accent, #2B55C4); font: 700 13px/18px \"Figtree Variable\", system-ui, sans-serif; pointer-events: none; } .ds-composer:focus-within .ds-composer-label { display: none; } .ds-composer textarea { flex: 1; min-width: 0; height: 40px; padding: 8px 0 0; border: 0; background: transparent; color: var(--ink, #1A1D23); font: 400 17px/26px \"Figtree Variable\", system-ui, sans-serif; resize: none; } .ds-composer textarea:focus-visible { outline: none; } .ds-composer-send { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 40px; padding: 0 16px; background: var(--accent, #2B55C4); color: var(--on-accent, #FFFFFF); }"
     },
     {
@@ -863,16 +894,16 @@
       "refersTo": "jump-to-latest",
       "description": "Scrolled away from the newest, an ink pill above the composer, with a count of what arrived.",
       "html": "<button class=\"ds-jump\" type=\"button\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14\"/><path d=\"m19 12-7 7-7-7\"/></svg>3 · Jump to latest</button>",
-      "css": ".ds-jump { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; gap: 6px; min-height: 38px; padding: 0 16px 0 12px; background: var(--ink, #1A1D23); color: var(--surface, #FFFFFF); font-size: 14px; white-space: nowrap; } .ds-jump:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
+      "css": ".ds-jump { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 40px; padding: 0 16px 0 12px; background: var(--ink, #1A1D23); color: var(--surface, #FFFFFF); } .ds-jump:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
     }
   ],
   "narrative": {
     "northStar": "The Atelier",
-    "overview": "A workroom kept for one person. The walls are a cool tinted ground. The work sits on soft white panels with generous corners, and every tool in reach is round. Nothing is ornamental, because the person's own words are what the room is for. The Journal's words are set one step larger than the interface around them, and Markdown in them changes weight, indentation and face, never size or colour.\n\nThe mood is **calm, soft, exact**. Soft in form: pills, circles, 20px panel corners, tone instead of shadow. Exact in meaning: every state is said in words, every icon that stands alone has a name, and colour never carries a meaning by itself. Praxis is reached many times a day, so it is quiet. Things appear where they are needed, at once, and the only motion is a page sliding in as the person goes one level deeper.\n\nThe one expressive element is the **Context accent**. Each Context has one of six, and it marks where the person is about to write or decide: the Context switcher, both composers, a Held Change and a Mention. Everything else is neutral, so the accent always answers one question: which Context am I in?",
+    "overview": "A workroom kept for one person. The walls are a cool tinted ground. The work sits on soft white panels with generous corners, and every tool in reach is round. Nothing is ornamental, because the person's own words are what the room is for. The Journal's words are set one step larger than the interface around them, and Markdown in them changes weight, indentation and face, and never takes the accent: only code and a table are set smaller, and only a quote, the third heading level, a list's markers and a table's header turn muted.\n\nThe mood is **calm, soft, exact**. Soft in form: pills, circles, 20px panel corners, tone instead of shadow. Exact in meaning: every state is said in words, every icon that stands alone has a name, and colour never carries a meaning by itself. Praxis is reached many times a day, so it is quiet. Things appear where they are needed, at once, and the only motion is a page sliding in as the person goes one level deeper, and a press fading back as it lifts.\n\nThe one expressive element is the **Context accent**. Each Context has one of six, and it marks where the person is about to write or decide: the Context switcher, both composers, a Held Change and a Mention. Everything else is neutral, so the accent always answers one question: which Context am I in?",
     "keyCharacteristics": [
       "Soft panels on a tinted ground: three peers side by side on a desktop, three bottom tabs on a phone.",
       "One family, Figtree, with the Device's monospace for code only.",
-      "Round controls: every button, switcher, chip, badge, search field and tab bar is a pill, and a Task's control is a circle.",
+      "Round controls: every button with a shape, switcher, chip, badge, search field and tab bar is a pill, and a Task's control is a circle.",
       "Flat by rule: depth comes from tone and hairlines, never from shadows.",
       "One accent per Context, from a fixed six, and nothing else takes it.",
       "Light and dark follow the Device, WCAG 2.2 AA in both."
@@ -880,7 +911,7 @@
     "rules": [
       {
         "name": "The One Accent Rule",
-        "body": "Only the current Context's accent appears on the screen, and only where the person is about to write or decide: the switcher, both composers, the primary button, a Held Change, a Mention, badges. A secondary action, a link, a heading or a selected state never takes it.",
+        "body": "Only the current Context's accent appears on the screen, and only where the person is about to write or decide: the switcher, both composers, the primary button, a Held Change, what a tap would bring in a comparison of words, a Mention, badges. A secondary action, a link, a heading or a selected state never takes it.",
         "section": "colors"
       },
       {
@@ -895,12 +926,17 @@
       },
       {
         "name": "The Words Lead Rule",
-        "body": "An Entry's words are always the largest running text on the screen (17px). Markdown inside them changes weight, indentation and face, never size, and never takes the accent.",
+        "body": "An Entry's words are always the largest running text on the screen (17px). Markdown inside them changes weight, indentation and face, and never takes the accent. A heading, a list and a quote keep the words' size; only code and a table are set smaller, so a line of code or a row fits the column: inline code at 0.88em, a code block in `code block`, a table in `body` with its header in `label`. Its one colour is `muted`, for a quote, the third heading level, a list's markers and a table's header.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tracking Rule",
+        "body": "Tracking follows size: the titles and the wordmark are drawn tighter, the reading sizes at none, and Label and Caption opened up 0.01em, since Figtree has none of a system face's own tracking for small sizes. A style's tracking is its `--tracking-<name>`, set beside its `font`, which cannot carry it.",
         "section": "typography"
       },
       {
         "name": "The One Family Rule",
-        "body": "Figtree is the only typeface. A second family never comes in for headings or emphasis. Monospace is for code, never for numbers or labels. Tabular figures serve the time on a Call.",
+        "body": "Figtree is the only typeface. A second family never comes in for headings or emphasis. Monospace is for code, never for numbers or labels. Tabular figures serve the time on a Call and the count in a badge, the Attention button's and the Attention tab's.",
         "section": "typography"
       },
       {
@@ -909,8 +945,13 @@
         "section": "layout"
       },
       {
+        "name": "The One Line Rule",
+        "body": "Text kept on one line is bounded or never longer than its box, at a large text size too: twice the screen's own size on a 320px phone. Bounded, it is cut with an ellipsis, as a chip's words, or held to a width; never longer, it is a short word or two whose box makes room for it, as Record beside its icon, or it stays inside a box that scrolls, as a table's header cells. Anything else wraps where it would run past: a skip link wraps, the Release button and Jump to latest wrap but never before their dot, an Entry's page puts Save on a line of its own before its heading is squeezed, and Attention's mark goes under its title. `lint/nowrap-bounded.test.ts` holds each rule that keeps text on one line to a bound, or to a reason it needs none.",
+        "section": "layout"
+      },
+      {
         "name": "The 44px Rule",
-        "body": "It follows the finger. On a touch screen, at any width, every touch target is at least 44px, and on a phone too: buttons, icon buttons, the switcher, an Entry's Edited mark, a Task's label, a Task's dates. The layout still changes by width. With a mouse or a trackpad alone, a desktop's controls are 40px, or 36px for a row's own icon button.",
+        "body": "It follows the finger. On a touch screen, at any width, every touch target is at least 44px, and on a phone too: buttons, icon buttons, the switcher, an Entry's Edited mark and its Held Change mark, the field that adds a Task on an Entry's page, a Task's label, a Task's dates, the search's time range's From and To fields, a standing Notice's link, and the Conversation's and the search's \"Raise the cap in settings\" (each target grown round its text, which stays where it is). A link within a line of text keeps the line's height, as WCAG 2.5.8 allows a target in a sentence: a link in an Entry's words, and the Entry its \"Follows up\" line names. A link in a list of links is not in a line of text, so each of an Entry's Follow-ups is a 44px target, and so is each change's link in a Run's fold, on a line of its own. A phone held sideways is wider than 720px, so it takes the in-between layout with these targets: the layout still changes by width. With a mouse or a trackpad alone, a desktop's controls are 40px, or 36px for a row's own icon button. A Task's round control is a 36px target with a mouse, its circle where it sits, and a link on a line of its own, such as a standing Notice's, \"From its Entry\" or an Entry's Follow-up, is 40px grown round its line, as an Entry's Held Change mark is. An act in text and a fold keep their look and their line of text, and their target is 40px with a mouse, grown round their line, so nothing moves. An act that ends a line of text is grown so on a touch screen too, to 44px, and `space-2` past each end, so a word as short as Hide is as wide as a finger needs and the line it ends is no taller for it. Where two such targets would overlap, on neighbouring lines or beside another control, the gap between them grows instead, as it does between Close in meaning's fold and the first Entry it shows.",
         "section": "layout"
       },
       {
@@ -927,9 +968,10 @@
     "dos": [
       "**Do** take every colour from `tokens.ts` through its custom property (`var(--inset)`): the stylesheet holds no raw hex or rgb. Type, spaces and radii mostly come from their tokens too (`var(--type-meta)`, `var(--space-3)`, `var(--radius-md)`), with a few one-off px values.",
       "**Do** wrap anything drawn in a Context's colours in `.accent-<name>` and use `--accent` and `--accent-tint`, never a named accent.",
-      "**Do** put an icon beside its label on the tabs, the sections of Settings, Attention's section headings, the groups of what a search finds and the primary buttons. Interface icons are Lucide, stroked with round caps, at the text colour.",
+      "**Do** put an icon beside its label on the tabs, the sections of Settings, Attention's section headings (Loose's is `list`, not the circle a Task's control is drawn as), the groups of what a search finds and the primary buttons. Interface icons are Lucide, stroked with round caps, at the text colour.",
       "**Do** say every state in words, beside any colour it takes.",
-      "**Do** keep text fields on a phone at 16px or larger, so the page does not zoom when one is tapped."
+      "**Do** keep text fields at 16px or larger at any width wherever a finger can reach them, a touch screen beside a trackpad too, so the page does not zoom when one is tapped.",
+      "**Do** put every `:hover` look behind `(hover: hover) and (pointer: fine)`, so a tap on a touch screen leaves nothing hovered."
     ],
     "donts": [
       "**Don't** use the accent on anything but where the person is about to write or decide (The One Accent Rule). A secondary button is quiet, in `ink`.",
@@ -938,7 +980,7 @@
       "**Don't** bring in a second typeface, an icon set other than Lucide, or any asset fetched from elsewhere.",
       "**Don't** give the app icon or the mark a Context's accent. It stands for the whole Deployment, white on an `ink` tile.",
       "**Don't** animate what is reached many times a day: a composer opening, a menu, a tab change.",
-      "**Don't** use `warn` for anything but lateness, a Project with no open Task, a refusal shown in words, or End Call, and `match` for anything but a search's mark."
+      "**Don't** use `warn` for anything but lateness, a refusal shown in words, or End Call, and `match` for anything but a search's mark. Delete is `ink`, as Drop is."
     ]
   }
 }

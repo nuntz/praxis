@@ -145,6 +145,9 @@ components:
   button-text-act:
     textColor: "{colors.ink}"
     padding: "0"
+  fold:
+    textColor: "{colors.muted}"
+    padding: "0"
   button-send-at-rest:
     textColor: "{colors.blue}"
     typography: "{typography.button}"
@@ -254,7 +257,7 @@ components:
     textColor: "{colors.surface}"
     rounded: "{rounded.radius-pill}"
     padding: "0 16px 0 12px"
-    height: "38px"
+    height: "40px"
 ---
 
 # Design System: Praxis
@@ -377,7 +380,7 @@ Round throughout, in five radii:
 - **Small** (10px, `radius-sm`): a Task row, a Mention or Reference, a box inside a card, a Held Change, code in an Entry's words.
 - **Medium** (14px, `radius-md`): a card, a menu, a picker, an Entry hovered on a desktop, an Entry's card on a phone, an Unsent Entry's box.
 - **Large** (20px, `radius-lg`): a panel, a composer, the person's own Message, a Call's bar.
-- **Pill** (999px, `radius-pill`): every button, the Context switcher, badges, chips, the search field, the tab bar and its tabs. A Task's control, a swatch and the Call's dot are full circles.
+- **Pill** (999px, `radius-pill`): every button with a shape, the Context switcher, badges, chips, the search field, the tab bar and its tabs. A Task's control, a swatch and the Call's dot are full circles.
 
 The app icon's tile is the one exception: 32px with a 9px corner, in proportion to the icon.
 
@@ -389,11 +392,11 @@ The controls are **soft and certain**: round and gentle in form, with one solid 
 
 ### Buttons
 - **Shape:** a pill (999px), 40px high on a desktop and 44px on a phone, with its icon and word `space-2` apart.
-- **Primary:** the solid accent with `on-accent` text, 20px each side. The Journal's **Record** is a pill with the check icon and its word. The Conversation's **Send** is a 40px round button (44px on a phone) with the arrow-up icon.
+- **Primary:** the solid accent with `on-accent` text, 20px each side. The Journal's **Record** is a pill with the check icon and its word, 16px each side, as an Entry's page's Save is. The Conversation's **Send** is a 40px round button (44px on a phone) with the arrow-up icon.
 - **A send with nothing to send:** while its composer is empty, Record or Send is the accent's icon (and Record's word) on the composer's tint, at full opacity with no fill of its own, and is still disabled, so it is announced as unavailable. It is at rest, not broken, so it is never washed out. With something to send it turns the solid accent.
 - **Call:** a `surface` pill with a `rule` edge, the Lucide `phone` icon and the word "Call" in `ink` at 700, at the button's height, the word kept on a phone. It is the Conversation's rarest act, so it never takes the accent from its Send. While a Call is set up it says "Starting…" at full strength and is busy, not disabled: it is at work, not broken, so it is never washed out, and a press does nothing.
 - **Quiet:** a `surface` pill with a `rule` edge, its word in `ink` at 700, `space-4` in at each side, at the button's height: the Call button's drawing without its icon. It is every secondary action that stands on its own, such as Cancel, Try again, Restore this Version or Done, because nothing but the primary takes the accent. Its edge draws it on `surface` as on `ground`, `inset` and the accent's tint. Hovered it turns `inset`, or `ground` where it sits on `inset` and anywhere in an Entry, which turns `inset` under the pointer, and the Call and Release buttons with it.
-- **Act in text:** words in `ink` at 600, underlined 3px below, with no fill. It is an act that ends a line of text, such as Undo after what was done, or the lesser one of a group, such as Save this Run's transcript, under Try again or at the end of a Run's fold, or the Trash's Remove for good beside Restore, or it ends a line that stands for something, such as Show image. It takes the size and the line of the words it ends, or `meta` on a line of its own where its place says so, and a line it ends is at 400, so the act is the bold word in it. Hovered, its underline thickens to 2px, which moves nothing. An act that stands on its own takes the pill instead, but for two places: Add on an Entry's page, beside the field it sends, and Copy and Discard under an Entry that was not accepted.
+- **Act in text:** words in `ink` at 600, underlined 3px below, with no fill. It is an act that ends a line of text, such as Reopen after what was done, or the lesser one of a group, such as Save this Run's transcript, under Try again or at the end of a Run's fold, or the Trash's Remove for good beside Restore, or it ends a line that stands for something, such as Show image. It takes the size and the line of the words it ends, or `meta` on a line of its own where its place says so, and a line it ends is at 400, so the act is the bold word in it. Hovered, its underline thickens to 2px, which moves nothing. An act that stands on its own takes the pill instead, but for two places: Add on an Entry's page, beside the field it sends, and Copy and Discard under an Entry that was not accepted.
 - **Fold:** what opens more in place is words in `meta` at 600 in `muted`, with no fill and no underline, then a `muted` Lucide chevron at 14px, down while it is shut and up once it is open: an Entry's Edited mark, Close in meaning's "Show N Entries", a Comparison's unchanged lines and a Run's "1 tool used". "The weeks ahead" is one in `ink`, with its calendar icon before it, since it stands beside a `muted` heading. Where the words are the record itself, as a rule's Effects in Changes and what went with an item in the Trash, they keep the type and the colour of the lines beside them, the chevron after them all the same. Hovered, its words and its chevron turn `ink`. An underline never marks a fold: it goes somewhere or does something, where a fold opens here.
 - **Icon button:** a 40px circle (44px on a phone), `surface` with a `muted` icon. Used alone only on a well-known action (Edit, Add a Task, Follow up, Dates, Send, Search, Close, More), with an accessible name and a tooltip. Any other action, such as Mark Standing, is a word in a menu.
 - **Jump to latest:** an `ink` pill with `surface` text in `button` type, the arrow-down icon and a count, centred above the composer, at the button's height: 40px with a mouse, 44px on a touch screen. It is one line up to its column's width less `space-4` each side, and past that wraps, never before its dot.
