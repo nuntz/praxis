@@ -78,7 +78,7 @@ export function SearchGroups(props: {
 }
 
 /**
- * The quiet button that unfolds Close in meaning, and folds it again, saying how many it holds
+ * The fold that unfolds Close in meaning, and folds it again, saying how many it holds
  * as its heading does, its chevron saying which it does.
  */
 function MeaningFold(props: {
@@ -92,7 +92,7 @@ function MeaningFold(props: {
   return (
     <button
       type="button"
-      class="quiet search-fold"
+      class="text-act search-fold"
       aria-expanded={props.unfolded}
       aria-controls={props.controls}
       onClick={() => props.onToggle()}

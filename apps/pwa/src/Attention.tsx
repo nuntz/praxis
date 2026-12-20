@@ -530,7 +530,7 @@ export function Attention(props: {
                   {(how) => (
                     <>
                       {" "}
-                      <button type="button" class="quiet" onClick={() => void undo(shown)}>
+                      <button type="button" class="text-act" onClick={() => void undo(shown)}>
                         {how().label}
                       </button>
                     </>
@@ -608,7 +608,7 @@ export function Attention(props: {
                       <button
                         ref={aheadToggle}
                         type="button"
-                        class="quiet weeks-ahead-toggle"
+                        class="text-act weeks-ahead-toggle"
                         aria-expanded={aheadOpen()}
                         aria-controls="weeks-ahead"
                         onClick={() => setAheadOpen((open) => !open)}

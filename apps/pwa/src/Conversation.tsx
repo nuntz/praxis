@@ -1493,7 +1493,7 @@ function SaveTranscript(props: { contextId: string; run: string }) {
 
   return (
     <div class="run-transcript">
-      <button type="button" class="quiet" disabled={saving()} onClick={() => void save()}>
+      <button type="button" class="text-act" disabled={saving()} onClick={() => void save()}>
         {saving() ? "Saving the transcript…" : "Save this Run's transcript"}
       </button>
       {/* Said through the screen's region as it came, so it is no live region of its own. */}

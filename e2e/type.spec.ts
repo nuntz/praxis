@@ -16,8 +16,8 @@ import {
 } from "./fixtures.ts";
 
 // The type roles of DESIGN.md held by measuring the screen as rendered, so text drawn in one role
-// looks the same in each column: a Message's words and the Agent's answer at one size, a quiet
-// button in `meta` at 600, each column's head in Column title, a heading over a list in Caption
+// looks the same in each column: a Message's words and the Agent's answer at one size, an act
+// in text in `meta` at 600, each column's head in Column title, a heading over a list in Caption
 // and each column's empty line in the base, on a phone too.
 
 /** Body from 720px up, and Body on a phone below it. */
@@ -68,7 +68,7 @@ test("a Message's words and the Agent's answer are one size, Body on a phone bel
   expect(code).toBeCloseTo(0.88 * Number.parseFloat(body.size), 1);
 });
 
-test("Save this Run's transcript is a quiet button in meta at 600, under a failed Run's Notice and in a Run's fold", async ({
+test("Save this Run's transcript is an act in text in meta at 600, under a failed Run's Notice and in a Run's fold", async ({
   page,
 }, testInfo) => {
   const { id, name } = await contextOfOwn(page, testInfo, "Quiet save");

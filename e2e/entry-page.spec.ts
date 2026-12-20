@@ -5,6 +5,7 @@ import {
   boxOf,
   callContextTool,
   contextOfOwn,
+  drawnAsPill,
   entryAction,
   expect,
   keepsWholeAsResized,
@@ -34,7 +35,7 @@ const INSET = "rgb(244, 245, 248)";
 const EDGE = "rgb(127, 134, 149)";
 /** Teal, in light: the accent of each journey's Context, which only the primary takes. */
 const TEAL = "rgb(14, 107, 102)";
-/** No fill at all: a quiet button's. */
+/** No fill at all: an act in text's. */
 const NONE = "rgba(0, 0, 0, 0)";
 
 /** The narrowest phone: 320px, as a 1280px screen is at 400% zoom. */
@@ -160,7 +161,7 @@ test("on the narrowest phone, an Entry's page's text ends whole: the add-a-Task 
   for (const hint of await hints.all()) await expect(hint).toHaveCSS("text-wrap-style", "pretty");
 });
 
-test("Save is an Entry's page's one primary: Add is quiet, and Discard them an ink pill, not red", async ({
+test("Save is an Entry's page's one primary: Add is an act in text, and Discard them an ink pill, not red", async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "light" });
@@ -192,6 +193,10 @@ test("Save is an Entry's page's one primary: Add is quiet, and Discard them an i
   expect(await drawn(discard, "color")).toBe(SURFACE);
   await expect(discard).toHaveCSS("border-radius", "999px");
   expect((await boxOf(discard)).height).toBe(onPhone(testInfo) ? 44 : 40);
+  // The answer that loses nothing is a button as plainly as the one that does, and beside it.
+  const keep = opened.getByRole("button", { name: "Keep editing", exact: true });
+  await drawnAsPill(keep, testInfo, "Keep editing");
+  expect((await boxOf(keep)).y, "both answers on one line").toBe((await boxOf(discard)).y);
 });
 
 test("leaving an Entry's page, by Back or by Save, with a Task typed and not added asks first, its line naming what is at stake, and Discard them makes no Task", async ({

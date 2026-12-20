@@ -14,7 +14,7 @@ import {
   test,
 } from "./fixtures.ts";
 
-// Search drawn by DESIGN.md's rules (section 8.4): Close in meaning's fold a quiet button, the cap's
+// Search drawn by DESIGN.md's rules (section 8.4): Close in meaning's fold an act in text, the cap's
 // line leading to the cap, a finger's size for the range's fields on a phone, the note under the
 // field aligned with the chips, and none of its notes ending on one word.
 
@@ -93,7 +93,7 @@ test("an Entry found's excerpt is set at Words, as an Entry's words are in the J
   expect(await typeOf(excerpt)).toEqual(inJournal);
 });
 
-test("Close in meaning's fold is a quiet button with its chevron, and its hairline parts it from the Entries", async ({
+test("Close in meaning's fold is an act in text with its chevron, and its hairline parts it from the Entries", async ({
   page,
 }, testInfo) => {
   const { close } = await closeInMeaning(page, testInfo);

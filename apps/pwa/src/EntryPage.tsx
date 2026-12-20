@@ -348,7 +348,7 @@ export function EntryPage(props: {
                     {" "}
                     <button
                       type="button"
-                      class="quiet"
+                      class="text-act"
                       disabled={props.restoring}
                       onClick={(event) => void restore(event.currentTarget)}
                     >
@@ -414,7 +414,7 @@ export function EntryPage(props: {
               />
               <button
                 type="button"
-                class="quiet entry-page-add-button"
+                class="text-act entry-page-add-button"
                 disabled={adding() || props.gone !== null || title().trim() === ""}
                 onClick={() => void addTask()}
               >

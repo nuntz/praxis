@@ -4,6 +4,7 @@ import {
   boxOf,
   contextMenu,
   drawn,
+  drawnAsPill,
   expect,
   holdCall,
   makeContext,
@@ -216,15 +217,23 @@ test("with no Context, the two headings are second-level and larger than the lab
 
 test("with no Context, Make the Context is the one solid button, and Restore it is shown quiet", async ({
   page,
-}) => {
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light" });
   const { screen } = await emptyDeployment(page);
-  await expect(screen.getByRole("button", { name: "Restore it" })).toBeVisible();
-  // The buttons with words on a fill, as only the primary is.
+  const restore = screen.getByRole("button", { name: "Restore it" });
+  await expect(restore).toBeVisible();
+  await drawnAsPill(restore, testInfo, "Restore it");
+  // The buttons on a fill that is not surface, as only the primary is.
   const solid = await screen
     .locator("button:visible")
     .evaluateAll((buttons) =>
       buttons
-        .filter((button) => getComputedStyle(button).backgroundColor !== "rgba(0, 0, 0, 0)")
+        .filter(
+          (button) =>
+            !/^(rgba\(0, 0, 0, 0\)|rgb\(255, 255, 255\))$/.test(
+              getComputedStyle(button).backgroundColor,
+            ),
+        )
         .map((button) => button.textContent),
     );
   expect(solid).toEqual(["Make the Context"]);

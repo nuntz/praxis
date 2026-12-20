@@ -1034,7 +1034,7 @@ export function Journal(props: {
                       {" "}
                       <button
                         type="button"
-                        class="quiet"
+                        class="text-act"
                         onClick={(event) => void restoreTold(event.currentTarget, said(), id())}
                       >
                         Restore
@@ -1048,7 +1048,7 @@ export function Journal(props: {
                       {" "}
                       <button
                         type="button"
-                        class="quiet"
+                        class="text-act"
                         disabled={writingLinks().has(back().entry)}
                         onClick={(event) => void putBack(event.currentTarget, said(), back())}
                       >
@@ -1313,7 +1313,7 @@ function EntryItem(props: {
           {(edited) => (
             <button
               type="button"
-              class="quiet entry-mark"
+              class="text-act entry-mark"
               aria-expanded={showingVersions()}
               onClick={() => setShowingVersions((shown) => !shown)}
             >

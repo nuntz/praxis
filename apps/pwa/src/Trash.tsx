@@ -379,7 +379,7 @@ function TrashRow(props: {
             <button
               ref={removeButton}
               type="button"
-              class="quiet"
+              class="text-act"
               aria-describedby={recordId}
               onClick={() => props.onMark(true)}
             >

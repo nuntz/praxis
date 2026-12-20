@@ -357,7 +357,34 @@ export async function keepsWholeAsResized(scope: Locator, field: Locator) {
 }
 
 /**
- * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
+ * A quiet button as it is drawn everywhere (DESIGN.md, Buttons): a pill in `surface` with a `rule`
+ * edge, its word in ink at 700 with no underline, at the button's height. In light.
+ */
+export async function drawnAsPill(button: Locator, testInfo: TestInfo, named: string) {
+  const look = await button.evaluate((shown) => {
+    const style = getComputedStyle(shown);
+    return {
+      fill: style.backgroundColor,
+      edge: `${style.borderTopWidth} ${style.borderTopColor}`,
+      round: style.borderTopLeftRadius,
+      word: style.color,
+      weight: style.fontWeight,
+      underline: style.textDecorationLine,
+    };
+  });
+  expect(look, named).toEqual({
+    fill: "rgb(255, 255, 255)",
+    edge: "1px rgb(213, 217, 224)",
+    round: "999px",
+    word: "rgb(26, 29, 35)",
+    weight: "700",
+    underline: "none",
+  });
+  expect((await boxOf(button)).height, `${named}'s height`).toBe(onPhone(testInfo) ? 44 : 40);
+}
+
+/**
+ * The target of an act in text with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
  * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
  * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
  * own style draws it so for the measure.
@@ -369,7 +396,7 @@ export async function grownRoundItsLine(target: Locator, named: string) {
       const range = document.createRange();
       range.selectNodeContents(shown);
       const line = shown.parentElement;
-      if (!line) throw new Error("A quiet button is drawn on a line");
+      if (!line) throw new Error("An act in text is drawn on a line");
       return {
         words: range.getBoundingClientRect().top,
         lineEnds: line.getBoundingClientRect().bottom,
@@ -377,11 +404,11 @@ export async function grownRoundItsLine(target: Locator, named: string) {
     };
     const asGrown = placed();
     try {
-      shown.style.setProperty("--quiet-grown", "0px", "important");
+      shown.style.setProperty("--target-grown", "0px", "important");
       shown.style.setProperty("min-height", "24px", "important");
       return [asGrown, placed()];
     } finally {
-      shown.style.removeProperty("--quiet-grown");
+      shown.style.removeProperty("--target-grown");
       shown.style.removeProperty("min-height");
     }
   });

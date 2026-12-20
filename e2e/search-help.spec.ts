@@ -2,6 +2,7 @@ import type { Route, TestInfo } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
+  drawnAsPill,
   enterSearch,
   expect,
   holdAnswers,
@@ -228,11 +229,7 @@ test("Nothing found names the words and offers to lift each chip set, which read
   // and it is a quiet button, a touch target on a phone.
   await expect(status.getByRole("button")).toHaveCount(0);
   const anyTime = found.getByRole("button", { name: "Search any time" });
-  await expect(anyTime).toHaveCSS("text-decoration-line", "underline");
-  await expect(anyTime).toHaveCSS("font-weight", "600");
-  if (onPhone(testInfo)) {
-    expect((await anyTime.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-  }
+  await drawnAsPill(anyTime, testInfo, "Search any time");
   // Drawn after what it lifts.
   const [keptBox, offerBox] = [
     await status.getByText("Nothing before today is searched.").boundingBox(),

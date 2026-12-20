@@ -395,10 +395,10 @@ function RefusedEntry(props: { write: UnsentEntry }) {
         onDone={(words) => sendAgain(props.write.id, words)}
       />
       <div class="held-change-actions">
-        <button type="button" class="quiet" onClick={() => void copy()}>
+        <button type="button" class="text-act" onClick={() => void copy()}>
           {copied() ? "Copied" : "Copy"}
         </button>
-        <button type="button" class="quiet" onClick={() => discardUnsent(props.write.id)}>
+        <button type="button" class="text-act" onClick={() => discardUnsent(props.write.id)}>
           Discard
         </button>
       </div>

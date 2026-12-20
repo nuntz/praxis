@@ -6,9 +6,9 @@ import {
   closeSettings,
   contextOfOwn,
   drawn,
+  drawnAsPill,
   entryAction,
   expect,
-  grownRoundItsLine,
   lastShown,
   leaveByDone,
   makeContext,
@@ -178,6 +178,7 @@ const REMOVALS = ["remove_for_good", "empty_trash"];
 test("the Trash's box, its note and Empty the Trash stand space-2 apart", async ({
   page,
 }, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light" });
   const tag = crypto.randomUUID().slice(0, 8);
   const { id } = await contextOfOwn(page, testInfo, "Spacing");
   await trashed(page, id, `Spaced ${tag}`);
@@ -189,12 +190,20 @@ test("the Trash's box, its note and Empty the Trash stand space-2 apart", async 
   const emptyButton = trash.getByRole("button", { name: "Empty the Trash", exact: true });
   const empty = await emptyButton.boundingBox();
   if (!box || !note || !empty) throw new Error("All three are shown");
-  // DESIGN.md, Spacing: controls stand `space-2`, 8px, from their neighbours. With a mouse, Empty
-  // the Trash's 40px target is grown round its 24px line into that space (the 44px Rule), so it is
-  // its line, drawn as before it grew, that stands 8px off.
+  // DESIGN.md, Spacing: controls stand `space-2`, 8px, from their neighbours.
   expect(Math.round(note.y - (box.y + box.height))).toBe(8);
-  if (onPhone(testInfo)) expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
-  else await grownRoundItsLine(emptyButton, "Empty the Trash");
+  expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
+  // It and an item's Restore are quiet buttons; what removes one item for good is words.
+  await drawnAsPill(emptyButton, testInfo, "Empty the Trash");
+  await drawnAsPill(
+    trash.getByRole("button", { name: "Restore", exact: true }),
+    testInfo,
+    "Restore",
+  );
+  await expect(trash.getByRole("button", { name: "Remove for good", exact: true })).toHaveCSS(
+    "text-decoration-line",
+    "underline",
+  );
 });
 
 /** The words in `line` drawn on more than one line each, broken in two where they had to wrap. */
