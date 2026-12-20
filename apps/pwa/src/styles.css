@@ -5013,8 +5013,7 @@ button.entry-mark {
 
 /*
  * Neither the header nor the question asked before leaving is squeezed: where the two leave the
- * page no room, as on a phone's side at a large text size, the page itself scrolls to both, and to
- * what is under them, which keeps room for a line or two (`.entry-page-body`).
+ * page no room, as on a phone's side at a large text size, the page itself scrolls to both.
  */
 .entry-page-head,
 .entry-page-ask {
@@ -5136,8 +5135,7 @@ button.release-box-go {
   grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-3);
-  /* Two lines or a control whole, however little a keyboard leaves: the page then scrolls to it. */
-  min-height: calc(max(var(--act-target), 2lh) + var(--space-2));
+  min-height: 0;
   padding: var(--space-2) var(--space-5) var(--space-5);
   overflow-y: auto;
 }
