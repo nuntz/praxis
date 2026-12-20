@@ -56,7 +56,7 @@ function Folded(props: { text: string; lines: number }) {
       </Match>
       <Match when={!open()}>
         <button type="button" class="fold-words comparison-fold" onClick={() => setOpen(true)}>
-          <span>… {props.lines} lines unchanged …</span>
+          … {props.lines} lines unchanged …
           <FoldChevron />
         </button>
       </Match>

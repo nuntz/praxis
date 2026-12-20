@@ -1444,10 +1444,8 @@ function AgentMessageItem(props: {
         <details class="run-calls">
           {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is the fold's own button; its click, from a pointer, a tap, Return or Space, comes before the fold opens or closes. */}
           <summary class="fold-words" onClick={() => props.onFold()}>
-            <span>
-              {toolsUsed(run().calls)}
-              <Show when={run().ended === null}> so far</Show>
-            </span>
+            {toolsUsed(run().calls)}
+            <Show when={run().ended === null}> so far</Show>
             <FoldChevron />
           </summary>
           <Show when={run().calls.length > 0}>

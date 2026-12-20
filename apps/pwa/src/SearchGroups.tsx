@@ -94,10 +94,8 @@ function MeaningFold(props: {
       aria-controls={props.controls}
       onClick={() => props.onToggle()}
     >
-      <span>
-        {props.unfolded ? "Hide" : "Show"} {countFormat.format(props.count)}{" "}
-        {props.count === 1 ? "Entry" : "Entries"}
-      </span>
+      {props.unfolded ? "Hide" : "Show"} {countFormat.format(props.count)}{" "}
+      {props.count === 1 ? "Entry" : "Entries"}
       <FoldChevron />
     </button>
   );

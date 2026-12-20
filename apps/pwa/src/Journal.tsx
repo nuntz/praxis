@@ -1318,9 +1318,7 @@ function EntryItem(props: {
               aria-expanded={showingVersions()}
               onClick={() => setShowingVersions((shown) => !shown)}
             >
-              <span>
-                {edited().by.kind === "person" ? "Edited" : `Edited by ${authorName(edited().by)}`}
-              </span>
+              {edited().by.kind === "person" ? "Edited" : `Edited by ${authorName(edited().by)}`}
               <FoldChevron />
             </button>
           )}
