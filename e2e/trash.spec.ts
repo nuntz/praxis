@@ -16,6 +16,7 @@ import {
   onPhone,
   openJournal,
   openSettings,
+  ringedRoundItsWords,
   sentTo,
   showSection,
   targetsApart,
@@ -241,7 +242,14 @@ test("Remove for good, the line once it is marked and Keep it stay inside their 
       const restore = item.getByRole("button", { name: "Restore", exact: true });
       /** Inside the box's own edges, 18px each side, and clear of Restore. */
       const inside = async (shown: Locator, what: string) => {
-        const [box, row, back] = [await boxOf(shown), await boxOf(item), await boxOf(restore)];
+        // Its words: the target of an act that ends a line reaches a little past them.
+        const box = await shown.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const { x, y, width, height } = range.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+        const [row, back] = [await boxOf(item), await boxOf(restore)];
         const at = `${words.slice(0, 7)} at ${width}px: ${what}`;
         expect(box.x, `${at}, its start`).toBeGreaterThanOrEqual(row.x + 18 - 0.5);
         expect(box.x + box.width, `${at}, its end`).toBeLessThanOrEqual(
@@ -299,6 +307,7 @@ test("30 Tasks that went with an Entry fold into one line, which the keyboard op
   await restore.focus();
   await page.keyboard.press("Tab");
   await expect(fold).toBeFocused();
+  await ringedRoundItsWords(fold, "The fold");
   await page.keyboard.press("Enter");
   await expect(listed).toHaveText(titles.map((title) => `Task ${title}`));
   await expect(fold).toBeFocused();

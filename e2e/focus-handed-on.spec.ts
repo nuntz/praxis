@@ -190,7 +190,13 @@ test("the Move form's Keep it here and Escape put the focus back on the button i
 
   await chooseFromMore(page, entry, "Move", testInfo);
   await expect(form).toBeVisible();
-  await form.getByRole("button", { name: "Keep it here", exact: true }).focus();
+  const keep = form.getByRole("button", { name: "Keep it here", exact: true });
+  if (!onPhone(testInfo)) {
+    // Hovered a quiet button is a step off what it sits on, the form's inset or surface.
+    await keep.hover();
+    await expect(keep).toHaveCSS("background-color", "rgb(236, 238, 242)");
+  }
+  await keep.focus();
   await page.keyboard.press("Enter");
   await expect(form).toHaveCount(0);
   await expect(more).toBeFocused();

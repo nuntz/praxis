@@ -437,12 +437,28 @@ export async function endsItsLine(act: Locator, testInfo: TestInfo, named: strin
     };
   });
   expect(look, named).toEqual({ underline: "underline", weights: "600 in 400", itsSize: true });
+  if (!onPhone(testInfo)) {
+    await act.hover();
+    await expect(act, `${named}, hovered`).toHaveCSS("text-decoration-thickness", "2px");
+    await act.page().mouse.move(0, 0);
+  }
   const target = onPhone(testInfo) ? 44 : 40;
   expect(high, `${named}'s target`).toBeGreaterThanOrEqual(target - 0.1);
   expect(wide, `${named}'s target, across`).toBeGreaterThanOrEqual(target);
   expect(Math.abs(lines - Math.round(lines)), `${named}'s line, ${lines} lines high`).toBeLessThan(
     0.06,
   );
+}
+
+/** The ring of an act in text or a fold that has the focus, round its words, not its target. */
+export async function ringedRoundItsWords(target: Locator, named: string) {
+  const [ring, words] = await target.evaluate((shown) => {
+    const { outlineStyle, height } = getComputedStyle(shown, "::after");
+    if (outlineStyle !== "solid") throw new Error("Its ring is drawn after it");
+    const { lineHeight } = getComputedStyle(shown);
+    return [Number.parseFloat(height), Number.parseFloat(lineHeight)];
+  });
+  expect(ring, `${named}'s ring, beside its line`).toBeCloseTo(words ?? 0, 0);
 }
 
 /**

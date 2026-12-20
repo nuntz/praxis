@@ -790,9 +790,24 @@
       "name": "Quiet button",
       "kind": "button",
       "refersTo": "button-quiet",
-      "description": "Every secondary action: words in ink at 600, underlined, no fill. Nothing but the primary takes the accent.",
+      "description": "Every secondary action on its own: the primary's pill in surface with a rule edge, its word in ink. Nothing but the primary takes the accent.",
       "html": "<button class=\"ds-btn-quiet\" type=\"button\">Take back</button>",
-      "css": ".ds-btn-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 24px; padding: 0; background: none; color: var(--ink, #1A1D23); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; } .ds-btn-quiet:hover { text-decoration-thickness: 2px; } .ds-btn-quiet:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
+      "css": ".ds-btn-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--rule, #D5D9E0); font: 700 15px/22px \"Figtree Variable\", system-ui, sans-serif; border-radius: 999px; min-height: 40px; padding: 0 16px; background: var(--surface, #FFFFFF); color: var(--ink, #1A1D23); } .ds-btn-quiet:hover { background: var(--inset, #F4F5F8); } .ds-btn-quiet:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
+    },
+    {
+      "name": "Act in text",
+      "kind": "button",
+      "refersTo": "button-text-act",
+      "description": "An act that ends a line of text, or the lesser one of a group: words in ink at 600, underlined, at the line's own size.",
+      "html": "<p class=\"ds-act-line\">Finished “Ring the surveyor”. <button class=\"ds-act\" type=\"button\">Reopen</button></p>",
+      "css": ".ds-act-line { margin: 0; color: var(--muted, #596070); font: 400 13px/18px \"Figtree Variable\", system-ui, sans-serif; } .ds-act { border: 0; padding: 0; cursor: pointer; background: none; color: var(--ink, #1A1D23); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; } .ds-act:hover { text-decoration-thickness: 2px; } .ds-act:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
+    },
+    {
+      "name": "Fold",
+      "kind": "button",
+      "description": "What opens more in place: words in meta at 600 in muted, then a chevron, down while it is shut and up once it is open.",
+      "html": "<button class=\"ds-fold\" type=\"button\" aria-expanded=\"false\">1 tool used<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"/></svg></button>",
+      "css": ".ds-fold { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; cursor: pointer; background: none; color: var(--muted, #596070); font: 600 13px/18px \"Figtree Variable\", system-ui, sans-serif; } .ds-fold:hover { color: var(--ink, #1A1D23); } .ds-fold[aria-expanded=\"true\"] svg { transform: rotate(180deg); } .ds-fold:focus-visible { outline: 2px solid var(--ink, #1A1D23); outline-offset: 2px; }"
     },
     {
       "name": "Composer",
