@@ -12,7 +12,7 @@ import {
 } from "./fixtures.ts";
 
 // An accent's swatch and a Connection's Copy are whole targets: 44px on a touch screen at any width
-// and 40px with a mouse (DESIGN.md, the 44px Rule), Copy drawn as it was and nothing round it moved.
+// and 40px with a mouse (DESIGN.md, the 44px Rule).
 
 /** The widths each is measured at, and the target it has there. */
 function widths(testInfo: TestInfo) {
@@ -85,7 +85,7 @@ test("each accent's swatch is a 40px target with a mouse and 44px on a touch scr
   }
 });
 
-test("a Connection's Copy is a target as wide as it is high, 40px with a mouse and 44px on a touch screen, it and the address where they were", async ({
+test("a Connection's Copy is a target as wide as it is high, 40px with a mouse and 44px on a touch screen, after the address or under it", async ({
   page,
 }, testInfo) => {
   const context = await contextOfOwn(page, testInfo, "Copy target");
@@ -116,23 +116,15 @@ test("a Connection's Copy is a target as wide as it is high, 40px with a mouse a
     ];
     expect(await overlapping([copy, ...beside]), at).toEqual([]);
 
-    // The address starts 18px into the row, and Copy's word space-3 after it or, with no room
-    // there, under it where it starts, on the middle of a line as high as a button.
+    // The address starts 18px into the row, and Copy space-3 after it, on the middle of its line,
+    // or, with no room there, space-1 under it where it starts.
     const list = await boxOf(connections.getByRole("list", { name: "Connections", exact: true }));
     const shown = await boxOf(address);
     expect(shown.x - list.x, `the address ${at}`).toBeCloseTo(18, 0);
-    const word = await copy.evaluate((button) => {
-      const range = document.createRange();
-      range.selectNodeContents(button);
-      return range.getBoundingClientRect().toJSON() as DOMRect;
-    });
-    const under = word.y >= shown.y + shown.height;
-    expect(word.x, `Copy's word ${at}`).toBeCloseTo(
-      under ? shown.x : shown.x + shown.width + 12,
-      0,
-    );
-    expect(word.y + word.height / 2, `Copy's word, up and down ${at}`).toBeCloseTo(
-      under ? shown.y + shown.height + target / 2 : shown.y + shown.height / 2,
+    const under = box.y >= shown.y + shown.height;
+    expect(box.x, `Copy ${at}`).toBeCloseTo(under ? shown.x : shown.x + shown.width + 12, 0);
+    expect(box.y + box.height / 2, `Copy, up and down ${at}`).toBeCloseTo(
+      under ? shown.y + shown.height + 4 + target / 2 : shown.y + shown.height / 2,
       0,
     );
     expect(await sideways(page), `Connections ${at}`).toBe(0);

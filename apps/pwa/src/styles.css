@@ -581,7 +581,7 @@ button.on-a-call {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2) var(--space-3);
 }
 
 /* In the switcher's list while a Call goes on: not a choice, but what each choice does. */
@@ -1021,7 +1021,8 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 
 .record-rename-acts {
   display: flex;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
 }
 
 /*
@@ -1103,6 +1104,8 @@ button.accent-swatch[aria-pressed="true"] {
   flex-basis: 100%;
   flex-direction: column;
   gap: var(--space-2);
+  /* Its field's own width, at a large text size, is wider than a phone's row. */
+  min-width: 0;
 }
 
 .delete-context label {
@@ -1114,7 +1117,7 @@ button.accent-swatch[aria-pressed="true"] {
 .delete-context-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
 }
 
 /* Make an Export, and beside it what it made, under it where it has no room there. */
@@ -5093,11 +5096,11 @@ button.entry-page-save {
   flex: 1 1 12em;
 }
 
-/* On a phone the words take a line of their own, so both answers stand together under them. */
-@media (width < 720px) {
-  .entry-page-ask > .entry-page-ask-said {
-    flex-basis: 100%;
-  }
+/* Both answers stand together: beside the words where the two have room there, else under them. */
+.entry-page-ask-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
 }
 
 /*
@@ -5270,7 +5273,7 @@ button.entry-page-add-button {
 .move-record-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
 }
 
 .move-record .problem,

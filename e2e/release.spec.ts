@@ -152,12 +152,15 @@ test("below 1200px a Release ready takes a line of its own under the bar, the sw
   expect(shown.x).toBeCloseTo(mark.x, 0);
 
   // In Settings too, the switcher where the main screen has it, as wide as Settings' bar lets it
-  // be with no line under it: it has no Attention button there.
+  // be with no line under it: it has no Attention button there. On a phone a name this long is cut
+  // sooner, by as much as Done is wider than the gear whose place it takes.
   await openSettings(page, "Devices");
   await expect(button).toBeVisible();
   const inSettings = await boxOf(switcher(page));
   expect([inSettings.x, inSettings.y]).toEqual([onMain.x, onMain.y]);
-  expect(inSettings.width).toBeGreaterThanOrEqual(onMain.width);
+  const done = await boxOf(banner.getByRole("button", { name: "Done", exact: true }));
+  const wider = onPhone(testInfo) ? done.width - before.gear.width : 0;
+  expect(inSettings.width).toBeGreaterThanOrEqual(onMain.width - wider - 0.5);
   expect((await boxOf(button)).y).toBeGreaterThanOrEqual(onMain.y + onMain.height);
   if (onPhone(testInfo)) {
     // And back on the main screen, where its line would put the switcher under the mark.

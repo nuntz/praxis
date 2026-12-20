@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   asTallAsItsWords,
+  atTextSize,
   atThePhonesOwnWidth,
   boxOf,
   callContextTool,
@@ -13,6 +14,7 @@ import {
   onPhone,
   openJournal,
   settled,
+  spills,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -197,6 +199,40 @@ test("Save is an Entry's page's one primary: Add is an act in text, and Discard 
   const keep = opened.getByRole("button", { name: "Keep editing", exact: true });
   await drawnAsPill(keep, testInfo, "Keep editing");
   expect((await boxOf(keep)).y, "both answers on one line").toBe((await boxOf(discard)).y);
+});
+
+test("an Entry's page's question keeps its two answers together, under its words where they have no room beside them, at 320px, on a phone's side and at twice the text size", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Each size is a phone's.");
+  const { opened, field } = await pageOpened(page, testInfo, "Answers together");
+  await field.fill("Plant the bulbs by the wall");
+  await opened.getByRole("button", { name: "Back to the Journal" }).click();
+  const asked = opened.getByRole("alertdialog", { name: "Your changes are not saved" });
+  const keep = asked.getByRole("button", { name: "Keep editing", exact: true });
+  const discard = asked.getByRole("button", { name: "Discard them", exact: true });
+
+  for (const [at, size] of [
+    ["at 320px", NARROW],
+    ["on its side", { width: 844, height: 390 }],
+  ] as const) {
+    await page.setViewportSize(size);
+    const [first, second] = [await boxOf(keep), await boxOf(discard)];
+    expect(second.y, `one line ${at}`).toBe(first.y);
+    expect(second.x - (first.x + first.width), `space-3 apart ${at}`).toBeCloseTo(12, 0);
+  }
+
+  // At twice the text size and 320px one goes under the other, both whole inside the question.
+  await page.setViewportSize(NARROW);
+  await atTextSize(opened, 32);
+  const [box, first, second] = [await boxOf(asked), await boxOf(keep), await boxOf(discard)];
+  expect(second.y, "space-2 apart").toBeCloseTo(first.y + first.height + 8, 0);
+  expect(second.x, "where the first starts").toBeCloseTo(first.x, 0);
+  for (const answer of [first, second]) {
+    expect(answer.x, "inside the question").toBeGreaterThanOrEqual(box.x);
+    expect(answer.x + answer.width, "inside the question").toBeLessThanOrEqual(box.x + box.width);
+  }
+  expect(await spills(page, opened)).toEqual([]);
 });
 
 test("leaving an Entry's page, by Back or by Save, with a Task typed and not added asks first, its line naming what is at stake, and Discard them makes no Task", async ({

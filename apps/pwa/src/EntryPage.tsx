@@ -314,12 +314,14 @@ export function EntryPage(props: {
             <span id={`entry-page-ask-${props.entry.id}`} class="entry-page-ask-said">
               {atStake()}
             </span>
-            <button ref={keep} type="button" class="quiet" onClick={keepEditing}>
-              Keep editing
-            </button>
-            <button type="button" class="entry-page-discard" onClick={() => props.onClose()}>
-              Discard them
-            </button>
+            <div class="entry-page-ask-answers">
+              <button ref={keep} type="button" class="quiet" onClick={keepEditing}>
+                Keep editing
+              </button>
+              <button type="button" class="entry-page-discard" onClick={() => props.onClose()}>
+                Discard them
+              </button>
+            </div>
           </div>
         </Show>
         <div class="entry-page-body">
