@@ -480,15 +480,17 @@ export async function ringedRoundThePill(pill: Locator, testInfo: TestInfo, name
     const words = range.getBoundingClientRect();
     return {
       outline: `${outlineStyle} ${outlineWidth}, ${outlineOffset} off`,
-      round: box.height,
-      beside: Math.min(words.left - box.left, box.right - words.right),
+      high: box.height,
+      beside: [words.left - box.left, box.right - words.right],
     };
   });
   expect(ring, `${named}'s ring`).toEqual({
     outline: "solid 2px, 2px off",
-    round: onPhone(testInfo) ? 44 : 40,
+    high: onPhone(testInfo) ? 44 : 40,
   });
-  expect(beside, `${named}'s words, inside the ring's sides`).toBeGreaterThanOrEqual(16);
+  // space-4 in from each side, and the edge's 1px: the pill is no wider than its words and that.
+  for (const side of beside)
+    expect(side, `${named}'s words, from the ring's side`).toBeCloseTo(17, 0);
   expect(cut, `${named}'s ring, cut`).toBe(0);
 }
 

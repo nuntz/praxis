@@ -18,6 +18,7 @@ import {
   test,
   todayOf,
 } from "./fixtures.ts";
+import { fakeKeyboard } from "./keyboard-fake.ts";
 
 // An Entry's page keeps to its column and to DESIGN.md at every width (section 8.4): named by its
 // heading, its day said as a Task's mark says it; inside its column on the narrowest phone; Save
@@ -270,6 +271,29 @@ test("the question asked before leaving an Entry's page never covers its header 
         .soft(page.getByRole("banner"), `the top bar, ${at}`)
         .toBeInViewport({ ratio: 1 });
     }
+  }
+});
+
+test("on a phone's side with the keyboard up, the field that adds a Task shows whole above it as it takes the focus, at a large text size too", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a touch screen has an on-screen keyboard.");
+  const keyboard = await fakeKeyboard(page);
+  const { opened, field } = await pageOpened(page, testInfo, "Keyboard up");
+  await page.setViewportSize({ width: 844, height: 390 });
+  const task = opened.getByRole("textbox", { name: "New Task for this Entry" });
+
+  for (const px of [null, 32]) {
+    const at = px === null ? "at the screen's own text size" : `at ${px}px text`;
+    await keyboard.raiseToShare(1);
+    if (px !== null) await atTextSize(opened, px);
+    await field.focus();
+    const top = await keyboard.raiseToShare(0.5);
+    await task.focus();
+    await task.scrollIntoViewIfNeeded();
+    await expect.soft(task, at).toBeInViewport({ ratio: 1 });
+    const box = await boxOf(task);
+    expect.soft(box.y + box.height, `above the keyboard, ${at}`).toBeLessThanOrEqual(top);
   }
 });
 
