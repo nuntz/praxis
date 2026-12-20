@@ -1,4 +1,5 @@
 import {
+  boxOf,
   callContextTool,
   entryAction,
   expect,
@@ -269,6 +270,10 @@ test("an image loads by itself only in an Entry the person wrote by hand, and wa
   const agents = journal.locator(`[id="${await recorded.getAttribute("id")}"]`);
   const show = agents.getByRole("button", { name: `Show image Floor plan ${tag}`, exact: true });
   await expect(show).toBeVisible();
+  // Its target stays inside its line, so two images one under the other are told apart.
+  const [line, target] = [await boxOf(agents.getByTestId("image-line")), await boxOf(show)];
+  expect(target.y, "the target's top").toBeGreaterThanOrEqual(line.y - 0.5);
+  expect(target.y + target.height, "its foot").toBeLessThanOrEqual(line.y + line.height + 0.5);
   await expect(agents.getByRole("img")).toHaveCount(0);
   expect(asked).not.toContain(floorPlan);
 

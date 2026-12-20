@@ -337,6 +337,11 @@ test("each Show earlier Messages, by Enter and by a click, puts the focus on the
     tag,
     Array.from({ length: 30 }, (_, at) => at + 1),
   );
+  // The newest of each earlier page is taller than the button it takes the place of, so it comes cut
+  // by the column's top.
+  for (const message of [all[2 * 20 - 1], all[2 * 10 - 1]]) {
+    if (message) message.words += " and more of the same answer".repeat(8);
+  }
   // Three pages of ten exchanges each, more than the column holds.
   await pages(page, async (cursor) => {
     if (cursor === undefined) return { messages: exchanges(all, 21, 30), next_cursor: "before-21" };

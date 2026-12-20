@@ -5,6 +5,7 @@ import {
   closeSettings,
   contextOfOwn,
   drawn,
+  drawnAsPill,
   entryAction,
   expect,
   holdCall,
@@ -123,6 +124,7 @@ test("an Entry unmarked from the keyboard is said no longer standing where it st
   await page.keyboard.press("Tab");
   await expect(again).toBeFocused();
   await expect(again).toHaveAccessibleDescription(`“${between}” is no longer standing.`);
+  await drawnAsPill(again, testInfo, "Mark standing again");
   await page.keyboard.press("Enter");
   await expect(unmark(between)).toBeFocused();
   await expect(said).toHaveCount(0);

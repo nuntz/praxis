@@ -181,9 +181,7 @@ function RenameField(props: {
         required
       />
       <span class="record-rename-acts">
-        <ChangeButton class="quiet" sending={props.sending}>
-          Rename
-        </ChangeButton>
+        <ChangeButton sending={props.sending}>Rename</ChangeButton>
         <button type="button" class="quiet" onClick={() => props.onDone()}>
           Cancel
         </button>

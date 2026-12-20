@@ -357,9 +357,147 @@ export async function keepsWholeAsResized(scope: Locator, field: Locator) {
 }
 
 /**
- * A quiet button's target with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
- * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
- * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
+ * A quiet button as it is drawn everywhere (DESIGN.md, Buttons): a pill in `surface` with a `rule`
+ * edge, its word in ink at 700 with no underline, at the button's height. In light.
+ */
+export async function drawnAsPill(button: Locator, testInfo: TestInfo, named: string) {
+  const look = await button.evaluate((shown) => {
+    const style = getComputedStyle(shown);
+    return {
+      fill: style.backgroundColor,
+      edge: `${style.borderTopWidth} ${style.borderTopColor}`,
+      round: style.borderTopLeftRadius,
+      word: style.color,
+      weight: style.fontWeight,
+      underline: style.textDecorationLine,
+    };
+  });
+  expect(look, named).toEqual({
+    fill: "rgb(255, 255, 255)",
+    edge: "1px rgb(213, 217, 224)",
+    round: "999px",
+    word: "rgb(26, 29, 35)",
+    weight: "700",
+    underline: "none",
+  });
+  expect((await boxOf(button)).height, `${named}'s height`).toBe(onPhone(testInfo) ? 44 : 40);
+}
+
+/**
+ * A fold as it is drawn everywhere (DESIGN.md, Buttons): words in meta at 600 with no fill and no
+ * underline, in muted unless `ink`, then its chevron, down while it is shut and up once it is open.
+ * In light.
+ */
+export async function drawnAsFold(
+  fold: Locator,
+  named: string,
+  { open, ink = false, filled = false }: { open: boolean; ink?: boolean; filled?: boolean },
+) {
+  const { fill, ...look } = await fold.evaluate((shown) => {
+    const style = getComputedStyle(shown);
+    const last = shown.lastElementChild;
+    const turned = last && getComputedStyle(last).transform;
+    return {
+      fill: style.backgroundColor,
+      type: `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`,
+      word: style.color,
+      underline: style.textDecorationLine,
+      chevron: last?.matches("svg.fold-chevron") && (turned === "none" ? "down" : "up"),
+    };
+  });
+  expect(look, named).toEqual({
+    type: "600 13px/18px",
+    word: ink ? "rgb(26, 29, 35)" : MUTED,
+    underline: "none",
+    chevron: open ? "up" : "down",
+  });
+  if (!filled) expect(fill, `${named}'s fill`).toBe("rgba(0, 0, 0, 0)");
+}
+
+/**
+ * An act that ends a line of text, as it is drawn everywhere (DESIGN.md, Buttons and the 44px Rule):
+ * the one word in its line at 600, underlined, at the line's own size, its target a finger's or a
+ * mouse's both ways, and its line no taller than its text.
+ */
+export async function endsItsLine(act: Locator, testInfo: TestInfo, named: string) {
+  const { wide, high, lines, ...look } = await act.evaluate((shown) => {
+    const line = shown.parentElement;
+    if (!line) throw new Error("An act in text ends a line");
+    const [own, its] = [getComputedStyle(shown), getComputedStyle(line)];
+    const { width, height } = shown.getBoundingClientRect();
+    const room =
+      line.clientHeight - Number.parseFloat(its.paddingTop) - Number.parseFloat(its.paddingBottom);
+    return {
+      wide: width,
+      high: height,
+      lines: room / Number.parseFloat(its.lineHeight),
+      underline: own.textDecorationLine,
+      weights: `${own.fontWeight} in ${its.fontWeight}`,
+      itsSize: own.fontSize === its.fontSize,
+    };
+  });
+  expect(look, named).toEqual({ underline: "underline", weights: "600 in 400", itsSize: true });
+  if (!onPhone(testInfo)) {
+    await act.hover();
+    await expect(act, `${named}, hovered`).toHaveCSS("text-decoration-thickness", "2px");
+    await act.page().mouse.move(0, 0);
+  }
+  const target = onPhone(testInfo) ? 44 : 40;
+  expect(high, `${named}'s target`).toBeGreaterThanOrEqual(target - 0.1);
+  expect(wide, `${named}'s target, across`).toBeGreaterThanOrEqual(target);
+  expect(Math.abs(lines - Math.round(lines)), `${named}'s line, ${lines} lines high`).toBeLessThan(
+    0.06,
+  );
+}
+
+/**
+ * The ring of an act in text or a fold that has the focus, round its words as they are drawn, not
+ * its target (DESIGN.md, Focus): with a mouse the 24px it is drawn at least, its target grown round
+ * that, and on a touch screen its line, which its target is grown round.
+ */
+export async function ringedRoundItsWords(target: Locator, testInfo: TestInfo, named: string) {
+  const { ring, line } = await target.evaluate((shown) => {
+    const { outlineStyle, height } = getComputedStyle(shown, "::after");
+    if (outlineStyle !== "solid") throw new Error("Its ring is drawn after it");
+    const { lineHeight } = getComputedStyle(shown);
+    return { ring: Number.parseFloat(height), line: Number.parseFloat(lineHeight) };
+  });
+  expect(ring, `${named}'s ring`).toBeCloseTo(onPhone(testInfo) ? line : Math.max(24, line), 1);
+}
+
+/**
+ * A focused quiet pill is ringed round all of it (DESIGN.md, Buttons): the ring is the pill's own
+ * outline, 2px off its edge, so it is as high as the pill and clear of its words on both sides,
+ * and nothing cuts it.
+ */
+export async function ringedRoundThePill(pill: Locator, testInfo: TestInfo, named: string) {
+  const cut = await outlineCut(pill);
+  const { beside, ...ring } = await pill.evaluate((shown) => {
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(shown);
+    const box = shown.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(shown);
+    const words = range.getBoundingClientRect();
+    return {
+      outline: `${outlineStyle} ${outlineWidth}, ${outlineOffset} off`,
+      high: box.height,
+      beside: [words.left - box.left, box.right - words.right],
+    };
+  });
+  expect(ring, `${named}'s ring`).toEqual({
+    outline: "solid 2px, 2px off",
+    high: onPhone(testInfo) ? 44 : 40,
+  });
+  // space-4 in from each side, and the edge's 1px: the pill is no wider than its words and that.
+  for (const side of beside)
+    expect(side, `${named}'s words, from the ring's side`).toBeCloseTo(17, 0);
+  expect(cut, `${named}'s ring, cut`).toBe(0);
+}
+
+/**
+ * The target of an act in text or a fold with a mouse, 40px high, grown round its line (DESIGN.md,
+ * the 44px Rule): its words, and where its line ends, are where they are with the target drawn at
+ * its old 24px, as it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
  * own style draws it so for the measure.
  */
 export async function grownRoundItsLine(target: Locator, named: string) {
@@ -369,7 +507,7 @@ export async function grownRoundItsLine(target: Locator, named: string) {
       const range = document.createRange();
       range.selectNodeContents(shown);
       const line = shown.parentElement;
-      if (!line) throw new Error("A quiet button is drawn on a line");
+      if (!line) throw new Error("What is grown is drawn on a line");
       return {
         words: range.getBoundingClientRect().top,
         lineEnds: line.getBoundingClientRect().bottom,
@@ -377,11 +515,11 @@ export async function grownRoundItsLine(target: Locator, named: string) {
     };
     const asGrown = placed();
     try {
-      shown.style.setProperty("--quiet-grown", "0px", "important");
+      shown.style.setProperty("--target-grown", "0px", "important");
       shown.style.setProperty("min-height", "24px", "important");
       return [asGrown, placed()];
     } finally {
-      shown.style.removeProperty("--quiet-grown");
+      shown.style.removeProperty("--target-grown");
       shown.style.removeProperty("min-height");
     }
   });

@@ -32,7 +32,7 @@ export function ReadFailed(props: {
       <Show when={props.failures} keyed>
         {(_failure) => <span>{props.message}</span>}
       </Show>{" "}
-      <button ref={again} type="button" class="quiet" onClick={() => void props.read()}>
+      <button ref={again} type="button" class="text-act" onClick={() => void props.read()}>
         Try again
       </button>
     </p>

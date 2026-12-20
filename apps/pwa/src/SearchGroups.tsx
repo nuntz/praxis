@@ -1,15 +1,13 @@
 import type { SearchHit, WordsOnly } from "@praxis/domain";
 import type { LucideIcon } from "lucide-solid";
 import BookOpen from "lucide-solid/icons/book-open";
-import ChevronDown from "lucide-solid/icons/chevron-down";
-import ChevronUp from "lucide-solid/icons/chevron-up";
 import Circle from "lucide-solid/icons/circle";
 import EqualApproximately from "lucide-solid/icons/equal-approximately";
 import Folder from "lucide-solid/icons/folder";
 import User from "lucide-solid/icons/user";
 import { For, Index, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
 import { countFormat } from "./design/count.ts";
+import { FoldChevron } from "./design/Fold.tsx";
 import { SectionTitle } from "./design/SectionTitle.tsx";
 import { Hit, type HitActions } from "./SearchHit.tsx";
 import { type FoundGroup, groupByKind } from "./search-groups.ts";
@@ -78,7 +76,7 @@ export function SearchGroups(props: {
 }
 
 /**
- * The quiet button that unfolds Close in meaning, and folds it again, saying how many it holds
+ * The fold that unfolds Close in meaning, and folds it again, saying how many it holds
  * as its heading does, its chevron saying which it does.
  */
 function MeaningFold(props: {
@@ -88,18 +86,17 @@ function MeaningFold(props: {
   controls: string;
   onToggle: () => void;
 }) {
-  const Chevron = () => (props.unfolded ? ChevronUp : ChevronDown);
   return (
     <button
       type="button"
-      class="quiet search-fold"
+      class="fold-words search-fold"
       aria-expanded={props.unfolded}
       aria-controls={props.controls}
       onClick={() => props.onToggle()}
     >
       {props.unfolded ? "Hide" : "Show"} {countFormat.format(props.count)}{" "}
       {props.count === 1 ? "Entry" : "Entries"}
-      <Dynamic component={Chevron()} class="search-fold-chevron" size={14} aria-hidden="true" />
+      <FoldChevron />
     </button>
   );
 }

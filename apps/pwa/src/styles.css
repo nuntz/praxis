@@ -157,7 +157,7 @@ button.call-button[aria-disabled="true"],
  * a button though drawn as a circle, since the browser's tap box is gone for all of them, but not
  * one that cannot be pressed, nor a link that is a row, such as a section of Settings or an
  * Attention row's open button, which takes its hover tone instead. The words of a button, a
- * choice or a fold, a Run's or a change's Effects', quiet buttons in all but name, are not text to
+ * choice or a fold, a Run's or a change's Effects' among them, are not text to
  * select, so a long press on one selects nothing and opens no callout. Nor are those of what a
  * search found: an Entry's and a Task's are links, whose address is the main screen's, so iOS's
  * callout would show, open, copy and share Attention, not the hit (#542). A choice, a round control
@@ -214,15 +214,150 @@ button.send-button[data-nothing-to-send] {
   color: var(--accent);
 }
 
-/* A quiet button is words in ink: nothing but the primary takes the accent. */
+/*
+ * A quiet button, every secondary action on its own, is the primary's pill without the accent: ink
+ * on surface with a hairline, which draws it where it sits on surface too. The Call button and the
+ * Release button are the same pill with a sign before their words.
+ */
+button.quiet,
+button.call-button,
+button.release-button {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink);
+}
+
 button.quiet {
+  padding: 0 var(--space-4);
+}
+
+/* Hovered it is a step off surface, and on inset, where that step would lose it, a step further. */
+@media (hover: hover) and (pointer: fine) {
+  :is(button.quiet, button.call-button, button.release-button):hover:not(
+    :disabled,
+    [aria-disabled="true"],
+    [aria-busy="true"]
+  ) {
+    background: var(--inset);
+  }
+
+  :is(.versions, .entry, .entry-page-ask, .move-record)
+    button.quiet:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--ground);
+  }
+}
+
+:root {
+  --act-target: 40px;
+}
+
+/*
+ * An act that ends a line of text, or the lesser one of a group, is words in ink, underlined, with
+ * no shape of its own: nothing but the primary takes the accent.
+ */
+button.text-act {
   min-height: 24px;
   padding: 0;
   background: none;
   color: var(--ink);
+  font: inherit;
   font-weight: 600;
+  text-align: start;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* Hovered its underline thickens, which moves nothing. */
+@media (hover: hover) and (pointer: fine) {
+  button.text-act:hover:not(:disabled, [aria-disabled="true"]) {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* What is grown round its words is ringed round them, not round what it grew by. */
+button.text-act,
+.fold-words:not(.weeks-ahead-toggle) {
+  position: relative;
+}
+
+/*
+ * Ending a line of text it is as high as the line, so one that wraps keeps its lines together, and
+ * its target (the 44px Rule, `--act-target`) reaches round it, and space-2 past each end so a word as short as Hide
+ * is wide enough for a finger: padding that margins of the same size take back. A composer's
+ * follow-up line is a row of two, not a line of text.
+ */
+p:not(.composer-follow-up) > button.text-act {
+  --target-grown: max(0px, (var(--act-target) - 1lh) / 2);
+  --target-reach: var(--space-2);
+  min-height: 0;
+  margin: calc(-1 * var(--target-grown)) calc(-1 * var(--target-reach));
+  padding: var(--target-grown) var(--target-reach);
+}
+
+:is(button.text-act, .fold-words:not(.weeks-ahead-toggle)):focus-visible {
+  outline: none;
+}
+
+:is(button.text-act, .fold-words:not(.weeks-ahead-toggle)):focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: var(--target-grown, 0px) var(--target-reach, 0px);
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/*
+ * A fold opens more in place: its words in meta, muted, with no underline, then a chevron, down
+ * while it is shut and up once it is open. It is a button, or a summary, which takes the browser's
+ * own marker away.
+ */
+.fold-words {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--type-meta);
+  font-weight: 600;
+  text-align: start;
+  list-style: none;
+  cursor: pointer;
+}
+
+.fold-words::-webkit-details-marker {
+  display: none;
+}
+
+.fold-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+:is([aria-expanded="true"], details[open] > summary) > .fold-chevron {
+  transform: rotate(180deg);
+}
+
+/*
+ * Several records folded into one line, as a rule's Effects and what went with an item in the
+ * Trash. Its words are the record itself, so they keep the type and the colour of the lines beside
+ * them, and each record it folds is a plain line under them, indented, with no bullets.
+ */
+.fold > .fold-words {
+  color: inherit;
+  font: inherit;
+}
+
+/* Hovered its words turn ink, as its chevron does, so it is told from the words beside it. */
+@media (hover: hover) and (pointer: fine) {
+  .fold-words:hover,
+  .fold > .fold-words:hover,
+  .fold-words:hover > :is(.fold-chevron, .change-kind) {
+    color: var(--ink);
+  }
 }
 
 /* A circle: in a row short of room, as the top bar is on a phone, it never gives up its width. */
@@ -463,7 +598,7 @@ button.quiet {
   display: none;
 }
 
-/* Done never shrinks from its word, nor from its 44px on a touch screen, as the gear never does. */
+/* Done never shrinks from its word, as the gear never does from its circle. */
 button.settings-done {
   flex-shrink: 0;
 }
@@ -473,12 +608,6 @@ button.settings-done {
   flex-shrink: 0;
   color: var(--muted);
   font: var(--type-meta);
-}
-
-/* In Settings while a Call goes on: says so beside the Call's dot, and leads back to it. */
-button.on-a-call {
-  flex-shrink: 0;
-  gap: var(--space-2);
 }
 
 /*
@@ -546,7 +675,7 @@ button.on-a-call {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2) var(--space-3);
 }
 
 /* In the switcher's list while a Call goes on: not a choice, but what each choice does. */
@@ -963,9 +1092,10 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   overflow-wrap: anywhere;
 }
 
-/* What takes the act back, under the line as Unmark is under its Entry's words. */
+/* What takes the act back, a quiet button under the line as Unmark is under its Entry's words. */
 .settings-said-row > button {
   align-self: flex-start;
+  margin-top: var(--space-1);
 }
 
 /* Its name's field in place of its title, and Rename and Cancel after it, wrapping under it. */
@@ -973,8 +1103,9 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-3);
   min-width: 0;
+  margin-bottom: var(--space-1);
 }
 
 .record-rename input {
@@ -985,7 +1116,8 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
 
 .record-rename-acts {
   display: flex;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
 }
 
 /*
@@ -1006,7 +1138,7 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   flex-basis: 100%;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-3);
+  gap: var(--space-1) var(--space-3);
   min-width: 0;
 }
 
@@ -1015,15 +1147,6 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   font: var(--type-meta);
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
-}
-
-/*
- * Copy's word is 37px wide: its target reaches space-1 past it on each side, so it is as wide as it
- * is high (the 44px Rule), and its margins take that back, so nothing round it moves.
- */
-.record-address > button.quiet {
-  margin-inline: calc(-1 * var(--space-1));
-  padding-inline: var(--space-1);
 }
 
 .record-copied {
@@ -1076,6 +1199,8 @@ button.accent-swatch[aria-pressed="true"] {
   flex-basis: 100%;
   flex-direction: column;
   gap: var(--space-2);
+  /* Its field's own width, at a large text size, is wider than a phone's row. */
+  min-width: 0;
 }
 
 .delete-context label {
@@ -1087,7 +1212,7 @@ button.accent-swatch[aria-pressed="true"] {
 .delete-context-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
 }
 
 /* Make an Export, and beside it what it made, under it where it has no room there. */
@@ -1153,6 +1278,11 @@ button.accent-swatch[aria-pressed="true"] {
   min-width: 0;
 }
 
+/* Restore's pill stands space-2 from the words over and under it. */
+.trash-words > button {
+  margin-block: var(--space-1);
+}
+
 /* What Settings hands the focus to is scrolled in with the reach of its outline. */
 .settings button,
 .settings .switch,
@@ -1171,8 +1301,7 @@ button.accent-swatch[aria-pressed="true"] {
 
 /* What a marked act will do when its section is left, beside its Keep it (ADR 0027, ADR 0028). */
 .marked {
-  margin: 0;
-  font-weight: 600;
+  margin: max(0px, (var(--act-target) - 1lh) / 2 - var(--space-2)) 0;
   overflow-wrap: anywhere;
 }
 
@@ -1871,18 +2000,6 @@ button.jump-to-latest {
   color: var(--ink);
 }
 
-.words .words-image-show {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
 /* The three kinds of link are told apart by shape: a Mention is a tinted pill, a Reference an inset one. */
 .link-list {
   display: flex;
@@ -2087,12 +2204,12 @@ button.task-open {
 }
 
 .task-mark,
-.task .quiet,
+.task .text-act,
 .task-date {
   font: var(--type-meta);
 }
 
-.task .quiet {
+.task .text-act {
   font-weight: 600;
 }
 
@@ -2255,13 +2372,15 @@ button.task-dates-toggle[aria-expanded="true"] {
 }
 
 /*
- * Their toggle, a quiet button beside Due's heading, draws them open on inset, keeping its words.
+ * Their toggle, a fold beside Due's heading, in ink since the heading is muted, draws them open on
+ * inset, keeping its words.
  * It is padded shut too, so opening it moves nothing. No margin takes the padding back: one past
  * the heading's box would have it scroll sideways on a phone.
  */
 button.weeks-ahead-toggle {
   padding-inline: var(--space-3);
   border-radius: var(--radius-pill);
+  color: var(--ink);
 }
 
 button.weeks-ahead-toggle[aria-expanded="true"] {
@@ -2270,14 +2389,10 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 
 /* Where they end, above Newly actionable: how far they reach, in meta, then Hide. */
 .weeks-ahead-end {
-  margin: 0;
+  /* Hide reaches to the row over its line, and no further: so does each act where a gap is short. */
+  margin: max(0px, (var(--act-target) - 1lh) / 2 - var(--space-3)) 0 0;
   color: var(--muted);
   font: var(--type-meta);
-}
-
-.weeks-ahead-end button.quiet {
-  font: var(--type-meta);
-  font-weight: 600;
 }
 
 .task.future-occurrence {
@@ -2317,10 +2432,6 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
  * with a `rule` hairline (the Flat Rule), only while it says something. So nothing moves as it
  * shows, and nothing is kept empty at rest. Its place is outside what scrolls, so it stays in view.
  */
-.peer.attention {
-  --said-target: 40px;
-}
-
 .attention-said-place {
   position: relative;
   z-index: 2;
@@ -2339,7 +2450,7 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 }
 
 .attention-said[data-said] {
-  padding: calc((var(--said-target) - var(--line-meta)) / 2 + 2px) var(--space-5);
+  padding: calc((var(--act-target) - var(--line-meta)) / 2 + 2px) var(--space-5);
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
 }
@@ -2363,14 +2474,6 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
  */
 .peer.attention:has(.attention-said[data-said]) .attention-body {
   scroll-padding-top: calc(var(--said-room, 0px) + 4px);
-}
-
-/* Reopen's target fills the line and runs a little past its word, which stays where it would be. */
-.attention-said button {
-  min-height: var(--said-target);
-  margin: calc((var(--line-meta) - var(--said-target)) / 2) calc(-1 * var(--space-2));
-  padding-inline: var(--space-2);
-  vertical-align: top;
 }
 
 .task.attention-row {
@@ -3112,15 +3215,14 @@ button.send-button {
  * A Call starts from a neutral pill at the end of the Conversation's header: its rarest act, so it
  * never takes the accent from the Conversation's one primary, its Send. Its rule gives it an edge
  * on the panel's surface, where tone alone is not enough. The Release button in the top bar is
- * drawn from it, calm and never mistaken for a primary act.
+ * drawn from it, calm and never mistaken for a primary act, and so is On a Call in Settings while a
+ * Call goes on, which leads back to it.
  */
+button.on-a-call,
 button.call-button,
 button.release-button {
   flex-shrink: 0;
   padding: 0 18px 0 14px;
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  color: var(--ink);
 }
 
 /*
@@ -3176,6 +3278,12 @@ button.release-button[aria-busy="true"] {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 4px var(--surface);
+}
+
+/* On a pill the dot is centred on its word, with neither the margin nor the ring the Call bar gives it. */
+.on-a-call .call-dot {
+  margin-top: 0;
+  box-shadow: none;
 }
 
 .call-bar-words {
@@ -3422,6 +3530,11 @@ button.call-control {
   margin-top: auto;
 }
 
+/* What reads an earlier page, or more found, is a pill in the middle of its column. */
+:is(.conversation-earlier, .journal-earlier, .search-shown > button.quiet) {
+  align-self: center;
+}
+
 .message {
   display: flex;
   flex-direction: column;
@@ -3469,60 +3582,14 @@ button.call-control {
   overflow-wrap: anywhere;
 }
 
-/*
- * Several records folded into one line, as a rule's Effects and what went with an item in the
- * Trash, with a muted chevron turned once open, as a Run's fold.
- */
-.fold summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  list-style: none;
-  cursor: pointer;
-}
-
-.fold summary::-webkit-details-marker {
-  display: none;
-}
-
-.fold-chevron {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.fold[open] > summary > .fold-chevron {
-  transform: rotate(90deg);
-}
-
-/* Each it folds is a plain line by its summary, indented, with no bullets. */
+/* Each record a line folds, under it. */
 .fold ul {
   margin: 0;
   padding-left: var(--space-4);
   list-style: none;
 }
 
-/* A Run's fold: a meta line with a muted chevron, turned once open, and no browser marker. */
-.run-calls summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  color: var(--muted);
-  font: var(--type-meta);
-  list-style: none;
-  cursor: pointer;
-}
-
-.run-calls summary::-webkit-details-marker {
-  display: none;
-}
-
-.run-calls[open] > summary svg {
-  transform: rotate(90deg);
-}
-
-/* Its tools and their changes are plain lines, each level indented, with no bullets. */
+/* In a Run's fold, its tools and their changes are plain lines, each level indented, with no bullets. */
 .run-calls ul {
   margin: var(--space-1) 0 0;
   padding-left: var(--space-4);
@@ -3546,14 +3613,10 @@ button.call-control {
   font: var(--type-meta);
 }
 
+/* Saving a transcript is for debugging: an act in text at meta size, after what matters. */
 .run-transcript {
   margin: var(--space-1) 0 0;
-}
-
-/* Saving a transcript is for debugging: a quiet button at meta size, after what matters. */
-.run-transcript button.quiet {
   font: var(--type-meta);
-  font-weight: 600;
 }
 
 .run-notice .run-transcript {
@@ -3583,7 +3646,7 @@ button.call-control {
   margin-top: var(--space-1);
 }
 
-/* A way to the section of Settings that deals with a Notice: words in ink, as a quiet button. */
+/* A way to the section of Settings that deals with a Notice: words in ink, as an act in text is. */
 .settings-link {
   color: var(--ink);
   font-weight: 600;
@@ -4498,17 +4561,9 @@ button.search-hit-body {
   font: var(--type-meta);
 }
 
-/* Its fold is a quiet button in `meta`, as every secondary action is, its chevron after its words. */
-button.quiet.search-fold {
+button.search-fold {
   align-self: flex-start;
-  gap: 6px;
   margin-top: var(--space-1);
-  font: var(--type-meta);
-  font-weight: 600;
-}
-
-.search-fold-chevron {
-  color: var(--muted);
 }
 
 /*
@@ -4599,16 +4654,8 @@ button.quiet.search-fold {
   min-height: 32px;
 }
 
-/*
- * The Edited mark starts at the left, as text does: a Connection's long name wraps from the start
- * of its line, kept whole, never centred as a button's words are.
- */
-button.quiet.entry-mark {
-  justify-content: flex-start;
-  color: var(--muted);
-  font: var(--type-meta);
-  font-weight: 600;
-  text-align: start;
+/* In the Edited mark a Connection's long name is kept whole, wrapping from the start of its line. */
+button.entry-mark {
   overflow-wrap: anywhere;
 }
 
@@ -4908,10 +4955,6 @@ button.quiet.entry-mark {
   text-overflow: ellipsis;
 }
 
-.composer-follow-up > button {
-  text-align: start;
-}
-
 /*
  * What the draft will link, under the field and above the send's row: one line in ink, as legible
  * on the composer's tint as a Follow-up's, cut short with an ellipsis so a long name never takes
@@ -4947,8 +4990,9 @@ button.quiet.entry-mark {
 
 .entry-editor-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-3);
 }
 
 /*
@@ -4964,7 +5008,17 @@ button.quiet.entry-mark {
   flex-direction: column;
   border-radius: inherit;
   background: var(--surface);
+  overflow-y: auto;
   animation: entry-page-in 220ms var(--ease-out);
+}
+
+/*
+ * Neither the header nor the question asked before leaving is squeezed: where the two leave the
+ * page no room, as on a phone's side at a large text size, the page itself scrolls to both.
+ */
+.entry-page-head,
+.entry-page-ask {
+  flex-shrink: 0;
 }
 
 @keyframes entry-page-in {
@@ -5054,6 +5108,13 @@ button.entry-page-save {
   flex: 1 1 12em;
 }
 
+/* Both answers stand together: beside the words where the two have room there, else under them. */
+.entry-page-ask-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
 /*
  * Discard is ink, as Delete is on a record's page: red means late, or a refusal. So is the Release
  * box's Lose them and reload.
@@ -5095,6 +5156,10 @@ button.release-box-go {
   position: absolute;
 }
 
+.entry-page-said:not(:empty) {
+  margin-bottom: max(0px, (var(--act-target) - 1lh) / 2 - var(--space-3));
+}
+
 .entry-page-words {
   width: 100%;
   min-height: 8lh;
@@ -5132,7 +5197,7 @@ button.release-box-go {
 
 /*
  * The field that adds a Task, a row like the Tasks above it with a dashed control, edged by a 1px
- * ring in edge, as the words are, and Add a quiet button beside it, Save the page's one primary.
+ * ring in edge, as the words are, and Add an act in text beside it, Save the page's one primary.
  * Scrolled into
  * view by its page with the caret in it, it keeps a gap below; iOS's own scroll to the caret, after
  * that, can still leave the row's padding under an iPhone's keyboard, with the field above it.
@@ -5177,7 +5242,7 @@ button.release-box-go {
 }
 
 button.entry-page-add-button {
-  --quiet-height: 32px;
+  --drawn-height: 32px;
   flex-shrink: 0;
   min-height: 32px;
   padding: 0 var(--space-3);
@@ -5224,7 +5289,7 @@ button.entry-page-add-button {
 .move-record-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
 }
 
 .move-record .problem,
@@ -5240,6 +5305,10 @@ button.entry-page-add-button {
 /* The Journal's status line stays in the page with nothing said, and then takes no room in the foot. */
 .peer-foot > .moved:empty {
   position: absolute;
+}
+
+.peer-foot > .moved:not(:empty) {
+  margin-top: max(0px, (var(--act-target) - 1lh) / 2 - var(--foot-padding, var(--space-3)));
 }
 
 /* An Entry's Versions, newest first, each headed by whose change replaced its words. */
@@ -5266,6 +5335,15 @@ button.entry-page-add-button {
   gap: var(--space-1);
 }
 
+/* Restore's pill is space-2 under its Version's words, and Show earlier Versions apart from it. */
+.version > button.quiet {
+  margin-top: var(--space-1);
+}
+
+.version-list + button.quiet {
+  margin-top: var(--space-3);
+}
+
 .version-heading {
   margin: 0;
   color: var(--muted);
@@ -5288,7 +5366,7 @@ button.entry-page-add-button {
 
 /*
  * The words now compared with those a tap brings, as typed: what goes struck and muted, what comes
- * by weight on the accent's tint, never underlined, which is a quiet button's mark. A space stands
+ * by weight on the accent's tint, never underlined, which marks an act or a link. A space stands
  * between what goes and what comes after it.
  */
 
@@ -5315,9 +5393,10 @@ button.entry-page-add-button {
   margin-inline-start: 0.3em;
 }
 
-.comparison-fold {
-  font: var(--type-meta);
-  font-weight: 600;
+/* On a line of its own, where the lines it folds are, so it never runs into the words beside it. */
+button.comparison-fold {
+  display: flex;
+  width: fit-content;
 }
 
 /* A Held Change: on the accent's tint, where the person decides, its words as typed and never
@@ -5385,7 +5464,7 @@ button.entry-page-add-button {
   margin-top: var(--space-2);
 }
 
-/* The way to an Entry's Held Change: in ink and underlined, as a quiet button is. */
+/* The way to an Entry's Held Change: in ink and underlined, as an act in text is. */
 a.entry-mark.held-mark {
   color: var(--ink);
   font: var(--type-meta);
@@ -5532,7 +5611,8 @@ a.entry-mark.held-mark {
   .context,
   .icon-button,
   button,
-  button.quiet,
+  button.text-act,
+  .fold-words,
   button.accent-swatch,
   button.search-tick,
   button.search-clear,
@@ -5553,9 +5633,7 @@ a.entry-mark.held-mark {
   .choice-field,
   .link-picker [role="option"],
   .search-hit-body,
-  .search-task-link,
-  .run-calls summary,
-  .fold summary {
+  .search-task-link {
     min-height: 44px;
   }
 
@@ -5587,9 +5665,8 @@ a.entry-mark.held-mark {
     --switch-target: 44px;
   }
 
-  /* The Edited mark and Settings' Done, quiet buttons of one word, are 44px targets both ways. */
-  button.quiet.entry-mark,
-  button.quiet.settings-done {
+  /* The Edited mark, a fold of one word, is a 44px target both ways. */
+  button.entry-mark {
     min-width: 44px;
   }
 
@@ -5639,9 +5716,16 @@ a.entry-mark.held-mark {
     margin-inline-start: 0.3em;
   }
 
-  /* Attention's said line keeps a 44px target's line, its Reopen that target. */
-  .peer.attention {
-    --said-target: 44px;
+  /* An act that ends a line of text, its target a finger's. */
+  :root {
+    --act-target: 44px;
+  }
+
+  /* One on a line of its own, and a fold, take up the room they grow, wrapped or not. */
+  button.text-act,
+  .fold-words {
+    --target-grown: max(0px, (var(--act-target) - 1lh) / 2);
+    padding-block: var(--target-grown);
   }
 
   /*
@@ -5802,91 +5886,42 @@ a.entry-mark.held-mark {
 }
 
 /*
- * With a mouse or a trackpad alone, a quiet button keeps its look and its line, and its target is
- * 40px high (the 44px Rule): grown round its words by padding that margins of the same size take
- * back, so its words and everything round it stay where they were, on one line or on two. Its own
- * height is its line's, or the 24px it is at least, or `--quiet-height` where a rule draws it
- * higher. So are a Run's fold and a fold of Changes or the Trash, quiet buttons in all but name.
- * Attention's Reopen and Undo are grown already, round the said line (`--said-target`).
+ * With a mouse or a trackpad alone, an act in text on its own line or a fold keeps its look and its
+ * line, and its target is 40px high (the 44px Rule): grown round its words by padding that margins
+ * of the same size take back, so its words and everything round it stay where they were, on one line
+ * or on two. Its own height is its line's, or the 24px it is at least, or `--drawn-height` where a
+ * rule draws it higher. One that ends a line of text is grown so with any pointer, by its own rule.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
-  button.quiet:where(:not(.attention-said button)),
-  .run-calls summary,
-  .fold summary {
-    --quiet-grown: max(0px, (40px - max(var(--quiet-height, 24px), 1lh)) / 2);
-    min-height: 40px;
-    padding-block: var(--quiet-grown);
-    margin-block: calc(-1 * var(--quiet-grown));
+  button.text-act,
+  .fold-words {
+    --target-grown: max(0px, (var(--act-target) - max(var(--drawn-height, 24px), 1lh)) / 2);
+    min-height: var(--act-target);
+    padding-block: var(--target-grown);
+    margin-block: calc(-1 * var(--target-grown));
   }
 
   /* Each keeps the space over it its own rule gives it, less what its target grows. */
-  button.quiet.search-fold {
-    margin-top: calc(var(--space-1) - var(--quiet-grown));
+  button.search-fold {
+    margin-top: calc(var(--space-1) - var(--target-grown));
   }
 
-  .settings-rows > :is(.settings-box, .settings-none) ~ button.quiet {
-    margin-top: calc(var(--space-2) - var(--quiet-grown));
-  }
-
-  /* Under an item's Restore in the Trash, a quiet button too: their grown targets only meet. */
-  .trash-with .fold summary {
-    margin-top: calc(var(--quiet-grown) - var(--space-1));
-  }
-
-  /*
-   * Show earlier Messages and Show earlier Entries keep the room above them that stands a short
-   * column at its bottom, an auto margin, which no margin of their growth can take back: drawn
-   * that much up instead, with the margin under them taking back twice as much, they and all under
-   * them stand where they were, at a full column's top as in a short one, and cover nothing of the
-   * first under them. Their ring is drawn round their words' line, not round the whole target, as
-   * a Task's is drawn on its circle, so the column's top, which the target reaches past, cuts none
-   * of it.
-   */
-  button.quiet:is(.conversation-earlier, .journal-earlier) {
-    position: relative;
-    margin-top: auto;
-    margin-bottom: calc(-2 * var(--quiet-grown));
-    translate: 0 calc(-1 * var(--quiet-grown));
-  }
-
-  button.quiet:is(.conversation-earlier, .journal-earlier):focus-visible {
-    outline: none;
-  }
-
-  button.quiet:is(.conversation-earlier, .journal-earlier):focus-visible::after {
-    content: "";
-    position: absolute;
-    inset: var(--quiet-grown) 0;
-    border-radius: inherit;
-    outline: 2px solid var(--ink);
-    outline-offset: 2px;
-  }
-
-  /*
-   * Where two targets would reach into each other, the gap between them grows so they only meet,
-   * 16px for the 8px each grows into it: Try again over Save this Run's transcript, a Version's
-   * Restore under a fold its words end on, and a composer's follow-up line over the next one. Over
-   * the composer's field, a follow-up line stands space-2 off, as far as its target reaches. The
-   * composer's parts are 6px apart (`.composer`'s gap), which each margin here adds to.
-   */
-  .run-notice > button.quiet + .run-transcript {
-    margin-top: var(--space-2);
-  }
-
-  .version > .comparison:has(> .comparison-fold:last-child) + button.quiet {
-    margin-top: calc(var(--space-4) - var(--space-1) - var(--quiet-grown));
-  }
-
-  /* Show earlier Versions under the last Version's Restore. */
-  .version-list:has(> .version:last-child > button.quiet:last-child) + button.quiet {
-    margin-top: calc(var(--space-4) - var(--quiet-grown));
+  /* An image's line keeps the room its Show image grows: such lines may follow one another. */
+  .words-image > button.text-act {
+    margin-block: 0;
   }
 
   /* Close in meaning's fold over the first Entry it shows: the group's 6px gap grows to space-2. */
-  button.quiet.search-fold + .search-hits {
+  button.search-fold + .search-hits {
     margin-top: calc(var(--space-2) - 6px);
   }
 
+  /*
+   * Where two targets would reach into each other, the gap between them grows so they only meet: a
+   * composer's follow-up line over the next one, 16px for the 8px each grows into it, and over the
+   * composer's field, space-2. The composer's parts are 6px apart (`.composer`'s gap), which each
+   * margin here adds to.
+   */
   .composer > .composer-follow-up {
     margin-bottom: calc(var(--space-2) - 6px);
   }
@@ -6076,24 +6111,25 @@ a.entry-mark.held-mark {
     margin-inline-start: auto;
   }
 
-  /* A line of its own at the Release button's height: grown round its words with a mouse, as a
-   * quiet button is, its target would reach into the first line. */
-  button.on-a-call {
-    --quiet-height: 40px;
-    order: 1;
-    flex-basis: 100%;
-    justify-content: flex-start;
-  }
-
+  /* Each on a line of its own, as wide as its words: what breaks the line before it is drawn empty. */
+  .top-bar:has(.on-a-call)::before,
   .top-bar:has(> .release-button)::after {
     content: "";
     flex-basis: 100%;
     order: 1;
   }
 
+  .top-bar > button.on-a-call {
+    order: 1;
+  }
+
   .top-bar > button.release-button {
     order: 2;
     max-width: 100%;
+  }
+
+  .top-bar:has(.on-a-call) > button.release-button {
+    margin-top: var(--space-2);
   }
 }
 

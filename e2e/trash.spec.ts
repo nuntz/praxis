@@ -6,15 +6,18 @@ import {
   closeSettings,
   contextOfOwn,
   drawn,
+  drawnAsPill,
+  endsItsLine,
   entryAction,
   expect,
-  grownRoundItsLine,
   lastShown,
   leaveByDone,
   makeContext,
   onPhone,
   openJournal,
   openSettings,
+  ringedRoundItsWords,
+  ringedRoundThePill,
   sentTo,
   showSection,
   targetsApart,
@@ -178,6 +181,7 @@ const REMOVALS = ["remove_for_good", "empty_trash"];
 test("the Trash's box, its note and Empty the Trash stand space-2 apart", async ({
   page,
 }, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light" });
   const tag = crypto.randomUUID().slice(0, 8);
   const { id } = await contextOfOwn(page, testInfo, "Spacing");
   await trashed(page, id, `Spaced ${tag}`);
@@ -189,12 +193,41 @@ test("the Trash's box, its note and Empty the Trash stand space-2 apart", async 
   const emptyButton = trash.getByRole("button", { name: "Empty the Trash", exact: true });
   const empty = await emptyButton.boundingBox();
   if (!box || !note || !empty) throw new Error("All three are shown");
-  // DESIGN.md, Spacing: controls stand `space-2`, 8px, from their neighbours. With a mouse, Empty
-  // the Trash's 40px target is grown round its 24px line into that space (the 44px Rule), so it is
-  // its line, drawn as before it grew, that stands 8px off.
+  // DESIGN.md, Spacing: controls stand `space-2`, 8px, from their neighbours.
   expect(Math.round(note.y - (box.y + box.height))).toBe(8);
-  if (onPhone(testInfo)) expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
-  else await grownRoundItsLine(emptyButton, "Empty the Trash");
+  expect(Math.round(empty.y - (note.y + note.height))).toBe(8);
+  // It and an item's Restore are quiet buttons; what removes one item for good is words.
+  await drawnAsPill(emptyButton, testInfo, "Empty the Trash");
+  await drawnAsPill(
+    trash.getByRole("button", { name: "Restore", exact: true }),
+    testInfo,
+    "Restore",
+  );
+  await expect(trash.getByRole("button", { name: "Remove for good", exact: true })).toHaveCSS(
+    "text-decoration-line",
+    "underline",
+  );
+});
+
+test("a quiet button's focus ring goes round the whole pill, in the bar, in a row and on the page", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Ringed");
+  await trashed(page, id, `Ringed ${crypto.randomUUID().slice(0, 8)}`);
+
+  await page.goto("/");
+  const trash = await openSettings(page, "Trash");
+  for (const [named, pill] of [
+    ["Done", page.getByRole("button", { name: "Done", exact: true })],
+    ["Restore", trash.getByRole("button", { name: "Restore", exact: true })],
+    ["Empty the Trash", trash.getByRole("button", { name: "Empty the Trash", exact: true })],
+  ] as const) {
+    // Back on it by the keyboard, since the press that opened Settings left its focus unringed.
+    await pill.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await ringedRoundThePill(pill, testInfo, named);
+  }
 });
 
 /** The words in `line` drawn on more than one line each, broken in two where they had to wrap. */
@@ -231,7 +264,14 @@ test("Remove for good, the line once it is marked and Keep it stay inside their 
       const restore = item.getByRole("button", { name: "Restore", exact: true });
       /** Inside the box's own edges, 18px each side, and clear of Restore. */
       const inside = async (shown: Locator, what: string) => {
-        const [box, row, back] = [await boxOf(shown), await boxOf(item), await boxOf(restore)];
+        // Its words: the target of an act that ends a line reaches a little past them.
+        const box = await shown.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const { x, y, width, height } = range.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+        const [row, back] = [await boxOf(item), await boxOf(restore)];
         const at = `${words.slice(0, 7)} at ${width}px: ${what}`;
         expect(box.x, `${at}, its start`).toBeGreaterThanOrEqual(row.x + 18 - 0.5);
         expect(box.x + box.width, `${at}, its end`).toBeLessThanOrEqual(
@@ -284,9 +324,12 @@ test("30 Tasks that went with an Entry fold into one line, which the keyboard op
 
   // From Restore, Tab reaches the fold, which Enter opens and Space closes, the focus staying.
   const fold = item.locator("summary");
+  // Its chevron ends its words, as every fold's does.
+  await expect(fold.locator("> :last-child")).toHaveClass(/fold-chevron/);
   await restore.focus();
   await page.keyboard.press("Tab");
   await expect(fold).toBeFocused();
+  await ringedRoundItsWords(fold, testInfo, "The fold");
   await page.keyboard.press("Enter");
   await expect(listed).toHaveText(titles.map((title) => `Task ${title}`));
   await expect(fold).toBeFocused();
@@ -410,6 +453,7 @@ test("Remove for good waits until the Trash is left, and Keep it takes it back",
   await expect(row(kept)).toContainText("Removed for good when you leave the Trash");
   const keep = row(kept).getByRole("button", { name: "Keep it", exact: true });
   await expect(keep).toBeFocused();
+  await endsItsLine(keep, testInfo, "Keep it");
   await keep.click();
   await expect(row(kept).getByRole("button", { name: "Remove for good" })).toBeFocused();
   await expect(row(kept)).not.toContainText("Removed for good when you leave the Trash");

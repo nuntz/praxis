@@ -141,7 +141,7 @@ export function WeeksAhead(props: {
             {/* Where they end, above Newly actionable, so where the rest of Attention starts again. */}
             <p class="weeks-ahead-end">
               That is {reachSaid(shown().from, shown().to)}.{" "}
-              <button type="button" class="quiet" onClick={() => props.onHide()}>
+              <button type="button" class="text-act" onClick={() => props.onHide()}>
                 Hide
               </button>
             </p>

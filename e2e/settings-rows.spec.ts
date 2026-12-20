@@ -575,19 +575,22 @@ test("Contexts and Connections show their one solid button only while a form is 
 }, testInfo) => {
   await contextOfOwn(page, testInfo, "Rows");
   await page.goto("/");
-  /** The solid buttons shown: those with words on a fill, as only the primary is. */
+  /** The solid buttons shown: those filled with the accent, as only the primary is. */
   const solid = (section: Locator) =>
-    section
-      .locator("button:visible")
-      .evaluateAll((buttons) =>
-        buttons
-          .filter(
-            (button) =>
-              (button.textContent ?? "").trim() !== "" &&
-              getComputedStyle(button).backgroundColor !== "rgba(0, 0, 0, 0)",
-          )
-          .map((button) => (button.textContent ?? "").trim()),
-      );
+    section.locator("button:visible").evaluateAll((buttons) =>
+      buttons
+        .filter((button) => {
+          // The accent as the browser gives a fill, where the button is: a Context sets its own.
+          const probe = document.createElement("span");
+          probe.style.backgroundColor = "var(--accent)";
+          button.after(probe);
+          const accent = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          if (accent === "rgba(0, 0, 0, 0)") throw new Error("The accent is a colour here");
+          return getComputedStyle(button).backgroundColor === accent;
+        })
+        .map((button) => (button.textContent ?? "").trim()),
+    );
 
   const contexts = await openSettings(page, "Contexts");
   expect(await solid(contexts)).toEqual([]);

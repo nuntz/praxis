@@ -8,9 +8,11 @@ import {
   SPOKEN_PART,
 } from "@praxis/domain";
 import {
+  boxOf,
   callContextTool,
   capStandIn,
   drawn,
+  drawnAsPill,
   expect,
   heard,
   holdAgentMessages,
@@ -848,6 +850,10 @@ test("a Call going is said in Settings, which leads back to it, and on a phone o
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const onACall = page.getByRole("button", { name: "On a Call", exact: true });
+  await drawnAsPill(onACall, testInfo, "On a Call");
+  await expect(onACall.locator(".call-dot")).toHaveCSS("box-shadow", "none");
+  // As wide as its words, so a press past them is not on it (DESIGN.md, The Call bar).
+  expect((await boxOf(onACall)).width).toBeLessThan(160);
   await onACall.click();
   await expect(controls).toBeVisible();
 

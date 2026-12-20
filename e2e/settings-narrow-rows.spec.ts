@@ -9,6 +9,7 @@ import {
   contextOfOwn,
   DEPLOYMENTS_SECTIONS,
   expect,
+  makeContext,
   offlineCopySwitch,
   onPhone,
   openSettings,
@@ -305,6 +306,37 @@ for (const section of ["Contexts", "Connections", "Devices"] as const) {
     await measured("320px, at twice the text size");
   });
 }
+
+test("on the narrowest phone, at its own text size and at twice it, the form that deletes a Context stays inside its row", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "the narrowest screen is a phone's");
+  await page.setViewportSize(NARROWEST);
+  const name = `Old garden ${crypto.randomUUID().slice(0, 8)}`;
+  const old = await makeContext(page, { name, time_zone: "UTC", accent: "moss" });
+  await callDeploymentTool(page, "retire_context", { id: old.id });
+  await page.goto("/");
+  const contexts = await openSettings(page, "Contexts");
+  const list = contexts.getByRole("list", { name: "Contexts", exact: true });
+  await contexts.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
+  const form = contexts.getByRole("form", { name: `Delete ${name}`, exact: true });
+  for (const at of ["its own text size", "twice it"]) {
+    if (at === "twice it") await atTextSize(contexts, 32);
+    await expect(form).toBeVisible();
+    const room = await roomIn(list);
+    for (const part of [
+      form.getByRole("textbox"),
+      form.getByRole("button", { name: `Delete ${name} for good`, exact: true }),
+      form.getByRole("button", { name: "Keep it", exact: true }),
+    ]) {
+      const box = await boxOf(part);
+      expect(box.x, `${at}: from the row's start`).toBeGreaterThanOrEqual(room.start - 0.5);
+      expect(box.x + box.width, `${at}: to its end`).toBeLessThanOrEqual(room.end + 0.5);
+    }
+    expect(await runsPast(list), `${at}: the list, sideways`).toBe(0);
+  }
+});
 
 test("from 720px up, a control that fits beside its words is at its row's end", async ({
   page,

@@ -190,7 +190,7 @@ export function MarkedLine(props: {
             <button
               ref={(button) => props.keepRef?.(button)}
               type="button"
-              class="quiet"
+              class="text-act"
               aria-describedby={props.of === undefined ? saysId : `${saysId} ${props.of}`}
               onClick={() => keep()()}
               onKeyDown={(event) => {

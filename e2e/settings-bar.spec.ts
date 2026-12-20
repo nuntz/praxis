@@ -1,5 +1,14 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import { boxOf, contextOfOwn, expect, lastShown, makeContext, onPhone, test } from "./fixtures.ts";
+import {
+  boxOf,
+  contextOfOwn,
+  drawnAsPill,
+  expect,
+  lastShown,
+  makeContext,
+  onPhone,
+  test,
+} from "./fixtures.ts";
 
 // Settings keeps the main screen's top bar (section 8.6, DESIGN.md Navigation): the mark, the
 // wordmark from 720px up and the Context switcher hold one place on every screen with the bar,
@@ -136,14 +145,12 @@ test("Done in the gear's place leaves Settings from a section in one tap, and on
   await expect(bar(page).getByRole("button", { name: /^Attention/ })).toHaveCount(0);
   const done = bar(page).getByRole("button", { name: "Done", exact: true });
   const end = await boxOf(done);
+  await drawnAsPill(done, testInfo, "Done");
   expect(end.x + end.width, "Done at the bar's end").toBeGreaterThan(
     (await boxOf(bar(page))).width - 40,
   );
 
   if (onPhone(testInfo)) {
-    // A one-word quiet button, a 44px target both ways on a touch screen (the 44px Rule).
-    expect(end.width, "Done's width on a touch screen").toBeGreaterThanOrEqual(44);
-    expect(end.height, "Done's height on a touch screen").toBeGreaterThanOrEqual(44);
     // The way back to the list heads the section, over its heading.
     const toList = devices.getByRole("link", { name: "Settings", exact: true });
     const heading = devices.getByRole("heading", { name: "Devices", exact: true, level: 2 });

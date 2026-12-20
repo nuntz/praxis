@@ -307,7 +307,7 @@ function Image(props: { src: string; description: string; loading: ImageLoading 
           {props.loading === "on_tap" && (
             <button
               type="button"
-              class="words-image-show"
+              class="text-act"
               aria-label={`Show image ${description}`}
               onClick={() => setState("shown")}
             >

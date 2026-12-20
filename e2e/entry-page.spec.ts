@@ -1,10 +1,12 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   asTallAsItsWords,
+  atTextSize,
   atThePhonesOwnWidth,
   boxOf,
   callContextTool,
   contextOfOwn,
+  drawnAsPill,
   entryAction,
   expect,
   keepsWholeAsResized,
@@ -12,6 +14,7 @@ import {
   onPhone,
   openJournal,
   settled,
+  spills,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -34,7 +37,7 @@ const INSET = "rgb(244, 245, 248)";
 const EDGE = "rgb(127, 134, 149)";
 /** Teal, in light: the accent of each journey's Context, which only the primary takes. */
 const TEAL = "rgb(14, 107, 102)";
-/** No fill at all: a quiet button's. */
+/** No fill at all: an act in text's. */
 const NONE = "rgba(0, 0, 0, 0)";
 
 /** The narrowest phone: 320px, as a 1280px screen is at 400% zoom. */
@@ -160,7 +163,7 @@ test("on the narrowest phone, an Entry's page's text ends whole: the add-a-Task 
   for (const hint of await hints.all()) await expect(hint).toHaveCSS("text-wrap-style", "pretty");
 });
 
-test("Save is an Entry's page's one primary: Add is quiet, and Discard them an ink pill, not red", async ({
+test("Save is an Entry's page's one primary: Add is an act in text, and Discard them an ink pill, not red", async ({
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "light" });
@@ -192,6 +195,82 @@ test("Save is an Entry's page's one primary: Add is quiet, and Discard them an i
   expect(await drawn(discard, "color")).toBe(SURFACE);
   await expect(discard).toHaveCSS("border-radius", "999px");
   expect((await boxOf(discard)).height).toBe(onPhone(testInfo) ? 44 : 40);
+  // The answer that loses nothing is a button as plainly as the one that does, and beside it.
+  const keep = opened.getByRole("button", { name: "Keep editing", exact: true });
+  await drawnAsPill(keep, testInfo, "Keep editing");
+  expect((await boxOf(keep)).y, "both answers on one line").toBe((await boxOf(discard)).y);
+});
+
+test("an Entry's page's question keeps its two answers together, under its words where they have no room beside them, at 320px, on a phone's side and at twice the text size", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Each size is a phone's.");
+  const { opened, field } = await pageOpened(page, testInfo, "Answers together");
+  await field.fill("Plant the bulbs by the wall");
+  await opened.getByRole("button", { name: "Back to the Journal" }).click();
+  const asked = opened.getByRole("alertdialog", { name: "Your changes are not saved" });
+  const keep = asked.getByRole("button", { name: "Keep editing", exact: true });
+  const discard = asked.getByRole("button", { name: "Discard them", exact: true });
+
+  for (const [at, size] of [
+    ["at 320px", NARROW],
+    ["on its side", { width: 844, height: 390 }],
+  ] as const) {
+    await page.setViewportSize(size);
+    const [first, second] = [await boxOf(keep), await boxOf(discard)];
+    expect(second.y, `one line ${at}`).toBe(first.y);
+    expect(second.x - (first.x + first.width), `space-3 apart ${at}`).toBeCloseTo(12, 0);
+  }
+
+  // At twice the text size and 320px one goes under the other, both whole inside the question.
+  await page.setViewportSize(NARROW);
+  await atTextSize(opened, 32);
+  const [box, first, second] = [await boxOf(asked), await boxOf(keep), await boxOf(discard)];
+  expect(second.y, "space-2 apart").toBeCloseTo(first.y + first.height + 8, 0);
+  expect(second.x, "where the first starts").toBeCloseTo(first.x, 0);
+  for (const answer of [first, second]) {
+    expect(answer.x, "inside the question").toBeGreaterThanOrEqual(box.x);
+    expect(answer.x + answer.width, "inside the question").toBeLessThanOrEqual(box.x + box.width);
+  }
+  expect(await spills(page, opened)).toEqual([]);
+});
+
+test("the question asked before leaving an Entry's page never covers its header on a phone's side at a large text size: the page scrolls to both", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Each size is a phone's side.");
+  const { opened, field } = await pageOpened(page, testInfo, "Header clear");
+  await field.fill("Plant the bulbs by the wall");
+  const back = opened.getByRole("button", { name: "Back to the Journal" });
+  const save = opened.getByRole("button", { name: "Save", exact: true });
+  const asked = opened.getByRole("alertdialog", { name: "Your changes are not saved" });
+  await back.click();
+  await expect(asked).toBeVisible();
+
+  for (const [width, height, px] of [
+    [844, 390, 28],
+    [740, 360, 20],
+    [740, 360, 32],
+  ] as const) {
+    const at = `${width} by ${height}, ${px}px text`;
+    await page.setViewportSize({ width, height });
+    await atTextSize(opened, px);
+    const question = await boxOf(asked);
+    const header = await Promise.all([back, save].map(boxOf));
+    for (const control of header) {
+      expect
+        .soft(control.y + control.height, `header over the question, ${at}`)
+        .toBeLessThanOrEqual(question.y);
+    }
+    // Each is brought whole into view inside the page, which is all that scrolls.
+    for (const part of [save, asked.getByRole("button", { name: "Discard them", exact: true })]) {
+      await part.scrollIntoViewIfNeeded();
+      await expect.soft(part, at).toBeInViewport({ ratio: 1 });
+      await expect
+        .soft(page.getByRole("banner"), `the top bar, ${at}`)
+        .toBeInViewport({ ratio: 1 });
+    }
+  }
 });
 
 test("leaving an Entry's page, by Back or by Save, with a Task typed and not added asks first, its line naming what is at stake, and Discard them makes no Task", async ({

@@ -8,7 +8,9 @@ import {
   expect,
   holdNext,
   lastShown,
+  MUTED,
   makeContext,
+  onPhone,
   openSettings,
   switchTo,
   test,
@@ -134,6 +136,12 @@ test("the person sees what a delete and a restore did in words, with what a rule
   // What the rule did is one line, which opens in place to list each Task it sent.
   const fold = deleted.getByText("and 2 Tasks sent to the Trash by a rule");
   for (const title of titles) await expect(deleted.getByText(title)).toBeHidden();
+  if (!onPhone(testInfo)) {
+    // Hovered its words turn ink, muted as they are beside the change (DESIGN.md, Buttons).
+    await expect(fold).toHaveCSS("color", MUTED);
+    await fold.hover();
+    await expect(fold).toHaveCSS("color", "rgb(26, 29, 35)");
+  }
   await fold.click();
   for (const title of titles) await expect(deleted.getByText(title)).toBeVisible();
 

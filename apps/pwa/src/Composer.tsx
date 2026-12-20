@@ -395,7 +395,7 @@ export function Composer(props: {
               </span>
               <button
                 type="button"
-                class="quiet"
+                class="text-act"
                 // It goes as it is pressed: the focus it held goes to the words.
                 onClick={(event) => handFocus(event.currentTarget, props.onStopFollowingUp, field)}
               >
@@ -412,7 +412,7 @@ export function Composer(props: {
               </span>
               <button
                 type="button"
-                class="quiet"
+                class="text-act"
                 onClick={(event) => handFocus(event.currentTarget, () => setAim(null), field)}
               >
                 Not for this Project

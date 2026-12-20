@@ -1,10 +1,13 @@
 import {
+  boxOf,
   callContextTool,
   contextOfOwn,
+  drawnAsFold,
   entryAction,
   expect,
   holdNext,
   markDay,
+  onPhone,
   openJournal,
   targetsApart,
   test,
@@ -126,7 +129,11 @@ test("an Entry with many Versions shows the newest five, folds what is unchanged
 
   // With no network, the box itself says the Versions need it, and reads them once it is back.
   await page.context().setOffline(true);
-  await shown.getByRole("button", { name: "Edited", exact: true }).click();
+  const edited = shown.getByRole("button", { name: "Edited", exact: true });
+  await drawnAsFold(edited, "Edited", { open: false });
+  await edited.click();
+  await page.mouse.move(0, 0);
+  await drawnAsFold(edited, "Edited, its Versions shown", { open: true });
   const versions = shown.getByRole("region", { name: "Versions" });
   await expect(versions.getByText("Versions need the network.", { exact: true })).toBeVisible();
   await page.context().setOffline(false);
@@ -163,6 +170,12 @@ test("an Entry with many Versions shows the newest five, folds what is unchanged
   await expect(newest.locator("del")).toHaveText(["removed: 970"]);
   await expect(newest.locator("ins")).toHaveText(["added: 960"]);
   const fold = newest.getByRole("button", { name: "… 13 lines unchanged …", exact: true });
+  await drawnAsFold(fold, "The lines unchanged", { open: false });
+  // On a line of its own, under the line that changed.
+  const changed = await boxOf(newest.locator("ins"));
+  expect((await boxOf(fold)).y + (onPhone(testInfo) ? 0 : 8)).toBeGreaterThanOrEqual(
+    changed.y + changed.height - 1,
+  );
   await fold.click();
   await expect(fold).toHaveCount(0);
   await expect(newest.getByTestId("comparison")).toContainText("Clause 12");
