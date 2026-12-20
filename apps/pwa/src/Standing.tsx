@@ -227,7 +227,7 @@ export function Standing(props: {
                         said={`“${summarizeWords(row.entry.words)}” is no longer standing.`}
                         act={
                           <ChangeButton
-                            class="text-act"
+                            class="quiet"
                             aria-describedby={saidId}
                             onPress={() => markAgain(row)}
                           >

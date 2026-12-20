@@ -10,6 +10,7 @@ import {
   dayAfter,
   drawnAsFold,
   drawnAt,
+  endsItsLine,
   expect,
   firstSectionAt,
   holdAnswers,
@@ -320,7 +321,9 @@ test("the weeks ahead head each day as the Journal dates one, and draw where the
   expect((await boxOf(end)).y, "the end, after the last day").toBeGreaterThanOrEqual(
     last.y + last.height,
   );
-  await ahead.getByRole("button", { name: "Hide", exact: true }).click();
+  const hide = ahead.getByRole("button", { name: "Hide", exact: true });
+  await endsItsLine(hide, testInfo, "Hide");
+  await hide.click();
   await expect(ahead).toHaveCount(0);
   await expect(open).toBeFocused();
   await expect(open).toHaveAttribute("aria-expanded", "false");
@@ -1205,8 +1208,7 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   await expect(said).toBeInViewport();
   const line = await boxOf(said);
   expect(line.y).toBeCloseTo((await boxOf(scroller)).y, 0);
-  // Reopen is a 40px target with a mouse, 44px under a finger.
-  expect((await boxOf(reopen)).height).toBeGreaterThanOrEqual(onPhone(testInfo) ? 44 : 40);
+  await endsItsLine(reopen, testInfo, "Reopen");
 
   // Reopen's own read is overtaken by the one the live channel's change makes, and its answer
   // dropped: the row comes back with the later read, the list holding the focus until then. Held

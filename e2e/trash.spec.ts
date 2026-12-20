@@ -7,6 +7,7 @@ import {
   contextOfOwn,
   drawn,
   drawnAsPill,
+  endsItsLine,
   entryAction,
   expect,
   lastShown,
@@ -421,6 +422,7 @@ test("Remove for good waits until the Trash is left, and Keep it takes it back",
   await expect(row(kept)).toContainText("Removed for good when you leave the Trash");
   const keep = row(kept).getByRole("button", { name: "Keep it", exact: true });
   await expect(keep).toBeFocused();
+  await endsItsLine(keep, testInfo, "Keep it");
   await keep.click();
   await expect(row(kept).getByRole("button", { name: "Remove for good" })).toBeFocused();
   await expect(row(kept)).not.toContainText("Removed for good when you leave the Trash");

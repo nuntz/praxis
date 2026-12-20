@@ -255,9 +255,51 @@ button.text-act {
   padding: 0;
   background: none;
   color: var(--ink);
+  font: inherit;
   font-weight: 600;
+  text-align: start;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* Hovered its underline thickens, which moves nothing. */
+@media (hover: hover) and (pointer: fine) {
+  button.text-act:hover:not(:disabled, [aria-disabled="true"]) {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* What is grown round its words is ringed round them, not round what it grew by. */
+button.text-act,
+.fold-words:not(.weeks-ahead-toggle) {
+  position: relative;
+}
+
+/*
+ * Ending a line of text it is as high as the line, so one that wraps keeps its lines together, and
+ * its target (the 44px Rule) reaches round it, and space-2 past each end so a word as short as Hide
+ * is wide enough for a finger: padding that margins of the same size take back. A composer's
+ * follow-up line is a row of two, not a line of text.
+ */
+p:not(.composer-follow-up) > button.text-act {
+  --target-grown: max(0px, (var(--act-target, 40px) - 1lh) / 2);
+  --target-reach: var(--space-2);
+  min-height: 0;
+  margin: calc(-1 * var(--target-grown)) calc(-1 * var(--target-reach));
+  padding: var(--target-grown) var(--target-reach);
+}
+
+:is(button.text-act, .fold-words:not(.weeks-ahead-toggle)):focus-visible {
+  outline: none;
+}
+
+:is(button.text-act, .fold-words:not(.weeks-ahead-toggle)):focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: var(--target-grown, 0px) var(--target-reach, 0px);
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 /*
@@ -1040,9 +1082,10 @@ input[type="checkbox"].switch:is(:disabled, [aria-disabled="true"]) {
   overflow-wrap: anywhere;
 }
 
-/* What takes the act back, under the line as Unmark is under its Entry's words. */
+/* What takes the act back, a quiet button under the line as Unmark is under its Entry's words. */
 .settings-said-row > button {
   align-self: flex-start;
+  margin-top: var(--space-1);
 }
 
 /* Its name's field in place of its title, and Rename and Cancel after it, wrapping under it. */
@@ -1249,7 +1292,6 @@ button.accent-swatch[aria-pressed="true"] {
 /* What a marked act will do when its section is left, beside its Keep it (ADR 0027, ADR 0028). */
 .marked {
   margin: 0;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -2354,11 +2396,6 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   font: var(--type-meta);
 }
 
-.weeks-ahead-end button.text-act {
-  font: var(--type-meta);
-  font-weight: 600;
-}
-
 .task.future-occurrence {
   border: 1px dashed var(--rule);
   background: transparent;
@@ -2442,14 +2479,6 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
  */
 .peer.attention:has(.attention-said[data-said]) .attention-body {
   scroll-padding-top: calc(var(--said-room, 0px) + 4px);
-}
-
-/* Reopen's target fills the line and runs a little past its word, which stays where it would be. */
-.attention-said button {
-  min-height: var(--said-target);
-  margin: calc((var(--line-meta) - var(--said-target)) / 2) calc(-1 * var(--space-2));
-  padding-inline: var(--space-2);
-  vertical-align: top;
 }
 
 .task.attention-row {
@@ -3595,14 +3624,10 @@ button.call-control {
   font: var(--type-meta);
 }
 
+/* Saving a transcript is for debugging: an act in text at meta size, after what matters. */
 .run-transcript {
   margin: var(--space-1) 0 0;
-}
-
-/* Saving a transcript is for debugging: an act in text at meta size, after what matters. */
-.run-transcript button.text-act {
   font: var(--type-meta);
-  font-weight: 600;
 }
 
 .run-notice .run-transcript {
@@ -4941,10 +4966,6 @@ button.entry-mark {
   text-overflow: ellipsis;
 }
 
-.composer-follow-up > button {
-  text-align: start;
-}
-
 /*
  * What the draft will link, under the field and above the send's row: one line in ink, as legible
  * on the composer's tint as a Follow-up's, cut short with an ellipsis so a long name never takes
@@ -5687,7 +5708,17 @@ a.entry-mark.held-mark {
     margin-inline-start: 0.3em;
   }
 
-  /* Attention's said line keeps a 44px target's line, its Reopen that target. */
+  /* An act that ends a line of text, its target a finger's. */
+  button.text-act {
+    --act-target: 44px;
+  }
+
+  /* A deleted Entry's Restore reaches to the words under its line, and no further. */
+  .entry-page-said:not(:empty) {
+    margin-bottom: max(0px, (44px - 1lh) / 2 - var(--space-3));
+  }
+
+  /* Attention's said line is as high as its Reopen's target. */
   .peer.attention {
     --said-target: 44px;
   }
@@ -5850,15 +5881,14 @@ a.entry-mark.held-mark {
 }
 
 /*
- * With a mouse or a trackpad alone, an act in text or a fold keeps its look and its line, and its target is
- * 40px high (the 44px Rule): grown round its words by padding that margins of the same size take
- * back, so its words and everything round it stay where they were, on one line or on two. Its own
- * height is its line's, or the 24px it is at least, or `--drawn-height` where a rule draws it
- * higher.
- * Attention's Reopen and Undo are grown already, round the said line (`--said-target`).
+ * With a mouse or a trackpad alone, an act in text on its own line or a fold keeps its look and its
+ * line, and its target is 40px high (the 44px Rule): grown round its words by padding that margins
+ * of the same size take back, so its words and everything round it stay where they were, on one line
+ * or on two. Its own height is its line's, or the 24px it is at least, or `--drawn-height` where a
+ * rule draws it higher. One that ends a line of text is grown so with any pointer, by its own rule.
  */
 @media (width >= 720px) and (not (any-pointer: coarse)) {
-  button.text-act:where(:not(.attention-said button)),
+  button.text-act,
   .fold-words {
     --target-grown: max(0px, (40px - max(var(--drawn-height, 24px), 1lh)) / 2);
     min-height: 40px;

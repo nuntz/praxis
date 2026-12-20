@@ -415,9 +415,40 @@ export async function drawnAsFold(
 }
 
 /**
- * The target of an act in text or a fold with a mouse, 40px high, grown round its line (DESIGN.md, the 44px Rule):
- * its words, and where its line ends, are where they are with the target drawn at its old 24px, as
- * it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
+ * An act that ends a line of text, as it is drawn everywhere (DESIGN.md, Buttons and the 44px Rule):
+ * the one word in its line at 600, underlined, at the line's own size, its target a finger's or a
+ * mouse's both ways, and its line no taller than its text.
+ */
+export async function endsItsLine(act: Locator, testInfo: TestInfo, named: string) {
+  const { wide, high, lines, ...look } = await act.evaluate((shown) => {
+    const line = shown.parentElement;
+    if (!line) throw new Error("An act in text ends a line");
+    const [own, its] = [getComputedStyle(shown), getComputedStyle(line)];
+    const { width, height } = shown.getBoundingClientRect();
+    const room =
+      line.clientHeight - Number.parseFloat(its.paddingTop) - Number.parseFloat(its.paddingBottom);
+    return {
+      wide: width,
+      high: height,
+      lines: room / Number.parseFloat(its.lineHeight),
+      underline: own.textDecorationLine,
+      weights: `${own.fontWeight} in ${its.fontWeight}`,
+      itsSize: own.fontSize === its.fontSize,
+    };
+  });
+  expect(look, named).toEqual({ underline: "underline", weights: "600 in 400", itsSize: true });
+  const target = onPhone(testInfo) ? 44 : 40;
+  expect(high, `${named}'s target`).toBeGreaterThanOrEqual(target - 0.1);
+  expect(wide, `${named}'s target, across`).toBeGreaterThanOrEqual(target);
+  expect(Math.abs(lines - Math.round(lines)), `${named}'s line, ${lines} lines high`).toBeLessThan(
+    0.06,
+  );
+}
+
+/**
+ * The target of an act in text or a fold with a mouse, 40px high, grown round its line (DESIGN.md,
+ * the 44px Rule): its words, and where its line ends, are where they are with the target drawn at
+ * its old 24px, as it was before it grew. The page's policy takes no style sheet of the journey's, so the target's
  * own style draws it so for the measure.
  */
 export async function grownRoundItsLine(target: Locator, named: string) {
