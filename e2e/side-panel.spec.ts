@@ -343,6 +343,45 @@ test("crossing 720px with the focus on a phone's Journal tab and an Entry's page
   await expect(back).toBeFocused();
 });
 
+test("crossing 720px with the focus on a phone's Attention tab and a Task's page open over Attention hands it to the side panel's Attention tab", async ({
+  page,
+}, testInfo) => {
+  const title = "Bleed the radiators";
+  await contextWith(page, testInfo, [title]);
+  await page.setViewportSize({ width: 719, height: 900 });
+  await page.goto("/");
+  const tab = page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: /^Attention/ });
+  await tab.click();
+  await column(page, "Attention")
+    .getByRole("button", { name: opensPage(title) })
+    .click();
+  await expect(page.locator(".inspector-back")).toBeVisible();
+  await tab.focus();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(sideTab(page, "Attention")).toBeFocused();
+});
+
+test("crossing 720px with the focus on a phone's Agent tab with no network hands it to the Notice, and the composer takes it as the network returns", async ({
+  page,
+}, testInfo) => {
+  const { open } = await conversationOfOwn(page, testInfo, "Widened offline");
+  const { conversation, composer } = await open();
+  await page.setViewportSize({ width: 719, height: 900 });
+  const tab = page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: "Agent", exact: true });
+  await page.context().setOffline(true);
+  const notice = conversation.getByText(/^No network: the Conversation needs one\./);
+  await expect(notice).toBeVisible();
+  await tab.focus();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(notice).toBeFocused();
+  await page.context().setOffline(false);
+  await expect(composer).toBeFocused();
+});
+
 test("the tab shown stays through a switch of Context", async ({ page }, testInfo) => {
   const elsewhere = `Elsewhere ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
   await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });

@@ -590,10 +590,14 @@ export function Conversation(props: {
   // only while the focus is still in the foot, or lost with what held it there.
   let footArea: HTMLDivElement | undefined;
   let footNotice: HTMLElement | undefined;
+  let noticeHeldFocus = false;
   const holdNotice = (element: HTMLElement) => {
     footNotice = element;
+    // Given the focus from outside too, as a phone's Agent tab gives it when the screen widens.
+    element.addEventListener("focus", () => {
+      noticeHeldFocus = true;
+    });
   };
-  let noticeHeldFocus = false;
   createEffect(
     on(
       foot,

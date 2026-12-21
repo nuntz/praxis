@@ -1,13 +1,24 @@
-import { type Accessor, createSignal } from "solid-js";
+import { type Accessor, batch, createSignal } from "solid-js";
+
+/** Reads each media query below again. */
+const readAgain: (() => void)[] = [];
 
 /**
  * Whether a media query holds, as the browser last said, followed as it changes. Outside a browser
- * it is `otherwise`.
+ * it is `otherwise`. The browser tells each query's change apart, so all are read at the first one
+ * told: crossing 720px, the screen is never read as neither a phone nor the side panel.
  */
 function holds(query: string, otherwise: boolean): Accessor<boolean> {
   const media = typeof window === "undefined" ? undefined : window.matchMedia(query);
   const [matches, setMatches] = createSignal(media?.matches ?? otherwise);
-  media?.addEventListener("change", (event) => setMatches(event.matches));
+  if (media) {
+    readAgain.push(() => setMatches(media.matches));
+    media.addEventListener("change", () =>
+      batch(() => {
+        for (const read of readAgain) read();
+      }),
+    );
+  }
   return matches;
 }
 
