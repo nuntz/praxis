@@ -4016,6 +4016,18 @@ button.call-control {
       position: static;
       width: 100%;
     }
+
+    /*
+     * Its line leaves an empty Journal on a phone held sideways just room for its two lines: they
+     * take what is under them, the inset over the composer and the gap before the days, of which it
+     * has none.
+     */
+    .peer.journal
+      .journal-search:not(.in-use)
+      ~ .peer-body:has(> .peer-empty):not(:has(> .journal-earlier, > .peer-note)) {
+      gap: 0;
+      padding-bottom: var(--space-1);
+    }
   }
 
   /*
