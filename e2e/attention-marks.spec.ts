@@ -13,8 +13,9 @@ import {
 } from "./fixtures.ts";
 
 // How a row of Attention makes room for its title (section 8.3): the title keeps about 7em,
-// the small signs give way first, and no mark is cut until it says nothing. Measured as rendered, at the desk's 1280px, or each side panel's width where that is what
-// changes, and at a phone's widths, its own and the narrowest, 320px.
+// the small signs give way first, and no mark is cut until it says nothing. Measured as rendered, at
+// the desk's 1280px, or each side panel's width where that is what changes, and at a phone's widths,
+// its own and the narrowest, 320px.
 
 /** The widths a journey measures at: the desk's, or a phone's own and 320px. */
 function widths(testInfo: TestInfo): number[] {

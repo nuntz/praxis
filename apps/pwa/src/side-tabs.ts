@@ -16,10 +16,10 @@ export function sideTabOf(column: string): HTMLButtonElement | null {
  * `nav` marked `data-stacked`; and what stands beside them, the Call button, on a line of its own
  * where it is too large for all three, the `nav` marked `data-alone`. The stylesheet lays them out
  * by the marks. Given the `nav`'s two hidden measures: one drawn as wide as the pill is on one line
- * with 1,000 on Attention's tab, the other as the Call button, so a count that changes moves
- * nothing. A container query would say it in the stylesheet, but nothing on the screen is a size
- * container, since iOS Safari locked up in one (lint/no-size-container.test.ts). Called as the
- * `nav` is made.
+ * with 1,000 on Attention's tab, the other as the Call button starting a Call, its longest word, so
+ * neither a count that changes nor a Call that starts moves them. A container query would say it in
+ * the stylesheet, but nothing on the screen is a size container, since iOS Safari locked up in one
+ * (lint/no-size-container.test.ts). Called as the `nav` is made.
  */
 export function placeTabs(tabs: HTMLElement) {
   const measures = () => [...tabs.querySelectorAll<HTMLElement>(".text-measure")];

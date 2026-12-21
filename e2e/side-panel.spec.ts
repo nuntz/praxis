@@ -128,7 +128,7 @@ test("from 1024px the side panel is about a third of the window, from 420px to 5
     ] as const) {
       await sideTab(page, tab).click();
       const side = await boxOf(column(page, name));
-      expect(side.width, `${name} at ${width}px`).toBeCloseTo(panel, -0.3);
+      expect(side.width, `${name} at ${width}px`).toBeCloseTo(panel, 0);
       expect(side.x + side.width, `${name}'s end at ${width}px`).toBeCloseTo(width - 20, 0);
     }
   }
@@ -586,95 +586,137 @@ test("from 1024px to 1799px the Call button sits on the side panel's tabs' line,
   expect(await placed(), "the Call button as with no count").toEqual(before);
 });
 
-test("a count of 1,000 on the Attention tab keeps the tabs and the Call button inside the side panel's inset, beside each other from 1024px, starting a Call too", async ({
-  page,
-}, testInfo) => {
-  // A thousand Tasks, each given its Due Date, take a while to make.
-  test.setTimeout(120_000);
-  const { id } = await contextOfOwn(page, testInfo, "A thousand");
-  await overdueTasks(
-    page,
-    id,
-    Array.from({ length: 1000 }, (_, at) => `Errand ${at + 1}`),
-  );
-  await fakeVoice(page);
-  // Asked for, a Call is never started: a Deployment holds one at a time, and others need it.
+/** Asked for, a Call stays starting: a Deployment holds one at a time, and others need it. */
+async function holdStarting(page: Page) {
   await page.route(/\/tools\/start_call$/, () => {});
-  await page.goto("/");
-  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
-    timeout: 30_000,
-  });
-  await sideTab(page, "Agent").click();
-  const inside = async (width: number, act: Locator) => {
-    await page.setViewportSize({ width, height: 900 });
-    await drawn(page);
-    const at = `at ${width}px`;
-    const inset = width >= 1024 ? 28 : 20;
-    const panel = await boxOf(column(page, "Conversation"));
-    const tabs = await boxOf(sideTabs(page));
-    const call = await boxOf(act);
-    const end = panel.x + panel.width - inset;
-    expect(tabs.x + tabs.width, `the tabs' end ${at}`).toBeLessThanOrEqual(end + 0.5);
-    expect(call.x + call.width, `the Call button's end ${at}`).toBeCloseTo(end, 0);
-    if (width >= 1024) expectOnTheTabsLine(tabs, call, at);
-    else expect(call.y, `under the tabs ${at}`).toBeGreaterThanOrEqual(tabs.y + tabs.height);
-    // What their one line or two is decided by is as wide as the pill with this count.
-    if (width >= 1024) {
-      const measure = await boxOf(sideTabs(page).locator(".side-tabs-room"));
-      expect(Math.abs(measure.width - tabs.width), `the measure ${at}`).toBeLessThan(5);
-      const act = await boxOf(sideTabs(page).locator(".side-call-room"));
-      expect(Math.abs(act.width - 87), `the Call button's measure ${at}`).toBeLessThan(2);
+}
+
+test.describe("starting a Call, held there", () => {
+  // The routed answer must reach the page, never a service worker of the build's.
+  test.use({ serviceWorkers: "block" });
+
+  test("a count of 1,000 on the Attention tab keeps the tabs and the Call button inside the side panel's inset, beside each other from 1024px, starting a Call too", async ({
+    page,
+  }, testInfo) => {
+    // A thousand Tasks, each given its Due Date, take a while to make.
+    test.setTimeout(120_000);
+    const { id } = await contextOfOwn(page, testInfo, "A thousand");
+    await overdueTasks(
+      page,
+      id,
+      Array.from({ length: 1000 }, (_, at) => `Errand ${at + 1}`),
+    );
+    await fakeVoice(page);
+    await holdStarting(page);
+    await page.goto("/");
+    await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
+      timeout: 30_000,
+    });
+    await sideTab(page, "Agent").click();
+    const inside = async (width: number, act: Locator) => {
+      await page.setViewportSize({ width, height: 900 });
+      await drawn(page);
+      const at = `at ${width}px`;
+      const inset = width >= 1024 ? 28 : 20;
+      const panel = await boxOf(column(page, "Conversation"));
+      const tabs = await boxOf(sideTabs(page));
+      const call = await boxOf(act);
+      const end = panel.x + panel.width - inset;
+      expect(tabs.x + tabs.width, `the tabs' end ${at}`).toBeLessThanOrEqual(end + 0.5);
+      expect(call.x + call.width, `the Call button's end ${at}`).toBeCloseTo(end, 0);
+      if (width >= 1024) expectOnTheTabsLine(tabs, call, at);
+      else expect(call.y, `under the tabs ${at}`).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+      // What their one line or two is decided by is as wide as the pill with this count.
+      if (width >= 1024) {
+        const measure = await boxOf(sideTabs(page).locator(".side-tabs-room"));
+        expect(Math.abs(measure.width - tabs.width), `the measure ${at}`).toBeLessThan(5);
+      }
+    };
+    const conversation = column(page, "Conversation");
+    const call = conversation.getByRole("button", { name: /^Start a Call/ });
+    for (const width of [720, 1024, 1180, 1280, 1440, 1510]) await inside(width, call);
+
+    // Starting a Call, its word is longer, and fits there too.
+    await call.click();
+    const busy = conversation.getByRole("button", { name: /^Starting a Call/ });
+    await expect(busy).toHaveText("Starting…");
+    for (const width of [1024, 1180, 1439, 1440, 1510]) {
+      await inside(width, busy);
+      const room = await boxOf(sideTabs(page).locator(".side-call-room"));
+      const button = await boxOf(busy);
+      expect(Math.abs(room.width - button.width), `its measure at ${width}px`).toBeLessThan(2);
     }
-  };
-  const conversation = column(page, "Conversation");
-  const call = conversation.getByRole("button", { name: /^Start a Call/ });
-  for (const width of [720, 1024, 1180, 1280, 1440, 1510]) await inside(width, call);
+    await page.reload();
+    await sideTab(page, "Agent").click();
+    await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
+      timeout: 30_000,
+    });
 
-  // Starting a Call, its word is longer, and fits there too.
-  await call.click();
-  const busy = conversation.getByRole("button", { name: /^Starting a Call/ });
-  await expect(busy).toHaveText("Starting…");
-  for (const width of [1024, 1180, 1439, 1440, 1510]) {
-    await page.setViewportSize({ width, height: 900 });
+    // At twice the text size each tab takes a line of its own, inside the panel's inset still.
+    await atTextTimes(column(page, "Conversation").locator(".peer-header"), 2);
     await drawn(page);
-    const tabs = await boxOf(sideTabs(page));
-    const panel = await boxOf(conversation);
-    const act = await boxOf(busy);
-    expectOnTheTabsLine(tabs, act, `starting a Call at ${width}px`);
-    expect(act.x + act.width, `its end at ${width}px`).toBeLessThanOrEqual(
-      panel.x + panel.width - 28 + 0.5,
-    );
-  }
-  await page.reload();
-  await sideTab(page, "Agent").click();
-  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
-    timeout: 30_000,
+    for (const [width, inset] of [
+      [720, 20],
+      [1024, 28],
+      [1280, 28],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await drawn(page);
+      const { panel, tabs, call } = await callButtonAt(page);
+      const attention = await boxOf(sideTab(page, "Attention"));
+      const agent = await boxOf(sideTab(page, "Agent"));
+      const at = `at ${width}px, twice the text size`;
+      expect(agent.y, `the Agent tab under Attention's ${at}`).toBeGreaterThanOrEqual(
+        attention.y + attention.height,
+      );
+      expect(tabs.x + tabs.width, `the tabs' end ${at}`).toBeLessThanOrEqual(
+        panel.x + panel.width - inset + 0.5,
+      );
+      expect(call.y, `the Call button under the tabs ${at}`).toBeGreaterThanOrEqual(
+        tabs.y + tabs.height,
+      );
+    }
   });
 
-  // At twice the text size each tab takes a line of its own, inside the panel's inset still.
-  await atTextTimes(column(page, "Conversation").locator(".peer-header"), 2);
-  await drawn(page);
-  for (const [width, inset] of [
-    [720, 20],
-    [1024, 28],
-    [1280, 28],
-  ] as const) {
-    await page.setViewportSize({ width, height: 900 });
-    await drawn(page);
-    const { panel, tabs, call } = await callButtonAt(page);
-    const attention = await boxOf(sideTab(page, "Attention"));
-    const agent = await boxOf(sideTab(page, "Agent"));
-    const at = `at ${width}px, twice the text size`;
-    expect(agent.y, `the Agent tab under Attention's ${at}`).toBeGreaterThanOrEqual(
-      attention.y + attention.height,
+  test("with text a little larger, the Call button stays inside the side panel's inset as its word grows to Starting…, on the line it had", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Larger text");
+    await overdueTasks(
+      page,
+      id,
+      Array.from({ length: 12 }, (_, at) => `Errand ${at + 1}`),
     );
-    expect(tabs.x + tabs.width, `the tabs' end ${at}`).toBeLessThanOrEqual(
-      panel.x + panel.width - inset + 0.5,
-    );
-    expect(call.y, `the Call button under the tabs ${at}`).toBeGreaterThanOrEqual(
-      tabs.y + tabs.height,
-    );
-  }
+    await fakeVoice(page);
+    await holdStarting(page);
+    await page.goto("/");
+    await expect(sideTab(page, "Attention").locator(".badge")).toContainText("12");
+    await sideTab(page, "Agent").click();
+    const conversation = column(page, "Conversation");
+    await atTextTimes(conversation.locator(".peer-header"), 1.2);
+    const placed = async (act: Locator) => {
+      const lines = new Map<number, boolean>();
+      for (const width of [1024, 1280, 1439, 1440, 1510, 1799]) {
+        await page.setViewportSize({ width, height: 900 });
+        await drawn(page);
+        const panel = await boxOf(conversation);
+        const tabs = await boxOf(sideTabs(page));
+        const button = await boxOf(act);
+        expect(button.x + button.width, `the button's end at ${width}px`).toBeCloseTo(
+          panel.x + panel.width - 28,
+          0,
+        );
+        lines.set(width, button.y >= tabs.y + tabs.height);
+      }
+      return lines;
+    };
+    const call = conversation.getByRole("button", { name: /^Start a Call/ });
+    const before = await placed(call);
+    await call.click();
+    const busy = conversation.getByRole("button", { name: /^Starting a Call/ });
+    await expect(busy).toHaveText("Starting…");
+    expect(await placed(busy), "on a line of its own, or not, as before").toEqual(before);
+  });
 });
 
 test("while Attention is shown a Call goes on, the Agent tab says so and the switcher that switching ends it", async ({

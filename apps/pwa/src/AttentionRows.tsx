@@ -524,10 +524,9 @@ function makeRoom() {
 }
 
 /**
- * A row leaves its title room (section 8.3). The title keeps its floor, about 7em or in the
- * narrower side panel 6em (styles.css), and where the
- * marks would take it below that, the signs give way first, since the row's description and its
- * page still say them. Any mark but Overdue and due today takes at most 40% of the part of the row
+ * A row leaves its title room (section 8.3). The title keeps its floor, about 7em (styles.css), and
+ * where the marks would take it below that, the signs give way first, since the row's description
+ * and its page still say them. Any mark but Overdue and due today takes at most 40% of the part of the row
  * that opens it, and leaves the title whole in its two lines where it can: past that it takes a
  * second line. A Delegated mark, its day then under its Person's name, keeps the day and cuts the
  * name after a whole word, down to the first, as little as keeps the name within that 40% and the
