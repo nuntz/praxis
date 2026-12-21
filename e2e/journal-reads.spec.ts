@@ -206,9 +206,13 @@ test("a Task finished stays ticked while a change made to it elsewhere is read b
     const answer = page.waitForResponse(/\/tools\/finish_task$/);
     finish.letGo();
     expect((await (await answer).json()).ok).toBe(true);
-    // Attention shows it no more once it is finished.
-    if (tab === "Journal") await expect(box).toBeChecked();
-    else await expect(box).toHaveCount(0);
+    // Attention shows it no more once it is finished. The Journal's control is off until the screen
+    // has the answer, and ticked still after it.
+    if (tab === "Attention") await expect(box).toHaveCount(0);
+    else {
+      await expect(box).toBeEnabled();
+      await expect(box).toBeChecked();
+    }
   }
 });
 

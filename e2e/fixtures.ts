@@ -1347,6 +1347,23 @@ export async function holdAnswers(page: Page, tool: string) {
 }
 
 /**
+ * Route the next call at one address, and pass every later one on, in place of `times: 1`, whose
+ * route goes once its call is taken. With no route left Playwright turns its interception off as
+ * that call ends: another call still held is then answered for its journey, as where
+ * `e2e/journal-reads.spec.ts` holds a Task's read and a finish at once, and under load the call the
+ * screen sends on hearing the end is answered but never told of, so a journey waiting for its
+ * response waits for good, as `e2e/settings-queued.spec.ts` did.
+ */
+async function routeNext(page: Page, address: RegExp, take: (route: Route) => Promise<void>) {
+  let taken = false;
+  await page.route(address, async (route) => {
+    if (taken) return route.fallback();
+    taken = true;
+    await take(route);
+  });
+}
+
+/**
  * Hold the answer to the next call at one address, such as one Context's `list_tasks`, so a
  * journey changes the state a guard on the screen names while the call it races is out, as
  * `e2e/offline-copy.spec.ts` switches the Offline Copy off while its fetch waits (CODING_STANDARDS.md,
@@ -1367,14 +1384,7 @@ export async function holdNext(page: Page, address: RegExp) {
   const wasAnswered = new Promise<void>((resolve) => {
     answered = resolve;
   });
-  // The route takes its one call itself, and passes every later one on, in place of `times: 1`:
-  // a route spent by its count while its call is held has that call answered for it as soon as
-  // another spent route's call is, so two held at once, as `e2e/journal-reads.spec.ts` holds a
-  // Task's read and a finish, broke whichever was let through second.
-  let taken = false;
-  await page.route(address, async (route) => {
-    if (taken) return route.fallback();
-    taken = true;
+  await routeNext(page, address, async (route) => {
     asked();
     const answer = await route.fetch();
     await released;
@@ -1411,15 +1421,11 @@ export async function holdCall(
   const wasAsked = new Promise<void>((resolve) => {
     asked = resolve;
   });
-  await page.route(
-    address,
-    async (route) => {
-      asked();
-      await goes;
-      await ends(route);
-    },
-    { times: 1 },
-  );
+  await routeNext(page, address, async (route) => {
+    asked();
+    await goes;
+    await ends(route);
+  });
   return {
     asked: () => wasAsked,
     /** Let the held call go on, to the server or to how it ends. */
