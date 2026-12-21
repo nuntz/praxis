@@ -1,6 +1,5 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
-  boxOf,
   callContextTool,
   callDeploymentTool,
   contextOfOwn,
@@ -622,8 +621,12 @@ test("what Set cap, Make an Export and Rebuild did is said in a status that is t
     const said = shown.getByRole("status");
     await expect(said, name).toHaveCount(1);
     await expect(said).toHaveText("");
-    const whole = await boxOf(shown);
-    const rows = await boxOf(shown.locator(".settings-box"));
-    expect(whole.y + whole.height, name).toBeCloseTo(rows.y + rows.height, 0);
+    // Both read in one step: what a read brings above them, as the last Backup's time, moves both.
+    const under = await shown.evaluate((group) => {
+      const rows = group.querySelector(".settings-box");
+      if (!rows) throw new Error("The group has its rows");
+      return group.getBoundingClientRect().bottom - rows.getBoundingClientRect().bottom;
+    });
+    expect(under, `${name}, the room under its rows`).toBeCloseTo(0, 0);
   }
 });

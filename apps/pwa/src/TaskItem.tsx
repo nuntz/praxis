@@ -64,7 +64,7 @@ export function TaskItem(props: {
           <input
             type="checkbox"
             aria-label={props.task.title}
-            checked={finishing.shownFinished()}
+            checked={finishing.checked()}
             disabled={finishing.sending() || finishing.dropped()}
             onChange={(event) => void finishing.toggle(event.currentTarget)}
           />
@@ -206,6 +206,11 @@ export function createFinishing(props: {
   // Finished on this Device and not yet sent; one the server refused is shown in Attention instead.
   const unsentFinish = () => unsentFinishOf(props.task().id);
   const shownFinished = () => finished() || unsentFinish() !== null;
+  // What the person's press on the round control asked for, until its answer is in.
+  const [pressed, setPressed] = createSignal<boolean | null>(null);
+  // As pressed while its answer is out: a read of the Task meanwhile, from before the change, would
+  // take back what the person sees they did.
+  const checked = () => pressed() ?? shownFinished();
 
   /** What a refusal says goes to `refused`, as the round control's own does. */
   async function setFinished(
@@ -257,6 +262,7 @@ export function createFinishing(props: {
   async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
     const finish = box.checked;
     props.onSending?.();
+    setPressed(finish);
     await change(finish, box, from, (message) =>
       props.onProblem(message, () => sendAgain(finish, box, from)),
     );
@@ -270,6 +276,7 @@ export function createFinishing(props: {
     refused: (message: string) => void,
   ) {
     const finished = await setFinished(finish, refused);
+    setPressed(null);
     // As the server last said it is, or finished Unsent on this Device.
     box.checked = shownFinished();
     if (finished) props.onFinished?.(finished, from);
@@ -299,14 +306,14 @@ export function createFinishing(props: {
     sending,
     /**
      * What a round control drawn as a checkbox is given, in Attention, the weeks ahead and the
-     * pages over them: Finished as `shownFinished` says, and busy, not disabled, while its finish
+     * pages over them: Finished as `checked` says, and busy, not disabled, while its finish
      * or Reopen is on its way, so it keeps the keyboard's focus, a screen reader hears it is busy
      * and a press sends nothing more (section 8.3). Disabled once Dropped. Spread on the control,
      * whose getters it then follows.
      */
     control: {
       get checked() {
-        return shownFinished();
+        return checked();
       },
       get "aria-busy"() {
         return sending() ? ("true" as const) : undefined;
@@ -318,6 +325,8 @@ export function createFinishing(props: {
     },
     /** Finished, on the server or Unsent on this Device. */
     shownFinished,
+    /** What the round control shows: `shownFinished`, or, its answer still out, as it was pressed. */
+    checked,
     dropped,
     /** At an end, or finished Unsent: drawn muted. */
     closed: () => props.task().state.is !== "open" || unsentFinish() !== null,

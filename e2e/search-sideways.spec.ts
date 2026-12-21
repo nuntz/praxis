@@ -13,6 +13,9 @@ import {
 // room. The column does not scroll there, since it holds nothing the keyboard can reach: what it
 // says shows whole where it fits under the search, and not at all where it does not (section 8.1).
 
+// The last journey cuts the server's page short, so the service worker must not answer it first.
+test.use({ serviceWorkers: "block" });
+
 /** A phone held sideways, wider than a phone's one column. */
 const SIDEWAYS = { width: 844, height: 390 };
 
@@ -125,19 +128,33 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     page,
   }, testInfo) => {
     const { id, name } = await contextOfOwn(page, testInfo, "Sideways earlier");
-    // One Entry past a page of 50, so one is left to show once the page shown is deleted.
+    // One Entry past a page of 50, so the Journal has earlier ones to show.
     const record = async (words: string) =>
       (await callContextTool(page, id, "record_entry", { words })).record as { id: string };
     await record("The oldest");
-    const newest = await Promise.all(
-      Array.from({ length: 50 }, (_, at) => record(`Shelf ${at + 1}`)),
-    );
+    await Promise.all(Array.from({ length: 50 }, (_, at) => record(`Shelf ${at + 1}`)));
+    // The page comes cut to its two newest, still saying there are earlier ones, and those two are
+    // deleted: the Journal reads each deleted Entry in turn (#603), and all fifty can outlast what a
+    // journey waits. Only the first read of its newest page is cut: one read again later, as when
+    // the live channel opens anew, shows what the Context then holds.
+    let newest: { id: string }[] = [];
+    let cut = false;
+    await page.route(new RegExp(`/api/contexts/${id}/tools/list_entries$`), async (route) => {
+      const asked = route.request().postDataJSON();
+      if (cut || asked.cursor || asked.standing) return route.fallback();
+      cut = true;
+      const response = await route.fetch();
+      const answer = await response.json();
+      newest = answer.value.items.slice(0, 2);
+      await route.fulfill({
+        response,
+        json: { ...answer, value: { ...answer.value, items: newest } },
+      });
+    });
     await page.goto("/");
     const journal = page.getByRole("region", { name: "Journal" });
-    await expect(journal.getByTestId("entry")).toHaveCount(50);
-    await Promise.all(
-      newest.map((entry) => callContextTool(page, id, "delete_entry", { id: entry.id })),
-    );
+    await expect(journal.getByTestId("entry")).toHaveCount(2);
+    for (const entry of newest) await callContextTool(page, id, "delete_entry", { id: entry.id });
     await expect(journal.getByText(`Nothing recorded in ${name} yet.`)).toBeVisible();
     await enterSearch(page);
     const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });

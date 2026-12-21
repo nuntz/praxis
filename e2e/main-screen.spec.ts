@@ -6,8 +6,10 @@ import {
   contextOfOwn,
   enterSearch,
   expect,
+  lastShown,
   makeContext,
   onPhone,
+  overdueTasks,
   sharedContext,
   showTab,
   switchTo,
@@ -237,11 +239,25 @@ test("the person records an Entry by keyboard alone, in a composer that names it
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
-  const { name } = await sharedContext(page);
+  // A Context of its own, so what Attention holds, and so how many stops it has, is not up to the
+  // journeys beside it: Due and Loose, each with a Task.
+  const { id, name } = await makeContext(page, {
+    name: `By keyboard ${tag}`,
+    time_zone: "UTC",
+    accent: "blue",
+  });
+  await lastShown(page, id);
+  await overdueTasks(page, id, ["Renew the passport"]);
+  await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: [{ title: "Sharpen the shears" }],
+  });
   await page.goto("/");
 
   const journal = column(page, "Journal");
   const composer = journal.getByRole("textbox", { name: `Record an Entry in ${name}` });
+  if (!onPhone(testInfo))
+    await expect(column(page, "Attention")).toContainText("Renew the passport");
   const switcher = page.getByRole("banner").getByRole("button", { name: `Context: ${name}` });
   await expect(switcher).toBeVisible();
   if (onPhone(testInfo)) {
@@ -262,8 +278,9 @@ test("the person records an Entry by keyboard alone, in a composer that names it
     await expect(composer).toBeVisible();
   }
   // The composer is the last thing in the Journal, and the Record button is off while it is empty.
-  // On a desktop the Conversation's own composer comes after it, and is passed going back.
-  for (let presses = 0; presses < 4; presses++) {
+  // On a desktop the side panel comes after it, Attention shown there, and is passed going back:
+  // its tabs, its rows, one stop together, and its folds, so more presses than it has stops.
+  for (let presses = 0; presses < (onPhone(testInfo) ? 4 : 20); presses++) {
     await page.keyboard.press("Shift+Tab");
     if (await composer.evaluate((field) => field === document.activeElement)) break;
   }
