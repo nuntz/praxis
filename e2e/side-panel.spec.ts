@@ -592,7 +592,7 @@ async function holdStarting(page: Page) {
 }
 
 test.describe("starting a Call, held there", () => {
-  // The routed answer must reach the page, never a service worker of the build's.
+  // The request must reach the route, which a service worker's own would miss.
   test.use({ serviceWorkers: "block" });
 
   test("a count of 1,000 on the Attention tab keeps the tabs and the Call button inside the side panel's inset, beside each other from 1024px, starting a Call too", async ({
@@ -645,6 +645,12 @@ test.describe("starting a Call, held there", () => {
       const room = await boxOf(sideTabs(page).locator(".side-call-room"));
       const button = await boxOf(busy);
       expect(Math.abs(room.width - button.width), `its measure at ${width}px`).toBeLessThan(2);
+      // A common width: letters another browser draws a little wider never cost it its line.
+      if (width === 1440) {
+        const tabs = await boxOf(sideTabs(page));
+        const gap = button.x - (tabs.x + tabs.width);
+        expect(gap, `room to spare at ${width}px`).toBeGreaterThan(40);
+      }
     }
     await page.reload();
     await sideTab(page, "Agent").click();

@@ -1841,13 +1841,13 @@ button.jump-to-latest {
   }
 
   /*
-   * As wide as the Call button at its widest, starting a Call: its icon, the gap after it, its
-   * padding and edges, 14px, 18px and 2px, and its word. With the pill, what the head's one line
+   * As wide as the Call button at its widest beside the tabs, starting a Call: its padding, 10px at
+   * either end, its edges, 2px, and its word (after this). With the pill, what the head's one line
    * holds.
    */
   .side-call-room {
     right: 0;
-    padding-inline-start: calc(18px + var(--space-2) + 34px);
+    padding-inline-start: 22px;
     font: var(--type-button);
   }
 
@@ -1963,10 +1963,20 @@ button.jump-to-latest {
   }
 }
 
+/* Beside the tabs, a Call button starting a Call gives its icon's room to its longer word. */
+@media (1024px <= width < 1800px) {
+  .peer.conversation button.call-button[aria-busy="true"] {
+    padding-inline: 10px;
+  }
+
+  .peer.conversation button.call-button[aria-busy="true"] > svg {
+    display: none;
+  }
+}
+
 /*
  * From 1024px to 1439px the tabs and the Call button stand a little closer, so a count of 1,000
- * fits beside the button. Starting a Call, its longer word takes its icon's room, and its measure
- * leaves the icon out too.
+ * fits beside the button.
  */
 @media (1024px <= width < 1440px) {
   .side-tabs {
@@ -1976,18 +1986,6 @@ button.jump-to-latest {
 
   .peer.conversation .peer-header {
     column-gap: var(--space-2);
-  }
-
-  .side-call-room {
-    padding-inline-start: 22px;
-  }
-
-  .peer.conversation button.call-button[aria-busy="true"] {
-    padding-inline: 10px;
-  }
-
-  .peer.conversation button.call-button[aria-busy="true"] > svg {
-    display: none;
   }
 }
 
