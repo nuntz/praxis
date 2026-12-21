@@ -4,6 +4,10 @@
 - `DESIGN.md`: binding for all UI code.
 - `PRODUCT.md`: the product truth design work starts from. Its terminology follows `GLOSSARY.md`.
 
+## The person's values
+
+A width, a breakpoint, a count or another value the person set, which the build shows cannot hold, goes back to them before it changes: what breaks, measured, and the value proposed. `SPEC.md`, `DESIGN.md` and the journeys keep their value until they answer.
+
 ## Agent skills
 
 ### Issue tracker
