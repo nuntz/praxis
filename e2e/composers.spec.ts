@@ -183,8 +183,8 @@ test("a draft of several lines in the Journal's composer breaks its lines where 
     const entry = shown.getByTestId("entry").filter({ hasText: tag });
     await expect(entry).toBeVisible();
     const words = entry.getByTestId("words");
-    // Set alike, the draft wraps as its Entry would at the field's width. The two widths are a few
-    // px apart, which the annotation says, so the Entry is measured at the field's.
+    // Set alike, the draft wraps as its Entry would at the field's width. The two widths are up to
+    // about 30px apart, which the annotation says, so the Entry is measured at the field's.
     const atField = await entryBreaks(words, drafted.width);
     expect(drafted.starts, `the lines at ${width}px`).toEqual(atField.starts);
 

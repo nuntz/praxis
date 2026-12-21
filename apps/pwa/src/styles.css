@@ -3439,8 +3439,9 @@ button.inspector-choice > .inspector-choice-check {
 }
 
 /*
- * Open, the field takes the composer's whole width, so a draft wraps as the Entry it becomes, and
- * the send takes a row of its own under it, at its end.
+ * Open, the field takes the composer's whole width, so a draft wraps much as the Entry it becomes,
+ * whose words are up to about 30px wider or narrower, and the send takes a row of its own under it,
+ * at its end.
  */
 .composer-row {
   display: flex;
@@ -3464,7 +3465,7 @@ button.inspector-choice > .inspector-choice-check {
 }
 
 /*
- * The Journal's draft is set in the Words it becomes, at every width, so it wraps where its Entry
+ * The Journal's draft is set in the Words it becomes, at every width, so it wraps much as its Entry
  * will (section 8.2). A Message is set smaller than the Conversation's composer, never larger.
  */
 .composer .entry-draft {
@@ -3793,7 +3794,8 @@ button.call-control {
 
 /*
  * Beyond a phone, where no gap parts the Entries, the caption lines up with their words, and its
- * hairline ends where theirs do, at the column's edge.
+ * hairline ends where theirs do, at the column's edges. Its ground reaches as far past them as an
+ * Entry hovered or focused does, so none shows beside the caption as it scrolls under it.
  */
 @media (width >= 720px) {
   .peer.journal {
@@ -3801,7 +3803,8 @@ button.call-control {
   }
 
   .entry-day > .day {
-    padding: var(--space-4) 0 var(--space-2) var(--space-3);
+    margin-inline: calc(-1 * var(--space-3));
+    padding: var(--space-4) var(--space-3) var(--space-2);
     background: var(--surface);
   }
 }
@@ -4902,18 +4905,51 @@ button.search-fold {
 
 /*
  * An Entry found is spaced as the Journal's Entry is at each width, its time `space-2` over its
- * words, so they wrap where they do once it is opened.
+ * words, so they wrap where they do once it is opened (the phone's, with the phone's Entry).
  */
 .search-entry .search-hit-body {
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-3);
-  border-top: 1px solid var(--rule);
   border-radius: 0;
   background: none;
 }
 
-.search-entry:first-child .search-hit-body {
-  border-top: none;
+/*
+ * From 720px up its words and its hairline keep to the column, and its box is `space-3` wider on
+ * either side, for the inset it sits on while hovered or focused, as an Entry's is.
+ */
+@media (width >= 720px) {
+  .search-entry {
+    position: relative;
+  }
+
+  .search-entry .search-hit-body {
+    margin-inline: calc(-1 * var(--space-3));
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .search-entry + .search-entry .search-hit-body {
+    border-top: 1px solid transparent;
+  }
+
+  .search-entry + .search-entry::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    border-top: 1px solid var(--rule);
+  }
+
+  .search-entry:has(> :focus-visible)::before,
+  .search-entry:has(> :focus-visible) + .search-entry::before {
+    display: none;
+  }
+}
+
+/* Hovered, only by a pointer that hovers, as an Entry is. */
+@media (width >= 720px) and (hover: hover) and (pointer: fine) {
+  .search-entry:has(> .search-hit-body:hover)::before,
+  .search-entry:has(> .search-hit-body:hover) + .search-entry::before {
+    display: none;
+  }
 }
 
 /* An Entry found's words are set at Words, as they are in the Journal (the Words Lead Rule). */
@@ -4922,14 +4958,12 @@ button.search-fold {
 }
 
 .search-entry .search-hit-body:focus-visible {
-  border-color: transparent;
   border-radius: var(--radius-md);
   background: var(--inset);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .search-entry .search-hit-body:hover {
-    border-color: transparent;
     border-radius: var(--radius-md);
     background: var(--inset);
   }
@@ -5188,7 +5222,10 @@ button.entry-mark {
 
 /*
  * Beyond a phone, a hairline parts one Entry from the next, its ends square, and the one hovered or
- * focused sits on inset with its corners rounded.
+ * focused sits on inset with its corners rounded. An Entry's words, its Tasks, its toolbar and its
+ * hairline keep to the column, their edges the title's and the composer's; its box is `space-3`
+ * wider on either side, within the panel's inset, for that inset to be drawn round them. An Unsent
+ * Entry's box is drawn, dashed, so it keeps to the column as the composer's does.
  */
 @media (width >= 720px) {
   .entry-days,
@@ -5198,10 +5235,27 @@ button.entry-mark {
   }
 
   .entry {
+    margin-inline: calc(-1 * var(--space-3));
     padding: var(--space-4) var(--space-3);
   }
 
+  .entry.unsent {
+    margin-inline: 0;
+  }
+
+  .entry-actions-rail {
+    right: var(--space-3);
+  }
+
+  /* The hairline's room is the box's border, clear, and the hairline drawn on it, the column's. */
   .entry + .entry:not(.unsent) {
+    border-top: 1px solid transparent;
+  }
+
+  .entry + .entry:not(.unsent)::before {
+    content: "";
+    position: absolute;
+    inset: -1px var(--space-3) auto;
     border-top: 1px solid var(--rule);
   }
 
@@ -5210,9 +5264,9 @@ button.entry-mark {
     background: var(--inset);
   }
 
-  .entry:is(:focus-within, :has(:popover-open)):not(.unsent),
-  .entry:is(:focus-within, :has(:popover-open)) + .entry:not(.unsent) {
-    border-top-color: transparent;
+  .entry:is(:focus-within, :has(:popover-open))::before,
+  .entry:is(:focus-within, :has(:popover-open)) + .entry::before {
+    display: none;
   }
 
   /* What sits on inset in it turns surface, as inset always sits on surface. */
@@ -5229,9 +5283,9 @@ button.entry-mark {
     background: var(--inset);
   }
 
-  .entry:hover:not(.unsent),
-  .entry:hover + .entry:not(.unsent) {
-    border-top-color: transparent;
+  .entry:hover::before,
+  .entry:hover + .entry::before {
+    display: none;
   }
 
   .entry:hover :is(.task, .link.reference, .link.deleted, .code-span, pre, .move-record) {
@@ -6865,7 +6919,6 @@ a.entry-mark.held-mark {
 
   .search-entry .search-hit-body {
     padding: var(--space-3) var(--space-4);
-    border-top: none;
     border-radius: var(--radius-md);
     background: var(--surface);
   }

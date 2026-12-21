@@ -85,6 +85,13 @@ test("a long day's caption stays at the top of the Journal while its day is in v
   // Nothing scrolled under it shows above it: from just under the column's top edge down, the
   // caption is what is drawn, with no strip of the Entries' words over it.
   expect(await drawnAt(page, held.x + 4, column.y + 2)).toBe("Yesterday");
+  // Nor beside it: an Entry's box reaches 12px past the column on either side, and so does it.
+  if (!onPhone(testInfo)) {
+    const composer = await boxOf(journal.getByTestId("composer"));
+    for (const x of [composer.x - 8, composer.x + composer.width + 8]) {
+      expect(await drawnAt(page, x, held.y + held.height / 2)).toBe("Yesterday");
+    }
+  }
   expect((await boxOf(first)).y).toBeCloseTo(firstAtTop - 500, 0);
 
   // At the newest, today's caption has taken its place, and yesterday's is under it.
@@ -113,8 +120,15 @@ test("from 720px up, a day's hairline runs to the column's edge, ending where th
     const box = caption.getBoundingClientRect();
     return box.right - Number.parseFloat(getComputedStyle(caption).paddingRight);
   });
-  const entryEnd = await boxOf(entry);
-  expect(hairlineEnd).toBeCloseTo(entryEnd.x + entryEnd.width, 0);
+  // The Entries' hairline, drawn in the last Entry's box, over it.
+  const entryEnd = await entry.evaluate(
+    (shown) =>
+      shown.getBoundingClientRect().right -
+      Number.parseFloat(getComputedStyle(shown, "::before").right),
+  );
+  expect(hairlineEnd).toBeCloseTo(entryEnd, 0);
+  const composer = await boxOf(journal.getByTestId("composer"));
+  expect(hairlineEnd, "the column's edge").toBeCloseTo(composer.x + composer.width, 0);
 });
 
 test("with a pointer, a tall Entry's toolbar stays in view under its day's caption while the Entry fills the column, and never leaves the Entry", async ({
