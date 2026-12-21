@@ -7,10 +7,12 @@ import {
   expect,
   heard,
   holdAnswers,
+  holdCall,
   holdNext,
   MUTED,
   openJournal,
   opensPage,
+  showTab,
   test,
 } from "./fixtures.ts";
 
@@ -174,6 +176,40 @@ test("a Task renamed elsewhere while the Journal reads it shows its newest title
   await expect(renamed).toBeChecked();
   await expect(entry.getByRole("checkbox")).toHaveCount(1);
   await next.release();
+});
+
+test("a Task finished stays ticked while a change made to it elsewhere is read before the finish is answered, in the Journal and in Attention", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Still ticked");
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: [{ title: "Sweep the hearth" }, { title: "Bleed the radiators" }],
+  });
+  const tasks = record.tasks as { id: string; title: string }[];
+  await page.goto("/");
+  for (const [tab, title, renamed] of [
+    ["Journal", "Sweep the hearth", "Sweep the chimney"],
+    ["Attention", "Bleed the radiators", "Bleed the boiler"],
+  ] as const) {
+    await showTab(page, testInfo, tab);
+    const column = page.getByRole("region", { name: tab, exact: true });
+    // Held before it reaches the server, so what is read meanwhile has the Task still open.
+    const finish = await holdCall(page, /\/tools\/finish_task$/);
+    await column.getByRole("checkbox", { name: title, exact: true }).click();
+    await finish.asked();
+    const task = tasks.find((each) => each.title === title);
+    await callContextTool(page, id, "rename_task", { id: task?.id, title: renamed });
+    const box = column.getByRole("checkbox", { name: renamed, exact: true });
+    await expect(box).toBeVisible();
+    expect(await box.isChecked(), `${tab}, while the finish is out`).toBe(true);
+    const answer = page.waitForResponse(/\/tools\/finish_task$/);
+    finish.letGo();
+    expect((await (await answer).json()).ok).toBe(true);
+    // Attention shows it no more once it is finished.
+    if (tab === "Journal") await expect(box).toBeChecked();
+    else await expect(box).toHaveCount(0);
+  }
 });
 
 test("an earlier page, its answer held while Entries on it are deleted and edited elsewhere, shows them as they now are", async ({
