@@ -247,6 +247,26 @@ test("crossing 1800px and 720px, the panel that holds the focus is shown", async
   await expect(sideTab(page, "Attention")).toHaveAttribute("aria-current", "true");
 });
 
+test("crossing into the side panel's widths with the focus on Attention's heading, drawn nothing there, hands it to the Attention tab", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto("/");
+  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  await expect(heading).toBeVisible();
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(sideTab(page, "Attention")).toBeFocused();
+
+  // From a phone's width too, where `a` gives the heading the focus.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(sideTab(page, "Attention")).toBeFocused();
+});
+
 test("the tab shown stays through a switch of Context", async ({ page }, testInfo) => {
   const elsewhere = `Elsewhere ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
   await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });

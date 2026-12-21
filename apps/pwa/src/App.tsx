@@ -422,6 +422,12 @@ export function App() {
         if (column !== "attention" && column !== "journal" && column !== "conversation") return;
         show(column);
         if (!(held instanceof HTMLElement)) return;
+        // Attention's heading is drawn nothing beside the side panel, so its tab takes the focus
+        // there, as `a` and the focus keeper give it.
+        if (layout === "side" && held === attentionHeading) {
+          sideTabOf("attention")?.focus({ preventScroll: true });
+          return;
+        }
         if (layout === "side" || !held.closest(".side-tabs")) {
           if (document.activeElement !== held) held.focus({ preventScroll: true });
           return;
