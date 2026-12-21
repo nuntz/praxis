@@ -135,11 +135,14 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     await Promise.all(Array.from({ length: 50 }, (_, at) => record(`Shelf ${at + 1}`)));
     // The page comes cut to its two newest, still saying there are earlier ones, and those two are
     // deleted: the Journal reads each deleted Entry in turn (#603), and all fifty can outlast what a
-    // journey waits.
+    // journey waits. Only the first read of its newest page is cut: one read again later, as when
+    // the live channel opens anew, shows what the Context then holds.
     let newest: { id: string }[] = [];
-    await page.route(/\/tools\/list_entries$/, async (route) => {
+    let cut = false;
+    await page.route(new RegExp(`/api/contexts/${id}/tools/list_entries$`), async (route) => {
       const asked = route.request().postDataJSON();
-      if (asked.cursor || asked.standing) return route.fallback();
+      if (cut || asked.cursor || asked.standing) return route.fallback();
+      cut = true;
       const response = await route.fetch();
       const answer = await response.json();
       newest = answer.value.items.slice(0, 2);

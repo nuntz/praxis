@@ -553,7 +553,10 @@ export function Journal(props: {
   const readTask = latestReadEach(async (current, id) => {
     const result = await callTool("get_task", { id });
     if (!current()) return;
-    if (result.ok) return showTask(result.value);
+    if (result.ok) {
+      setProblem(null);
+      return placeTask(result.value);
+    }
     if (result.error.code === "not_found") dropTask(id);
   });
 
@@ -619,6 +622,9 @@ export function Journal(props: {
    * others when a rule made it, as a Recurrence makes the next Occurrence on the same Entry.
    */
   function showTask(task: Task) {
+    // A read of it still out, a change's, answers from before the write, and would take back what
+    // it did, as a finish's tick: it is sent again.
+    readTask.changed(task.id);
     setProblem(null);
     placeTask(task);
   }

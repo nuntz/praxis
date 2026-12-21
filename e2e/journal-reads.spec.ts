@@ -216,6 +216,66 @@ test("a Task finished stays ticked while a change made to it elsewhere is read b
   }
 });
 
+test("a Task finished in the Journal stays ticked when a read of it sent before the finish lands after the finish is answered", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Ticked after");
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Doors",
+    tasks: [{ title: "Oil the hinges" }],
+  });
+  const [task] = record.tasks as { id: string }[];
+  if (!task) throw new Error("One Task was recorded");
+  // The read a change elsewhere makes the Journal send: answered by the server at once, while the
+  // finish is held, and that answer held until let through. The live channel brings nothing more
+  // while it is out, so the finish's own change comes only after it.
+  let readAnswered!: () => void;
+  const answeredByServer = new Promise<void>((resolve) => {
+    readAnswered = resolve;
+  });
+  let letReadThrough!: () => void;
+  const readThrough = new Promise<void>((resolve) => {
+    letReadThrough = resolve;
+  });
+  let readShown!: () => void;
+  const shown = new Promise<void>((resolve) => {
+    readShown = resolve;
+  });
+  let readTaken = false;
+  await page.route(/\/tools\/get_task$/, async (route) => {
+    if (readTaken) return route.fallback();
+    readTaken = true;
+    const answer = await route.fetch();
+    readAnswered();
+    await readThrough;
+    await route.fulfill({ response: answer });
+    readShown();
+  });
+  await page.goto("/");
+  await showTab(page, testInfo, "Journal");
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  const box = journal.locator(`[id="task-${task.id}"]`).getByRole("checkbox");
+  const finish = await holdCall(page, /\/tools\/finish_task$/);
+  await box.click();
+  await finish.asked();
+  await callContextTool(page, id, "rename_task", { id: task.id, title: "Oil the latches" });
+  await answeredByServer;
+
+  // The finish is answered first, then the read from before it lands.
+  const answer = page.waitForResponse(/\/tools\/finish_task$/);
+  finish.letGo();
+  expect((await (await answer).json()).ok).toBe(true);
+  await expect(box).toBeEnabled();
+  expect(await box.isChecked(), "once the finish is answered").toBe(true);
+  letReadThrough();
+  await shown;
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await box.isChecked(), "once the read from before the finish lands").toBe(true);
+  await expect(
+    journal.getByRole("checkbox", { name: "Oil the latches", exact: true }),
+  ).toBeChecked();
+});
+
 test("an earlier page, its answer held while Entries on it are deleted and edited elsewhere, shows them as they now are", async ({
   page,
 }, testInfo) => {
