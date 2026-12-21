@@ -499,7 +499,7 @@ ADR 0017.
 
 - One model from one provider, reached directly from the Worker with the person's own API key. No gateway, no fallback.
 - The key and the model's name are in the Deployment's configuration outside the repo (section 12). No tool or screen reads or sets the key, and it is never in an object.
-- The model must be one the code ships a price for. One with no shipped price fails the deploy with the reason. The first release ships a price for one model, Claude Sonnet 5.5, which also writes the compaction summary. Another model is a release.
+- The model must be one the code ships a price for. One with no shipped price fails the deploy with the reason. Praxis defaults to Claude Sonnet 5.6 and also ships a price for Claude Sonnet 5.5, which a Deployment can explicitly choose. The configured model also writes the compaction summary. Another model is a release.
 - **The key is optional.** Without one there is no Agent: the Conversation says so in place of its composer. The Journal, the screen, Connections and search work as normal, and nothing is shown as broken.
 - **When the model cannot be reached**, a Run the person started retries for seconds, then ends as failed. The person's Message stays, with a Notice under it that is not a Message and a way to try again. Nothing is answered later by itself. A Message sent while that Run was going is answered in its turn, as after an answer, and keeps a Notice of its own if it fails too. Trying again is a new Run, with its own record, that answers the Conversation as it stands: what the failed Run already changed stays changed, and the new Run sees it.
 - **Four failures are told apart**, by the provider's answer.
