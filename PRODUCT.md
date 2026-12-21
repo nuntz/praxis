@@ -16,7 +16,7 @@ One person: the person, the one human the Deployment belongs to, who built it fo
 
 The person uses it on phone and desktop about equally, so neither width is the primary one:
 
-- **Desktop**: the Journal beside one side panel that shows Attention or the Conversation, and from 1800px the three columns side by side (ADR 0029), for longer sessions of writing, reviewing and working with the Agent.
+- **Desktop**: the Journal beside one side panel that shows Attention or the Conversation, and from 1800px three columns side by side (ADR 0029), for longer sessions of writing, reviewing and working with the Agent.
 - **Phone**: three bottom tabs, opening on Attention, used in quick moments through the day to capture an Entry, check what is open, or talk to the Agent, sometimes by voice on a Call.
 
 The **Persons** in Praxis are records of people the person deals with. They never use Praxis and have no access to it.
