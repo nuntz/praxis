@@ -215,6 +215,20 @@ export function App() {
     setTab(shown);
     if (shown !== "journal") setSide(shown);
   }
+
+  /**
+   * Whether an answer, or a failed Run's Notice, came while the side panel showed Attention: the
+   * Agent tab's dot says so until the Conversation is shown (section 8.5). It is the screen's
+   * alone, unlike a Brief's or a Review's unread, which is the server's: a switch of Context drops
+   * it. On a phone the dot keeps its meaning, so what comes behind the phone's tabs marks nothing.
+   */
+  const [unseen, setUnseen] = createSignal(false);
+  function arrived() {
+    if (sidePanel() && side() !== "conversation") setUnseen(true);
+  }
+  createEffect(() => {
+    if (side() === "conversation" || !(onPhone() || sidePanel())) setUnseen(false);
+  });
   // Without the settings the Journal is still shown, its times in the Context's zone as the
   // Offline Copy holds it, or with no copy in the Device's zone. This says why they are unread, or
   // why the last read of them since failed, until one is answered.
@@ -633,6 +647,7 @@ export function App() {
       setHeldCount(0);
       setUnread(null);
       setProblem(null);
+      setUnseen(false);
     }),
   );
 
@@ -685,7 +700,7 @@ export function App() {
    * The side panel's two tabs, from 720px to 1799px (section 8.1): two buttons, as the phone's
    * tabs are, drawn at the head of each of the two columns, so the one shown's are the ones in
    * view, and the Call's bar can follow them on the Conversation's head line. Attention's carries
-   * its count, the Agent's the phone's unread dot and the Call's mark, each named in words.
+   * its count, the Agent's its unread dot and the Call's mark, each named in words.
    */
   const sideTabs = () => (
     <nav class="side-tabs" aria-label="Side panel">
@@ -708,7 +723,10 @@ export function App() {
         title="Agent (m)"
         onClick={() => showSide("conversation")}
       >
-        <SideAgentMarks unread={unreadBriefs().length > 0} callGoing={conversationCallGoing()} />
+        <SideAgentMarks
+          unread={unreadBriefs().length > 0 || unseen()}
+          callGoing={conversationCallGoing()}
+        />
       </button>
     </nav>
   );
@@ -906,6 +924,7 @@ export function App() {
                           contextName={current()?.name}
                           timeZone={timeZone()}
                           onShowRecord={showRecord}
+                          onArrived={arrived}
                           tabs={sideTabs()}
                         />
                       </main>
@@ -991,8 +1010,9 @@ function AgentMarks(props: { kinds: ClockFold["kind"][]; callGoing: boolean }) {
 
 /**
  * The side panel's Agent tab, its icon and its name, with the phone's marks at the icon's two
- * shoulders: the unread dot while a Brief or a Review is unread, and the Call's phone while a Call
- * goes on. They are read out with its name, in one piece, as the phone's are: "Agent, unread",
+ * shoulders: the unread dot while a Brief or a Review is unread, or an answer or a failed Run's
+ * Notice came while the tab was not shown, and the Call's phone while a Call goes on. They are read
+ * out with its name, in one piece, as the phone's are: "Agent, unread",
  * "Agent, on a Call", or both.
  */
 function SideAgentMarks(props: { unread: boolean; callGoing: boolean }) {

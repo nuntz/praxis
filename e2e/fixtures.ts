@@ -1508,6 +1508,18 @@ export function holdAgentMessages(page: Page) {
 }
 
 /**
+ * Hold the failed Runs' Notices on the live channel until released, each on the person's Message
+ * whose Run failed, so a journey moves the screen before the failure comes.
+ */
+export function holdFailedRuns(page: Page) {
+  return holdLive(
+    page,
+    (heard) =>
+      heard.kind === "message" && heard.message.from === "person" && heard.message.notice !== null,
+  );
+}
+
+/**
  * How far below the top its column keeps clear `item` stands, in whole pixels: 0 where a focus
  * scrolled up to it stops, with the room the column keeps for the focus outline and for any caption
  * pinned over it (`scroll-padding-top`) above it; less where it is under them, cut or covered.

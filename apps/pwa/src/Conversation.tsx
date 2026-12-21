@@ -153,6 +153,11 @@ export function Conversation(props: {
   timeZone: string | undefined;
   /** Bring a record a Run changed into view, wherever it is shown. */
   onShowRecord: (shown: RecordShown) => void;
+  /**
+   * An answer, or a failed Run's Notice, has come, which the side panel's Agent tab marks while
+   * it is not shown (section 8.5).
+   */
+  onArrived: () => void;
   /** The side panel's tabs, at the header's start from 720px to 1799px (section 8.1). */
   tabs?: JSX.Element;
 }) {
@@ -360,17 +365,19 @@ export function Conversation(props: {
     }
     const at = messages.findIndex((shown) => shown.id === message.id);
     // A failed Run's Notice is said as it comes, once: never as the newest page is read again, and
-    // not in a Call, where the voice says it.
+    // not in a Call, where the voice says it. It has come all the same.
     const before = messages[at];
     if (
       message.from === "person" &&
       message.notice !== null &&
-      !call() &&
       (before?.from !== "person" || before.notice?.run !== message.notice.run)
     ) {
-      say(FAILED[message.notice.failure]);
+      props.onArrived();
+      if (!call()) say(FAILED[message.notice.failure]);
     }
     if (at !== -1) return setMessages(at, reconcile(message, { key: "id" }));
+    // An answer has come, in a Call too; a Brief or a Review is unread until the server says not.
+    if (message.from === "agent" && message.clock === null) props.onArrived();
     // Read out once shown, unless a Brief or a Review, or in a Call, where the voice speaks it.
     if (message.from === "agent" && message.clock === null && !call()) setToAnnounce(message.id);
     if (message.from === "agent") arrivedLive.add(message.id);
