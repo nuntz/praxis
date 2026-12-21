@@ -141,7 +141,8 @@ function problemLine() {
  * With the voice key and an Agent a Call starts from the Call button in the header, shown but not
  * pressable offline or at the cap, saying why. On this Device while a Call goes on the header is
  * a status bar with the time so far, and the composer gives way to Mute and End (section 6). With
- * the side panel, its tabs keep the head line, and the bar sits on it after them.
+ * the side panel, its tabs keep the head line, and the Call button or the bar takes a line of its
+ * own under them.
  */
 export function Conversation(props: {
   contextId: string;
@@ -811,7 +812,7 @@ export function Conversation(props: {
               />
             )}
           </Show>
-          {/* With the side panel, the Call's bar sits on the head line after its tabs. */}
+          {/* With the side panel, the Call's bar takes the line under its tabs. */}
           <Show when={sidePanel() && call()}>
             {(going) => (
               <CallBar

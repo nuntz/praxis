@@ -1830,11 +1830,19 @@ button.jump-to-latest {
   }
 
   /*
-   * The Call's bar on the head line after the tabs, taking what room they leave: its words wrap
-   * there rather than push the tabs.
+   * The Conversation's head line holds its tabs alone. What stands beside its title, the Call
+   * button or the Call's bar, takes a line of its own under them, at its end, whatever Attention's
+   * count, so it is never cut or squeezed and never moves as the count changes. The bar fills that
+   * line.
    */
-  .peer.conversation .peer-aside:has(> .call-bar) {
-    flex: 1 1 auto;
+  .peer.conversation .peer-header {
+    flex-wrap: wrap;
+    row-gap: var(--space-3);
+  }
+
+  .peer.conversation .peer-aside {
+    flex-basis: 100%;
+    justify-content: flex-end;
     min-width: 0;
   }
 

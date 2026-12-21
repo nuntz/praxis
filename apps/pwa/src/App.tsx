@@ -724,9 +724,9 @@ export function App() {
   /**
    * The side panel's two tabs, from 720px to 1799px (section 8.1): two buttons, as the phone's
    * tabs are, drawn at the head of each of the two columns, so the one shown's are the ones in
-   * view, and the Call's bar can follow them on the Conversation's head line. Attention's carries
-   * its count, the Agent's its unread dot and the Call's mark at its icon's shoulders, each named in
-   * words.
+   * view, and the Call's bar can take the line under them in the Conversation's head. Attention's
+   * carries its count, the Agent's its unread dot and the Call's mark at its icon's shoulders, each
+   * named in words.
    */
   const sideTabs = () => (
     <nav class="side-tabs" aria-label="Side panel">
