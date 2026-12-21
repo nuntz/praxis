@@ -11,19 +11,22 @@ export function sideTabOf(column: string): HTMLButtonElement | null {
 }
 
 /**
- * Puts the side panel's tabs one on each of two lines where the text is too large for both on one
- * line of the panel (section 8.1): their `nav` is marked `data-stacked`, which the stylesheet lays
- * them out by. Given the `nav`'s hidden measure, drawn as wide as the pill is on one line with 1,000
- * on Attention's tab, so it is decided from the text's size and the panel's width alone, and a count
- * that changes moves nothing. A container query would say it in the stylesheet, but nothing on the
- * screen is a size container, since iOS Safari locked up in one (lint/no-size-container.test.ts).
- * Called from the measure's `ref`.
+ * Lays out the head of the side panel by the text's size and the panel's width (section 8.1): its
+ * tabs one on each of two lines where the text is too large for both on one line of the panel, their
+ * `nav` marked `data-stacked`; and what stands beside them, the Call button, on a line of its own
+ * where it is too large for all three, the `nav` marked `data-alone`. The stylesheet lays them out
+ * by the marks. Given the `nav`'s two hidden measures: one drawn as wide as the pill is on one line
+ * with 1,000 on Attention's tab, the other as the Call button starting a Call, its longest word, so
+ * neither a count that changes nor a Call that starts moves them. A container query would say it in
+ * the stylesheet, but nothing on the screen is a size container, since iOS Safari locked up in one
+ * (lint/no-size-container.test.ts). Called as the `nav` is made.
  */
-export function stackTabs(room: HTMLElement) {
+export function placeTabs(tabs: HTMLElement) {
+  const measures = () => [...tabs.querySelectorAll<HTMLElement>(".text-measure")];
   function place() {
-    const tabs = room.parentElement;
-    const header = tabs?.parentElement;
-    if (!tabs || !header) return;
+    const header = tabs.parentElement;
+    const [pill, call] = measures();
+    if (!header || !pill || !call) return;
     const headed = getComputedStyle(header);
     const line =
       header.clientWidth -
@@ -31,14 +34,15 @@ export function stackTabs(room: HTMLElement) {
       Number.parseFloat(headed.paddingRight);
     // In the column behind the other tab nothing is laid out: placed once it is shown.
     if (line <= 0) return;
-    tabs.toggleAttribute("data-stacked", room.offsetWidth > line);
+    const both = pill.offsetWidth + Number.parseFloat(headed.columnGap) + call.offsetWidth;
+    tabs.toggleAttribute("data-stacked", pill.offsetWidth > line);
+    tabs.toggleAttribute("data-alone", both > line);
   }
-  // The measure grows with the text, and the header with the panel.
+  // The measures grow with the text, and the header with the panel.
   const resized = new ResizeObserver(place);
   onMount(() => {
-    resized.observe(room);
-    const header = room.parentElement?.parentElement;
-    if (header) resized.observe(header);
+    for (const measure of measures()) resized.observe(measure);
+    if (tabs.parentElement) resized.observe(tabs.parentElement);
   });
   onCleanup(() => resized.disconnect());
 }

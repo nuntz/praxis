@@ -69,7 +69,7 @@ import { focusOpenedSettings, SettingsScreen, saysUnread } from "./Settings.tsx"
 import { sectionChanges } from "./SettingsSection.tsx";
 import { followSpend } from "./Spend.tsx";
 import { scrollsAsPage } from "./scrolls-as-page.ts";
-import { sideTabOf, stackTabs } from "./side-tabs.ts";
+import { placeTabs, sideTabOf } from "./side-tabs.ts";
 import { readStored, type SideTab, store } from "./stored.ts";
 import { showInTrash } from "./Trash.tsx";
 import {
@@ -752,7 +752,7 @@ export function App() {
    * named in words.
    */
   const sideTabs = () => (
-    <nav class="side-tabs" aria-label="Side panel">
+    <nav class="side-tabs" aria-label="Side panel" ref={placeTabs}>
       <button
         type="button"
         aria-controls="attention"
@@ -778,7 +778,8 @@ export function App() {
         </span>
         <AgentName unread={agentUnread()} callGoing={conversationCallGoing()} />
       </button>
-      <span class="text-measure side-tabs-room" aria-hidden="true" ref={stackTabs} />
+      <span class="text-measure side-tabs-room" aria-hidden="true" />
+      <span class="text-measure side-call-room" aria-hidden="true" />
     </nav>
   );
 

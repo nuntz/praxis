@@ -2,8 +2,8 @@
  * The main screen in the Atelier look (section 8.11): soft panels on a tinted ground, round
  * controls, one family. Colours, type, spacing and radii are tokens from src/design/tokens.ts.
  * What is written here is the layout: the columns' widths, and the widths the screen changes at,
- * those of section 8.1: three columns from 1200px, the Journal and the Conversation from 720px,
- * and a phone's tabs below.
+ * those of section 8.1: three columns from 1800px, the Journal and one side panel from 720px, and
+ * a phone's tabs below.
  */
 
 * {
@@ -412,11 +412,15 @@ p:not(.composer-follow-up) > button.text-act {
   flex-direction: column;
   gap: var(--panel-gap);
   height: 100dvh;
-  /* Kept in from a notch, a camera's island and the home indicator, as wide as they are. */
+  /*
+   * Kept in from a notch, a camera's island and the home indicator, as wide as they are. In a
+   * window wider than 2160px what the screen holds, the top bar and Settings with the panels, stops
+   * at 2120px, where Attention and the Conversation reach their widest, and stands in the middle.
+   */
   padding: max(var(--panel-gap), env(safe-area-inset-top, 0px))
-    max(var(--panel-gap), env(safe-area-inset-right, 0px))
+    max(var(--panel-gap), env(safe-area-inset-right, 0px), (100% - 2120px) / 2)
     max(var(--panel-gap), env(safe-area-inset-bottom, 0px))
-    max(var(--panel-gap), env(safe-area-inset-left, 0px));
+    max(var(--panel-gap), env(safe-area-inset-left, 0px), (100% - 2120px) / 2);
 }
 
 .top-bar {
@@ -1554,7 +1558,7 @@ button.accent-swatch[aria-pressed="true"] {
 .peer.attention {
   /* A Task's or Project's page opens over the whole column, header and all. */
   position: relative;
-  flex: 0 0 420px;
+  flex: 0 0 clamp(420px, 26vw, 560px);
 }
 
 /* The Journal's search is placed against it: its field in the header, on a phone its button. */
@@ -1564,7 +1568,7 @@ button.accent-swatch[aria-pressed="true"] {
 }
 
 .peer.conversation {
-  flex: 0 0 420px;
+  flex: 0 0 clamp(420px, 26vw, 560px);
 }
 
 /* A page pushed inside Attention keeps the header of the column it covers. */
@@ -1721,9 +1725,8 @@ button.jump-to-latest {
 
 /*
  * From 720px to 1799px: the Journal, then one side panel, which shows Attention or the
- * Conversation, the other hidden, chosen by the two tabs at its head (ADR 0029). Below 1200px it
- * takes up to 360px and is never wider than the Journal: both grow from nothing, and it stops at
- * 360px. From 1200px it is 420px.
+ * Conversation, the other hidden, chosen by the two tabs at its head (ADR 0029). From 1024px it is
+ * a third of the window, from 420px to 560px; below that it is narrower still (after this).
  */
 @media (720px <= width < 1800px) {
   /*
@@ -1738,8 +1741,7 @@ button.jump-to-latest {
   .peer.attention,
   .peer.conversation {
     order: 1;
-    flex: 1 1 0;
-    max-width: 360px;
+    flex-basis: clamp(420px, 34vw, 560px);
   }
 
   .screen[data-side="attention"] .peer.conversation,
@@ -1771,6 +1773,8 @@ button.jump-to-latest {
    * page open over Attention, which covers the column below them.
    */
   .side-tabs {
+    --tab-start: var(--space-3);
+    --tab-end: var(--space-4);
     position: relative;
     z-index: 3;
     display: flex;
@@ -1785,7 +1789,7 @@ button.jump-to-latest {
 
   .side-tabs button {
     flex-shrink: 0;
-    padding: 0 var(--space-4) 0 var(--space-3);
+    padding: 0 var(--tab-end) 0 var(--tab-start);
     background: none;
     color: var(--muted);
     font-weight: 600;
@@ -1800,7 +1804,7 @@ button.jump-to-latest {
   /*
    * Where the text is too large for both tabs on one line of the panel, each takes a line of its
    * own, whole, their icons in line, and the pill's ends keep the round of a tab's. Decided from
-   * the text's size and the panel's width, never from the count (`stackTabs` in side-tabs.ts).
+   * the text's size and the panel's width, never from the count (`placeTabs` in side-tabs.ts).
    */
   .side-tabs[data-stacked] {
     flex-direction: column;
@@ -1808,6 +1812,7 @@ button.jump-to-latest {
   }
 
   .side-tabs[data-stacked] button {
+    flex: none;
     justify-content: flex-start;
   }
 
@@ -1821,7 +1826,7 @@ button.jump-to-latest {
   .side-tabs-room {
     right: 0;
     padding-inline: calc(5 * var(--space-2) + var(--space-1) + 8px)
-      calc(2 * (18px + var(--space-3) + var(--space-4)));
+      calc(2 * (18px + var(--tab-start) + var(--tab-end)));
     font: var(--type-button);
   }
 
@@ -1833,6 +1838,21 @@ button.jump-to-latest {
     font-size: 0.87em;
     font-variant-numeric: tabular-nums;
     content: "1,000";
+  }
+
+  /*
+   * As wide as the Call button at its widest beside the tabs, starting a Call: its padding, 10px at
+   * either end, its edges, 2px, and its word (after this). With the pill, what the head's one line
+   * holds.
+   */
+  .side-call-room {
+    right: 0;
+    padding-inline-start: 22px;
+    font: var(--type-button);
+  }
+
+  .side-call-room::before {
+    content: "Starting…";
   }
 
   /* The Agent's icon, with the phone's marks at its shoulders: the unread dot, the Call's phone. */
@@ -1883,17 +1903,17 @@ button.jump-to-latest {
   }
 
   /*
-   * The Conversation's head line holds its tabs alone. What stands beside its title, the Call
-   * button or the Call's bar, takes a line of its own under them, at its end, whatever Attention's
-   * count, so it is never cut or squeezed and never moves as the count changes. The bar fills that
-   * line.
+   * What stands beside the Conversation's title, the Call button, sits on the tabs' line at its
+   * end. Where the text is too large for both there (`placeTabs`), it takes a line of its own under
+   * them, as the Call's bar always does, whose words no side panel has room for beside the tabs:
+   * neither is ever cut or squeezed, nor moves as Attention's count changes. The bar fills its line.
    */
-  .peer.conversation .peer-header {
+  .peer.conversation .peer-header:has(.side-tabs[data-alone], .call-bar) {
     flex-wrap: wrap;
     row-gap: var(--space-3);
   }
 
-  .peer.conversation .peer-aside {
+  .peer-header:has(.side-tabs[data-alone], .call-bar) > .peer-aside {
     flex-basis: 100%;
     justify-content: flex-end;
     min-width: 0;
@@ -1907,11 +1927,65 @@ button.jump-to-latest {
   }
 }
 
-@media (1200px <= width < 1800px) {
+/*
+ * From 720px to 1023px the side panel takes up to 360px and is never wider than the Journal: both
+ * grow from nothing, and it stops at 360px. Its tabs fill its line, each half of it, and the
+ * Conversation's head line holds them alone: the Call button, or the Call's bar, takes a line of
+ * its own under them, whatever Attention's count, and ends where they do. A count of three digits
+ * or more can take more than its half, so its tab grows and the Agent's gives way.
+ */
+@media (720px <= width < 1024px) {
   .peer.attention,
   .peer.conversation {
-    flex: 0 0 420px;
-    max-width: none;
+    flex: 1 1 0;
+    max-width: 360px;
+  }
+
+  .side-tabs {
+    --tab-start: var(--space-1);
+    --tab-end: var(--space-1);
+    flex: 1 1 100%;
+  }
+
+  .side-tabs button {
+    flex: 1 1 0;
+  }
+
+  .peer.conversation .peer-header {
+    flex-wrap: wrap;
+    row-gap: var(--space-3);
+  }
+
+  .peer.conversation .peer-aside {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+}
+
+/* Beside the tabs, a Call button starting a Call gives its icon's room to its longer word. */
+@media (1024px <= width < 1800px) {
+  .peer.conversation button.call-button[aria-busy="true"] {
+    padding-inline: 10px;
+  }
+
+  .peer.conversation button.call-button[aria-busy="true"] > svg {
+    display: none;
+  }
+}
+
+/*
+ * From 1024px to 1439px the tabs and the Call button stand a little closer, so a count of 1,000
+ * fits beside the button.
+ */
+@media (1024px <= width < 1440px) {
+  .side-tabs {
+    --tab-start: var(--space-2);
+    --tab-end: var(--space-2);
+  }
+
+  .peer.conversation .peer-header {
+    column-gap: var(--space-2);
   }
 }
 
@@ -2735,7 +2809,7 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 }
 
 /*
- * The title keeps about 7em, or 6em below, whatever its marks, which give way to it (makeRoom in
+ * The title keeps about 7em, whatever its marks, which give way to it (makeRoom in
  * AttentionRows.tsx).
  */
 .attention-row .attention-row-open > .task-title {
@@ -2746,16 +2820,6 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-}
-
-/*
- * About 6em where the side panel is 360px and its inset 28px, so an Overdue day in a year gone by
- * stays on the title's line, as it does where the inset is 20px or the panel 420px.
- */
-@media (1024px <= width < 1200px) {
-  .attention-row .attention-row-open > .task-title {
-    min-width: 6em;
-  }
 }
 
 /*

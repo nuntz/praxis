@@ -44,8 +44,7 @@ export const onPhone = holds("(width < 720px)", false);
 export const sidePanel = holds("(720px <= width < 1800px)", false);
 
 /**
- * Whether the screen is narrower than 1200px, the stylesheet's `(width < 1200px)`: a phone, or the
- * side panel at up to 360px, where a Release ready and a Call in Settings take lines of their own
- * under the top bar (section 8.1).
+ * Whether the screen is narrower than 1200px, the stylesheet's `(width < 1200px)`, where a Release
+ * ready and a Call in Settings take lines of their own under the top bar (section 8.1).
  */
 export const belowDesktop = holds("(width < 1200px)", false);

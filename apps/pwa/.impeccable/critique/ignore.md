@@ -13,7 +13,6 @@ Findings a critique of the PWA drops, each with the line it rests on. Decided in
 
 ## Layout
 
-- The Conversation is wider than the Journal in a window between 1200px and about 1245px: DESIGN.md fixes the desktop Conversation at 420px, and SPEC 8.1's "never wider" is for the in-between layout.
 - With the composer focused, a phone held sideways shows little of the Journal: the layout at each width is fixed (SPEC 8.11); #228 checks it on an iPhone.
 - The Journal does not visibly lead Attention and the Conversation: they are three peers (ADR 0022).
 - The phone opens on Attention, a tab with no composer: SPEC 8.1, ADR 0022.
