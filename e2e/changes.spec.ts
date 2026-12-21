@@ -12,6 +12,7 @@ import {
   makeContext,
   onPhone,
   openSettings,
+  routeOnce,
   switchTo,
   test,
   tripleClickSelects,
@@ -368,11 +369,8 @@ test.describe(() => {
 
     const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
     const refused = "The Changes were refused.";
-    await page.route(
-      reading,
-      (route) =>
-        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-      { times: 1 },
+    await routeOnce(page, reading, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
     );
     await madeBy.selectOption({ label: "The Agent" });
     await expect(alert).toHaveText(refused);

@@ -12,6 +12,7 @@ import {
   MUTED,
   openJournal,
   opensPage,
+  routeOnce,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -367,10 +368,8 @@ test("an earlier page refused, or failed with Praxis reached, says so on the Jou
 
   // The earlier page asked once with a cursor the list never gave is refused, which is not for
   // want of the network: the refusal is the problem line's.
-  await page.route(
-    new RegExp(`/api/contexts/${id}/tools/list_entries$`),
-    (route) => route.continue({ postData: JSON.stringify({ cursor: "not-a-cursor" }) }),
-    { times: 1 },
+  await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/list_entries$`), (route) =>
+    route.continue({ postData: JSON.stringify({ cursor: "not-a-cursor" }) }),
   );
   const earlier = journal.getByRole("button", { name: "Show earlier Entries", exact: true });
   await earlier.click();
@@ -382,10 +381,8 @@ test("an earlier page refused, or failed with Praxis reached, says so on the Jou
 
   // Praxis reached and answering with a server's error is not for want of the network either: the
   // problem line says what failed, and the note says nothing of the network.
-  await page.route(
-    new RegExp(`/api/contexts/${id}/tools/list_entries$`),
-    (route) => route.fulfill({ status: 500, body: "" }),
-    { times: 1 },
+  await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/list_entries$`), (route) =>
+    route.fulfill({ status: 500, body: "" }),
   );
   await earlier.click();
   await expect(problem).toHaveText("Praxis could not answer just now.");

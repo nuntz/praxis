@@ -8,6 +8,7 @@ import {
   expect,
   markDay,
   opensPage,
+  routeOnce,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -24,10 +25,8 @@ const refused = "Not finished, for this journey.";
 
 /** Refuse the next finish the screen sends, as Praxis would one it cannot make. */
 function refuseNextFinish(page: Page) {
-  return page.route(
-    /\/tools\/finish_task$/,
-    (route) => route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-    { times: 1 },
+  return routeOnce(page, /\/tools\/finish_task$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
   );
 }
 

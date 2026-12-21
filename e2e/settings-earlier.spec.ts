@@ -9,6 +9,7 @@ import {
   holdNext,
   openSettings,
   outlineCut,
+  routeOnce,
   test,
 } from "./fixtures.ts";
 
@@ -176,10 +177,8 @@ test("in the Trash, a page that failed leaves the focus on Show earlier, and one
   await expect(items).toHaveCount(50);
 
   const refused = "The Trash was refused.";
-  await page.route(
-    new RegExp(`/api/contexts/${id}/tools/list_trash$`),
-    (route) => route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-    { times: 1 },
+  await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/list_trash$`), (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
   );
   await pressEarlier(page, earlier);
   await expect(trash.getByRole("alert")).toHaveText(refused);

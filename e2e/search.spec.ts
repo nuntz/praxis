@@ -16,6 +16,7 @@ import {
   onPhone,
   openJournal,
   outlineCut,
+  routeOnce,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -756,11 +757,8 @@ test("a change refused from a hit stays said as reads land and fail, until the p
   const reopenPaid = found.getByRole("button", { name: `Reopen “${titles.paid}”`, exact: true });
   const refused = "Not reopened, for this journey.";
   const refuseReopen = () =>
-    page.route(
-      /\/tools\/reopen_task$/,
-      (route) =>
-        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-      { times: 1 },
+    routeOnce(page, /\/tools\/reopen_task$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
     );
 
   await refuseReopen();
@@ -774,11 +772,8 @@ test("a change refused from a hit stays said as reads land and fail, until the p
 
   // A read that fails says so; the next read shown ends what it said, and the refusal is said again.
   const failedRead = "Not read, for this journey.";
-  await page.route(
-    /\/tools\/search$/,
-    (route) =>
-      route.fulfill({ json: { ok: false, error: { code: "refused", message: failedRead } } }),
-    { times: 1 },
+  await routeOnce(page, /\/tools\/search$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: failedRead } } }),
   );
   await call("rename_task", { id: post, title: `${titles.post} once more` });
   await expect(alert).toHaveText(failedRead);

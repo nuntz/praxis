@@ -11,6 +11,7 @@ import {
   makeContext,
   onPhone,
   openSettings,
+  routeOnce,
   sentTo,
   sharedContext,
   test,
@@ -261,11 +262,8 @@ test.describe("an Export made is said", () => {
     await drawn(page);
     await expect(make).toBeFocused();
 
-    await page.route(
-      asked,
-      (route) =>
-        route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
-      { times: 1 },
+    await routeOnce(page, asked, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
     );
     await make.press("Enter");
     await expect(section.getByRole("alert")).toHaveText("Not now.");
