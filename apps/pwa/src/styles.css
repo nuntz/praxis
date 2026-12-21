@@ -430,7 +430,7 @@ p:not(.composer-follow-up) > button.text-act {
   align-items: center;
   gap: var(--space-4);
   min-height: 52px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 var(--space-3);
 }
 
 .wordmark {
@@ -1769,17 +1769,18 @@ button.jump-to-latest {
   /*
    * The phone's tabs side by side in one pill, on surface with a rule edge, drawn round the 40px
    * tabs so they stand on the header's 40px line as a title does: the current tab on inset in ink
-   * at 700, the other muted at 600. No accent, no shadow, and nothing moves on a switch. Above a
+   * at 700, the other muted at 600. No accent, no shadow, and nothing moves on a switch. A tab is
+   * space-2 in at either end, so a count of 1,000 fits beside the Call button from 1024px. Above a
    * page open over Attention, which covers the column below them.
    */
   .side-tabs {
-    --tab-start: var(--space-3);
-    --tab-end: var(--space-4);
+    --tab-start: var(--space-2);
+    --tab-end: var(--space-2);
     position: relative;
     z-index: 3;
     display: flex;
     flex-shrink: 0;
-    gap: var(--space-1);
+    gap: var(--space-1) 2px;
     margin-block: -4px;
     padding: 3px;
     border: 1px solid var(--rule);
@@ -1802,6 +1803,23 @@ button.jump-to-latest {
   }
 
   /*
+   * A tab's name takes the width it has at 700 whichever tab is current, by a copy of it at that
+   * weight, drawn nothing and said by nothing, so the count and the other tab stay as one is chosen.
+   */
+  .side-tab-name {
+    display: inline-grid;
+    justify-items: start;
+  }
+
+  .side-tab-name::after {
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 700;
+    content: attr(data-name) / "";
+  }
+
+  /*
    * Where the text is too large for both tabs on one line of the panel, each takes a line of its
    * own, whole, their icons in line, and the pill's ends keep the round of a tab's. Decided from
    * the text's size and the panel's width, never from the count (`placeTabs` in side-tabs.ts).
@@ -1821,7 +1839,9 @@ button.jump-to-latest {
    * Attention's tab, whatever the count is. Its words are the tabs' and that count's, in their
    * type; its padding is all in the pill that does not grow with the text: the gaps between icon,
    * name and count, the badge's padding, the gap between the tabs and the pill's own edge, then
-   * each tab's icon and padding. It runs out at its start, where nothing scrolls to it.
+   * each tab's icon and padding. The gap between the tabs is reckoned 2px wider than it is, so
+   * letters another browser draws a little wider still fit where this says they do. It runs out at
+   * its start, where nothing scrolls to it.
    */
   .side-tabs-room {
     right: 0;
@@ -1884,6 +1904,15 @@ button.jump-to-latest {
     color: var(--accent);
   }
 
+  /* Each mark's ring is the tone of the tab it is on. */
+  .side-tabs button[aria-current="true"] .unread-mark {
+    border-color: var(--inset);
+  }
+
+  .side-tabs button[aria-current="true"] .call-mark {
+    background: var(--inset);
+  }
+
   /*
    * A Task's or Project's page covers the side panel below its tabs, which stay live: 40px, and on
    * a touch screen 44px (the 44px Rule), as the act's target is.
@@ -1907,10 +1936,15 @@ button.jump-to-latest {
    * end. Where the text is too large for both there (`placeTabs`), it takes a line of its own under
    * them, as the Call's bar always does, whose words no side panel has room for beside the tabs:
    * neither is ever cut or squeezed, nor moves as Attention's count changes. The bar fills its line.
+   * The pill reaches 4px into the header's space-4 gap, and the bar 4px more: the button is space-3
+   * under the pill, and the bar space-2.
    */
+  .peer.conversation .peer-header {
+    column-gap: var(--space-2);
+  }
+
   .peer.conversation .peer-header:has(.side-tabs[data-alone], .call-bar) {
     flex-wrap: wrap;
-    row-gap: var(--space-3);
   }
 
   .peer-header:has(.side-tabs[data-alone], .call-bar) > .peer-aside {
@@ -1953,7 +1987,6 @@ button.jump-to-latest {
 
   .peer.conversation .peer-header {
     flex-wrap: wrap;
-    row-gap: var(--space-3);
   }
 
   .peer.conversation .peer-aside {
@@ -1971,21 +2004,6 @@ button.jump-to-latest {
 
   .peer.conversation button.call-button[aria-busy="true"] > svg {
     display: none;
-  }
-}
-
-/*
- * From 1024px to 1439px the tabs and the Call button stand a little closer, so a count of 1,000
- * fits beside the button.
- */
-@media (1024px <= width < 1440px) {
-  .side-tabs {
-    --tab-start: var(--space-2);
-    --tab-end: var(--space-2);
-  }
-
-  .peer.conversation .peer-header {
-    column-gap: var(--space-2);
   }
 }
 
@@ -2784,8 +2802,12 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   color: var(--muted);
 }
 
-/* An Occurrence to come has its title where a Task's starts, after the control it does not have. */
-.future-occurrence .attention-row-control {
+/*
+ * An Occurrence to come has its title where a Task's starts, after the control it does not have, and
+ * a Project its name, after its folder, 18px where a Task's circle is 20px, centred where one is.
+ */
+:is(.future-occurrence, .attention-project-row) .attention-row-control {
+  justify-content: center;
   min-width: 20px;
 }
 
@@ -3574,6 +3596,16 @@ button.release-button[aria-busy="true"] {
   padding: 14px var(--space-5);
   border-radius: var(--radius-lg);
   background: var(--accent-tint);
+}
+
+/*
+ * As low as the side panel's from 1800px, so the edge under it stays on the other two headers' while
+ * its title is one line: a Context's name long enough for two makes it a line taller.
+ */
+@media (width >= 1800px) {
+  .call-bar {
+    padding-block: var(--space-2);
+  }
 }
 
 /* The dot leads its words: centred on the title's first 22px line, however many lines follow. */
@@ -6406,8 +6438,7 @@ a.entry-mark.held-mark {
   /* A standing Notice's link keeps the space-1 over it its own rule gives it. */
   .standing-notice .settings-link,
   .search-words-only .settings-link,
-  .inspector-origin-link,
-  a.entry-mark.held-mark {
+  .inspector-origin-link {
     display: inline-flex;
     align-items: center;
     min-height: 40px;
@@ -6416,6 +6447,16 @@ a.entry-mark.held-mark {
 
   .standing-notice .settings-link {
     margin-top: calc(var(--space-1) + (1lh - 40px) / 2);
+  }
+
+  /*
+   * The Held Change mark wraps where the head is narrow, so its target grows round its words by
+   * padding its margins take back, on one line or on two, as an act in text's does.
+   */
+  a.entry-mark.held-mark {
+    --target-grown: max(0px, (var(--act-target) - 1lh) / 2);
+    padding-block: var(--target-grown);
+    margin-block: calc(-1 * var(--target-grown));
   }
 
   /*

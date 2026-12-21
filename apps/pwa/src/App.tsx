@@ -762,7 +762,9 @@ export function App() {
         onClick={() => showSide("attention")}
       >
         <Inbox size={18} aria-hidden="true" />
-        Attention
+        <span class="side-tab-name" data-name="Attention">
+          Attention
+        </span>
         <AttentionCount count={count()} />
       </button>
       <button
@@ -776,7 +778,9 @@ export function App() {
           <MessageCircle size={18} aria-hidden="true" />
           <AgentMarks unread={agentUnread()} callGoing={conversationCallGoing()} />
         </span>
-        <AgentName unread={agentUnread()} callGoing={conversationCallGoing()} />
+        <span class="side-tab-name" data-name="Agent">
+          <AgentName unread={agentUnread()} callGoing={conversationCallGoing()} />
+        </span>
       </button>
       <span class="text-measure side-tabs-room" aria-hidden="true" />
       <span class="text-measure side-call-room" aria-hidden="true" />

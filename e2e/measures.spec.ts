@@ -17,6 +17,7 @@ import {
   settled,
   showTab,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 // Rules of DESIGN.md held by measuring the screen as rendered: the 44px Rule and the Round Controls
@@ -120,7 +121,7 @@ test("at the narrowest phone, a long current Context's name wraps in the switche
   expect(list.x + list.width).toBeLessThanOrEqual(320 - 16 + 1);
 });
 
-test("from 720px up, the top bar shows the mark and the word Praxis", async ({
+test("from 720px up, the top bar shows the mark and the word Praxis, as far in at its start as Settings is at its end", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "The widths from 720px up are set on the desktop's Device.");
@@ -131,6 +132,13 @@ test("from 720px up, the top bar shows the mark and the word Praxis", async ({
     await expect(heading).toBeVisible();
     // The 32px mark, its gap and the word.
     expect((await boxOf(heading)).width, `at ${width}px`).toBeGreaterThan(80);
+    // The bar's two ends stand as far in from the panels' edges, 12px: the mark and Settings.
+    const bar = await boxOf(page.getByRole("banner"));
+    const gear = await boxOf(
+      page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }),
+    );
+    expect((await boxOf(heading)).x - bar.x, `the mark at ${width}px`).toBe(12);
+    expect(bar.x + bar.width - (gear.x + gear.width), `Settings at ${width}px`).toBe(12);
   }
 });
 
@@ -505,6 +513,32 @@ async function gapsBetween(rows: Locator): Promise<number[]> {
     return box.top - above.bottom;
   });
 }
+
+test("a Project's name in Attention starts where a Task's title does, its folder centred where a Task's circle is", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks } = await contextWith(page, testInfo, ["Pay the water bill"]);
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    due_date: await todayOf(page, id),
+  });
+  await callContextTool(page, id, "create_project", { name: "Autumn planting" });
+  await page.goto("/");
+  const attention = columnNamed(page, "Attention");
+  const row = (words: string) => attention.locator(".attention-row").filter({ hasText: words });
+  const [task, project] = [row("Pay the water bill"), row("Autumn planting")];
+  await expect(task).toBeVisible();
+  await expect(project).toBeVisible();
+  const titled = (of: Locator) => boxOf(of.locator(".task-title"));
+  expect((await titled(project)).x, "the name").toBe((await titled(task)).x);
+  const middle = async (of: Locator) => {
+    const box = await boxOf(of);
+    return box.x + box.width / 2;
+  };
+  expect(await middle(project.locator(".attention-row-control svg")), "its folder").toBe(
+    await middle(task.getByRole("checkbox")),
+  );
+});
 
 test("a row that opens a page takes a tone step while hovered, and its chevron turns ink", async ({
   page,
