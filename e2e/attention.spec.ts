@@ -483,16 +483,13 @@ test("on a phone the Attention tab, tapped while it is shown, closes every page 
   await expect(attention.getByRole("dialog")).toHaveCount(0);
 });
 
-test("“From its Entry” on a Task's page opens the Entry in the Journal: on a phone its tab is shown, in between Attention's layer closes", async ({
+test("“From its Entry” on a Task's page opens the Entry in the Journal: on a phone its tab is shown, and the side panel stays as it is", async ({
   page,
 }, testInfo) => {
-  // In between, Attention is a layer over the Journal, opened from the top bar.
   if (!onPhone(testInfo)) await page.setViewportSize({ width: 1024, height: 800 });
   await contextWith(page, testInfo, ["Call the plumber"]);
 
   await page.goto("/");
-  const button = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  if (!onPhone(testInfo)) await button.click();
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await attention
     .getByRole("region", { name: "Loose", exact: true })
@@ -510,7 +507,13 @@ test("“From its Entry” on a Task's page opens the Entry in the Journal: on a
       page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: /^Journal/ }),
     ).toHaveAttribute("aria-current", "true");
   } else {
-    await expect(button).toHaveAttribute("aria-expanded", "false");
+    // Beside the Journal, the side panel still shows Attention, the page open over it.
+    await expect(
+      page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Attention/ }),
+    ).toHaveAttribute("aria-current", "true");
+    await expect(attention.getByRole("dialog", { name: "Call the plumber" })).toBeVisible();
   }
   await expect(journal.getByTestId("entry").filter({ hasText: "Errands" })).toBeFocused();
 });

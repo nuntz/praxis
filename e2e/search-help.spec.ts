@@ -607,18 +607,18 @@ test("a newer search the network drops is left dimmed and uncounted under its re
   await expect(more).toHaveCount(0);
 });
 
-test("in between, Escape in Attention puts Attention away and leaves the search as it was, and a Task's page there sending keeps its Escape", async ({
+test("from 720px to 1799px, a Task's page in the side panel sending keeps its Escape, and the search beside it stays as it was", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The width in between is set on the desktop's Device.");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   const tag = tagOf(testInfo);
-  const context = await contextOfOwn(page, testInfo, "Under Attention");
+  const context = await contextOfOwn(page, testInfo, "Beside Attention");
   const title = `Call the plumber ${tag}`;
   await callContextTool(page, context.id, "record_entry", {
     words: `Errands ${tag}`,
     tasks: [{ title }],
   });
-  // In between, Attention is a layer over the Journal, opened from the top bar.
+  // The side panel opens on Attention, beside the Journal and its search.
   await page.setViewportSize({ width: 1000, height: 800 });
   const { field, chips, found } = await openSearch(page, testInfo);
   await pickTime(page, "Today");
@@ -632,18 +632,8 @@ test("in between, Escape in Attention puts Attention away and leaves the search 
     await expect(found.getByRole("status")).toHaveText(/^Found /);
   };
 
-  const button = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
+  // While a write from a Task's page there is out, the page stays, and the search with it.
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await button.click();
-  await expect(button).toHaveAttribute("aria-expanded", "true");
-  await page.keyboard.press("Escape");
-  await expect(button).toHaveAttribute("aria-expanded", "false");
-  await expect(button).toBeFocused();
-  await kept();
-
-  // While a write from a Task's page there is out, the page stays and so does Attention, and the
-  // search with them.
-  await button.click();
   await attention.getByRole("button", { name: opensPage(title) }).click();
   const taskPage = attention.getByRole("dialog", { name: title });
   const dropping = await holdCall(page, /\/tools\/drop_task$/);
@@ -651,10 +641,8 @@ test("in between, Escape in Attention puts Attention away and leaves the search 
   await dropping.asked();
   await page.keyboard.press("Escape");
   await expect(taskPage).toBeVisible();
-  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await kept();
   dropping.letGo();
   await expect(taskPage).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(button).toHaveAttribute("aria-expanded", "false");
   await kept();
 });

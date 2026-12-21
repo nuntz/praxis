@@ -233,7 +233,7 @@ test("the switcher's name is Body on a phone and Body wider, at 600, and a badge
     id: tasks[0]?.id,
     due_date: await todayOf(page, id),
   });
-  // In between the Attention button carries the count; on a phone, the Attention tab.
+  // The side panel's Attention tab carries the count, as the phone's does.
   if (!onPhone(testInfo)) await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto("/");
   const banner = page.getByRole("banner");
@@ -243,7 +243,7 @@ test("the switcher's name is Body on a phone and Body wider, at 600, and a badge
 
   const badge = onPhone(testInfo)
     ? page.getByRole("navigation", { name: "Tabs" }).locator(".badge")
-    : banner.getByRole("button", { name: /^Attention/ }).locator(".badge");
+    : page.getByRole("navigation", { name: "Side panel" }).locator(".badge");
   await expect(badge).toBeVisible();
   await expect(badge).toHaveCSS("font-variant-numeric", "tabular-nums");
 });

@@ -225,17 +225,16 @@ test("on a phone, a tab's count is set in Caption, inside its 18px badge", async
   expect((await boxOf(badge)).height).toBeCloseTo(18, 0);
 });
 
-test("in between, Attention's edge over the Journal is a rule hairline, and muted when the Device asks for more contrast", async ({
+test("the side panel's tabs stand in a pill with a rule edge, muted when the Device asks for more contrast", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "Only in between does Attention open over the Journal.");
+  test.skip(onPhone(testInfo), "Only from 720px to 1799px does the side panel have tabs.");
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 900, height: 800 });
   await page.goto("/");
-  await page.getByRole("button", { name: /^Attention/ }).click();
-  const attention = page.locator("#attention");
-  await expect(attention).toBeVisible();
-  const edge = () => attention.evaluate((panel) => getComputedStyle(panel).borderLeftColor);
+  const pill = page.getByRole("navigation", { name: "Side panel" });
+  await expect(pill).toBeVisible();
+  const edge = () => pill.evaluate((tabs) => getComputedStyle(tabs).borderLeftColor);
 
   expect(await edge()).toBe(RULE);
   await page.emulateMedia({ colorScheme: "light", contrast: "more" });

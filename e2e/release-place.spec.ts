@@ -176,16 +176,15 @@ test("an Entry's page whose read fails for anything but the network is skipped",
   await expect(entryPage).toHaveCount(0);
 });
 
-test("in between, Attention open with a Project's page comes back open", async ({
+test("from 720px to 1799px, the side panel's tab comes back, and a Project's page open over Attention behind it", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "Attention opens over the other columns only in between");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   await page.setViewportSize({ width: 860, height: 800 });
   const { project } = await contextWith(page, testInfo, ["Wash the dishes"], { name: "Kitchen" });
   await page.goto("/");
   await controlled(page);
-  const toggle = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  await toggle.click();
+  const tabs = page.getByRole("navigation", { name: "Side panel" });
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await attention
     .getByRole("region", { name: "Projects", exact: true })
@@ -193,10 +192,16 @@ test("in between, Attention open with a Project's page comes back open", async (
     .click();
   const projectPage = attention.getByRole("dialog", { name: "Kitchen" });
   await expect(projectPage).toBeVisible();
+  await tabs.getByRole("button", { name: /^Agent/ }).click();
 
   await slowAnimations(page);
-  await reloadIntoRelease(page, "in-between");
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await reloadIntoRelease(page, "side-panel");
+  await expect(tabs.getByRole("button", { name: /^Agent/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(page.getByRole("region", { name: "Conversation", exact: true })).toBeVisible();
+  await tabs.getByRole("button", { name: /^Attention/ }).click();
   // Ended on faded in, as the journey ended on a Task's page come back is.
   await expect(projectPage).toBeVisible();
   await settled(projectPage);

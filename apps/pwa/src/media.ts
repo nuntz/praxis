@@ -26,15 +26,15 @@ export const pointerHovers = holds("(hover: hover) and (pointer: fine)", true);
 export const onPhone = holds("(width < 720px)", false);
 
 /**
- * Whether the screen is in between (section 8.1), the stylesheet's `(720px <= width < 1200px)`:
- * the Journal and the Conversation side by side, with Attention opened over them as a layer that
- * leaves them inert while it is open.
+ * Whether the screen shows the side panel (section 8.1, ADR 0029), the stylesheet's
+ * `(720px <= width < 1800px)`: the Journal beside one side panel, which shows Attention or the
+ * Conversation, chosen by the two tabs at its head.
  */
-export const inBetween = holds("(720px <= width < 1200px)", false);
+export const sidePanel = holds("(720px <= width < 1800px)", false);
 
 /**
- * Whether the screen is narrower than a desktop, the stylesheet's `(width < 1200px)`: a phone or
- * in between, where a Release ready and a Call in Settings take lines of their own under the top
- * bar (section 8.1).
+ * Whether the screen is narrower than 1200px, the stylesheet's `(width < 1200px)`: a phone, or the
+ * side panel at up to 360px, where a Release ready and a Call in Settings take lines of their own
+ * under the top bar (section 8.1).
  */
 export const belowDesktop = holds("(width < 1200px)", false);

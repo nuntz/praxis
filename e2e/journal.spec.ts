@@ -114,7 +114,8 @@ test("the person sees an Entry's words rendered as Markdown, and edits them as t
     "deposit = 1500",
     "```",
     "",
-    "| Venue | Holds | Per head | Travel from the office | Deposit | Notes |",
+    // Its header cells keep to one line, so the table is wider than the Journal at 1280px too.
+    "| Venue on the shortlist | Holds at most | Per head in pounds | Travel time from the office | Deposit asked | Notes from the visit |",
     "|---|--:|--:|---|--:|---|",
     "| The boathouse on the lake | 40 | 210 | Fifty minutes by coach from the office | 1,500 | No projector, so bring our own |",
     `[] ${title}`,

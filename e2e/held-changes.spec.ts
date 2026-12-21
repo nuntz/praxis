@@ -18,11 +18,11 @@ import {
 /** Ink, in each theme. */
 const INK = { light: "rgb(26, 29, 35)", dark: "rgb(238, 240, 244)" } as const;
 
-/** Where the count of what is open to act on is shown: a phone's tab, or the column's heading. */
+/** Where the count of what is open to act on is shown: a phone's Attention tab, or the side panel's. */
 function count(page: Page, testInfo: TestInfo) {
-  return onPhone(testInfo)
-    ? page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name: /^Attention/ })
-    : page.getByRole("region", { name: "Attention", exact: true }).locator(".peer-header");
+  return page
+    .getByRole("navigation", { name: onPhone(testInfo) ? "Tabs" : "Side panel" })
+    .getByRole("button", { name: /^Attention/ });
 }
 
 test("the Agent's change to the person's words waits for their tap, which makes it", async ({

@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
 import {
   boxOf,
+  callContextTool,
   closeSettings,
   contextOfOwn,
   enterSearch,
   expect,
-  MUTED,
   makeContext,
   onPhone,
   sharedContext,
@@ -21,17 +21,14 @@ import {
 const BLUE = { light: "rgb(43, 85, 196)", dark: "rgb(157, 182, 255)" };
 /** The ground behind the panels. */
 const GROUND = { light: "rgb(236, 238, 242)", dark: "rgb(15, 17, 20)" };
-/** What sits inside a panel, and the current tab. */
-const INSET = { light: "rgb(244, 245, 248)" };
-/** Words. Those that step back, as a resting phone tab does, are `MUTED`. */
-const INK = { light: "rgb(26, 29, 35)" };
 
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
-test("on a desktop, Attention, the Journal and the Conversation stand side by side in that order", async ({
+test("from 1800px, Attention, the Journal and the Conversation stand side by side in that order", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "A phone shows one column at a time.");
+  await page.setViewportSize({ width: 1800, height: 800 });
   await page.goto("/");
 
   const boxes = [];
@@ -44,6 +41,7 @@ test("on a desktop, Attention, the Journal and the Conversation stand side by si
   expect(journal?.x).toBeLessThan(conversation?.x ?? 0);
   // No tabs and no button to open Attention: it is already there.
   await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Side panel" })).toBeHidden();
   await expect(page.getByRole("banner").getByRole("button", { name: /^Attention/ })).toBeHidden();
 });
 
@@ -72,222 +70,138 @@ test("the Journal's column is the same one before the Context's time zone is rea
   expect(mounted).toEqual({ attention: 1, journal: 1, conversation: 1 });
 });
 
-test("in between, the Journal and the Conversation stand side by side and Attention opens from the top bar as a layer over them", async ({
+test("from 720px to 1799px, Tab walks the Journal and the column the side panel shows, never the one behind its tab", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   // A Context of its own, so Attention holds only what this journey leaves in it, and Tab walks it.
-  await contextOfOwn(page, testInfo, "Layer");
+  await contextOfOwn(page, testInfo, "Behind a tab");
   await page.setViewportSize({ width: 1024, height: 800 });
   await page.goto("/");
+  await expect(
+    column(page, "Journal").getByRole("textbox", { name: /^Record an Entry in / }),
+  ).toBeVisible();
+  await expect(column(page, "Conversation")).toBeHidden();
 
-  const journal = column(page, "Journal");
-  await expect(journal).toBeVisible();
-  await expect(column(page, "Conversation")).toBeVisible();
-  await expect(column(page, "Attention")).toBeHidden();
-  await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
-  const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
-  await expect(composer).toBeVisible();
-
-  // By keyboard: the button in the top bar opens Attention, and the focus goes to its heading.
-  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
-  await expect(open).toHaveAttribute("aria-expanded", "false");
-  // At rest it is muted at 600, as a resting phone tab is.
-  await expect(open).toHaveCSS("color", MUTED);
-  await expect(open).toHaveCSS("font-weight", "600");
-  await open.focus();
-  await page.keyboard.press("Enter");
-  await expect(open).toHaveAttribute("aria-expanded", "true");
-  await expect(column(page, "Attention")).toBeVisible();
-  await expect(heading).toBeFocused();
-
-  // Tab goes through Attention and back round by the top bar, never into the columns under it.
-  // Past the page's end the focus is on nothing, "none", before Tab wraps to the top bar.
+  // Round the page by Tab, the focus is in the top bar, the Journal and Attention, never in the
+  // Conversation behind its tab. Past the page's end the focus is on nothing, "none".
   const where = () =>
     page.evaluate(() => {
       const at = document.activeElement?.closest("#attention, #journal, #conversation, .top-bar");
       return at ? at.id || "top-bar" : "none";
     });
-  const visited: string[] = [];
-  for (let presses = 0; presses < 40; presses++) {
-    await page.keyboard.press("Tab");
-    visited.push(await where());
-    if (visited.at(-1) === "attention" && visited.includes("top-bar")) break;
-  }
-  expect(visited.at(-1)).toBe("attention");
-  expect(visited).toContain("top-bar");
-  expect(visited).not.toContain("journal");
+  // From wherever the focus is, on past the page's end and round once more to it.
+  const walk = async () => {
+    const visited: string[] = [];
+    let ends = 0;
+    for (let presses = 0; presses < 120 && ends < 2; presses++) {
+      await page.keyboard.press("Tab");
+      visited.push(await where());
+      if (visited.at(-1) === "none") ends++;
+    }
+    expect(ends, "the walk went round the page").toBe(2);
+    return visited;
+  };
+  let visited = await walk();
+  expect(visited).toContain("attention");
+  expect(visited).toContain("journal");
   expect(visited).not.toContain("conversation");
 
-  // Escape puts it away, the focus back on its button.
-  await heading.focus();
-  await page.keyboard.press("Escape");
-  await expect(column(page, "Attention")).toBeHidden();
-  await expect(open).toBeFocused();
-
-  // Its own Close does the same.
-  await open.click();
-  const close = column(page, "Attention").getByRole("button", { name: "Close Attention" });
-  await expect(close).toHaveAttribute("title", "Close Attention");
-  await close.click();
-  await expect(column(page, "Attention")).toBeHidden();
-  await expect(open).toBeFocused();
-
-  // A press on the Journal, beside Attention, closes it and does nothing there: the composer it
-  // landed on is not given the caret.
-  await open.click();
-  await expect(heading).toBeFocused();
-  const field = await composer.boundingBox();
-  const layer = await column(page, "Attention").boundingBox();
-  if (!field || !layer) throw new Error("the composer and Attention are shown");
-  expect(field.x + field.width).toBeGreaterThan(layer.x + layer.width + 20);
-  await page.mouse.click(layer.x + layer.width + 10, field.y + field.height / 2);
-  await expect(column(page, "Attention")).toBeHidden();
-  await expect(composer).not.toBeFocused();
-  await expect(journal.getByTestId("composer")).toHaveAttribute("data-folded");
-
-  // Open, the button sits on inset in ink at 700, as the current phone tab does, and the journey
-  // ends on the layer for the accessibility check.
-  await open.click();
-  await expect(open).toHaveCSS("background-color", INSET.light);
-  await expect(open).toHaveCSS("color", INK.light);
-  await expect(open).toHaveCSS("font-weight", "700");
-  await expect(heading).toBeFocused();
+  // With the Agent shown, the same walk never reaches Attention.
+  await page
+    .getByRole("navigation", { name: "Side panel" })
+    .getByRole("button", { name: /^Agent/ })
+    .click();
+  visited = await walk();
+  expect(visited).toContain("conversation");
+  expect(visited).toContain("journal");
+  expect(visited).not.toContain("attention");
 });
 
-test("in between, a press on the Conversation closes Attention and gives the focus back to its button", async ({
-  page,
-}, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
-  await contextOfOwn(page, testInfo, "Pressed out");
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await page.goto("/");
-  const conversation = column(page, "Conversation");
-  await expect(conversation).toBeVisible();
-
-  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  await open.click();
-  await expect(column(page, "Attention").getByRole("heading", { name: "Attention" })).toBeFocused();
-  const layer = await column(page, "Attention").boundingBox();
-  const beside = await conversation.boundingBox();
-  if (!layer || !beside) throw new Error("Attention and the Conversation are shown");
-  expect(beside.x).toBeGreaterThan(layer.x + layer.width);
-
-  // The press lands on what was inert, which takes no focus: the focus goes back to the button, so
-  // the next Tab goes on from there and not from the page's top.
-  await page.mouse.click(beside.x + beside.width / 2, beside.y + beside.height / 2);
-  await expect(column(page, "Attention")).toBeHidden();
-  await expect(open).toBeFocused();
-  await expect(conversation.getByRole("textbox")).not.toBeFocused();
-});
-
-test.describe("on a touch screen in between", () => {
+test.describe("on a touch screen beside the side panel", () => {
   test.use({ hasTouch: true });
 
-  test("a tap on the Journal beside Attention closes it and lands on nothing there", async ({
+  test("the side panel's tabs are 44px high, and a Task's page starts below them", async ({
     page,
   }, testInfo) => {
-    test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
-    await contextOfOwn(page, testInfo, "Tapped beside");
+    test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
+    const { id } = await contextOfOwn(page, testInfo, "Tapped tabs");
+    await callContextTool(page, id, "record_entry", {
+      words: "Errands",
+      tasks: [{ title: "Mend the gate" }],
+    });
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.goto("/");
-    const journal = column(page, "Journal");
-    const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
-    await expect(composer).toBeVisible();
-
-    // On a touch screen the browser aims the press's mouse events and its click once the finger
-    // lifts, at what is under it then: the Journal stays inert until the press is done.
-    const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-    await open.tap();
-    await expect(column(page, "Attention")).toBeVisible();
-    const field = await composer.boundingBox();
-    const layer = await column(page, "Attention").boundingBox();
-    if (!field || !layer) throw new Error("the composer and Attention are shown");
-    await page.touchscreen.tap(layer.x + layer.width + 10, field.y + field.height / 2);
-    await expect(column(page, "Attention")).toBeHidden();
-    // Read once the press's click would have landed: a turn of the page after it.
-    await page.evaluate(
-      () => new Promise((settled) => setTimeout(() => requestAnimationFrame(settled))),
-    );
-    await expect(composer).not.toBeFocused();
-    await expect(journal.getByTestId("composer")).toHaveAttribute("data-folded");
+    const tabs = page.getByRole("navigation", { name: "Side panel" });
+    for (const name of [/^Attention/, /^Agent/]) {
+      expect((await boxOf(tabs.getByRole("button", { name }))).height).toBe(44);
+    }
+    await column(page, "Attention")
+      .getByRole("button", { name: /^Open “Mend the gate”/ })
+      .tap();
+    const opened = page.getByRole("dialog", { name: "Mend the gate" });
+    await expect(opened).toBeVisible();
+    const pill = await boxOf(tabs);
+    expect(
+      (await boxOf(opened.getByRole("button", { name: "Back to Attention" }))).y,
+    ).toBeGreaterThan(pill.y + pill.height);
   });
 });
 
-test("in between, the top bar stays live while Attention is open: Settings and the switcher close it first", async ({
+test("from 720px to 1799px, Settings and a switch of Context leave the side panel's tab as it was", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   const other = await makeContext(page, {
     name: `Elsewhere ${crypto.randomUUID().slice(0, 8)}`,
     time_zone: "UTC",
     accent: "plum",
   });
-  await contextOfOwn(page, testInfo, "Live top bar");
+  await contextOfOwn(page, testInfo, "Kept tab");
   await page.setViewportSize({ width: 1024, height: 800 });
   await page.goto("/");
-  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-
-  await open.click();
-  await expect(column(page, "Attention")).toBeVisible();
+  const agent = page
+    .getByRole("navigation", { name: "Side panel" })
+    .getByRole("button", { name: /^Agent/ });
+  await agent.click();
   await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
   await closeSettings(page);
-  await expect(column(page, "Attention")).toBeHidden();
-  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await expect(column(page, "Conversation")).toBeVisible();
+  await expect(agent).toHaveAttribute("aria-current", "true");
 
-  await open.click();
-  await expect(column(page, "Attention")).toBeVisible();
   await switchTo(page, other.name);
-  await expect(column(page, "Journal")).toBeVisible();
+  await expect(column(page, "Conversation")).toBeVisible();
   await expect(column(page, "Attention")).toBeHidden();
-  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await expect(agent).toHaveAttribute("aria-current", "true");
 });
 
-test("in between, Escape with the focus anywhere in the top bar closes Attention and returns the focus to its button", async ({
+test("at 720px the side panel is as wide as the Journal, and Record lies wholly inside the Journal", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
-  await contextOfOwn(page, testInfo, "Escape from the bar");
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await page.goto("/");
-  const bar = page.getByRole("banner");
-  const open = bar.getByRole("button", { name: /^Attention/ });
-
-  for (const from of [
-    bar.getByRole("button", { name: /^Context: / }),
-    bar.getByRole("button", { name: "Settings", exact: true }),
-  ]) {
-    await open.click();
-    await expect(column(page, "Attention")).toBeVisible();
-    await from.focus();
-    await page.keyboard.press("Escape");
-    await expect(column(page, "Attention")).toBeHidden();
-    await expect(open).toHaveAttribute("aria-expanded", "false");
-    await expect(open).toBeFocused();
-  }
-});
-
-test("at 720px the Conversation is as wide as the Journal, and Record lies wholly inside the Journal", async ({
-  page,
-}, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   await page.setViewportSize({ width: 720, height: 800 });
   await page.goto("/");
 
   const journal = column(page, "Journal");
   const record = journal.getByRole("button", { name: "Record", exact: true });
   await expect(record).toBeVisible();
-  const [panel, button, conversation] = await Promise.all([
-    journal.boundingBox(),
-    record.boundingBox(),
-    column(page, "Conversation").boundingBox(),
-  ]);
-  if (!panel || !button || !conversation) throw new Error("the Journal and Record are shown");
-  expect(Math.abs(conversation.width - panel.width)).toBeLessThanOrEqual(1);
-  expect(button.x).toBeGreaterThanOrEqual(panel.x);
-  expect(button.x + button.width).toBeLessThanOrEqual(panel.x + panel.width);
+  for (const shown of ["Attention", "Conversation"]) {
+    if (shown === "Conversation") {
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Agent/ })
+        .click();
+    }
+    const [panel, button, side] = await Promise.all([
+      boxOf(journal),
+      boxOf(record),
+      boxOf(column(page, shown)),
+    ]);
+    expect(Math.abs(side.width - panel.width)).toBeLessThanOrEqual(1);
+    expect(button.x).toBeGreaterThanOrEqual(panel.x);
+    expect(button.x + button.width).toBeLessThanOrEqual(panel.x + panel.width);
+  }
   // Its icon and its word, both kept.
   await expect(record).toHaveText("Record");
   await expect(record.locator("svg")).toBeVisible();
@@ -388,7 +302,11 @@ test("at rest each composer is one line, its label where the words will go, and 
       if (!box) throw new Error(`${title}'s composer is shown`);
       return box;
     };
-    const leave = () => shown.getByRole("heading", { name: title, exact: true }).click();
+    // A press on the column's own ground, beside what it holds, which takes no focus.
+    const leave = async () => {
+      const panel = await boxOf(shown);
+      await page.mouse.click(panel.x + 6, panel.y + panel.height / 2);
+    };
     await expect(field).toBeVisible();
 
     // At rest its label is on the field's one line, where the words will go.

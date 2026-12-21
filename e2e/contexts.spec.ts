@@ -80,34 +80,35 @@ test("the switcher is in the top bar at the width in between too", async ({ page
   await expect(switcher(page)).toBeVisible();
 });
 
-test("the Context list closes when the focus leaves it, on a press outside it and as Attention opens, the focus left where it went", async ({
+test("the Context list closes when the focus leaves it, on a press outside it, a side panel's tab among them, and as a takes the focus to Attention, the focus left where it went", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto("/");
   const banner = page.getByRole("banner");
   const list = banner.getByRole("menu", { name: "Contexts" });
-  const attention = banner.getByRole("button", { name: /^Attention/ });
+  const settings = banner.getByRole("button", { name: "Settings", exact: true });
+  const tabs = page.getByRole("navigation", { name: "Side panel" });
 
-  // Tab out of the list, past its last Context, to the Attention button beside it.
+  // Tab out of the list, past its last Context, to the Settings button after it.
   await switcher(page).click();
   await expect(list).toBeVisible();
   await list.getByRole("menuitemradio").last().focus();
   await page.keyboard.press("Tab");
   await expect(list).toBeHidden();
-  await expect(attention).toBeFocused();
+  await expect(settings).toBeFocused();
 
   // Opened by a press that left the focus on the page, as Safari leaves it, then the focus moved
-  // on to the Attention button: it never was in the switcher, and arriving outside it puts the
+  // on to the Settings button: it never was in the switcher, and arriving outside it puts the
   // list away all the same.
   await switcher(page).click();
   await expect(list).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await attention.focus();
+  await settings.focus();
   await expect(list).toBeHidden();
 
-  // A press outside it, on the Journal's heading.
+  // A press outside it, on the Journal's heading, and on a side panel's tab.
   await switcher(page).click();
   await expect(list).toBeVisible();
   await page
@@ -115,19 +116,20 @@ test("the Context list closes when the focus leaves it, on a press outside it an
     .getByRole("heading", { name: "Journal" })
     .click();
   await expect(list).toBeHidden();
+  await switcher(page).click();
+  await expect(list).toBeVisible();
+  await tabs.getByRole("button", { name: /^Agent/ }).click();
+  await expect(list).toBeHidden();
 
-  // Attention opened by its key, its heading given the focus, which the list would cover: from the
-  // switcher's button, back on it from the list, since the list itself keeps the key.
+  // Attention shown by its key, its tab given the focus: from the switcher's button, back on it
+  // from the list, since the list itself keeps the key.
   await switcher(page).click();
   await expect(list).toBeVisible();
   await page.keyboard.press("Shift+Tab");
   await expect(switcher(page)).toBeFocused();
   await expect(list).toBeVisible();
   await page.keyboard.press("a");
-  const heading = page
-    .getByRole("region", { name: "Attention", exact: true })
-    .getByRole("heading", { name: "Attention" });
-  await expect(heading).toBeFocused();
+  await expect(tabs.getByRole("button", { name: /^Attention/ })).toBeFocused();
   await expect(list).toBeHidden();
   await expect(switcher(page)).toHaveAttribute("aria-expanded", "false");
 });

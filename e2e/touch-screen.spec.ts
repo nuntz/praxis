@@ -17,7 +17,7 @@ import {
 /** A phone held sideways: wider than 720px, so in between, on the phone's touch screen. */
 const SIDEWAYS = { width: 844, height: 390 };
 
-test("on a phone held sideways, the top bar's controls, Close Attention and a page's Back are at least 44px high", async ({
+test("on a phone held sideways, the top bar's controls, the side panel's tabs and a page's Back are at least 44px high", async ({
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
@@ -28,11 +28,12 @@ test("on a phone held sideways, the top bar's controls, Close Attention and a pa
   await page.goto("/");
 
   const bar = page.getByRole("banner");
-  const attention = bar.getByRole("button", { name: /^Attention/ });
+  const tabs = page.getByRole("navigation", { name: "Side panel" });
   const controls = {
     "the Context switcher": bar.getByRole("button", { name: `Context: ${name}`, exact: true }),
-    "the Attention button": attention,
     "the gear": bar.getByRole("button", { name: "Settings", exact: true }),
+    "the Attention tab": tabs.getByRole("button", { name: /^Attention/ }),
+    "the Agent tab": tabs.getByRole("button", { name: /^Agent/ }),
   };
   for (const [named, control] of Object.entries(controls)) {
     await expect(control, named).toBeVisible();
@@ -41,24 +42,17 @@ test("on a phone held sideways, the top bar's controls, Close Attention and a pa
   const gear = await boxOf(controls["the gear"]);
   expect(gear.width, "the gear, a circle").toBeCloseTo(gear.height, 0);
 
-  await attention.click();
-  const close = page.getByRole("button", { name: "Close Attention", exact: true });
-  await expect(close).toBeVisible();
-  const shut = await boxOf(close);
-  expect(shut.height).toBeGreaterThanOrEqual(44);
-  expect(shut.width, "Close, a circle").toBeCloseTo(shut.height, 0);
-
-  // A Task's page over Attention: its Back is 44px, and its header still as high as the Journal's.
+  // A Task's page over Attention: its Back is 44px, under the side panel's tabs, which stay.
   const column = page.getByRole("region", { name: "Attention", exact: true });
   await column.getByRole("button", { name: opensPage(title) }).click();
   const back = column
     .getByRole("dialog", { name: title })
     .getByRole("button", { name: "Back to Attention", exact: true });
   await expect(back).toBeVisible();
-  expect((await boxOf(back)).height).toBeGreaterThanOrEqual(44);
-  const header = await boxOf(column.getByRole("dialog", { name: title }).locator("header"));
-  const journal = page.getByRole("region", { name: "Journal", exact: true });
-  expect(header.height).toBeCloseTo((await boxOf(journal.locator(".peer-header"))).height, 0);
+  const shownBack = await boxOf(back);
+  expect(shownBack.height).toBeGreaterThanOrEqual(44);
+  const pill = await boxOf(tabs);
+  expect(shownBack.y).toBeGreaterThanOrEqual(pill.y + pill.height);
 });
 
 test("on a phone held sideways, an Entry's Edited mark is a 44px target", async ({
@@ -106,27 +100,23 @@ function fieldSizes(page: Page): Promise<Record<string, number>> {
 
 /**
  * The fields on the way to a Task's page in Attention: the composers and the search field first,
- * then the page's own. Below 720px each column is a tab, and the screen opens on Attention.
+ * then the page's own. Below 720px each column is a tab, and the screen opens on Attention; wider,
+ * the side panel beside the Journal opens on Attention, its Agent tab showing the Conversation.
  */
 async function fieldsOnTheWay(page: Page, task: string, narrow: boolean) {
   const tab = (name: string) =>
     page
-      .getByRole("navigation", { name: "Tabs" })
+      .getByRole("navigation", { name: narrow ? "Tabs" : "Side panel" })
       .getByRole("button", { name: new RegExp(`^${name}`) });
   await page.goto("/");
-  if (narrow) await tab("Journal").click();
+  await tab(narrow ? "Journal" : "Agent").click();
   await expect(page.getByRole("textbox", { name: /^Record an Entry in / })).toBeVisible();
   // Wider, the Conversation's composer beside it.
   if (!narrow) {
     await expect(page.getByRole("textbox", { name: /^Message the Agent in / })).toBeVisible();
   }
   const columns = await fieldSizes(page);
-  if (narrow) await tab("Attention").click();
-  else
-    await page
-      .getByRole("banner")
-      .getByRole("button", { name: /^Attention/ })
-      .click();
+  await tab("Attention").click();
   await page
     .getByRole("region", { name: "Attention", exact: true })
     .getByRole("button", { name: opensPage(task) })
@@ -157,7 +147,7 @@ test("on a touch screen every field shown is at least 16px, so none zooms the pa
     const desk = await mouse.newPage();
     await lastShown(desk, id);
 
-    // Held sideways, in between, and upright.
+    // Held sideways, beside the side panel, and upright.
     for (const viewport of [SIDEWAYS, { width: 412, height: 839 }]) {
       await page.setViewportSize(viewport);
       await desk.setViewportSize(viewport);

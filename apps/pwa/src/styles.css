@@ -558,20 +558,6 @@ p:not(.composer-follow-up) > button.text-act {
   flex-grow: 1;
 }
 
-/* At rest it is muted at 600, as a resting phone tab is, so being open shows in more than its fill. */
-.attention-toggle {
-  background: var(--surface);
-  color: var(--muted);
-  font-weight: 600;
-}
-
-/* Open, it sits as the current phone tab does: on inset, in ink at 700 (section 8.11). */
-.attention-toggle[aria-expanded="true"] {
-  background: var(--inset);
-  color: var(--ink);
-  font-weight: 700;
-}
-
 .settings {
   display: flex;
   flex-shrink: 0;
@@ -1701,41 +1687,148 @@ button.jump-to-latest {
 }
 
 .tabs,
-.attention-toggle,
-.attention-close {
+.side-tabs {
   display: none;
 }
 
 /*
- * In between: the Journal and the Conversation, with Attention opened from the top bar over them
- * as a layer, with a Close of its own. The Conversation takes up to 360px and is never wider than
- * the Journal: both grow from nothing, and it stops at 360px.
+ * From 720px to 1799px: the Journal, then one side panel, which shows Attention or the
+ * Conversation, the other hidden, chosen by the two tabs at its head (ADR 0029). Below 1200px it
+ * takes up to 360px and is never wider than the Journal: both grow from nothing, and it stops at
+ * 360px. From 1200px it is 420px.
  */
-@media (720px <= width < 1200px) {
-  .attention-toggle,
-  .attention-close {
-    display: inline-flex;
+@media (720px <= width < 1800px) {
+  .peer.attention,
+  .peer.conversation {
+    order: 1;
+    flex: 1 1 0;
+    max-width: 360px;
   }
 
-  .attention-close {
-    flex-shrink: 0;
-  }
-
-  .peer.attention {
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 1;
-    width: 350px;
-    border: 1px solid var(--rule);
-  }
-
-  .screen[data-attention="shut"] .peer.attention {
+  .screen[data-side="attention"] .peer.conversation,
+  .screen[data-side="conversation"] .peer.attention {
     display: none;
   }
 
+  /*
+   * The tabs take the column title's place, which is kept for a screen reader with nothing drawn,
+   * as .visually-hidden is; Attention's count is on its tab.
+   */
+  :is(.peer.attention, .peer.conversation) .peer-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .peer.attention .peer-aside {
+    display: none;
+  }
+
+  /*
+   * The phone's tabs side by side in one pill, on surface with a rule edge, drawn round the 40px
+   * tabs so they stand on the header's 40px line as a title does: the current tab on inset in ink
+   * at 700, the other muted at 600. No accent, no shadow, and nothing moves on a switch. Above a
+   * page open over Attention, which covers the column below them.
+   */
+  .side-tabs {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-1);
+    margin-block: -4px;
+    padding: 3px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+  }
+
+  .side-tabs button {
+    flex-shrink: 0;
+    padding: 0 var(--space-4) 0 var(--space-3);
+    background: none;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .side-tabs button[aria-current="true"] {
+    background: var(--inset);
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  /* The Agent's icon, with the phone's marks at its shoulders: the unread dot, the Call's phone. */
+  .side-tab-icon {
+    position: relative;
+    display: flex;
+  }
+
+  .side-tabs .unread-mark {
+    position: absolute;
+    top: -4px;
+    right: -5px;
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: var(--accent);
+    box-sizing: content-box;
+  }
+
+  .side-tabs .call-mark {
+    position: absolute;
+    top: -6px;
+    left: -7px;
+    display: flex;
+    padding: 1px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--accent);
+  }
+
+  /* A Task's or Project's page covers the side panel below its tabs, which stay live. */
+  .peer.attention .inspector {
+    top: calc(var(--space-5) + 40px);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .peer.attention .inspector-head {
+    padding-top: var(--space-3);
+  }
+
+  /*
+   * The Call's bar on the head line after the tabs, taking what room they leave: its words wrap
+   * there rather than push the tabs.
+   */
+  .peer.conversation .peer-aside:has(> .call-bar) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .peer-aside > .call-bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: -4px 0;
+    padding: var(--space-2) var(--space-4);
+  }
+}
+
+@media (1200px <= width < 1800px) {
+  .peer.attention,
   .peer.conversation {
-    flex: 1 1 0;
-    max-width: 360px;
+    flex: 0 0 420px;
+    max-width: none;
+  }
+}
+
+/* On a touch screen the tabs are 44px (the 44px Rule), and a page starts below them so. */
+@media (720px <= width < 1800px) and (any-pointer: coarse) {
+  .peer.attention .inspector {
+    top: calc(var(--space-5) + 44px);
   }
 }
 

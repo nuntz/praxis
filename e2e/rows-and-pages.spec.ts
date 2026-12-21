@@ -37,7 +37,7 @@ const MOUSE_WIDTHS = [1024, 1280];
 
 /**
  * A Context holding a loose Task, a Task due in the weeks ahead, and a Project due in them that
- * holds a third, all from one Entry, with Attention in view: in between, by the top bar's button.
+ * holds a third, all from one Entry, with Attention in view.
  */
 async function rowsShown(page: Page, testInfo: TestInfo) {
   const { id } = await contextOfOwn(page, testInfo, "Rows");
@@ -61,16 +61,10 @@ async function rowsShown(page: Page, testInfo: TestInfo) {
   return { entry: record.id as string, attention };
 }
 
-/** Attention in view: its tab on a phone, its layer in between, its column wider. */
+/** Attention in view: by the phone's tab or the side panel's, and from 1800px a column of its own. */
 async function attentionShown(page: Page, testInfo: TestInfo) {
   await showTab(page, testInfo, "Attention");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  if (!onPhone(testInfo) && !(await attention.isVisible())) {
-    await page
-      .getByRole("banner")
-      .getByRole("button", { name: /^Attention/ })
-      .click();
-  }
   await expect(attention).toBeVisible();
   return attention;
 }
@@ -262,11 +256,6 @@ test("with a mouse, a Task's round control is a 36px target round its circle whe
     await expect(hedge).toBeHidden();
     await garden.getByRole("button", { name: /^Back/ }).click();
     await expect(garden).toBeHidden();
-    // In between, Attention's layer is shut, so the Journal under it is in view.
-    if (width < 1200) {
-      await page.keyboard.press("Escape");
-      await expect(attention).toBeHidden();
-    }
 
     // Under its Entry in the Journal, and on its Entry's page.
     const { journal } = await openJournal(page, testInfo);

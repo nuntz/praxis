@@ -93,7 +93,7 @@ test("a long answer is said as its first paragraph, cut at 40 words, and told th
   );
 });
 
-test("an answer is said while the Conversation is behind another tab, or under Attention in between", async ({
+test("an answer is said while the Conversation is behind another tab, the phone's or the side panel's", async ({
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Elsewhere");
@@ -103,13 +103,8 @@ test("an answer is said while the Conversation is behind another tab, or under A
   await send(`Say: Out of sight ${tag}.`);
   await expect.poll(agent.held).toBe(1);
 
-  if (onPhone(testInfo)) {
-    await showTab(page, testInfo, "Journal");
-    await expect(conversation).toBeHidden();
-  } else {
-    await page.getByRole("button", { name: /^Attention/ }).click();
-    await expect(page.locator("#conversation")).toHaveAttribute("inert", "");
-  }
+  await showTab(page, testInfo, onPhone(testInfo) ? "Journal" : "Attention");
+  await expect(conversation).toBeHidden();
   agent.release();
   await expect(heard(page, `The Agent answered: Out of sight ${tag}.`)).toBeVisible();
 });
@@ -180,7 +175,7 @@ test("an answer and a failed Run are each said once, and not again when the newe
   expect(await (await saidAgainOnRejoining(page, failed))(channel)).toBe(0);
 });
 
-test("a Message refused while the Conversation is behind another tab, or under Attention in between, is said once, and not again as its problem line shows", async ({
+test("a Message refused while the Conversation is behind another tab, the phone's or the side panel's, is said once, and not again as its problem line shows", async ({
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Refused");
@@ -192,22 +187,15 @@ test("a Message refused while the Conversation is behind another tab, or under A
   await send(`Say: Out of sight ${tag}.`);
   await refusal.asked();
 
-  const attention = page.getByRole("button", { name: /^Attention/ });
-  if (onPhone(testInfo)) {
-    await showTab(page, testInfo, "Journal");
-    await expect(conversation).toBeHidden();
-  } else {
-    await attention.click();
-    await expect(page.locator("#conversation")).toHaveAttribute("inert", "");
-  }
+  await showTab(page, testInfo, onPhone(testInfo) ? "Journal" : "Attention");
+  await expect(conversation).toBeHidden();
   refusal.letGo();
   await expect(heard(page, words)).toBeVisible();
   expect(await said()).toBe(1);
 
   // Shown again, the Conversation draws the problem, which is no live region of its own: it is
   // not said again.
-  if (onPhone(testInfo)) await showTab(page, testInfo, "Agent");
-  else await attention.click();
+  await showTab(page, testInfo, "Agent");
   const problem = conversation.getByText(words, { exact: true });
   await expect(problem).toBeVisible();
   await expect(conversation.getByRole("alert")).toHaveCount(0);

@@ -73,7 +73,7 @@ export type ColorToken = keyof typeof colors;
 
 /**
  * What a colour takes instead when the Device asks for more contrast. A hairline is then drawn in
- * muted, so an edge that tone alone does not give, such as Attention's over the Journal in between,
+ * muted, so an edge that tone alone does not give, such as the side panel's tabs' on surface,
  * stands out plainly.
  */
 export const moreContrast = { rule: "muted" } as const satisfies Partial<

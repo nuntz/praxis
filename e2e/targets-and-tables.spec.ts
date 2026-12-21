@@ -360,6 +360,8 @@ async function earlierAtTop(
   earlier: Locator,
   named: string,
 ) {
+  // As from the keyboard, which draws its ring: the side panel's tab was pressed with the mouse.
+  await page.keyboard.press("Shift");
   await earlier.focus();
   await column.evaluate((body) => {
     body.scrollTop = 0;

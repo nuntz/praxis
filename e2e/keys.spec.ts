@@ -14,6 +14,7 @@ import {
   openJournal,
   openSettings,
   opensPage,
+  sidePanelShown,
   switcherOf,
   test,
 } from "./fixtures.ts";
@@ -23,12 +24,33 @@ import {
 
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
-/** The two composers' fields, which come with the Context's time zone. */
+/**
+ * The two composers' fields, which come with the Context's time zone, found behind a tab too, as
+ * the Conversation's is behind the side panel's Attention tab until `m` shows it.
+ */
 function composers(page: Page) {
+  const hidden = { includeHidden: true };
   return {
-    entry: column(page, "Journal").getByRole("textbox", { name: /^Record an Entry in / }),
-    message: column(page, "Conversation").getByRole("textbox", { name: /^Message the Agent in / }),
+    entry: column(page, "Journal").getByRole("textbox", {
+      name: /^Record an Entry in /,
+      ...hidden,
+    }),
+    message: page
+      .locator("#conversation")
+      .getByRole("textbox", { name: /^Message the Agent in /, ...hidden }),
   };
+}
+
+/**
+ * Where `a` and the skip link to Attention land: from 720px to 1799px the side panel's Attention
+ * tab, named with its count; wider, and on a phone, Attention's heading.
+ */
+function attentionLanding(page: Page): Locator {
+  return sidePanelShown(page)
+    ? page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Attention/ })
+    : column(page, "Attention").getByRole("heading", { name: "Attention" });
 }
 
 /**
@@ -89,7 +111,7 @@ test("on a desktop the first Tab reaches the skip link to the Journal's composer
   await page.keyboard.press("Enter");
   await expect(entry).toBeFocused();
 
-  // The next two links follow it, and the last focuses Attention's heading.
+  // The next two links follow it, and the last focuses the side panel's Attention tab.
   await page.reload();
   await expect(entry).toBeVisible();
   await expect(toConversation(page)).toBeAttached();
@@ -105,7 +127,7 @@ test("on a desktop the first Tab reaches the skip link to the Journal's composer
   await page.keyboard.press("Shift+Tab");
   await expect(toAttention).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(column(page, "Attention").getByRole("heading", { name: "Attention" })).toBeFocused();
+  await expect(attentionLanding(page)).toBeFocused();
 
   // The journey ends on a skip link shown, at the top left, for the accessibility check.
   await page.reload();
@@ -125,7 +147,8 @@ test("on a desktop r and m give their composer the caret from the page, and in a
   await page.goto("/");
   const { entry, message } = composers(page);
   await expect(entry).toBeVisible();
-  await expect(message).toBeVisible();
+  // Behind the side panel's Attention tab, until `m` shows the Agent's.
+  await expect(message).toBeAttached();
   await expect(entry).toHaveAttribute("aria-keyshortcuts", "r");
   await expect(message).toHaveAttribute("aria-keyshortcuts", "m");
 
@@ -168,52 +191,51 @@ test("on a desktop r and m give their composer the caret from the page, and in a
   await expect(field).toBeFocused();
   await field.fill("");
 
-  // `a` focuses Attention's heading, which declares it.
+  // `a` focuses the side panel's Attention tab, which declares it.
   await column(page, "Journal").getByRole("heading", { name: "Journal" }).click();
   await page.keyboard.press("a");
-  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
-  await expect(heading).toBeFocused();
-  await expect(heading).toHaveAttribute("aria-keyshortcuts", "a");
+  const landing = attentionLanding(page);
+  await expect(landing).toBeFocused();
+  await expect(landing).toHaveAttribute("aria-keyshortcuts", "a");
 });
 
-test("in between, the third skip link and a open Attention, whose button names a in its tooltip", async ({
+test("from 720px to 1799px, the third skip link and a show the Attention tab and focus it, which names a and the Agent tab m in their tooltips", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   await page.setViewportSize({ width: 1024, height: 800 });
   await page.goto("/");
   const { entry } = composers(page);
   await expect(entry).toBeVisible();
-  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  await expect(open).toHaveAttribute("title", "Attention (a)");
-  await expect(open).toHaveAttribute("aria-keyshortcuts", "a");
-  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  const tabs = page.getByRole("navigation", { name: "Side panel" });
+  const tab = tabs.getByRole("button", { name: /^Attention/ });
+  const agent = tabs.getByRole("button", { name: /^Agent/ });
+  await expect(tab).toHaveAttribute("title", "Attention (a)");
+  await expect(tab).toHaveAttribute("aria-keyshortcuts", "a");
+  await expect(agent).toHaveAttribute("title", "Agent (m)");
 
+  await agent.click();
   await column(page, "Journal").getByRole("heading", { name: "Journal" }).click();
   await page.keyboard.press("a");
-  await expect(open).toHaveAttribute("aria-expanded", "true");
-  await expect(heading).toBeFocused();
+  await expect(tab).toHaveAttribute("aria-current", "true");
+  await expect(tab).toBeFocused();
 
-  // Open, `/` is not taken, since the search field is under the layer.
+  // `/` and `r` act at once: the Journal beside the side panel is always shown.
   await page.keyboard.press("/");
-  await expect(page.getByRole("searchbox", { name: "Search this Context" })).not.toBeFocused();
-  await expect(heading).toBeFocused();
-
-  // `r` closes the layer and gives the Journal's composer the caret.
+  await expect(page.getByRole("searchbox", { name: "Search this Context" })).toBeFocused();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("r");
-  await expect(column(page, "Attention")).toBeHidden();
   await expect(entry).toBeFocused();
 
-  // The third skip link reads Open Attention, and opens it.
+  // The third skip link reads Skip to Attention, as at every width, and leads where `a` does.
   await page.reload();
   await expect(entry).toBeVisible();
   await expect(toConversation(page)).toBeAttached();
   for (let presses = 0; presses < 3; presses++) await page.keyboard.press("Tab");
-  const skip = page.getByRole("link", { name: "Open Attention" });
+  const skip = page.getByRole("link", { name: "Skip to Attention" });
   await expect(skip).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(open).toHaveAttribute("aria-expanded", "true");
-  await expect(heading).toBeFocused();
+  await expect(tab).toBeFocused();
 });
 
 test("on a phone, the skip link to the Conversation's composer shows the Agent tab and gives it the caret", async ({
@@ -277,8 +299,8 @@ test("on a desktop a works over a Task's page, r works from a Task's round contr
   await expect(entry).toBeFocused();
   await expect(entry).toHaveValue("");
 
-  // With a Task's page open over Attention, `a` gives the focus to the page, not to the heading
-  // it covers.
+  // With a Task's page open over Attention, `a` gives the focus to the side panel's tab, which
+  // the page leaves in view, and Down from it to the page, not to the rows it covers.
   await attention.getByRole("button", { name: opensPage(title) }).click();
   const back = attention
     .getByRole("dialog", { name: title })
@@ -286,6 +308,8 @@ test("on a desktop a works over a Task's page, r works from a Task's round contr
   await expect(back).toBeVisible();
   await column(page, "Journal").getByRole("heading", { name: "Journal" }).click();
   await page.keyboard.press("a");
+  await expect(attentionLanding(page)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(back).toBeFocused();
 });
 
@@ -350,7 +374,7 @@ test("on a desktop r, m and a work with Caps Lock on, and not with Shift held, C
 
   await heading.click();
   await withCapsLock("A");
-  await expect(column(page, "Attention").getByRole("heading", { name: "Attention" })).toBeFocused();
+  await expect(attentionLanding(page)).toBeFocused();
 });
 
 test("on a desktop r, a and / go to an Entry's open menu and to the Context list, not to the screen", async ({
@@ -391,9 +415,7 @@ test("on a desktop r, a and / go to an Entry's open menu and to the Context list
   await expect(composer).not.toBeFocused();
   await expect(composers(page).message).not.toBeFocused();
   await expect(field).not.toBeFocused();
-  await expect(
-    column(page, "Attention").getByRole("heading", { name: "Attention" }),
-  ).not.toBeFocused();
+  await expect(attentionLanding(page)).not.toBeFocused();
 });
 
 // Escape leaves an idle composer's field for its box, where the keys work again (section 8.2).
@@ -480,7 +502,7 @@ test("on a desktop Escape leaves the Conversation's composer, r then gives the J
   );
   await page.goto("/");
   const { entry, message } = composers(page);
-  await expect(message).toBeVisible();
+  await expect(message).toBeAttached();
   const words = "Ask about the parcel";
 
   await page.keyboard.press("m");
@@ -506,7 +528,7 @@ test("on a desktop Escape leaves the Conversation's composer, r then gives the J
   await expect(message).toHaveValue(`${words.slice(0, caret)}x${words.slice(caret)}`);
 });
 
-test("after Escape from a composer, a reaches Attention and / the search, on a desktop and in between, and an empty composer folds once the focus leaves its box", async ({
+test("after Escape from a composer, a reaches Attention and / the search, beside the side panel and from 1800px, and an empty composer folds once the focus leaves its box", async ({
   page,
 }, testInfo) => {
   test.skip(
@@ -517,7 +539,7 @@ test("after Escape from a composer, a reaches Attention and / the search, on a d
   const { entry } = composers(page);
   await expect(entry).toBeVisible();
   const box = boxOf(entry);
-  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  const heading = attentionLanding(page);
   const search = page.getByRole("searchbox", { name: "Search this Context" });
 
   // Open while its box has the focus, folded once the focus leaves it.
@@ -548,10 +570,10 @@ test("after Escape from a composer, a reaches Attention and / the search, on a d
   await expect(entry).not.toBeFocused();
   await expect(box).toHaveAttribute("data-folded", "");
 
-  // In between, `a` opens Attention from the box, and `/` reaches the search once it is shut.
-  await page.setViewportSize({ width: 1024, height: 800 });
-  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  await expect(open).toBeVisible();
+  // From 1800px, `a` focuses Attention's heading from the box, and `/` reaches the search.
+  await page.setViewportSize({ width: 1800, height: 800 });
+  const titled = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  await expect(titled).toBeVisible();
   // From the page: what comes before the composer can be a field, as the search's.
   await column(page, "Journal").getByRole("heading", { name: "Journal" }).click();
   await page.keyboard.press("r");
@@ -559,10 +581,8 @@ test("after Escape from a composer, a reaches Attention and / the search, on a d
   await page.keyboard.press("Escape");
   await expect(box).toBeFocused();
   await page.keyboard.press("a");
-  await expect(open).toHaveAttribute("aria-expanded", "true");
-  await expect(heading).toBeFocused();
+  await expect(titled).toBeFocused();
   await page.keyboard.press("r");
-  await expect(column(page, "Attention")).toBeHidden();
   await expect(entry).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(box).toBeFocused();
@@ -677,10 +697,10 @@ test("on a desktop Escape in the empty search field, or one holding spaces alone
   await callContextTool(page, id, "record_entry", { words: "Moving", tasks: [{ title }] });
   await page.goto("/");
   const { message } = composers(page);
-  await expect(message).toBeVisible();
+  await expect(message).toBeAttached();
   const field = column(page, "Journal").getByRole("searchbox", { name: "Search this Context" });
   const box = searchBox(page);
-  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  const heading = attentionLanding(page);
 
   // Reached by `/`, the empty field asks nothing: one Escape leaves it, and `m` works from the box.
   // An input method's Escape, cancelling what it composed, stays in the field.
@@ -834,7 +854,7 @@ test("on a phone with a keyboard, Escape in the empty search ends it, the focus 
   ).toBeFocused();
 });
 
-test("in between, with Attention shut, Escape ends a search, a second leaves its field for its box, and r gives the Journal's composer the caret", async ({
+test("from 720px to 1799px, Escape ends a search, a second leaves its field for its box, and r gives the Journal's composer the caret", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "On a phone Escape leaves the search for its button, as before.");
@@ -856,10 +876,10 @@ test("in between, with Attention shut, Escape ends a search, a second leaves its
 
 /**
  * A Context of this journey's own whose Attention holds five Task rows, two in Due and three in
- * Loose, and the screen opened on it, Attention opened by its button in between. It gives the
- * column, its heading, and its rows' open buttons in their order.
+ * Loose, and the screen opened on it. It gives the column, where `a` lands in it, and its rows'
+ * open buttons in their order.
  */
-async function fiveRows(page: Page, testInfo: TestInfo, { inBetween = false } = {}) {
+async function fiveRows(page: Page, testInfo: TestInfo) {
   const titles = [
     "Post the parcel",
     "Pay the plumber",
@@ -872,13 +892,6 @@ async function fiveRows(page: Page, testInfo: TestInfo, { inBetween = false } = 
     await callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" });
   }
   await page.goto("/");
-  // In between, Attention is a layer shut until its button opens it.
-  if (inBetween) {
-    await page
-      .getByRole("banner")
-      .getByRole("button", { name: /^Attention/ })
-      .click();
-  }
   const attention = column(page, "Attention");
   const opens = attention.getByRole("button", { name: /^Open “/ });
   await expect(opens).toHaveCount(5);
@@ -888,8 +901,7 @@ async function fiveRows(page: Page, testInfo: TestInfo, { inBetween = false } = 
   await expect(attention.getByRole("region", { name: "Loose" }).getByRole("listitem")).toHaveCount(
     3,
   );
-  const heading = attention.getByRole("heading", { name: "Attention" });
-  return { id, tasks, attention, opens, heading };
+  return { id, tasks, attention, opens, heading: attentionLanding(page) };
 }
 
 /** The title of the Task a row's open button opens, which its name begins with. */
@@ -1008,27 +1020,26 @@ test("a row finished elsewhere while it is the rows' Tab stop hands the focus an
   await expect(inItsPlace).toBeFocused();
 });
 
-test("in between, Attention closed and opened again starts its rows' Tab stop at the first row", async ({
+test("from 720px to 1799px, the rows' Tab stop is kept across a switch of the side panel's tab", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The in-between width is set on the desktop's Device.");
+  test.skip(onPhone(testInfo), "The side panel's width is set on the desktop's Device.");
   await page.setViewportSize({ width: 1024, height: 800 });
-  const { opens, heading } = await fiveRows(page, testInfo, { inBetween: true });
-  const open = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  await expect(open).toHaveAttribute("aria-expanded", "true");
+  const { opens, heading } = await fiveRows(page, testInfo);
   await page.keyboard.press("a");
   await expect(heading).toBeFocused();
   for (let row = 0; row < 3; row++) await page.keyboard.press("ArrowDown");
   await expect(opens.nth(2)).toBeFocused();
 
-  // Put away and opened again by `a`, the heading has the focus, and Down enters at the first row.
-  await page.keyboard.press("Escape");
-  await expect(open).toHaveAttribute("aria-expanded", "false");
-  await expect(open).toBeFocused();
+  // The Agent shown, then Attention again by `a`: its tab has the focus, and Down enters at the
+  // row left.
+  const tabs = page.getByRole("navigation", { name: "Side panel" });
+  await tabs.getByRole("button", { name: /^Agent/ }).click();
+  await expect(opens.first()).toBeHidden();
   await page.keyboard.press("a");
   await expect(heading).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(opens.first()).toBeFocused();
+  await expect(opens.nth(2)).toBeFocused();
 });
 
 test("in the search, Down from the field reaches the first hit past the chips, the hits are one Tab stop the arrows move along, and Up from the first goes back to the field", async ({

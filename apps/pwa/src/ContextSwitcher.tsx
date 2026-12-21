@@ -18,16 +18,12 @@ const CONTEXT_LIST = "context-list";
  * Down on its button, it gives the current Context the focus; the arrows, Home and End move along
  * it, and a letter to the next Context whose name starts with it. It closes on a choice and on
  * Escape, the focus back on its button, and when it is left: the focus gone from it and its
- * button, as Tab takes it on, a press outside them, or Attention opened, which it would cover in
- * between. The focus stays where it went.
+ * button, as Tab takes it on, or a press outside them, as on a side panel's tab. The focus stays
+ * where it went.
  */
 export function ContextSwitcher(props: {
   current: ContextListing;
   contexts: ContextListing[];
-  /** As the list opens: in between, Attention is closed first (section 8.1). */
-  onOpen: () => void;
-  /** Attention is open, so the list is put away (section 8.1). */
-  attentionOpen: boolean;
   onSwitch: (id: string) => void;
   /** A Call goes on in the current Context, which switching ends (section 6). */
   callGoing: boolean;
@@ -49,7 +45,6 @@ export function ContextSwitcher(props: {
    * already, only the focus goes there.
    */
   function show() {
-    if (!open()) props.onOpen();
     measureRoom();
     setOpen(true);
     const all = choices();
@@ -85,10 +80,6 @@ export function ContextSwitcher(props: {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
     });
-  });
-
-  createEffect(() => {
-    if (props.attentionOpen) setOpen(false);
   });
 
   /**
