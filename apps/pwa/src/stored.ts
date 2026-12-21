@@ -103,7 +103,12 @@ export type ReloadPlace = {
   search: { words: string; narrowing: z.infer<typeof narrowingRead> } | null;
 };
 
-/** A tab of the side panel, a `PeerId`: Attention, or the Agent's, which shows the Conversation. */
+/**
+ * A tab of the side panel, a `PeerId`: Attention, or the Agent's, which shows the Conversation.
+ * Spelt out, as `tab` is, rather than `Exclude<PeerId, "journal">`: a stored shape is written here
+ * whole, so no change to the screen's peers can change what a Release stores unseen
+ * (CODING_STANDARDS.md, Upgrades).
+ */
 export type SideTab = "attention" | "conversation";
 
 /**

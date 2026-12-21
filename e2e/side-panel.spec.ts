@@ -480,3 +480,18 @@ test("at 768px the Context switcher's open list is drawn over the side panel's t
   }, pill);
   expect(drawn).toBe("the list");
 });
+
+test("on a Call, crossing 1800px with the focus on the Agent tab hands it to the Call's Mute, in the composer's place", async ({
+  page,
+}, testInfo) => {
+  const release = await holdTheCall(testInfo);
+  try {
+    const { name } = await onACall(page, testInfo);
+    await sideTab(page, "Agent").focus();
+    await page.setViewportSize({ width: 1800, height: 900 });
+    const controls = page.getByRole("region", { name: `Call in ${name}` });
+    await expect(controls.getByRole("button", { name: "Mute" })).toBeFocused();
+  } finally {
+    release();
+  }
+});

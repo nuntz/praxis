@@ -69,6 +69,7 @@ import { focusOpenedSettings, SettingsScreen, saysUnread } from "./Settings.tsx"
 import { sectionChanges } from "./SettingsSection.tsx";
 import { followSpend } from "./Spend.tsx";
 import { scrollsAsPage } from "./scrolls-as-page.ts";
+import { sideTabOf } from "./side-tabs.ts";
 import { readStored, type SideTab, store } from "./stored.ts";
 import { showInTrash } from "./Trash.tsx";
 import {
@@ -304,10 +305,6 @@ export function App() {
     show(shown);
   }
 
-  /** A side panel's tab, as the column shown draws it at its head. */
-  const sideTabOf = (shown: SideTab) =>
-    document.querySelector<HTMLButtonElement>(`#${shown} .side-tabs [aria-controls="${shown}"]`);
-
   /**
    * Show a column by the side panel's tab, which keeps the focus: the tabs at the head of the
    * column shown take the place of those at the other's. Attention's, pressed while it is shown,
@@ -355,12 +352,14 @@ export function App() {
 
   /**
    * What in the Conversation takes the focus from a side panel's tab gone with the side panel: on a
-   * phone its tab, from 1800px its composer, as `m` gives it, where it has one.
+   * phone its tab; from 1800px its composer, as `m` gives it, or on a Call the Call's Mute, which
+   * stands in the composer's place (section 6).
    */
   const conversationLanding = (layout: "phone" | "columns") =>
     layout === "phone"
       ? document.querySelector<HTMLElement>('nav.tabs [aria-controls="conversation"]')
-      : document.getElementById(CONVERSATION_COMPOSER);
+      : (document.getElementById(CONVERSATION_COMPOSER) ??
+        document.querySelector<HTMLElement>("#conversation .call-controls button"));
 
   /**
    * Give a composer the caret: its column shown first, by the phone's tab or the side panel's,
@@ -721,10 +720,8 @@ export function App() {
    * tabs are, drawn at the head of each of the two columns, so the one shown's are the ones in
    * view, and the Call's bar can follow them on the Conversation's head line. Attention's carries
    * its count, the Agent's its unread dot and the Call's mark at its icon's shoulders, each named in
-   * words: the dot while a Brief or a Review is unread, or an answer or a failed Run's Notice came
-   * while the tab was not shown.
+   * words.
    */
-  const agentUnread = () => unreadBriefs().length > 0 || unseen();
   const sideTabs = () => (
     <nav class="side-tabs" aria-label="Side panel">
       <button
@@ -750,10 +747,16 @@ export function App() {
           <MessageCircle size={18} aria-hidden="true" />
           <AgentMarks unread={agentUnread()} callGoing={conversationCallGoing()} />
         </span>
-        <AgentName unread={agentUnread() ? ", unread" : ""} callGoing={conversationCallGoing()} />
+        <AgentName unread={agentUnread()} callGoing={conversationCallGoing()} />
       </button>
     </nav>
   );
+
+  /**
+   * Whether the side panel's Agent tab carries its unread dot: while a Brief or a Review is unread,
+   * or an answer or a failed Run's Notice came while the tab was not shown (section 8.5).
+   */
+  const agentUnread = () => unreadBriefs().length > 0 || unseen();
 
   let screen!: HTMLDivElement;
   // A phone's screen too short for the column shown and its open composer (section 8.2).
@@ -967,7 +970,8 @@ export function App() {
                         <TabButton tab="conversation" shown={tab()} onShow={showTab}>
                           <MessageCircle size={20} aria-hidden="true" />
                           <AgentName
-                            unread={briefsUnread(unreadBriefs())}
+                            unread={unreadBriefs().length > 0}
+                            named={unreadBriefs()}
                             callGoing={conversationCallGoing()}
                           />
                           <AgentMarks
@@ -1031,25 +1035,23 @@ function AgentMarks(props: { unread: boolean; callGoing: boolean }) {
 }
 
 /**
- * The Agent tab's name, with what its marks say after it, `unread` then the Call's, in one piece:
- * "Agent Brief unread, on a Call" on a phone, "Agent, unread, on a Call" beside the side panel.
+ * The Agent tab's name, with what its marks say after it, in one piece: on a phone, which names
+ * what is unread, "Agent Brief unread, on a Call"; beside the side panel "Agent, unread, on a Call".
  * The browser puts a space before each piece hidden for a screen reader, which would stand before
  * a comma after the word drawn: so the word drawn is hidden from it, and said again in the piece.
  */
-function AgentName(props: { unread: string; callGoing: boolean }) {
-  const name = () => `Agent${props.unread}${props.callGoing ? ", on a Call" : ""}`;
+function AgentName(props: { unread: boolean; named?: ClockFold["kind"][]; callGoing: boolean }) {
+  const unread = () => {
+    if (!props.unread) return "";
+    const named = props.named?.map((kind) => (kind === "brief" ? "Brief" : "Review"));
+    return named ? ` ${named.join(" and ")} unread` : ", unread";
+  };
   return (
-    <Show when={name() !== "Agent"} fallback="Agent">
+    <Show when={props.unread || props.callGoing} fallback="Agent">
       <span aria-hidden="true">Agent</span>
-      <span class="visually-hidden">{name()}</span>
+      <span class="visually-hidden">{`Agent${unread()}${props.callGoing ? ", on a Call" : ""}`}</span>
     </Show>
   );
-}
-
-/** What the phone's Agent tab says of a Brief or a Review unread, after its name. */
-function briefsUnread(kinds: ClockFold["kind"][]): string {
-  if (kinds.length === 0) return "";
-  return ` ${kinds.map((kind) => (kind === "brief" ? "Brief" : "Review")).join(" and ")} unread`;
 }
 
 /** The count of what is open for the person to act on, wherever Attention is named. */

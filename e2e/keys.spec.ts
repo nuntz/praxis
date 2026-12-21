@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   accepted,
+  attentionLanding,
   callContextTool,
   contextMenu,
   contextOfOwn,
@@ -14,7 +15,6 @@ import {
   openJournal,
   openSettings,
   opensPage,
-  sidePanelShown,
   switcherOf,
   test,
 } from "./fixtures.ts";
@@ -39,18 +39,6 @@ function composers(page: Page) {
       .locator("#conversation")
       .getByRole("textbox", { name: /^Message the Agent in /, ...hidden }),
   };
-}
-
-/**
- * Where `a` and the skip link to Attention land: from 720px to 1799px the side panel's Attention
- * tab, named with its count; wider, and on a phone, Attention's heading.
- */
-function attentionLanding(page: Page): Locator {
-  return sidePanelShown(page)
-    ? page
-        .getByRole("navigation", { name: "Side panel" })
-        .getByRole("button", { name: /^Attention/ })
-    : column(page, "Attention").getByRole("heading", { name: "Attention" });
 }
 
 /**

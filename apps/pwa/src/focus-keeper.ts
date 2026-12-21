@@ -1,6 +1,7 @@
 import { type Accessor, createComputed, createEffect, on, onCleanup } from "solid-js";
 import { sidePanel } from "./media.ts";
 import { type KeyedRow, keyedPart, keyedPartOf, listedAhead, rowOf, rowsIn } from "./open-key.ts";
+import { sideTabOf } from "./side-tabs.ts";
 
 /**
  * Attention's focus keeper: every focus move the Attention column makes in its list and its said
@@ -199,9 +200,7 @@ export function createFocusKeeper(options: {
 function columnHeading(list: HTMLElement | undefined): HTMLElement | null {
   const column = list?.closest("[aria-labelledby]");
   const heading = column?.getAttribute("aria-labelledby");
-  const tab = sidePanel()
-    ? column?.querySelector<HTMLElement>(`.side-tabs [aria-controls="${column.id}"]`)
-    : null;
+  const tab = sidePanel() && column ? sideTabOf(column.id) : null;
   return tab ?? (heading ? document.getElementById(heading) : null);
 }
 

@@ -789,6 +789,21 @@ export function sidePanelShown(page: Page): boolean {
   return width >= 720 && width < 1800;
 }
 
+/**
+ * Where `a` and the skip link to Attention land, and the focus with no row left to take it: from
+ * 720px to 1799px the side panel's Attention tab, named with its count, since Attention's heading
+ * is drawn nothing there; wider, and on a phone, Attention's heading.
+ */
+export function attentionLanding(page: Page): Locator {
+  return sidePanelShown(page)
+    ? page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Attention/ })
+    : page
+        .getByRole("region", { name: "Attention", exact: true })
+        .getByRole("heading", { name: "Attention", exact: true, level: 2 });
+}
+
 /** The Journal column, brought into view first on a phone, where the screen opens on Attention. */
 export async function openJournal(page: Page, testInfo: TestInfo) {
   await showTab(page, testInfo, "Journal");
