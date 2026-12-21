@@ -1,5 +1,6 @@
 import type { Locator, TestInfo } from "@playwright/test";
 import {
+  atTextSize,
   callContextTool,
   contextOfOwn,
   contextWith,
@@ -127,6 +128,74 @@ test("a Task Overdue since last year, Recurring, Waiting and Delegated keeps abo
   await expect(row.locator("button.attention-row-open")).toHaveAccessibleDescription(
     /Recurring.*Waiting on Get the drawings stamped.*Delegated to Priya Raman/,
   );
+});
+
+test("in a side panel of 360px an Overdue day in a year gone by stays on its short title's line, whose floor there is about 6em from 1024px, and about 7em elsewhere", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The side panel's widths are set on the desktop's Device.");
+  const { id } = await contextOfOwn(page, testInfo, "One line");
+  const short = "Pay 993";
+  const long = "Chase the building permit with the council before the summer";
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: [{ title: short }, { title: long }],
+  });
+  for (const task of record.tasks as { id: string }[]) {
+    await callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" });
+  }
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await expect(rowOf(attention, short)).toBeVisible();
+  for (const [width, floor] of [
+    [768, 7],
+    [1023, 7],
+    [1024, 6],
+    [1199, 6],
+    [1200, 7],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(async () => {
+      for (const title of [short, long]) {
+        const shown = await measured(rowOf(attention, title));
+        expect(shown.lead, `"${title}" at ${width}px`).toBe("6 Jan 2020, Overdue");
+        expect(shown.leadWraps, `the mark of "${title}" on two lines at ${width}px`).toBe(false);
+        expect(shown.titleEm, `"${title}" at ${width}px`).toBeGreaterThanOrEqual(floor - 0.05);
+        expect(shown.spills, `"${title}" past its row at ${width}px`).toBe(false);
+      }
+    }).toPass({ timeout: 5_000 });
+  }
+});
+
+test("a row makes room again once its text grows, though its width does not change", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Text grown");
+  const title = "Chase the building permit";
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Permits",
+    tasks: [{ title }],
+  });
+  const [permit] = record.tasks as { id: string }[];
+  await callContextTool(page, id, "set_task_dates", { id: permit?.id, due_date: "2020-01-06" });
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  for (const width of onPhone(testInfo) ? [320] : [768, 1024, 1280, 1800]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const row = rowOf(attention, title);
+    await expect(row).toBeVisible();
+    const before = await measured(row);
+    expect(before.spills, `past its row at ${width}px at rest`).toBe(false);
+    await atTextSize(attention, 30);
+    await expect(async () => {
+      const shown = await measured(row);
+      expect(shown.spills, `past its row at ${width}px`).toBe(false);
+      expect(shown.lead).toBe("6 Jan 2020, Overdue");
+      expect(shown.leadCut).toBe(false);
+      const body = attention.locator(".peer-body");
+      expect(await body.evaluate((all) => all.scrollWidth - all.clientWidth)).toBe(0);
+    }).toPass({ timeout: 5_000 });
+  }
 });
 
 test("a Delegated mark keeps its day and cuts a long name after a whole word, with an ellipsis", async ({

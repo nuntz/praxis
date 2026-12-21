@@ -1709,6 +1709,17 @@ button.jump-to-latest {
 }
 
 /*
+ * Text drawn nothing and said by nothing, whose width follows the size the text beside it is drawn
+ * at, however the person set it, and its font: watched where a layout must be made again as the
+ * text grows and no box of its own changes width.
+ */
+.text-measure {
+  position: absolute;
+  width: max-content;
+  visibility: hidden;
+}
+
+/*
  * From 720px to 1799px: the Journal, then one side panel, which shows Attention or the
  * Conversation, the other hidden, chosen by the two tabs at its head (ADR 0029). Below 1200px it
  * takes up to 360px and is never wider than the Journal: both grow from nothing, and it stops at
@@ -1786,6 +1797,44 @@ button.jump-to-latest {
     font-weight: 700;
   }
 
+  /*
+   * Where the text is too large for both tabs on one line of the panel, each takes a line of its
+   * own, whole, their icons in line, and the pill's ends keep the round of a tab's. Decided from
+   * the text's size and the panel's width, never from the count (`stackTabs` in side-tabs.ts).
+   */
+  .side-tabs[data-stacked] {
+    flex-direction: column;
+    border-radius: calc(var(--act-target) / 2 + 4px);
+  }
+
+  .side-tabs[data-stacked] button {
+    justify-content: flex-start;
+  }
+
+  /*
+   * What that is decided by, drawn nothing: as wide as the pill on one line with 1,000 on
+   * Attention's tab, whatever the count is. Its words are the tabs' and that count's, in their
+   * type; its padding is all in the pill that does not grow with the text: the gaps between icon,
+   * name and count, the badge's padding, the gap between the tabs and the pill's own edge, then
+   * each tab's icon and padding. It runs out at its start, where nothing scrolls to it.
+   */
+  .side-tabs-room {
+    right: 0;
+    padding-inline: calc(5 * var(--space-2) + var(--space-1) + 8px)
+      calc(2 * (18px + var(--space-3) + var(--space-4)));
+    font: var(--type-button);
+  }
+
+  .side-tabs-room::before {
+    content: "AttentionAgent";
+  }
+
+  .side-tabs-room::after {
+    font-size: 0.87em;
+    font-variant-numeric: tabular-nums;
+    content: "1,000";
+  }
+
   /* The Agent's icon, with the phone's marks at its shoulders: the unread dot, the Call's phone. */
   .side-tab-icon {
     position: relative;
@@ -1823,6 +1872,10 @@ button.jump-to-latest {
     top: calc(var(--panel-inset) + var(--act-target));
     border-top-left-radius: 0;
     border-top-right-radius: 0;
+  }
+
+  .peer.attention:has(.side-tabs[data-stacked]) .inspector {
+    top: calc(var(--panel-inset) + 2 * var(--act-target) + var(--space-1));
   }
 
   .peer.attention .inspector-head {
@@ -2690,6 +2743,21 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+}
+
+/*
+ * About 6em where the side panel is 360px and its inset 28px, so an Overdue day in a year gone by
+ * stays on the title's line, as it does where the inset is 20px or the panel 420px.
+ */
+@media (1024px <= width < 1200px) {
+  .attention-row .attention-row-open > .task-title {
+    min-width: 6em;
+  }
+}
+
+/* The size and font Attention's rows are drawn in (`followText` in AttentionRows.tsx). */
+.attention-rows-measure::before {
+  content: "Overdue";
 }
 
 .attention-row-signs {
@@ -3920,6 +3988,22 @@ button.call-control {
 
   .journal-search:not(.in-use) .search-chips {
     display: none;
+  }
+
+  /*
+   * Below 1024px the Journal is too narrow for a field beside its title to hold what is asked, so
+   * the field is always on a line of its own under the title, the column's width, whether or not a
+   * search is in use, and never moves.
+   */
+  @media (width < 1024px) {
+    .journal-search {
+      padding-bottom: var(--space-3);
+    }
+
+    .peer.journal .journal-search .search-row {
+      position: static;
+      width: 100%;
+    }
   }
 
   /*

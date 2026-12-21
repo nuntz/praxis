@@ -267,6 +267,35 @@ test("crossing into the side panel's widths with the focus on Attention's headin
   await expect(sideTab(page, "Attention")).toBeFocused();
 });
 
+test("crossing 720px and 1800px with the focus on a phone's tab hands it on to what the tab showed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 719, height: 900 });
+  await page.goto("/");
+  const phoneTab = (name: string) =>
+    page
+      .getByRole("navigation", { name: "Tabs" })
+      .getByRole("button", { name: new RegExp(`^${name}`) });
+  const heading = (name: string) => column(page, name).getByRole("heading", { name, exact: true });
+  const composer = column(page, "Conversation").getByRole("textbox", {
+    name: /^Message the Agent in /,
+  });
+  for (const [tab, width, takes] of [
+    ["Attention", 720, sideTab(page, "Attention")],
+    ["Journal", 720, heading("Journal")],
+    ["Agent", 720, composer],
+    ["Attention", 1800, heading("Attention")],
+    ["Journal", 1800, heading("Journal")],
+    ["Agent", 1800, composer],
+  ] as const) {
+    await page.setViewportSize({ width: 719, height: 900 });
+    await phoneTab(tab).click();
+    await expect(phoneTab(tab)).toBeFocused();
+    await page.setViewportSize({ width, height: 900 });
+    await expect(takes, `from the ${tab} tab at ${width}px`).toBeFocused();
+  }
+});
+
 test("the tab shown stays through a switch of Context", async ({ page }, testInfo) => {
   const elsewhere = `Elsewhere ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
   await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });
@@ -428,6 +457,9 @@ test("at 1200px, as at 720px, a count of 1,000 on the Attention tab keeps the ta
       tabs.y + tabs.height,
     );
     expect(call.x + call.width, `the Call button's end at ${width}px`).toBeCloseTo(end, 0);
+    // What the tabs' one line or two is decided by is as wide as the pill with this count.
+    const measure = await boxOf(sideTabs(page).locator(".side-tabs-room"));
+    expect(Math.abs(measure.width - tabs.width), `the measure at ${width}px`).toBeLessThan(5);
   }
 });
 

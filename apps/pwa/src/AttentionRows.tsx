@@ -438,8 +438,9 @@ function LeadMark(props: { lead: Lead | null; kept: number | undefined }): JSX.E
 
 /**
  * Makes room in a row for its title (roomFor) once it is shown, again each time its width
- * changes, and each time what it shows does. A change of its height alone, as its title takes a
- * line more or less, is not looked at again. The row is no size container: iOS Safari locks up for
+ * changes, each time the size or the font of its text does (`followText`), and each time what it
+ * shows does. A change of its height alone, as its title takes a line more or less, is not looked
+ * at again. The row is no size container: iOS Safari locks up for
  * good when a row's marks are laid out again and again inside one. `body` is what holds its
  * title and marks, the part of the row that opens its page or, in a row with none, the same line;
  * `keep` sets how many words of a Delegated mark's Person's name the row shows.
@@ -475,6 +476,25 @@ const widths = new ResizeObserver((seen) => {
     askRoom(target as HTMLElement);
   }
 });
+
+/**
+ * Makes room again in every row once their text is drawn at another size or in another font, as
+ * the person changes the browser's text size or a font comes late: a row's width stays as it was
+ * then, so nothing else says it. Given a hidden measure in the rows' own type, from its `ref`, whose
+ * width is its text's; hidden with its column it measures nothing, and shown again at the width it
+ * had it asks for nothing, as the rows ask for themselves.
+ */
+export function followText(measure: HTMLElement) {
+  let had = 0;
+  const text = new ResizeObserver(() => {
+    const width = measure.getBoundingClientRect().width;
+    if (width === 0 || width === had) return;
+    if (had > 0) for (const row of seenWidth.keys()) askRoom(row as HTMLElement);
+    had = width;
+  });
+  onMount(() => text.observe(measure));
+  onCleanup(() => text.disconnect());
+}
 
 /** The rows to make room in, together, once what is changing now has changed. */
 const asked = new Set<HTMLElement>();
