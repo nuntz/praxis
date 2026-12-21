@@ -82,20 +82,15 @@ test("from a Project with no open Task the person writes its next Task, and the 
   await expect(row).not.toContainText("Needs a next Task");
 });
 
-/**
- * Attention brought into view: on a phone by its tab, in between by its button in the top bar,
- * which opens it as a layer; on a desktop it is there.
- */
+/** Attention brought into view: by the phone's tab, or the side panel's, where it is not shown. */
 async function showAttention(page: Page, testInfo: TestInfo) {
-  if (onPhone(testInfo)) return showTab(page, testInfo, "Attention");
-  const button = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
-  if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
+  await showTab(page, testInfo, "Attention");
 }
 
 test("the aim lasts one Entry: removing it, switching Context or an Entry that makes no Task ends it, the last saying nothing more, and an aim taken while it is on its way stays", async ({
   page,
 }, testInfo) => {
-  // In between, Attention is a layer over the Journal, which closes as the composer is aimed.
+  // Beside the side panel, which stays as it is as the composer is aimed.
   if (!onPhone(testInfo)) await page.setViewportSize({ width: 1024, height: 800 });
   const here = await contextWithProject(page, testInfo, "Garden");
   const elsewhere = await makeContext(page, {
@@ -106,7 +101,6 @@ test("the aim lasts one Entry: removing it, switching Context or an Entry that m
   const journal = page.getByRole("region", { name: "Journal" });
   const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
   const aimed = journal.getByText("Next Task for Garden");
-  const attentionButton = page.getByRole("banner").getByRole("button", { name: /^Attention/ });
   const moves: string[] = [];
   page.on("request", (request) => {
     if (/\/tools\/move_task$/.test(request.url())) moves.push(request.postDataJSON().id);
@@ -120,7 +114,7 @@ test("the aim lasts one Entry: removing it, switching Context or an Entry that m
       .getByRole("dialog", { name: "Garden" });
     if (!(await garden.isVisible())) await openProject(page, "Garden");
     await garden.getByRole("button", { name: /^Write its next Task/ }).click();
-    if (!onPhone(testInfo)) await expect(attentionButton).toHaveAttribute("aria-expanded", "false");
+    if (!onPhone(testInfo)) await expect(garden).toBeVisible();
     await expect(composer).toBeFocused();
     await expect(aimed).toBeVisible();
   }
@@ -166,8 +160,7 @@ test("the aim lasts one Entry: removing it, switching Context or an Entry that m
   expect(moves).toEqual([]);
 
   // The composer still says what it is aimed at, which is where this ends.
-  if (onPhone(testInfo)) await showTab(page, testInfo, "Journal");
-  else await attentionButton.click();
+  await showTab(page, testInfo, "Journal");
   await expect(aimed).toBeVisible();
 });
 

@@ -293,9 +293,10 @@ test("chips holding long names stay one line, their pickers stay inside the Jour
     if (measured === null) throw new Error("Not laid out");
     return measured;
   };
-  // Opened, a picker is within the Journal, which has not scrolled sideways to show it.
+  // Opened, a picker is within the Journal, which has not scrolled sideways to show it: wider
+  // than a phone, within its column of words, which the row of chips spans (DESIGN.md Layout).
   const insideTheJournal = async (picker: Locator) => {
-    const column = await box(journal);
+    const column = await box(onPhone(testInfo) ? journal : chips);
     const drawn = await box(picker);
     expect(drawn.x).toBeGreaterThanOrEqual(column.x);
     expect(drawn.x + drawn.width).toBeLessThanOrEqual(column.x + column.width);

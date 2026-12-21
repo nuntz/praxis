@@ -118,7 +118,7 @@ test("a Release arrives: the button shows in the top bar, before Settings, or on
   await expect(releaseStatus(page)).toHaveText("A new Release of Praxis is ready");
 });
 
-test("below 1200px a Release ready takes a line of its own under the bar, the switcher keeping its width and the Attention button its place, on the main screen and in Settings", async ({
+test("below 1200px a Release ready takes a line of its own under the bar, the switcher keeping its width and the gear its place, on the main screen and in Settings", async ({
   page,
 }, testInfo) => {
   if (!onPhone(testInfo)) await page.setViewportSize({ width: 720, height: 800 });
@@ -128,23 +128,14 @@ test("below 1200px a Release ready takes a line of its own under the bar, the sw
   await page.goto("/");
   await controlled(page);
   const banner = page.getByRole("banner");
-  const attention = banner.getByRole("button", { name: /^Attention/ });
   const onMain = await boxOf(switcher(page));
-  const before = {
-    switcher: onMain,
-    gear: await boxOf(gear(page)),
-    attention: onPhone(testInfo) ? null : await boxOf(attention),
-  };
+  const before = { switcher: onMain, gear: await boxOf(gear(page)) };
 
   await stageRelease(page, "below-1200");
   const button = releaseButton(page);
   await expect(button).toBeVisible();
   // Nothing on the first line moves as its line appears: the switcher keeps its name's width.
-  expect({
-    switcher: await boxOf(switcher(page)),
-    gear: await boxOf(gear(page)),
-    attention: onPhone(testInfo) ? null : await boxOf(attention),
-  }).toEqual(before);
+  expect({ switcher: await boxOf(switcher(page)), gear: await boxOf(gear(page)) }).toEqual(before);
   const shown = await boxOf(button);
   expect(shown.y).toBeGreaterThanOrEqual(onMain.y + onMain.height);
   // At its own width, from the bar's start, where the mark starts.
@@ -152,14 +143,18 @@ test("below 1200px a Release ready takes a line of its own under the bar, the sw
   expect(shown.x).toBeCloseTo(mark.x, 0);
 
   // In Settings too, the switcher where the main screen has it, as wide as Settings' bar lets it
-  // be with no line under it: it has no Attention button there. On a phone a name this long is cut
-  // sooner, by as much as Done is wider than the gear whose place it takes.
+  // be with no line under it. A name this long is cut sooner, by as much as Done, and from 720px
+  // "Esc closes" before it, are wider than the gear whose place they take.
   await openSettings(page, "Devices");
   await expect(button).toBeVisible();
   const inSettings = await boxOf(switcher(page));
   expect([inSettings.x, inSettings.y]).toEqual([onMain.x, onMain.y]);
   const done = await boxOf(banner.getByRole("button", { name: "Done", exact: true }));
-  const wider = onPhone(testInfo) ? done.width - before.gear.width : 0;
+  // From 720px "Esc closes" stands before Done, and the switcher is cut sooner by it too.
+  const hint = onPhone(testInfo)
+    ? done
+    : await boxOf(banner.getByText("Esc closes", { exact: true }));
+  const wider = done.x + done.width - hint.x - before.gear.width;
   expect(inSettings.width).toBeGreaterThanOrEqual(onMain.width - wider - 0.5);
   expect((await boxOf(button)).y).toBeGreaterThanOrEqual(onMain.y + onMain.height);
   if (onPhone(testInfo)) {

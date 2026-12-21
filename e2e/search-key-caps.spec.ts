@@ -13,7 +13,7 @@ test("on a touch screen wider than a phone, the search field shows neither its `
   await contextOfOwn(page, testInfo, "Touch key caps");
   await page.setViewportSize(SIDEWAYS);
   await page.goto("/");
-  // In between, the Journal is in view beside the Conversation, with no tabs to bring it.
+  // Held sideways, the Journal is in view beside the side panel, with no tab to bring it.
   const journal = page.getByRole("region", { name: "Journal" });
   const field = await enterSearch(page);
   const heading = journal.getByRole("heading", { name: "Journal" });

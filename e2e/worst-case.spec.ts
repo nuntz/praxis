@@ -29,8 +29,8 @@ import { controlled, releaseButton, stageRelease } from "./release-staging.ts";
 // The Journal and its composer hold up under worst-case data (`scripts/worst-case.ts`): the values
 // here are those that showed each break, kept so it stays mended.
 
-/** `space-5`, in px (design/tokens.ts). */
-const SPACE_5 = 20;
+/** `panel-inset-wide`, in px, the widest a column's inset is, from 1024px up (design/tokens.ts). */
+const PANEL_INSET = 28;
 
 test("an Entry's words keep a gap between their blocks", async ({ page }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Worst-case words");
@@ -95,7 +95,7 @@ test("a single Entry stands just above the composer, and what a search finds sti
       const scroller = await boxOf(column);
       return scroller.y + scroller.height - (shown.y + shown.height);
     }, "from the Entry's bottom to the composer's area")
-    .toBeLessThanOrEqual(SPACE_5);
+    .toBeLessThanOrEqual(PANEL_INSET);
 
   // A search shown in the same column lists what it found from the column's top.
   const field = await enterSearch(page);
@@ -106,7 +106,7 @@ test("a single Entry stands just above the composer, and what a search finds sti
   expect(
     (await boxOf(found)).y - scroller.y,
     "from the column's top to what was found",
-  ).toBeLessThan(SPACE_5);
+  ).toBeLessThan(PANEL_INSET);
 });
 
 /** An outside agent with a Connection's address pasted into it, signed in as the person. */
@@ -339,11 +339,14 @@ test("the composer's Follow-up and aim are each one line, cut short with their b
   if (onPhone(testInfo)) await page.setViewportSize({ width: 390, height: 844 });
   const { id } = await contextOfOwn(page, testInfo, "Worst-case composer");
   const call = (tool: string, input: unknown) => callContextTool(page, id, tool, input);
-  const residency = "Regional data residency for the EU, UK and Switzerland contract templates";
+  // Long enough to be cut beside the side panel at 1280px, where the Journal is widest.
+  const residency =
+    "Regional data residency for the EU, UK and Switzerland contract templates, annexes and supplier schedules";
   await call("create_project", { name: residency });
   const { record: earlier } = await call("record_entry", {
     words:
-      "Called Northwind Industries about the data residency clauses for the EU, UK and Switzerland templates",
+      // In capitals, so its 80 characters, the most a Follow-up names, are cut beside the side panel.
+      "CALLED NORTHWIND WORLDWIDE MANAGEMENT ABOUT THE DATA RESIDENCY CLAUSES FOR THE EU, UK AND SWITZERLAND TEMPLATES",
   });
   await page.goto("/");
   const { journal, composer } = await openJournal(page, testInfo);
@@ -371,7 +374,7 @@ test("the composer's Follow-up and aim are each one line, cut short with their b
   await oneLine(aimed, aimed.getByText(`Next Task for ${residency}`), notFor, "The aim");
   // Heard whole, though drawn cut short.
   await expect(composer).toHaveAccessibleDescription(
-    new RegExp(`^Following up “Called Northwind .+” Next Task for ${residency}$`),
+    new RegExp(`^Following up “CALLED NORTHWIND .+” Next Task for ${residency}$`),
   );
 
   // Words past two lines grow the field, the composer within 40% of its column.

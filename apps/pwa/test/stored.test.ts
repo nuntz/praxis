@@ -69,6 +69,8 @@ const READS_AS: Record<string, unknown> = {
     context: "ctx-home",
     tab: "journal",
     attention: true,
+    // Stored before the side panel: Attention was open in between, so it shows Attention.
+    side: "attention",
     pages: [
       { kind: "project", id: "project-move" },
       { kind: "task", id: "task-renew" },
@@ -85,6 +87,17 @@ const READS_AS: Record<string, unknown> = {
         author: { kind: "connection", name: "Claude" },
       },
     },
+  },
+  "praxis.place-0002.txt": {
+    context: "ctx-home",
+    tab: "journal",
+    attention: false,
+    side: "conversation",
+    pages: [{ kind: "task", id: "task-renew" }],
+    entry: null,
+    journal: null,
+    conversation: { item: "msg-brief", offset: 12, shown: 40 },
+    search: null,
   },
 };
 
@@ -245,6 +258,8 @@ describe("the place kept as the screen reloads", () => {
   test("one the screen cannot read is read as none, and the screen opens as it always does", () => {
     for (const stored of [
       { ...place, tab: "settings" },
+      { ...place, side: "journal" },
+      { ...place, side: null },
       { ...place, pages: [{ kind: "entry", id: "entry-passport" }] },
       { ...place, journal: { item: "entry-old" } },
       { ...place, search: { words: "passport", narrowing: { time: { kind: "last", days: 3 } } } },
@@ -253,6 +268,32 @@ describe("the place kept as the screen reloads", () => {
       keptForTab.set("praxis.place", JSON.stringify(stored));
       expect({ stored, read: readStored("praxis.place") }).toEqual({ stored, read: null });
     }
+  });
+
+  describe("stored before the side panel, it shows", () => {
+    const released = JSON.parse(
+      readFileSync(join(fixtures, "praxis.place-0001.txt"), "utf8"),
+    ) as Record<string, unknown>;
+
+    /** The side panel's tab read from the released shape, Attention open or not, on a tab. */
+    function sideRead(attention: boolean, tab: string): unknown {
+      keptForTab.set("praxis.place", JSON.stringify({ ...released, attention, tab }));
+      return readStored("praxis.place")?.side;
+    }
+
+    test("Attention, where Attention was open in between, whatever the tab", () => {
+      expect(sideRead(true, "journal")).toBe("attention");
+      expect(sideRead(true, "conversation")).toBe("attention");
+    });
+
+    test("otherwise the phone's tab, where it was Attention or the Agent's", () => {
+      expect(sideRead(false, "conversation")).toBe("conversation");
+      expect(sideRead(false, "attention")).toBe("attention");
+    });
+
+    test("otherwise Attention", () => {
+      expect(sideRead(false, "journal")).toBe("attention");
+    });
   });
 });
 

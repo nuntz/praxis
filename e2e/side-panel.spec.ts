@@ -1,0 +1,632 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { LiveMessage } from "@praxis/domain";
+import {
+  boxOf,
+  callContextTool,
+  contextMenu,
+  contextOfOwn,
+  contextWith,
+  conversationOfOwn,
+  expect,
+  holdAgentMessages,
+  MUTED,
+  makeContext,
+  onPhone,
+  opensPage,
+  switcherOf,
+  switchTo,
+  test,
+  todayOf,
+} from "./fixtures.ts";
+import { holdTheCall } from "./one-call.ts";
+import { fakeVoice } from "./voice-fake.ts";
+
+// From 720px to 1799px the main screen is the Journal beside one side panel, which shows Attention
+// or the Conversation, chosen by two tabs at its head; from 1800px the three columns stand side by
+// side, as on a desktop before (section 8.1, ADR 0029). The desktop's Device sets each width.
+
+/** What sits inside a panel, and the current tab. */
+const INSET = "rgb(244, 245, 248)";
+/** Words. */
+const INK = "rgb(26, 29, 35)";
+
+const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+
+/** The side panel's two tabs, at its head. */
+const sideTabs = (page: Page) => page.getByRole("navigation", { name: "Side panel" });
+const sideTab = (page: Page, tab: "Attention" | "Agent") =>
+  sideTabs(page).getByRole("button", { name: new RegExp(`^${tab}`) });
+
+test.beforeEach(({ page: _ }, testInfo) => {
+  test.skip(onPhone(testInfo), "The widths are set on the desktop's Device.");
+});
+
+test("at 1280px the Journal stands beside the side panel, which opens on Attention, its tabs drawn as the phone's", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const journal = column(page, "Journal");
+  const attention = column(page, "Attention");
+  await expect(journal).toBeVisible();
+  await expect(attention).toBeVisible();
+  await expect(column(page, "Conversation")).toBeHidden();
+
+  // The Journal on the left, the side panel 420px on the right, 20px from it and the window's edge.
+  const shown = await boxOf(journal);
+  const side = await boxOf(attention);
+  expect(side.width).toBe(420);
+  expect(shown.x).toBe(20);
+  expect(side.x).toBe(shown.x + shown.width + 20);
+  expect(side.x + side.width).toBe(1280 - 20);
+
+  // No button for Attention in the top bar, and no phone's tabs: the side panel's tab is it.
+  await expect(page.getByRole("banner").getByRole("button", { name: /^Attention/ })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
+
+  // Two buttons, not a tablist: the one shown is current, on inset in ink at 700; the other muted.
+  const [current, other] = [sideTab(page, "Attention"), sideTab(page, "Agent")];
+  await expect(sideTabs(page).getByRole("tab")).toHaveCount(0);
+  await expect(current).toHaveAttribute("aria-current", "true");
+  await expect(other).not.toHaveAttribute("aria-current");
+  await expect(current).toHaveCSS("background-color", INSET);
+  await expect(current).toHaveCSS("color", INK);
+  await expect(current).toHaveCSS("font-weight", "700");
+  await expect(other).toHaveCSS("color", MUTED);
+  await expect(current).toHaveAttribute("title", "Attention (a)");
+  await expect(other).toHaveAttribute("title", "Agent (m)");
+  for (const tab of [current, other]) expect((await boxOf(tab)).height).toBe(40);
+  // One pill, with no shadow, at the panel's head on its 28px inset, where its title was.
+  await expect(sideTabs(page)).toHaveCSS("box-shadow", "none");
+  const pill = await boxOf(sideTabs(page));
+  expect(pill.x).toBe(side.x + 28);
+  expect(pill.y).toBeLessThan(side.y + 28);
+
+  // The title stays a heading for a screen reader, drawn nothing.
+  const heading = attention.getByRole("heading", { name: "Attention", exact: true });
+  await expect(heading).toBeAttached();
+  expect((await boxOf(heading)).width).toBeLessThanOrEqual(1);
+});
+
+test("at 768px the side panel is 360px and the Journal 366px, today's spacing between them", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto("/");
+  const journal = await boxOf(column(page, "Journal"));
+  const side = await boxOf(column(page, "Attention"));
+  expect(side.width).toBe(360);
+  expect(journal.width).toBe(366);
+  expect(journal.x).toBe(14);
+  expect(side.x).toBe(journal.x + journal.width + 14);
+  await sideTab(page, "Agent").click();
+  expect((await boxOf(column(page, "Conversation"))).width).toBe(360);
+  await expect(sideTab(page, "Agent")).toHaveAttribute("aria-current", "true");
+});
+
+test("from 1800px Attention, the Journal and the Conversation stand side by side, 420px, flexible and 420px, 20px apart, with no tabs", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto("/");
+  const boxes = [];
+  for (const name of ["Attention", "Journal", "Conversation"]) {
+    await expect(column(page, name)).toBeVisible();
+    boxes.push(await boxOf(column(page, name)));
+  }
+  const [attention, journal, conversation] = boxes;
+  if (!attention || !journal || !conversation) throw new Error("The three columns are measured");
+  expect(attention.width).toBe(420);
+  expect(conversation.width).toBe(420);
+  expect(attention.x).toBe(20);
+  expect(journal.x).toBe(attention.x + attention.width + 20);
+  expect(conversation.x).toBe(journal.x + journal.width + 20);
+  expect(conversation.x + conversation.width).toBe(1800 - 20);
+  await expect(sideTabs(page)).toBeHidden();
+  // Attention's title is drawn, and `a` focuses it, as on a desktop before.
+  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  await expect(heading).toBeVisible();
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+});
+
+test("a tab pressed keeps the focus, the Agent pressed again does nothing, and each column keeps its page and its draft", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const title = `Return the drill ${tag}`;
+  await contextWith(page, testInfo, [title, `Sharpen the saw ${tag}`]);
+  await page.goto("/");
+  const attention = column(page, "Attention");
+  const conversation = column(page, "Conversation");
+
+  // A Task's page open over Attention covers the side panel below its tabs, which stay live.
+  await attention.getByRole("button", { name: opensPage(title) }).click();
+  const taskPage = page.getByRole("dialog", { name: title });
+  await expect(taskPage).toBeVisible();
+  const tabs = await boxOf(sideTabs(page));
+  expect((await boxOf(taskPage)).y).toBeGreaterThanOrEqual(tabs.y + tabs.height - 4);
+
+  // By keyboard, the Agent's tab shows the Conversation and keeps the focus.
+  await sideTab(page, "Agent").focus();
+  await page.keyboard.press("Enter");
+  await expect(conversation).toBeVisible();
+  await expect(attention).toBeHidden();
+  await expect(sideTab(page, "Agent")).toBeFocused();
+  await expect(sideTab(page, "Agent")).toHaveAttribute("aria-current", "true");
+  // Pressed again while shown, it does nothing.
+  await page.keyboard.press("Enter");
+  await expect(conversation).toBeVisible();
+  await expect(sideTab(page, "Agent")).toBeFocused();
+
+  // A half-typed Message waits in the composer while Attention is shown.
+  const composer = conversation.getByRole("textbox", { name: /^Message the Agent in / });
+  await composer.fill(`Half a thought ${tag}`);
+  await sideTab(page, "Attention").focus();
+  await page.keyboard.press("Enter");
+  await expect(sideTab(page, "Attention")).toBeFocused();
+  await expect(taskPage).toBeVisible();
+  await sideTab(page, "Agent").click();
+  await expect(composer).toHaveValue(`Half a thought ${tag}`);
+
+  // The Attention tab pressed while shown goes back to its list, as on a phone.
+  await sideTab(page, "Attention").click();
+  await expect(taskPage).toBeVisible();
+  await sideTab(page, "Attention").click();
+  await expect(taskPage).toBeHidden();
+  await expect(attention.getByRole("button", { name: opensPage(title) })).toBeVisible();
+});
+
+test("a shows the Attention tab and focuses it, named with its count, Down enters the rows, and m shows the Agent's composer", async ({
+  page,
+}, testInfo) => {
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { id, tasks } = await contextWith(page, testInfo, [`Pay the rent ${tag}`]);
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    due_date: await todayOf(page, id),
+  });
+  await page.goto("/");
+  const attention = column(page, "Attention");
+  const row = attention.getByRole("button", { name: opensPage(`Pay the rent ${tag}`) });
+  await expect(row).toBeVisible();
+
+  await page.keyboard.press("m");
+  const composer = column(page, "Conversation").getByRole("textbox", {
+    name: /^Message the Agent in /,
+  });
+  await expect(composer).toBeFocused();
+  await expect(sideTab(page, "Agent")).toHaveAttribute("aria-current", "true");
+
+  await composer.press("Escape");
+  await page.keyboard.press("a");
+  const tab = sideTab(page, "Attention");
+  await expect(tab).toBeFocused();
+  await expect(tab).toHaveAccessibleName("Attention 1 to act on");
+  await expect(tab).toHaveAttribute("aria-keyshortcuts", "a");
+  await page.keyboard.press("ArrowDown");
+  await expect(row).toBeFocused();
+
+  // The skip links lead where the keys do: there is no "Open Attention".
+  await expect(page.getByRole("link", { name: "Open Attention" })).toHaveCount(0);
+  await sideTab(page, "Agent").click();
+  await page.getByRole("link", { name: "Skip to Attention" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(tab).toBeFocused();
+  await expect(attention).toBeVisible();
+});
+
+test("crossing 1800px and 720px, the panel that holds the focus is shown", async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto("/");
+  const composer = column(page, "Conversation").getByRole("textbox", {
+    name: /^Message the Agent in /,
+  });
+  await expect(composer).toBeVisible();
+  await page.keyboard.press("m");
+  await expect(composer).toBeFocused();
+
+  // Below 1800px the side panel shows the Agent, the composer still holding the caret.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(sideTab(page, "Agent")).toHaveAttribute("aria-current", "true");
+  await expect(composer).toBeFocused();
+
+  // On a phone's width the Agent's tab is the one shown, and back past 720px the side panel's.
+  await page.setViewportSize({ width: 600, height: 900 });
+  const phoneTabs = page.getByRole("navigation", { name: "Tabs" });
+  await expect(phoneTabs.getByRole("button", { name: /^Agent/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(composer).toBeFocused();
+  await composer.press("Escape");
+  await page.keyboard.press("a");
+  await expect(column(page, "Attention").getByRole("heading", { name: "Attention" })).toBeFocused();
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(column(page, "Attention")).toBeVisible();
+  await expect(column(page, "Conversation")).toBeHidden();
+  await expect(sideTab(page, "Attention")).toHaveAttribute("aria-current", "true");
+});
+
+test("crossing into the side panel's widths with the focus on Attention's heading, drawn nothing there, hands it to the Attention tab", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto("/");
+  const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
+  await expect(heading).toBeVisible();
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(sideTab(page, "Attention")).toBeFocused();
+
+  // From a phone's width too, where `a` gives the heading the focus.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.keyboard.press("a");
+  await expect(heading).toBeFocused();
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(sideTab(page, "Attention")).toBeFocused();
+});
+
+test("the tab shown stays through a switch of Context", async ({ page }, testInfo) => {
+  const elsewhere = `Elsewhere ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
+  await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });
+  await page.goto("/");
+  await sideTab(page, "Agent").click();
+  await switchTo(page, elsewhere);
+  await expect(column(page, "Conversation")).toBeVisible();
+  await expect(sideTab(page, "Agent")).toHaveAttribute("aria-current", "true");
+});
+
+test("while Attention is shown, Agent working stays in the Conversation", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Behind");
+  const agent = await holdAgentMessages(page);
+  const { conversation, send } = await open();
+  await sideTab(page, "Agent").click();
+  await send(`Say: noted ${tag}`);
+  await expect.poll(agent.held).toBe(1);
+  await sideTab(page, "Attention").click();
+  await expect(conversation).toBeHidden();
+  await sideTab(page, "Agent").click();
+  await expect(conversation.getByText("Agent working", { exact: true })).toBeVisible();
+  agent.release();
+  await expect(conversation.getByText("Agent working", { exact: true })).toBeHidden();
+});
+
+test("the Agent tab carries the unread dot for a Brief come while Attention is shown, named in words", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
+  let toScreen: ((message: LiveMessage) => void) | undefined;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    socket.connectToServer();
+    toScreen = (message) => socket.send(JSON.stringify(message));
+  });
+  await contextWith(page, testInfo, [`Water the plants ${tag}`]);
+  await page.goto("/");
+  await expect(column(page, "Attention")).toBeVisible();
+  await expect.poll(() => toScreen !== undefined).toBe(true);
+  toScreen?.({
+    kind: "message",
+    message: {
+      id: `brief-${tag}`,
+      from: "agent",
+      words: `One errand waits ${tag}.`,
+      run: { id: `run-brief-${tag}`, calls: [], ended: "answered", cost: 0 },
+      answers: null,
+      clock: { kind: "brief", taken: new Date().toISOString(), read: false, finished_since: 0 },
+    },
+  });
+  const agentTab = sideTab(page, "Agent");
+  await expect(agentTab).toHaveAccessibleName("Agent, unread");
+  await expect(agentTab.locator(".unread-mark")).toBeVisible();
+});
+
+/** A Context of this journey's own with a Call going on in it, its Conversation shown. */
+async function onACall(page: Page, testInfo: TestInfo): Promise<{ name: string; bar: Locator }> {
+  await fakeVoice(page);
+  const { name, open } = await conversationOfOwn(page, testInfo, "Talking");
+  const { conversation } = await open();
+  await sideTab(page, "Agent").click();
+  const started = page.waitForResponse(/\/tools\/start_call$/);
+  await conversation
+    .getByRole("button", { name: `Start a Call with the Agent in ${name}` })
+    .click();
+  expect((await (await started).json()).ok).toBe(true);
+  await expect(conversation.getByRole("region", { name: `Call in ${name}` })).toBeVisible();
+  return { name, bar: conversation.getByText(`On a Call in ${name}`) };
+}
+
+/** Make these many Tasks of a Context, each due long ago, so Attention counts them. */
+async function overdueTasks(page: Page, id: string, count: number) {
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: `${count} errands`,
+    tasks: Array.from({ length: count }, (_, index) => ({ title: `Errand ${index + 1}` })),
+  });
+  const tasks = record.tasks as { id: string }[];
+  for (let start = 0; start < tasks.length; start += 50) {
+    await Promise.all(
+      tasks
+        .slice(start, start + 50)
+        .map((task) =>
+          callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" }),
+        ),
+    );
+  }
+}
+
+/** Where the Call button stands against the side panel's tabs and the panel's inset. */
+async function callButtonAt(page: Page) {
+  const panel = await boxOf(column(page, "Conversation"));
+  const tabs = await boxOf(sideTabs(page));
+  const call = await boxOf(
+    column(page, "Conversation").getByRole("button", { name: /^Start a Call/ }),
+  );
+  return { panel, tabs, call };
+}
+
+test("from 720px to 1799px the Call button takes a line of its own under the side panel's tabs, at its end, and does not move as Attention's count comes", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Room for a Call");
+  await page.goto("/");
+  await sideTab(page, "Agent").click();
+  for (const [width, inset] of [
+    [720, 20],
+    [768, 20],
+    [1023, 20],
+    [1024, 28],
+    [1199, 28],
+    [1200, 28],
+    [1799, 28],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const { panel, tabs, call } = await callButtonAt(page);
+    expect(call.y, `the Call button under the tabs at ${width}px`).toBeGreaterThanOrEqual(
+      tabs.y + tabs.height,
+    );
+    expect(call.x + call.width, `the Call button's end at ${width}px`).toBeCloseTo(
+      panel.x + panel.width - inset,
+      0,
+    );
+  }
+
+  // A count come on the Attention tab moves nothing on the Agent's head.
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const before = await callButtonAt(page);
+  await overdueTasks(page, id, 1);
+  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1");
+  const after = await callButtonAt(page);
+  expect(after.tabs.width, "the Attention tab grown by its count").toBeGreaterThan(
+    before.tabs.width,
+  );
+  expect(after.call).toEqual(before.call);
+});
+
+test("at 1200px, as at 720px, a count of 1,000 on the Attention tab keeps the tabs and the Call button inside the side panel's inset", async ({
+  page,
+}, testInfo) => {
+  // A thousand Tasks, each given its Due Date, take a while to make.
+  test.setTimeout(120_000);
+  const { id } = await contextOfOwn(page, testInfo, "A thousand");
+  await overdueTasks(page, id, 1000);
+  await page.goto("/");
+  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
+    timeout: 30_000,
+  });
+  await sideTab(page, "Agent").click();
+  for (const [width, inset] of [
+    [1200, 28],
+    [720, 20],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const { panel, tabs, call } = await callButtonAt(page);
+    const end = panel.x + panel.width - inset;
+    expect(tabs.x + tabs.width, `the tabs' end at ${width}px`).toBeLessThanOrEqual(end + 0.5);
+    expect(call.y, `the Call button under the tabs at ${width}px`).toBeGreaterThanOrEqual(
+      tabs.y + tabs.height,
+    );
+    expect(call.x + call.width, `the Call button's end at ${width}px`).toBeCloseTo(end, 0);
+  }
+});
+
+test("while Attention is shown a Call goes on, the Agent tab says so and the switcher that switching ends it", async ({
+  page,
+}, testInfo) => {
+  const release = await holdTheCall(testInfo);
+  try {
+    const elsewhere = `Elsewhere ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
+    await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });
+    const { bar } = await onACall(page, testInfo);
+    // The Call's bar takes a line of its own under the tabs, its full width, at every side panel
+    // width, its words never running out of it.
+    for (const [width, inset] of [
+      [720, 20],
+      [768, 20],
+      [1024, 28],
+      [1280, 28],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      const panel = await boxOf(column(page, "Conversation"));
+      const tabs = await boxOf(sideTabs(page));
+      const callBar = page.locator("#conversation .call-bar");
+      const shownBar = await boxOf(callBar);
+      expect(shownBar.y, `the bar under the tabs at ${width}px`).toBeGreaterThanOrEqual(
+        tabs.y + tabs.height,
+      );
+      expect(shownBar.x, `the bar's start at ${width}px`).toBeCloseTo(panel.x + inset, 0);
+      expect(shownBar.x + shownBar.width, `the bar's end at ${width}px`).toBeCloseTo(
+        panel.x + panel.width - inset,
+        0,
+      );
+      expect(
+        await callBar.evaluate((shown) => shown.scrollWidth <= shown.clientWidth),
+        `the bar's words inside it at ${width}px`,
+      ).toBe(true);
+      await expect(bar).toBeVisible();
+    }
+
+    await sideTab(page, "Attention").click();
+    const agentTab = sideTab(page, "Agent");
+    await expect(agentTab).toHaveAccessibleName("Agent, on a Call");
+    await expect(agentTab.locator(".call-mark")).toBeVisible();
+    await switcherOf(page).click();
+    await expect(contextMenu(page).getByText("Switching ends the Call.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await agentTab.click();
+    await expect(page.getByRole("button", { name: "End Call" })).toBeVisible();
+  } finally {
+    release();
+  }
+});
+
+/** Where the keyboard's focus is: the id of the column that holds it, or none. */
+const focusedColumn = (page: Page) =>
+  page.evaluate(() => document.activeElement?.closest(".peer")?.id ?? null);
+
+test("Tab takes the Journal before the side panel, as they are drawn", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "In order");
+  await page.goto("/");
+  await expect(
+    column(page, "Journal").getByRole("textbox", { name: /^Record an Entry in / }),
+  ).toBeVisible();
+  const gear = page.getByRole("banner").getByRole("button", { name: "Settings", exact: true });
+
+  // From the top bar's last stop, the Journal's first, the side panel's tabs after its last.
+  await gear.focus();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => focusedColumn(page)).toBe("journal");
+  for (let stop = 0; stop < 40 && (await focusedColumn(page)) === "journal"; stop++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(sideTab(page, "Attention")).toBeFocused();
+});
+
+test("crossing 1800px or 720px with the focus on a side panel's tab, at either column's head, hands it on in the column shown", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const composer = column(page, "Conversation").getByRole("textbox", {
+    name: /^Message the Agent in /,
+  });
+  const atHead = (shown: "attention" | "conversation", tab: "attention" | "conversation") =>
+    page.locator(`#${shown} .side-tabs [aria-controls="${tab}"]`);
+
+  // The Agent's tab, pressed, at the Conversation's head: from 1800px its composer takes the focus.
+  await sideTab(page, "Agent").focus();
+  await page.keyboard.press("Enter");
+  await expect(atHead("conversation", "conversation")).toBeFocused();
+  await expect(composer).toBeVisible();
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await expect(composer).toBeFocused();
+
+  // Attention's tab at the Conversation's head: on a phone's width, the phone's Agent tab.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await atHead("conversation", "attention").focus();
+  await page.setViewportSize({ width: 600, height: 900 });
+  const phoneAgent = page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: /^Agent/ });
+  await expect(phoneAgent).toHaveAttribute("aria-current", "true");
+  await expect(phoneAgent).toBeFocused();
+
+  // The Agent's tab at Attention's head: from 1800px, Attention's heading.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await sideTab(page, "Attention").click();
+  await atHead("attention", "conversation").focus();
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await expect(column(page, "Attention").getByRole("heading", { name: "Attention" })).toBeFocused();
+});
+
+test("a side panel's tab pressed without taking the focus, as Safari presses one, takes the focus from the column it hides, and leaves the Journal's", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const composer = page.locator("#conversation").getByRole("textbox", {
+    name: /^Message the Agent in /,
+    includeHidden: true,
+  });
+  await expect(composer).toBeAttached();
+  await page.keyboard.press("m");
+  await expect(composer).toBeFocused();
+
+  // The caret in the Conversation's composer, hidden as Attention is shown: the tab shown has it.
+  await sideTab(page, "Attention").dispatchEvent("click");
+  await expect(column(page, "Attention")).toBeVisible();
+  await expect(sideTab(page, "Attention")).toBeFocused();
+
+  // With the focus on nothing, the same.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await sideTab(page, "Agent").dispatchEvent("click");
+  await expect(column(page, "Conversation")).toBeVisible();
+  await expect(sideTab(page, "Agent")).toBeFocused();
+
+  // The caret in the Journal's composer, beside the side panel, stays there.
+  const entry = column(page, "Journal").getByRole("textbox", { name: /^Record an Entry in / });
+  await entry.focus();
+  await sideTab(page, "Attention").dispatchEvent("click");
+  await expect(column(page, "Attention")).toBeVisible();
+  await expect(entry).toBeFocused();
+});
+
+test("at 1024px a row taken away elsewhere, the last, hands the focus to the Attention tab, Attention's heading being drawn nothing", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  const title = `Post the letter ${crypto.randomUUID().slice(0, 8)}`;
+  const { id, tasks } = await contextWith(page, testInfo, [title]);
+  await page.goto("/");
+  const attention = column(page, "Attention");
+  await attention.getByRole("button", { name: opensPage(title) }).focus();
+  await callContextTool(page, id, "finish_task", { id: tasks[0]?.id });
+  await expect(attention.getByText("Nothing is open to act on.", { exact: true })).toBeVisible();
+  await expect(sideTab(page, "Attention")).toBeFocused();
+});
+
+test("at 768px the Context switcher's open list is drawn over the side panel's tabs", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  // A name long enough for the list to stand at its widest, 320px, past the pill's start.
+  await makeContext(page, {
+    name: `A Context with a name long enough to reach ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`,
+    time_zone: "UTC",
+    accent: "rust",
+  });
+  await page.goto("/");
+  const pill = await boxOf(sideTabs(page));
+  await switcherOf(page).click();
+  const menu = contextMenu(page);
+  await expect(menu).toBeVisible();
+  // At a point inside both the pill and one of the list's Contexts, the list is what is drawn.
+  const drawn = await menu.evaluate((list, over) => {
+    for (const item of list.querySelectorAll('[role="menuitemradio"]')) {
+      const box = item.getBoundingClientRect();
+      const [left, right] = [Math.max(box.left, over.x), Math.min(box.right, over.x + over.width)];
+      const [top, bottom] = [Math.max(box.top, over.y), Math.min(box.bottom, over.y + over.height)];
+      if (left >= right || top >= bottom) continue;
+      const at = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+      return at !== null && list.contains(at) ? "the list" : (at?.closest("nav")?.ariaLabel ?? "");
+    }
+    return "no Context over the pill";
+  }, pill);
+  expect(drawn).toBe("the list");
+});
+
+test("on a Call, crossing 1800px with the focus on the Agent tab hands it to the Call's Mute, in the composer's place", async ({
+  page,
+}, testInfo) => {
+  const release = await holdTheCall(testInfo);
+  try {
+    const { name } = await onACall(page, testInfo);
+    await sideTab(page, "Agent").focus();
+    await page.setViewportSize({ width: 1800, height: 900 });
+    const controls = page.getByRole("region", { name: `Call in ${name}` });
+    await expect(controls.getByRole("button", { name: "Mute" })).toBeFocused();
+  } finally {
+    release();
+  }
+});

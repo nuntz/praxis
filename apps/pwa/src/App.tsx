@@ -9,7 +9,6 @@ import Inbox from "lucide-solid/icons/inbox";
 import MessageCircle from "lucide-solid/icons/message-circle";
 import PhoneIcon from "lucide-solid/icons/phone";
 import SettingsIcon from "lucide-solid/icons/settings";
-import X from "lucide-solid/icons/x";
 import {
   batch,
   createComputed,
@@ -55,14 +54,13 @@ import {
 import { Live, socketOpener } from "./live.ts";
 import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-context.ts";
 import { CurrentMoveTargets } from "./Move.tsx";
-import { inBetween } from "./media.ts";
+import { onPhone, sidePanel } from "./media.ts";
 import { followNotices } from "./Notices.tsx";
 import { contextCopy, fetchIfMissing, keepCopyFresh, offlineCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
 import { closeOpenedAt } from "./opened-form.ts";
 import { followAddress, keepInStep, leaveSettings, openSettings, place } from "./place.ts";
-import { afterPress } from "./press.ts";
 import { followRelease, ReleaseButton } from "./Release.tsx";
 import type { RecordShown } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
@@ -71,7 +69,8 @@ import { focusOpenedSettings, SettingsScreen, saysUnread } from "./Settings.tsx"
 import { sectionChanges } from "./SettingsSection.tsx";
 import { followSpend } from "./Spend.tsx";
 import { scrollsAsPage } from "./scrolls-as-page.ts";
-import { readStored, store } from "./stored.ts";
+import { sideTabOf } from "./side-tabs.ts";
+import { readStored, type SideTab, store } from "./stored.ts";
 import { showInTrash } from "./Trash.tsx";
 import {
   CurrentContextId,
@@ -103,12 +102,12 @@ const CONTEXTS_LAST_READ = "praxis.contexts";
 
 /**
  * The main screen of the current Context: Attention, the Journal and the Conversation as three
- * peers (section 8.1, ADR 0022). Three columns on a desktop; in between, the Journal and the
- * Conversation, with Attention opened from the top bar; on a phone, three tabs, opening on
- * Attention. The widths are the stylesheet's; this holds which Context is current, which tab is
- * shown and whether Attention is open: in between, a layer over the other two, which are inert
- * while it is. Settings takes the main screen's place at its own address (section 8.6), with the
- * main screen kept underneath as it was left.
+ * peers (section 8.1, ADR 0022). From 1800px three columns; from 720px to 1799px the Journal beside
+ * one side panel, which shows Attention or the Conversation, chosen by two tabs at its head (ADR
+ * 0029); on a phone, three tabs, opening on Attention, as the side panel does. The widths are the
+ * stylesheet's; this holds which Context is current, the phone's tab and the side panel's, which
+ * follow each other. Settings takes the main screen's place at its own address (section 8.6),
+ * with the main screen kept underneath as it was left.
  */
 export function App() {
   // The Deployment's Contexts, once read. One is current: the one this browser last showed, or
@@ -182,15 +181,16 @@ export function App() {
   const [tab, setTab] = createSignal<PeerId>(
     opened !== null ? "conversation" : openedOnComposer ? "journal" : "attention",
   );
-  const [attentionOpen, setAttentionOpen] = createSignal(false);
+  const [side, setSide] = createSignal<SideTab>(opened !== null ? "conversation" : "attention");
+  // No layer opens over the Journal now: the place keeps the side panel's tab in its own field.
   holdPlace(() => {
     const context = currentId();
-    return context === null ? {} : { context, tab: tab(), attention: attentionOpen() };
+    return context === null ? {} : { context, tab: tab(), attention: false, side: side() };
   });
-  // The tab and Attention's layer as that reload left them, once the Context shown is known, and
-  // only for the one it showed: on another, as when that one was retired meanwhile, the screen
-  // opens as Praxis always does, the place forgotten, and the entries the pages had in the
-  // browser's history are gone back over.
+  // The tabs as that reload left them, once the Context shown is known, and only for the one it
+  // showed: on another, as when that one was retired meanwhile, the screen opens as Praxis always
+  // does, the place forgotten, and the entries the pages had in the browser's history are gone
+  // back over.
   let landing = contextLanded() !== null;
   createComputed(() => {
     const id = currentId();
@@ -201,8 +201,34 @@ export function App() {
       return keepInStep();
     }
     const tabLanded = takeLanded("tab", id);
-    if (tabLanded !== null && opened === null && !openedOnComposer) setTab(tabLanded);
-    setAttentionOpen(takeLanded("attention", id) ?? false);
+    const sideLanded = takeLanded("side", id);
+    if (opened !== null) return;
+    if (tabLanded !== null && !openedOnComposer) setTab(tabLanded);
+    if (sideLanded !== null) setSide(sideLanded);
+  });
+
+  /**
+   * Show a column, on a phone by its tab and with the side panel by its own: showing Attention or
+   * the Conversation sets both, and the Journal, always beside the side panel, leaves its tab as it
+   * was (section 8.1).
+   */
+  function show(shown: PeerId) {
+    setTab(shown);
+    if (shown !== "journal") setSide(shown);
+  }
+
+  /**
+   * Whether an answer, or a failed Run's Notice, came while the side panel showed Attention: the
+   * Agent tab's dot says so until the Conversation is shown (section 8.5). It is the screen's
+   * alone, unlike a Brief's or a Review's unread, which is the server's: a switch of Context drops
+   * it. On a phone the dot keeps its meaning, so what comes behind the phone's tabs marks nothing.
+   */
+  const [unseen, setUnseen] = createSignal(false);
+  function markUnseen() {
+    if (sidePanel() && side() !== "conversation") setUnseen(true);
+  }
+  createEffect(() => {
+    if (side() === "conversation" || !(onPhone() || sidePanel())) setUnseen(false);
   });
   // Without the settings the Journal is still shown, its times in the Context's zone as the
   // Offline Copy holds it, or with no copy in the Device's zone. This says why they are unread, or
@@ -238,7 +264,6 @@ export function App() {
     return id === null ? 0 : refusedIn(id).length;
   };
   const count = () => refusedCount() + dueCount() + heldCount();
-  let attentionButton!: HTMLButtonElement;
   let attentionHeading: HTMLHeadingElement | undefined;
   // Attention's way back to its list, every page over it closed.
   let attentionToList: (() => void) | undefined;
@@ -253,163 +278,192 @@ export function App() {
 
   /**
    * Open an Entry in the Journal, from a Task's page, as a search hit opens: on a phone the
-   * Journal's tab shown, in between Attention's layer shut. The page stays as it is (section 8.3).
+   * Journal's tab shown; beside the side panel, which stays as it is. The page stays as it is
+   * (section 8.3).
    */
   function toJournalEntry(id: string) {
     setTab("journal");
-    setAttentionOpen(false);
     journalToEntry?.(id, recordAnchor("entry", id));
   }
 
   /**
    * Open a Task's or a Project's page in Attention, from a Run's fold or a Task's title in the
-   * Journal: on a phone Attention's tab shown, in between its layer opened. The Journal stays where
+   * Journal: Attention shown first, by the phone's tab or the side panel's. The Journal stays where
    * it was (section 8.4).
    */
   function toAttentionPage(record: Opened) {
-    setTab("attention");
-    if (inBetween()) setAttentionOpen(true);
+    show("attention");
     attentionToPage?.(record);
   }
 
   /**
-   * Show a column by its tab. The tab already shown takes the person back to its list: Attention's
-   * pages close, as its Back does (section 8.1).
+   * Show a column by the phone's tab. The tab already shown takes the person back to its list:
+   * Attention's pages close, as its Back does (section 8.1).
    */
   function showTab(shown: PeerId) {
     if (shown === "attention" && tab() === "attention") attentionToList?.();
-    setTab(shown);
+    show(shown);
   }
 
-  // In between, Attention open is a layer: the Journal and the Conversation under it are inert, so
-  // Tab, a pointer and a screen reader reach only Attention and the top bar. A press outside it
-  // closes it, and they stay inert until that press is done: on a touch screen the press's mouse
-  // events and its click are aimed once the finger lifts, and would land on what is under it. Once
-  // it is done the focus goes back to Attention's button, since the press landed on what was inert
-  // and the focus fell to the page, from where the next Tab would start at the top.
-  const layered = () => attentionOpen() && inBetween();
-  const [pressedOut, setPressedOut] = createSignal(false);
-  const underLayer = () => layered() || pressedOut();
-  // Opened afresh, by whatever opens it, its rows' Tab stop is the first row again (section 8.3).
-  createEffect(
-    on(attentionOpen, (open, was) => {
-      if (open && was === false) attentionRows?.toFirst();
-    }),
-  );
+  /**
+   * Show a column by the side panel's tab, which keeps the focus: the tabs at the head of the
+   * column shown take the place of those at the other's. Attention's, pressed while it is shown,
+   * takes the person back to its list, as the phone's does; the Agent's then does nothing.
+   */
+  function showSide(shown: SideTab) {
+    if (shown === side()) {
+      if (shown === "attention") attentionToList?.();
+      return;
+    }
+    // The tab pressed is in the column it hides, and so is the caret in a composer there: Safari
+    // focuses no button on a press, so the focus in that column, or on nothing, goes to the tab
+    // now shown. A focus elsewhere, as in the Journal, stays.
+    const at = document.activeElement;
+    const hidden = document.getElementById(side());
+    const leftBehind = at === null || at === document.body || Boolean(hidden?.contains(at));
+    show(shown);
+    if (leftBehind) sideTabOf(shown)?.focus({ preventScroll: true });
+  }
 
-  /** Down from Attention's heading, where `a` and the skip link land, enters its rows at the stop. */
+  /**
+   * Down from Attention's heading, or from the side panel's Attention tab, where `a` and the skip
+   * link land, enters its rows at the stop; over a page open, the page's Back.
+   */
   function downFromHeading(event: KeyboardEvent) {
     if (event.key !== "ArrowDown" || event.defaultPrevented || !plainKey(event)) return;
-    if (event.target !== attentionHeading) return;
-    if (attentionRows?.focusStop()) event.preventDefault();
+    const onTab = event.target === sideTabOf("attention");
+    if (event.target !== attentionHeading && !onTab) return;
+    const back = onTab ? pageBack() : null;
+    if (back) back.focus();
+    else if (!attentionRows?.focusStop()) return;
+    event.preventDefault();
   }
+
+  /** The Back of a Task's or Project's page open over Attention, if one is. */
+  const pageBack = () => document.querySelector<HTMLElement>("#attention .inspector-back");
 
   /**
    * What in Attention takes the focus as it is brought into view: a Task's or Project's page open
    * over it, by its Back, since the page covers the column, header and all; else its heading.
    */
-  function focusAttention() {
-    const page = document.querySelector<HTMLElement>("#attention .inspector-back");
-    (page ?? attentionHeading)?.focus();
-  }
-
-  /** Open Attention from the top bar, the focus on its heading, read out with its count. */
-  function openAttention() {
-    setAttentionOpen(true);
-    focusAttention();
-  }
-
-  /** Put Attention away, by its button, its Close or Escape, the focus back on its button. */
-  function closeAttention() {
-    setAttentionOpen(false);
-    attentionButton.focus();
+  function focusAttention(options?: FocusOptions) {
+    (pageBack() ?? attentionHeading)?.focus(options);
   }
 
   /**
-   * Escape, from Attention or anywhere in the top bar, puts Attention away only where it is a layer:
-   * elsewhere its button is not shown. An Escape taken first, as the switcher's putting its list
-   * away, is spent, and so is this one, so the search under the layer does not end on it too.
+   * What in the Conversation takes the focus from a side panel's tab gone with the side panel: on a
+   * phone its tab; from 1800px its composer, as `m` gives it, or on a Call the Call's Mute, which
+   * stands in the composer's place (section 6).
    */
-  function putAttentionAway(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || !layered()) return;
-    event.preventDefault();
-    closeAttention();
-  }
-
-  createEffect(() => {
-    if (!layered()) return;
-    const outside = (event: PointerEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("#attention, .top-bar")) return;
-      setPressedOut(true);
-      setAttentionOpen(false);
-      afterPress(() => {
-        setPressedOut(false);
-        // Only from the page: a press that did give something the focus leaves it there.
-        const fell = document.activeElement;
-        if (fell === null || fell === document.body) attentionButton.focus();
-      });
-    };
-    document.addEventListener("pointerdown", outside, true);
-    onCleanup(() => document.removeEventListener("pointerdown", outside, true));
-  });
+  const conversationLanding = (layout: "phone" | "columns") =>
+    layout === "phone"
+      ? document.querySelector<HTMLElement>('nav.tabs [aria-controls="conversation"]')
+      : (document.getElementById(CONVERSATION_COMPOSER) ??
+        document.querySelector<HTMLElement>("#conversation .call-controls button"));
 
   /**
-   * Give a composer the caret: its column shown first, on a phone its tab and in between with
-   * Attention shut, since a field in a hidden tab or under the layer takes no focus. Whether it had
-   * one to give.
+   * Give a composer the caret: its column shown first, by the phone's tab or the side panel's,
+   * since a field in a hidden column takes no focus. Whether it had one to give.
    */
   function toComposer(column: "journal" | "conversation", id: string): boolean {
     const field = document.getElementById(id);
     if (!field) return false;
-    setTab(column);
-    setAttentionOpen(false);
-    setPressedOut(false);
+    show(column);
     field.focus();
     return document.activeElement === field;
   }
 
   /**
-   * Where the skip links and the keys lead (section 8.11). Attention opens in between, as from its
-   * button; on a phone its tab shows first; on a desktop it is there, and its heading takes the focus.
+   * Where the skip links and the keys lead (section 8.11). Attention is shown first, by the phone's
+   * tab or the side panel's; with the side panel its tab takes the focus, read out with its count,
+   * and elsewhere its heading does.
    */
   const keyTargets: KeyTargets = {
     toJournalComposer: () => toComposer("journal", JOURNAL_COMPOSER),
     toConversationComposer: () => toComposer("conversation", CONVERSATION_COMPOSER),
     toAttention() {
       if (!attentionHeading) return false;
-      if (inBetween()) openAttention();
-      else {
-        setTab("attention");
-        focusAttention();
-      }
+      show("attention");
+      if (sidePanel()) sideTabOf("attention")?.focus();
+      else focusAttention();
       return true;
     },
   };
+
+  // The focus is never left behind a tab: crossing 720px or 1800px, the column that holds it is
+  // shown, by the phone's tab or the side panel's, and the focus put back where it was if the
+  // column hid it as the width changed. A focus lost as it was hidden is still held.
+  let focusedLast: Element | null = null;
+  onMount(() => {
+    const focusIn = (event: FocusEvent) => {
+      focusedLast = event.target instanceof Element ? event.target : null;
+    };
+    const focusOut = (event: FocusEvent) => {
+      const left = event.target;
+      if (event.relatedTarget === null && left instanceof Element && left.checkVisibility()) {
+        focusedLast = null;
+      }
+    };
+    document.addEventListener("focusin", focusIn);
+    document.addEventListener("focusout", focusOut);
+    onCleanup(() => {
+      document.removeEventListener("focusin", focusIn);
+      document.removeEventListener("focusout", focusOut);
+    });
+  });
+  createEffect(
+    on(
+      () => (onPhone() ? "phone" : sidePanel() ? "side" : "columns"),
+      (layout) => {
+        const active = document.activeElement;
+        const held = active !== null && active !== document.body ? active : focusedLast;
+        if (!held?.isConnected) return;
+        const column = held.closest<HTMLElement>("#attention, #journal, #conversation")?.id;
+        if (column !== "attention" && column !== "journal" && column !== "conversation") return;
+        show(column);
+        if (!(held instanceof HTMLElement)) return;
+        // Attention's heading is drawn nothing beside the side panel, so its tab takes the focus
+        // there, as `a` and the focus keeper give it.
+        if (layout === "side" && held === attentionHeading) {
+          sideTabOf("attention")?.focus({ preventScroll: true });
+          return;
+        }
+        if (layout === "side" || !held.closest(".side-tabs")) {
+          if (document.activeElement !== held) held.focus({ preventScroll: true });
+          return;
+        }
+        // A side panel's tab, either, gone with the side panel, whether or not the browser has
+        // taken the focus from it yet, hands the focus on in the column it headed: in Attention to
+        // its heading, or the page open over it; in the Conversation, which has no heading to take
+        // it, on a phone to its tab, and from 1800px to its composer.
+        if (column === "attention") focusAttention({ preventScroll: true });
+        else conversationLanding(layout)?.focus({ preventScroll: true });
+      },
+      { defer: true },
+    ),
+  );
   onMount(() => followScreenKeys(keyTargets, () => current() !== null && !inSettings()));
 
   /**
    * Show a record a Run named, from the change it made (section 8.5): an Entry or a Task brought
    * into view in the Journal, a Project's page opened in Attention, the search narrowed to a
-   * Person, and a record deleted in the Trash. On a phone its column's tab first, and in between
-   * Attention's layer opened for a Project and shut for the Journal.
+   * Person, and a record deleted in the Trash. On a phone its column's tab first, and with the
+   * side panel Attention shown for a Project, the panel left as it is for the Journal.
    */
   function showRecord(shown: RecordShown) {
     if (shown.in === "trash") return showInTrash(shown.id);
     if (shown.in === "project") return toAttentionPage({ kind: "project", id: shown.id });
     setTab("journal");
-    setAttentionOpen(false);
     if (shown.in === "person") return journalToPerson?.(shown);
     journalToEntry?.(shown.entry, shown.anchor);
   }
 
   /**
-   * Bring a Held Change into view in Attention, from the marker on its Entry: on a phone,
-   * Attention's tab first, and in between, Attention opened.
+   * Bring a Held Change into view in Attention, from the marker on its Entry: Attention shown
+   * first, by the phone's tab or the side panel's.
    */
   function showHeldChange(anchor: string) {
-    setTab("attention");
-    if (inBetween()) setAttentionOpen(true);
+    show("attention");
     requestAnimationFrame(() => {
       const shown = document.getElementById(anchor);
       shown?.scrollIntoView({ block: "center" });
@@ -435,9 +489,8 @@ export function App() {
     }),
   );
 
-  /** Show another Context, with Attention shut. */
+  /** Show another Context, the tabs as they are. */
   function switchTo(id: string) {
-    setAttentionOpen(false);
     setChosen(id);
     store(LAST_SHOWN, id);
   }
@@ -551,7 +604,7 @@ export function App() {
       if (id === null) return;
       leaveSettings();
       switchTo(id);
-      setTab("conversation");
+      show("conversation");
     };
     worker.addEventListener("message", onMessage);
     onCleanup(() => worker.removeEventListener("message", onMessage));
@@ -619,6 +672,7 @@ export function App() {
       setHeldCount(0);
       setUnread(null);
       setProblem(null);
+      setUnseen(false);
     }),
   );
 
@@ -667,6 +721,49 @@ export function App() {
     return { listen: (listener) => live.listen(listener), ready: live.ready };
   }
 
+  /**
+   * The side panel's two tabs, from 720px to 1799px (section 8.1): two buttons, as the phone's
+   * tabs are, drawn at the head of each of the two columns, so the one shown's are the ones in
+   * view, and the Call's bar can take the line under them in the Conversation's head. Attention's
+   * carries its count, the Agent's its unread dot and the Call's mark at its icon's shoulders, each
+   * named in words.
+   */
+  const sideTabs = () => (
+    <nav class="side-tabs" aria-label="Side panel">
+      <button
+        type="button"
+        aria-controls="attention"
+        aria-current={side() === "attention" ? "true" : undefined}
+        aria-keyshortcuts="a"
+        title="Attention (a)"
+        onClick={() => showSide("attention")}
+      >
+        <Inbox size={18} aria-hidden="true" />
+        Attention
+        <AttentionCount count={count()} />
+      </button>
+      <button
+        type="button"
+        aria-controls="conversation"
+        aria-current={side() === "conversation" ? "true" : undefined}
+        title="Agent (m)"
+        onClick={() => showSide("conversation")}
+      >
+        <span class="side-tab-icon">
+          <MessageCircle size={18} aria-hidden="true" />
+          <AgentMarks unread={agentUnread()} callGoing={conversationCallGoing()} />
+        </span>
+        <AgentName unread={agentUnread()} callGoing={conversationCallGoing()} />
+      </button>
+    </nav>
+  );
+
+  /**
+   * Whether the side panel's Agent tab carries its unread dot: while a Brief or a Review is unread,
+   * or an answer or a failed Run's Notice came while the tab was not shown (section 8.5).
+   */
+  const agentUnread = () => unreadBriefs().length > 0 || unseen();
+
   let screen!: HTMLDivElement;
   // A phone's screen too short for the column shown and its open composer (section 8.2).
   const paged = scrollsAsPage(() => screen);
@@ -676,18 +773,12 @@ export function App() {
       ref={screen}
       class={`screen accent-${current()?.accent ?? "slate"}`}
       data-tab={tab()}
+      data-side={side()}
       data-scrolls-as-page={paged() ? "" : undefined}
-      data-attention={attentionOpen() ? "open" : "shut"}
     >
-      {/* Escape from any control in the bar closes Attention in between (section 8.1). */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the bar is no control of its own: it hears the Escape of the controls in it, each of which the keyboard reaches directly. */}
-      <header class="top-bar" onKeyDown={putAttentionAway}>
+      <header class="top-bar">
         <Show when={current() && !inSettings()}>
-          <SkipLinks
-            targets={keyTargets}
-            attentionOpens={inBetween()}
-            conversationComposerShown={conversationComposerShown()}
-          />
+          <SkipLinks targets={keyTargets} conversationComposerShown={conversationComposerShown()} />
         </Show>
         {/* The mark and the switcher hold one place on every screen with the bar (section 8.6). */}
         <h1 class="wordmark">
@@ -700,29 +791,12 @@ export function App() {
               current={shown()}
               contexts={contexts() ?? []}
               callGoing={conversationCallGoing()}
-              onOpen={() => setAttentionOpen(false)}
-              attentionOpen={attentionOpen()}
               onSwitch={switchTo}
               buttonRef={(button) => {
                 switcherButton = button;
               }}
             />
           )}
-        </Show>
-        <Show when={current() && !inSettings()}>
-          <button
-            ref={attentionButton}
-            type="button"
-            class="attention-toggle"
-            aria-expanded={attentionOpen()}
-            aria-controls="attention"
-            aria-keyshortcuts="a"
-            title="Attention (a)"
-            onClick={() => (attentionOpen() ? closeAttention() : openAttention())}
-          >
-            Attention
-            <AttentionCount count={count()} />
-          </button>
         </Show>
         <span class="top-bar-fill" />
         {/* A Call goes on while Settings is shown: it says so, and leads back to it (section 8.6). */}
@@ -732,7 +806,7 @@ export function App() {
             class="quiet on-a-call"
             onClick={() => {
               leaveSettings();
-              setTab("conversation");
+              show("conversation");
             }}
           >
             <span class="call-dot" aria-hidden="true" />
@@ -756,7 +830,6 @@ export function App() {
             aria-label="Settings"
             title="Settings"
             onClick={() => {
-              setAttentionOpen(false);
               fromGear = true;
               openSettings();
             }}
@@ -830,26 +903,13 @@ export function App() {
                         <Peer
                           id="attention"
                           title="Attention"
+                          tabs={sideTabs()}
                           aside={<AttentionCount count={count()} />}
-                          end={
-                            <button
-                              type="button"
-                              class="icon-button attention-close"
-                              aria-label="Close Attention"
-                              title="Close Attention"
-                              onClick={closeAttention}
-                            >
-                              <X size={18} aria-hidden="true" />
-                            </button>
-                          }
                           headingRef={(heading) => {
                             attentionHeading = heading;
                           }}
-                          headingKey={inBetween() ? undefined : "a"}
-                          onKeyDown={(event) => {
-                            putAttentionAway(event);
-                            downFromHeading(event);
-                          }}
+                          headingKey={sidePanel() ? undefined : "a"}
+                          onKeyDown={downFromHeading}
                         >
                           <Show when={timeZone()} keyed>
                             {(zone) => (
@@ -874,7 +934,7 @@ export function App() {
                         {/* Today and the Entries' times follow the time zone, so a new one reads afresh,
                       inside a column that stays: the region is the same one before the zone is read
                       and after. */}
-                        <Peer id="journal" title="Journal" inert={underLayer()}>
+                        <Peer id="journal" title="Journal">
                           <Show when={timeZone()} keyed>
                             {(zone) => (
                               <Journal
@@ -897,7 +957,8 @@ export function App() {
                           contextName={current()?.name}
                           timeZone={timeZone()}
                           onShowRecord={showRecord}
-                          inert={underLayer()}
+                          onArrived={markUnseen}
+                          tabs={sideTabs()}
                         />
                       </main>
                       <nav class="tabs" aria-label="Tabs" hidden={inSettings()}>
@@ -914,8 +975,15 @@ export function App() {
                         </TabButton>
                         <TabButton tab="conversation" shown={tab()} onShow={showTab}>
                           <MessageCircle size={20} aria-hidden="true" />
-                          Agent
-                          <AgentMarks kinds={unreadBriefs()} callGoing={conversationCallGoing()} />
+                          <AgentName
+                            unread={unreadBriefs().length > 0}
+                            named={unreadBriefs()}
+                            callGoing={conversationCallGoing()}
+                          />
+                          <AgentMarks
+                            unread={unreadBriefs().length > 0}
+                            callGoing={conversationCallGoing()}
+                          />
                         </TabButton>
                       </nav>
                     </CurrentMoveTargets.Provider>
@@ -927,7 +995,7 @@ export function App() {
         }}
       </Show>
       {/* What the Conversation says, at the screen's level, so it is heard wherever the person is:
-          on another tab, under Attention in between, or in Settings (section 8.11); and, from an
+          on another tab, behind the side panel's, or in Settings (section 8.11); and, from an
           Entry's page, which leaves nothing else in reach, once they leave it. */}
       <Said words={conversationSaid()} held={inEntryPage()} />
     </div>
@@ -953,19 +1021,14 @@ function TabButton(props: {
 }
 
 /**
- * The Agent tab's marks (section 8.5): a dot while a Brief or a Review is unread, and while a Call
- * goes on its phone at the icon's other shoulder, so the two are never taken for each other. Both
- * are read out in words, in one piece: the browser puts a space before each piece hidden for a
- * screen reader, which a second piece would put before its comma.
+ * The Agent tab's marks (section 8.5), the phone's and the side panel's: the unread dot, and while
+ * a Call goes on its phone at the icon's other shoulder, so the two are never taken for each
+ * other. Drawn only: `AgentName` says them.
  */
-function AgentMarks(props: { kinds: ClockFold["kind"][]; callGoing: boolean }) {
-  const named = () =>
-    props.kinds.map((kind) => (kind === "brief" ? "Brief" : "Review")).join(" and ");
-  const words = () =>
-    `${props.kinds.length > 0 ? ` ${named()} unread` : ""}${props.callGoing ? ", on a Call" : ""}`;
+function AgentMarks(props: { unread: boolean; callGoing: boolean }) {
   return (
     <>
-      <Show when={props.kinds.length > 0}>
+      <Show when={props.unread}>
         <span class="unread-mark" aria-hidden="true" />
       </Show>
       <Show when={props.callGoing}>
@@ -973,10 +1036,27 @@ function AgentMarks(props: { kinds: ClockFold["kind"][]; callGoing: boolean }) {
           <PhoneIcon size={12} />
         </span>
       </Show>
-      <Show when={words()}>
-        <span class="visually-hidden">{words()}</span>
-      </Show>
     </>
+  );
+}
+
+/**
+ * The Agent tab's name, with what its marks say after it, in one piece: on a phone, which names
+ * what is unread, "Agent Brief unread, on a Call"; beside the side panel "Agent, unread, on a Call".
+ * The browser puts a space before each piece hidden for a screen reader, which would stand before
+ * a comma after the word drawn: so the word drawn is hidden from it, and said again in the piece.
+ */
+function AgentName(props: { unread: boolean; named?: ClockFold["kind"][]; callGoing: boolean }) {
+  const unread = () => {
+    if (!props.unread) return "";
+    const named = props.named?.map((kind) => (kind === "brief" ? "Brief" : "Review"));
+    return named ? ` ${named.join(" and ")} unread` : ", unread";
+  };
+  return (
+    <Show when={props.unread || props.callGoing} fallback="Agent">
+      <span aria-hidden="true">Agent</span>
+      <span class="visually-hidden">{`Agent${unread()}${props.callGoing ? ", on a Call" : ""}`}</span>
+    </Show>
   );
 }
 

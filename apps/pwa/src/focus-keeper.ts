@@ -1,5 +1,7 @@
 import { type Accessor, createComputed, createEffect, on, onCleanup } from "solid-js";
+import { sidePanel } from "./media.ts";
 import { type KeyedRow, keyedPart, keyedPartOf, listedAhead, rowOf, rowsIn } from "./open-key.ts";
+import { sideTabOf } from "./side-tabs.ts";
 
 /**
  * Attention's focus keeper: every focus move the Attention column makes in its list and its said
@@ -190,10 +192,16 @@ export function createFocusKeeper(options: {
   }
 }
 
-/** The heading of the column the list is shown in. */
+/**
+ * The heading of the column the list is shown in; from 720px to 1799px, where the side panel keeps
+ * that heading for a screen reader with nothing drawn, its tab at the column's head, which a focus
+ * ring is seen on (section 8.1).
+ */
 function columnHeading(list: HTMLElement | undefined): HTMLElement | null {
-  const heading = list?.closest("[aria-labelledby]")?.getAttribute("aria-labelledby");
-  return heading ? document.getElementById(heading) : null;
+  const column = list?.closest("[aria-labelledby]");
+  const heading = column?.getAttribute("aria-labelledby");
+  const tab = sidePanel() && column ? sideTabOf(column.id) : null;
+  return tab ?? (heading ? document.getElementById(heading) : null);
 }
 
 /** Where the keyboard's focus is, as the keeper tells it. */

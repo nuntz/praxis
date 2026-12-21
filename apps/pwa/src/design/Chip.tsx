@@ -52,11 +52,17 @@ export function Chip(props: {
   /** The column the chip's picker opens in, which would clip it: none outside one. */
   const columnOf = () => wrapper.closest(".peer") ?? undefined;
 
+  /**
+   * What the picker keeps within across: wider than a phone, the row of chips, which is as wide
+   * as the column of words it stands in, as the Journal's of at most 680px (DESIGN.md Layout);
+   * on a phone, the column, the picker across the screen whatever its chip.
+   */
+  const acrossOf = () => (onPhone() ? columnOf() : (wrapper.parentElement ?? columnOf()));
+
   /** The picker placed and measured in the column it opens in. */
   function fit(picker: HTMLElement) {
-    const column = columnOf();
-    placeWithin(picker, column);
-    measureRoom(picker, column);
+    placeWithin(picker, acrossOf());
+    measureRoom(picker, columnOf());
   }
 
   /**
@@ -93,7 +99,7 @@ export function Chip(props: {
   createEffect(() => {
     if (!shown() || !panel) return;
     const picker = panel;
-    const grown = new ResizeObserver(() => placeWithin(picker, columnOf()));
+    const grown = new ResizeObserver(() => placeWithin(picker, acrossOf()));
     grown.observe(picker);
     const stopFollowing = followRoom(() => fit(picker));
     onCleanup(() => {

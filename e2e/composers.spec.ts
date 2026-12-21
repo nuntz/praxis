@@ -17,14 +17,20 @@ import {
 
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
-/** A column shown, by its tab where the screen is narrow enough to have tabs, below 720px. */
+/**
+ * A column shown, by its tab where the screen has tabs: the phone's below 720px, and from 720px to
+ * 1799px the side panel's, beside the Journal, which is always shown there.
+ */
 async function show(page: Page, tab: "Journal" | "Agent", title: string) {
   const width = page.viewportSize()?.width;
   if (width === undefined) throw new Error("The window has a width");
+  const name = new RegExp(`^${tab}`);
   if (width < 720) {
+    await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name }).click();
+  } else if (width < 1800 && tab === "Agent") {
     await page
-      .getByRole("navigation", { name: "Tabs" })
-      .getByRole("button", { name: new RegExp(`^${tab}`) })
+      .getByRole("navigation", { name: "Side panel" })
+      .getByRole("button", { name })
       .click();
   }
   const shown = column(page, title);
@@ -89,7 +95,10 @@ test("open, each composer's send takes a row of its own under its field, at its 
         // The composer's border and the inset inside it, and no more.
         expect(fieldBox.width, `the field at ${width}px`).toBeGreaterThanOrEqual(words.width - 32);
       }
-      await shown.getByRole("heading", { name: title, exact: true }).click();
+      // A press on the column's own ground, beside what it holds, which takes no focus: the side
+      // panel draws its column's title nothing.
+      const panel = await boxOf(shown);
+      await page.mouse.click(panel.x + 6, panel.y + panel.height / 2);
       await expect(field).not.toBeFocused();
     }
   }
@@ -192,7 +201,7 @@ test("each composer's label names the Context, In <Context> and To the Agent in 
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
-  const long = `Allotment and the long road behind the shed by the river ${tag}`;
+  const long = `Allotment and the long road behind the shed by the river, past the mill and the weir and the old orchard gate ${tag}`;
   const { id } = await makeContext(page, { name: long, time_zone: "UTC", accent: "moss" });
   await lastShown(page, id);
   await page.goto("/");

@@ -7,6 +7,7 @@ import {
   makeContext,
   onPhone,
   opensPage,
+  showTab,
   test,
 } from "./fixtures.ts";
 
@@ -165,7 +166,7 @@ test("Send is a round button with its icon, Record a pill with its icon and its 
   await expect(record).toHaveText("Record");
   await expect(record.locator("svg")).toBeVisible();
 
-  if (onPhone(testInfo)) await tabs(page).getByRole("button", { name: "Agent" }).click();
+  await showTab(page, testInfo, "Agent");
   const conversation = page.getByRole("region", { name: "Conversation" });
   await expect(conversation.getByText(`To the Agent in ${name}`, { exact: true })).toBeVisible();
   const send = conversation.getByRole("button", { name: "Send", exact: true });

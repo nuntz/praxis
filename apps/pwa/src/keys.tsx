@@ -11,7 +11,7 @@ export type KeyTargets = {
   toJournalComposer: () => boolean;
   /** Give the Conversation's composer the caret, its column shown first. */
   toConversationComposer: () => boolean;
-  /** Bring Attention into view, the focus on its heading. */
+  /** Bring Attention into view, the focus on its heading, or with the side panel on its tab. */
   toAttention: () => boolean;
 };
 
@@ -92,15 +92,11 @@ export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
 }
 
 /**
- * The skip links, the main screen's first Tab stops, out of sight until one is focused. The third
- * opens Attention in between, as its button in the top bar does, and focuses its heading elsewhere.
- * The Conversation's shows only while its composer does: offline or at the cap there is none.
+ * The skip links, the main screen's first Tab stops, out of sight until one is focused. Each leads
+ * where its key does. The Conversation's shows only while its composer does: offline or at the cap
+ * there is none.
  */
-export function SkipLinks(props: {
-  targets: KeyTargets;
-  attentionOpens: boolean;
-  conversationComposerShown: boolean;
-}) {
+export function SkipLinks(props: { targets: KeyTargets; conversationComposerShown: boolean }) {
   return (
     <nav class="skip-links" aria-label="Skip links">
       <SkipLink to={JOURNAL_COMPOSER} follow={props.targets.toJournalComposer}>
@@ -112,7 +108,7 @@ export function SkipLinks(props: {
         </SkipLink>
       </Show>
       <SkipLink to="attention" follow={props.targets.toAttention}>
-        {props.attentionOpens ? "Open Attention" : "Skip to Attention"}
+        Skip to Attention
       </SkipLink>
     </nav>
   );

@@ -203,8 +203,10 @@ test("with a pointer, a link in a tall Entry's words scrolls under its toolbar a
 }, testInfo) => {
   test.skip(onPhone(testInfo), "On a touch screen the one button stays in the Entry's head.");
   const { id } = await contextOfOwn(page, testInfo, "Tall link");
-  // A link whose words fill its line, so the toolbar at the line's end is over it.
-  const link = "the plan for the shed, the fence, the gate and the path down to the road";
+  // A link whose words fill its line, so the toolbar at the line's end is over it, as wide as the
+  // Journal beside the side panel at 1280px is.
+  const link =
+    "the plan for the shed, the fence, the gate and the path down to the road, past the pond, the orchard and the old barn";
   const words = `${tall("A tall Entry with a link", 30)}\n\nSee [${link}](https://example.com/plan)\n\n${tall("And more after it", 30)}`;
   await callContextTool(page, id, "record_entry", { words });
   await page.goto("/");

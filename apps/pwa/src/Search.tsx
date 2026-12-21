@@ -597,7 +597,7 @@ export function createSearch(props: {
     target instanceof Node && !!(searchElement?.contains(target) || foundElement?.contains(target));
 
   // While the search asks, Escape ends it from outside it too, unless something took it first, a
-  // field or an open menu has it, the search is out of reach, as under Attention in between, or
+  // field or an open menu has it, the search is out of reach, as under an Entry's page, or
   // suspended, when Escape does in the Journal what it does there.
   // From the page, where a press on words that take no focus, as the count, leaves the focus, it is
   // the search's only when the search is where the person was last, as a record's page's own
@@ -635,7 +635,7 @@ export function createSearch(props: {
     document.removeEventListener("focusin", wentTo, true);
   });
 
-  /** Whether the field can be reached: drawn, and not under Attention opened in between. */
+  /** Whether the field can be reached: drawn, and not under an Entry's page. */
   const fieldInReach = () => !!field?.checkVisibility() && !field.closest("[inert]");
 
   let field: HTMLInputElement | undefined;
@@ -693,7 +693,7 @@ export function createSearch(props: {
   const openName = () => (suspended() ? "Back to the search" : "Open the search");
 
   // Wider than a phone, `/` puts the cursor in the field, unless it is typed where it is a `/`, or
-  // the field is out of reach, under Attention opened in between.
+  // the field is out of reach, under an Entry's page.
   const onSlash = (event: KeyboardEvent) => {
     if (event.key !== "/" || !screenKey(event) || onPhone() || !online() || !fieldInReach()) return;
     event.preventDefault();

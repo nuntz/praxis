@@ -858,11 +858,12 @@ test("a Call going is said in Settings, which leads back to it, and on a phone o
   await expect(controls).toBeVisible();
 
   if (onPhone(testInfo)) {
-    // On another tab the Agent's says a Call goes on. The browser puts a space before the words
-    // hidden for a screen reader, as it does before the unread mark's.
+    // On another tab the Agent's says a Call goes on, with no space before the comma.
     await showTab(page, testInfo, "Journal");
     const columns = page.getByRole("navigation", { name: "Tabs" });
-    await expect(columns.getByRole("button", { name: /^Agent ?, on a Call$/ })).toBeVisible();
+    await expect(
+      columns.getByRole("button", { name: "Agent, on a Call", exact: true }),
+    ).toBeVisible();
   } else {
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(onACall).toBeVisible();

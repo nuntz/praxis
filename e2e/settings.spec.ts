@@ -8,6 +8,7 @@ import {
   openJournal,
   openSettings,
   screenKept,
+  showTab,
   switchTo,
   test,
 } from "./fixtures.ts";
@@ -177,7 +178,7 @@ test("Done, Back or Escape from Settings returns to the main screen as it was le
   await page.goto("/");
   const conversation = page.getByRole("region", { name: "Conversation", exact: true });
   const tabs = page.getByRole("navigation", { name: "Tabs" });
-  if (onPhone(testInfo)) await tabs.getByRole("button", { name: "Agent", exact: true }).click();
+  await showTab(page, testInfo, "Agent");
   await conversation
     .getByRole("textbox", { name: `Message the Agent in ${name}`, exact: true })
     .fill("Half a question");

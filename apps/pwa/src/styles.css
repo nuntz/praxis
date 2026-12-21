@@ -395,6 +395,18 @@ p:not(.composer-follow-up) > button.text-act {
 
 /* The screen: a top bar over the peers, on the ground. */
 
+/*
+ * From 1024px up the panels stand further apart and further in from their edges (DESIGN.md
+ * Layout). Below it they keep `panel-gap` and `panel-inset`, so the Journal keeps its width of text
+ * at 768px; below 720px the phone's gutter and gaps are its own, and nothing there moves.
+ */
+@media (width >= 1024px) {
+  :root {
+    --panel-gap: var(--panel-gap-wide);
+    --panel-inset: var(--panel-inset-wide);
+  }
+}
+
 .screen {
   display: flex;
   flex-direction: column;
@@ -558,20 +570,6 @@ p:not(.composer-follow-up) > button.text-act {
   flex-grow: 1;
 }
 
-/* At rest it is muted at 600, as a resting phone tab is, so being open shows in more than its fill. */
-.attention-toggle {
-  background: var(--surface);
-  color: var(--muted);
-  font-weight: 600;
-}
-
-/* Open, it sits as the current phone tab does: on inset, in ink at 700 (section 8.11). */
-.attention-toggle[aria-expanded="true"] {
-  background: var(--inset);
-  color: var(--ink);
-  font-weight: 700;
-}
-
 .settings {
   display: flex;
   flex-shrink: 0;
@@ -693,12 +691,12 @@ button.settings-done {
 }
 
 /*
- * The list of sections is a panel: its title and its contents on the panel's 20px inset, 8px here
- * and the 12px a link and a group's heading keep inside it.
+ * The list of sections is a panel: its title and its contents on the panel's inset, what is left
+ * of it here after the 12px a link and a group's heading keep inside it.
  */
 .settings-sections {
   flex: 0 0 300px;
-  padding: 0 var(--space-2) var(--space-4);
+  padding: 0 calc(var(--panel-inset) - var(--space-3)) var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--surface);
   overflow-y: auto;
@@ -709,7 +707,7 @@ button.settings-done {
   display: flex;
   align-items: center;
   min-height: 40px;
-  padding: var(--space-5) var(--space-3) var(--space-3);
+  padding: var(--panel-inset) var(--space-3) var(--space-3);
   box-sizing: content-box;
 }
 
@@ -818,13 +816,13 @@ button.settings-done {
  * right, or under them, starting where they start, where it does not fit beside them. What a
  * section lists is a box of rows the same way. Its heading, its note and each group's heading and
  * box start on its edge, `panel-gap` from the list; its heading sits on the line a peer's title
- * does, centred in the 40px under its header's 20px.
+ * does, centred in the 40px under its header's inset.
  */
 .settings-shown > .settings {
   width: 100%;
   max-width: 720px;
   gap: var(--space-4);
-  padding: calc(var(--space-5) + (40px - 26px) / 2) 0 var(--space-5);
+  padding: calc(var(--panel-inset) + (40px - 26px) / 2) 0 var(--panel-inset);
   border-radius: 0;
   background: none;
 }
@@ -1537,8 +1535,13 @@ button.accent-swatch[aria-pressed="true"] {
   min-height: 0;
 }
 
-/* A column clips what overflows it rather than scrolling it, so no popover can scroll it sideways. */
+/*
+ * A column clips what overflows it rather than scrolling it, so no popover can scroll it sideways,
+ * and its layers stack inside it, so the Context switcher's open list is above every one of them,
+ * as the side panel's tabs are.
+ */
 .peer {
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1551,7 +1554,7 @@ button.accent-swatch[aria-pressed="true"] {
 .peer.attention {
   /* A Task's or Project's page opens over the whole column, header and all. */
   position: relative;
-  flex: 0 0 350px;
+  flex: 0 0 420px;
 }
 
 /* The Journal's search is placed against it: its field in the header, on a phone its button. */
@@ -1573,7 +1576,7 @@ button.accent-swatch[aria-pressed="true"] {
   justify-content: space-between;
   gap: var(--space-4);
   min-height: 40px;
-  padding: var(--space-5) var(--space-5) var(--space-3);
+  padding: var(--panel-inset) var(--panel-inset) var(--space-3);
   box-sizing: content-box;
 }
 
@@ -1651,7 +1654,7 @@ button.accent-swatch[aria-pressed="true"] {
    * what it holds, and as much kept clear at either edge when the focus scrolls a control into view,
    * are the reach of the focus outline, which is cut at the edge of what scrolls.
    */
-  padding: var(--space-1) var(--space-5) var(--space-5);
+  padding: var(--space-1) var(--panel-inset) var(--panel-inset);
   border-top: 1px solid transparent;
   overflow-y: auto;
   scroll-padding-block: var(--space-1);
@@ -1677,7 +1680,7 @@ button.accent-swatch[aria-pressed="true"] {
   position: relative;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-5) var(--space-5);
+  padding: var(--space-3) var(--panel-inset) var(--panel-inset);
 }
 
 /*
@@ -1701,41 +1704,201 @@ button.jump-to-latest {
 }
 
 .tabs,
-.attention-toggle,
-.attention-close {
+.side-tabs {
   display: none;
 }
 
 /*
- * In between: the Journal and the Conversation, with Attention opened from the top bar over them
- * as a layer, with a Close of its own. The Conversation takes up to 360px and is never wider than
- * the Journal: both grow from nothing, and it stops at 360px.
+ * From 720px to 1799px: the Journal, then one side panel, which shows Attention or the
+ * Conversation, the other hidden, chosen by the two tabs at its head (ADR 0029). Below 1200px it
+ * takes up to 360px and is never wider than the Journal: both grow from nothing, and it stops at
+ * 360px. From 1200px it is 420px.
  */
-@media (720px <= width < 1200px) {
-  .attention-toggle,
-  .attention-close {
-    display: inline-flex;
+@media (720px <= width < 1800px) {
+  /*
+   * Tab, in Chrome, takes the panels as they are drawn, the Journal before the side panel; the
+   * page keeps Attention first, as the phone and the three columns from 1800px have it, and Safari
+   * keeps that order until it has `reading-flow` (section 8.1).
+   */
+  .peers {
+    reading-flow: flex-visual;
   }
 
-  .attention-close {
-    flex-shrink: 0;
+  .peer.attention,
+  .peer.conversation {
+    order: 1;
+    flex: 1 1 0;
+    max-width: 360px;
   }
 
-  .peer.attention {
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 1;
-    width: 350px;
-    border: 1px solid var(--rule);
-  }
-
-  .screen[data-attention="shut"] .peer.attention {
+  .screen[data-side="attention"] .peer.conversation,
+  .screen[data-side="conversation"] .peer.attention {
     display: none;
   }
 
+  /*
+   * The tabs take the column title's place, which is kept for a screen reader with nothing drawn,
+   * as .visually-hidden is; Attention's count is on its tab.
+   */
+  :is(.peer.attention, .peer.conversation) .peer-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .peer.attention .peer-aside {
+    display: none;
+  }
+
+  /*
+   * The phone's tabs side by side in one pill, on surface with a rule edge, drawn round the 40px
+   * tabs so they stand on the header's 40px line as a title does: the current tab on inset in ink
+   * at 700, the other muted at 600. No accent, no shadow, and nothing moves on a switch. Above a
+   * page open over Attention, which covers the column below them.
+   */
+  .side-tabs {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-1);
+    margin-block: -4px;
+    padding: 3px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+  }
+
+  .side-tabs button {
+    flex-shrink: 0;
+    padding: 0 var(--space-4) 0 var(--space-3);
+    background: none;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .side-tabs button[aria-current="true"] {
+    background: var(--inset);
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  /* The Agent's icon, with the phone's marks at its shoulders: the unread dot, the Call's phone. */
+  .side-tab-icon {
+    position: relative;
+    display: flex;
+  }
+
+  .side-tabs .unread-mark {
+    position: absolute;
+    top: -4px;
+    right: -5px;
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: var(--accent);
+    box-sizing: content-box;
+  }
+
+  .side-tabs .call-mark {
+    position: absolute;
+    top: -6px;
+    left: -7px;
+    display: flex;
+    padding: 1px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--accent);
+  }
+
+  /*
+   * A Task's or Project's page covers the side panel below its tabs, which stay live: 40px, and on
+   * a touch screen 44px (the 44px Rule), as the act's target is.
+   */
+  .peer.attention .inspector {
+    top: calc(var(--panel-inset) + var(--act-target));
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .peer.attention .inspector-head {
+    padding-top: var(--space-3);
+  }
+
+  /*
+   * The Conversation's head line holds its tabs alone. What stands beside its title, the Call
+   * button or the Call's bar, takes a line of its own under them, at its end, whatever Attention's
+   * count, so it is never cut or squeezed and never moves as the count changes. The bar fills that
+   * line.
+   */
+  .peer.conversation .peer-header {
+    flex-wrap: wrap;
+    row-gap: var(--space-3);
+  }
+
+  .peer.conversation .peer-aside {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .peer-aside > .call-bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: -4px 0;
+    padding: var(--space-2) var(--space-4);
+  }
+}
+
+@media (1200px <= width < 1800px) {
+  .peer.attention,
   .peer.conversation {
-    flex: 1 1 0;
-    max-width: 360px;
+    flex: 0 0 420px;
+    max-width: none;
+  }
+}
+
+/*
+ * From 720px up the Journal's words keep to one column of at most 680px, centred in its panel
+ * (DESIGN.md Layout): its header, the search's field and chips, what scrolls under them, an Entry's
+ * page and the composer each keep the panel's inset, or as much more as centres the column, so
+ * below a panel 736px wide the column is the panel's less its inset and nothing moves there.
+ * `--journal-inset` is reckoned from the panel's width, so only what is as wide as the panel, or
+ * placed against it, takes it; `--journal-room` is how much further in than the inset the column
+ * stands. What scrolls stays the panel's width, so the edge under the header is the panel's.
+ */
+@media (width >= 720px) {
+  .peer.journal {
+    --journal-inset: max(var(--panel-inset), (100% - 680px) / 2);
+    --journal-room: calc(var(--journal-inset) - var(--panel-inset));
+  }
+
+  .peer.journal > :is(.peer-header, .journal-search, .peer-body, .peer-foot),
+  .peer.journal .entry-page-body {
+    padding-inline: var(--journal-inset);
+  }
+
+  .peer.journal .journal-search .search-row {
+    right: var(--journal-inset);
+  }
+
+  .peer.journal .entry-page-head {
+    padding-inline: calc(var(--space-3) + var(--journal-room))
+      calc(var(--space-4) + var(--journal-room));
+  }
+
+  .peer.journal .entry-page-ask {
+    margin-inline: calc(var(--space-4) + var(--journal-room));
+  }
+
+  /* Centred above the composer, its words wrapping within the column, as within the panel. */
+  .peer.journal button.jump-to-latest {
+    inset-inline: var(--journal-room);
+    max-width: calc(100% - 2 * var(--journal-room) - 2 * var(--space-4));
   }
 }
 
@@ -2450,7 +2613,7 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 }
 
 .attention-said[data-said] {
-  padding: calc((var(--act-target) - var(--line-meta)) / 2 + 2px) var(--space-5);
+  padding: calc((var(--act-target) - var(--line-meta)) / 2 + 2px) var(--panel-inset);
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
 }
@@ -3236,7 +3399,7 @@ button.release-button[aria-busy="true"] {
 
 /* Why it cannot be pressed, in words under it: a touch screen has no tooltip to show. */
 .call-unavailable {
-  margin: calc(-1 * var(--space-2)) var(--space-5) var(--space-2);
+  margin: calc(-1 * var(--space-2)) var(--panel-inset) var(--space-2);
   color: var(--muted);
   font: var(--type-meta);
   text-align: right;
@@ -3263,7 +3426,7 @@ button.release-button[aria-busy="true"] {
   flex-shrink: 0;
   align-items: flex-start;
   gap: var(--space-4);
-  margin: var(--space-3) var(--space-5);
+  margin: var(--space-3) var(--panel-inset);
   padding: 14px var(--space-5);
   border-radius: var(--radius-lg);
   background: var(--accent-tint);
@@ -3711,7 +3874,7 @@ button.call-control {
  */
 .journal-search {
   flex-shrink: 0;
-  padding: var(--space-1) var(--space-5) var(--space-3);
+  padding: var(--space-1) var(--panel-inset) var(--space-3);
 }
 
 /*
@@ -3720,7 +3883,7 @@ button.call-control {
  */
 @media (width >= 720px) {
   .journal-search {
-    padding: 0 var(--space-5);
+    padding: 0 var(--panel-inset);
   }
 
   .journal-search:is(.in-use, :has(#journal-search-offline)) {
@@ -3730,8 +3893,8 @@ button.call-control {
   .journal-search .search-row {
     position: absolute;
     /* Its 44px centred on the title's 40px line. */
-    top: calc(var(--space-5) - 2px);
-    right: var(--space-5);
+    top: calc(var(--panel-inset) - 2px);
+    right: var(--panel-inset);
     /*
      * Wide enough that "Search within this Project" is whole in Body on a phone beside the Esc key
      * cap, the wider of the field's two, which a Project chip set shows, with room for a browser
@@ -3752,7 +3915,7 @@ button.call-control {
 
   .journal-search[data-under] .search-row {
     position: static;
-    width: min(300px, calc(100% + 2 * var(--space-5) - 150px));
+    width: min(300px, calc(100% + 2 * var(--panel-inset) - 150px));
   }
 
   .journal-search:not(.in-use) .search-chips {
@@ -5137,7 +5300,7 @@ button.release-box-go {
   align-content: start;
   gap: var(--space-3);
   min-height: 0;
-  padding: var(--space-2) var(--space-5) var(--space-5);
+  padding: var(--space-2) var(--panel-inset) var(--panel-inset);
   overflow-y: auto;
 }
 
@@ -6082,7 +6245,7 @@ a.entry-mark.held-mark {
  * Below 1200px a Call going, in Settings, and a Release ready each take a line of their own under
  * the bar, the Call's first, with their full words, so the switcher keeps its name and nothing on
  * the first line moves as a line appears (section 8.1). The fill holds the first line at the bar's
- * height, so the switcher, and the Attention button in between, stay under a finger aimed at them.
+ * height, so the switcher stays under a finger aimed at it.
  */
 @media (width < 1200px) {
   .top-bar:has(.on-a-call),

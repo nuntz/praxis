@@ -697,7 +697,7 @@ export async function accepted(page: Page, tool: string, act: () => Promise<void
 /**
  * What the Conversation says out of sight, through the screen's one region (section 8.11), found
  * only where a screen reader hears it: drawn, and under nothing made inert, so words in a column
- * hidden behind a phone's tab, or under Attention in between, are never found. Words given as a
+ * hidden behind a phone's tab or the side panel's are never found. Words given as a
  * string are the region's whole; as a pattern, any of it.
  */
 export function heard(page: Page, words: string | RegExp): Locator {
@@ -760,19 +760,48 @@ export function onPhone(testInfo: TestInfo): boolean {
 }
 
 /**
- * A column brought into view by its tab on a phone, which shows one column at a time; wider, every
- * column is in view already. A tab's name begins with its column's, and may go on with its count.
+ * A column brought into view by its tab: on a phone, which shows one column at a time, by the
+ * phone's; from 720px to 1799px by the side panel's, which shows Attention or the Agent's beside
+ * the Journal, always in view, as on a phone held sideways. From 1800px every column is in view
+ * already. A tab's name begins with its column's, and may go on with its count or its marks.
  */
 export async function showTab(
   page: Page,
   testInfo: TestInfo,
   tab: "Attention" | "Journal" | "Agent",
 ) {
-  if (!onPhone(testInfo)) return;
-  await page
-    .getByRole("navigation", { name: "Tabs" })
-    .getByRole("button", { name: new RegExp(`^${tab}`) })
-    .click();
+  const name = new RegExp(`^${tab}`);
+  if (onPhone(testInfo) && !sidePanelShown(page)) {
+    await page.getByRole("navigation", { name: "Tabs" }).getByRole("button", { name }).click();
+    return;
+  }
+  if (tab === "Journal" || !sidePanelShown(page)) return;
+  // Shown already, as Attention stays beside the Journal, it is not pressed again: Attention's
+  // tab would take it back to its list.
+  const button = page.getByRole("navigation", { name: "Side panel" }).getByRole("button", { name });
+  if ((await button.getAttribute("aria-current")) !== "true") await button.click();
+}
+
+/** Whether the window is as wide as the side panel's, from 720px to 1799px (ADR 0029). */
+export function sidePanelShown(page: Page): boolean {
+  const width = page.viewportSize()?.width;
+  if (width === undefined) throw new Error("The window has a width");
+  return width >= 720 && width < 1800;
+}
+
+/**
+ * Where `a` and the skip link to Attention land, and the focus with no row left to take it: from
+ * 720px to 1799px the side panel's Attention tab, named with its count, since Attention's heading
+ * is drawn nothing there; wider, and on a phone, Attention's heading.
+ */
+export function attentionLanding(page: Page): Locator {
+  return sidePanelShown(page)
+    ? page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Attention/ })
+    : page
+        .getByRole("region", { name: "Attention", exact: true })
+        .getByRole("heading", { name: "Attention", exact: true, level: 2 });
 }
 
 /** The Journal column, brought into view first on a phone, where the screen opens on Attention. */
@@ -1491,6 +1520,18 @@ export async function holdLiveChanges(page: Page) {
  */
 export function holdAgentMessages(page: Page) {
   return holdLive(page, (heard) => heard.kind === "message" && heard.message.from === "agent");
+}
+
+/**
+ * Hold the failed Runs' Notices on the live channel until released, each on the person's Message
+ * whose Run failed, so a journey moves the screen before the failure comes.
+ */
+export function holdFailedRuns(page: Page) {
+  return holdLive(
+    page,
+    (heard) =>
+      heard.kind === "message" && heard.message.from === "person" && heard.message.notice !== null,
+  );
 }
 
 /**

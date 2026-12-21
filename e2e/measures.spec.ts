@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
@@ -225,17 +225,16 @@ test("on a phone, a tab's count is set in Caption, inside its 18px badge", async
   expect((await boxOf(badge)).height).toBeCloseTo(18, 0);
 });
 
-test("in between, Attention's edge over the Journal is a rule hairline, and muted when the Device asks for more contrast", async ({
+test("the side panel's tabs stand in a pill with a rule edge, muted when the Device asks for more contrast", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "Only in between does Attention open over the Journal.");
+  test.skip(onPhone(testInfo), "Only from 720px to 1799px does the side panel have tabs.");
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 900, height: 800 });
   await page.goto("/");
-  await page.getByRole("button", { name: /^Attention/ }).click();
-  const attention = page.locator("#attention");
-  await expect(attention).toBeVisible();
-  const edge = () => attention.evaluate((panel) => getComputedStyle(panel).borderLeftColor);
+  const pill = page.getByRole("navigation", { name: "Side panel" });
+  await expect(pill).toBeVisible();
+  const edge = () => pill.evaluate((tabs) => getComputedStyle(tabs).borderLeftColor);
 
   expect(await edge()).toBe(RULE);
   await page.emulateMedia({ colorScheme: "light", contrast: "more" });
@@ -937,4 +936,320 @@ test.describe(() => {
     expect((await boxOf(problem)).x).toBeCloseTo((await boxOf(entry)).x, 0);
     await expect(problem).toHaveCSS("margin-bottom", "12px");
   });
+});
+
+/** A column of the main screen, by its name. */
+const columnNamed = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+
+/**
+ * The panels' spacing at a window's width (DESIGN.md Layout): from 720px to 1023px `panel-gap`,
+ * 14px, between the panels and round them, and `panel-inset`, 20px, inside each; from 1024px up
+ * `panel-gap-wide` and `panel-inset-wide`, 20px and 28px.
+ */
+const spacingAt = (width: number) =>
+  width >= 1024 ? { gap: 20, inset: 28 } : { gap: 14, inset: 20 };
+
+/** A column title's 26px line, centred on the 40px head line under the panel's inset. */
+const TITLE_DROP = (40 - 26) / 2;
+
+for (const width of [768, 1024, 1280, 1800]) {
+  test(`at ${width}px the panels are ${spacingAt(width).gap}px apart and from the window's edge, each panel's header, content and composer ${spacingAt(width).inset}px in`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(onPhone(testInfo), "The widths are set on the desktop's Device.");
+    const { gap, inset } = spacingAt(width);
+    const title = `Oil the hinge ${crypto.randomUUID().slice(0, 8)}`;
+    await contextWith(page, testInfo, [title]);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const attention = columnNamed(page, "Attention");
+    const journal = columnNamed(page, "Journal");
+    const conversation = columnNamed(page, "Conversation");
+    const row = attention.getByRole("listitem").filter({ hasText: title });
+    await expect(row).toBeVisible();
+
+    // The top bar `gap` from the window's top and sides, and the panels `gap` under it.
+    const bar = await boxOf(page.getByRole("banner"));
+    expect(bar.x, "the top bar from the window's left").toBe(gap);
+    expect(bar.y, "the top bar from the window's top").toBe(gap);
+    expect(bar.x + bar.width, "the top bar's end").toBe(width - gap);
+
+    // Each panel shown, left to right, `gap` from the next and from the window's edges.
+    const threeColumns = width >= 1800;
+    const panels = threeColumns ? [attention, journal, conversation] : [journal, attention];
+    const boxes = [];
+    for (const panel of panels) boxes.push(await boxOf(panel));
+    for (const [at, box] of boxes.entries()) {
+      if (at === 0) expect(box.x, "the first panel from the window's left").toBe(gap);
+      expect(box.y, `panel ${at} under the top bar`).toBe(bar.y + bar.height + gap);
+      expect(box.y + box.height, `panel ${at} from the window's foot`).toBe(800 - gap);
+      const before = boxes[at - 1];
+      if (before)
+        expect(box.x, `panel ${at} from the one before`).toBe(before.x + before.width + gap);
+      if (at === boxes.length - 1)
+        expect(box.x + box.width, "the last panel's end").toBe(width - gap);
+    }
+
+    // Attention's header: its title from 1800px, below it the side panel's tabs in its place.
+    const side = await boxOf(attention);
+    if (threeColumns) expect(side.width, "Attention from 1800px").toBe(420);
+    const head = threeColumns
+      ? await boxOf(attention.getByRole("heading", { name: "Attention", exact: true }))
+      : await boxOf(page.getByRole("navigation", { name: "Side panel" }));
+    expect(head.x, "Attention's header").toBe(side.x + inset);
+    if (threeColumns) expect(head.y, "Attention's title line").toBe(side.y + inset + TITLE_DROP);
+    // Its content: a row runs from the inset to the inset.
+    const shown = await boxOf(row);
+    expect(shown.x, "a row of Attention's start").toBe(side.x + inset);
+    expect(shown.x + shown.width, "a row of Attention's end").toBe(side.x + side.width - inset);
+
+    // The Conversation's composer, inset at either side and under it.
+    if (!threeColumns)
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Agent/ })
+        .click();
+    const talked = await boxOf(conversation);
+    const composer = await boxOf(
+      conversation.locator("form", {
+        has: page.getByRole("textbox", { name: /^Message the Agent in / }),
+      }),
+    );
+    expect(composer.x, "the Conversation's composer's start").toBe(talked.x + inset);
+    expect(composer.x + composer.width, "its end").toBe(talked.x + talked.width - inset);
+    expect(composer.y + composer.height, "its foot").toBe(talked.y + talked.height - inset);
+    if (threeColumns) {
+      const heading = await boxOf(conversation.getByRole("heading", { name: "Conversation" }));
+      expect(heading.x, "the Conversation's title").toBe(talked.x + inset);
+      expect(heading.y, "the Conversation's title line").toBe(talked.y + inset + TITLE_DROP);
+    }
+
+    // The Journal's header and composer, where its words keep the panel's width: below a panel
+    // 736px wide the Journal's column is the panel's, as the journeys below measure at each width.
+    const written = await boxOf(journal);
+    if (written.width < 736) {
+      const heading = await boxOf(journal.getByRole("heading", { name: "Journal", exact: true }));
+      expect(heading.x, "the Journal's title").toBe(written.x + inset);
+      expect(heading.y, "the Journal's title line").toBe(written.y + inset + TITLE_DROP);
+      const box = await boxOf(journal.getByTestId("composer"));
+      expect(box.x, "the Journal's composer's start").toBe(written.x + inset);
+      expect(box.x + box.width, "its end").toBe(written.x + written.width - inset);
+      expect(box.y + box.height, "its foot").toBe(written.y + written.height - inset);
+      // At 768px the Journal keeps today's width of text.
+      if (width === 768) expect(box.width, "the Journal's text at 768px").toBe(326);
+    }
+
+    // Settings: its list a panel at the same gap, its title on the inset and the column title's
+    // line, and its section `gap` from it, on that line too.
+    await page.goto("/settings/devices");
+    const sections = page.getByRole("navigation", { name: "Settings sections" });
+    const list = await boxOf(sections);
+    expect(list.x, "Settings' list from the window's left").toBe(gap);
+    expect(list.y, "Settings' list under the top bar").toBe(bar.y + bar.height + gap);
+    const named = await boxOf(sections.getByRole("heading", { name: "Settings", exact: true }));
+    expect(named.x, "Settings' title").toBe(list.x + inset);
+    expect(named.y, "Settings' title line").toBe(list.y + inset + TITLE_DROP);
+    const section = page.getByRole("region", { name: "Devices", exact: true });
+    const heading = await boxOf(section.getByRole("heading", { name: "Devices", exact: true }));
+    expect(heading.x, "the section's heading, gap from the list").toBe(list.x + list.width + gap);
+    expect(heading.y, "the section's heading on the title line").toBe(named.y);
+  });
+}
+
+/** The Journal's column at its widest (DESIGN.md Layout). */
+const JOURNAL_COLUMN = 680;
+
+/** The Journal's column where its panel is narrower than 736px: its text at 768px and 1024px. */
+const COLUMN_AT: Record<number, number> = { 768: 326, 1024: 548 };
+
+for (const width of [768, 1024, 1280, 1800]) {
+  test(`at ${width}px the Journal's header, day captions, Entries and composer keep to one column of at most 680px, centred in the panel`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(onPhone(testInfo), "The widths are set on the desktop's Device.");
+    const { inset } = spacingAt(width);
+    const { id } = await contextOfOwn(page, testInfo, "Column");
+    for (const words of ["The first of the day", "The second of the day"])
+      await callContextTool(page, id, "record_entry", { words });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const journal = columnNamed(page, "Journal");
+    const entries = journal.getByTestId("entry");
+    await expect(entries).toHaveCount(2);
+
+    // The column: the panel's width less its inset either side, up to 680px, in the middle. At
+    // 768px the panel is 366px and at 1024px 604px; from 1280px it is wider than 736px.
+    const panel = await boxOf(journal);
+    const column = COLUMN_AT[width] ?? JOURNAL_COLUMN;
+    expect(Math.min(JOURNAL_COLUMN, panel.width - 2 * inset), "the panel less its inset").toBe(
+      column,
+    );
+    const start = panel.x + (panel.width - column) / 2;
+    const end = start + column;
+
+    // The header: its title at the column's start, the search's field at its end.
+    const title = await boxOf(journal.getByRole("heading", { name: "Journal", exact: true }));
+    expect(title.x, "the Journal's title").toBeCloseTo(start, 0);
+    const field = await boxOf(journal.getByRole("search"));
+    expect(field.x + field.width, "the search's field's end").toBeCloseTo(end, 0);
+
+    // A day's caption and its hairline, and each Entry, run from the column's start to its end.
+    const day = await boxOf(
+      journal.getByRole("heading", { name: "Today", exact: true }).locator(".."),
+    );
+    expect([day.x, day.x + day.width], "the day's caption and its hairline").toEqual([
+      expect.closeTo(start, 0),
+      expect.closeTo(end, 0),
+    ]);
+    for (const entry of await entries.all()) {
+      const box = await boxOf(entry);
+      expect([box.x, box.x + box.width], "an Entry").toEqual([
+        expect.closeTo(start, 0),
+        expect.closeTo(end, 0),
+      ]);
+    }
+
+    // The composer, the column's width, its foot on the panel's inset.
+    const composer = await boxOf(journal.getByTestId("composer"));
+    expect([composer.x, composer.x + composer.width], "the Journal's composer").toEqual([
+      expect.closeTo(start, 0),
+      expect.closeTo(end, 0),
+    ]);
+    expect(composer.y + composer.height, "its foot").toBe(panel.y + panel.height - inset);
+
+    // The edge under the header, drawn while the column is scrolled, is the panel's width.
+    const cut = await boxOf(journal.locator(".peer-body"));
+    expect([cut.x, cut.width], "the header's edge").toEqual([panel.x, panel.width]);
+  });
+
+  test(`at ${width}px a day's caption held at the column's top, an Entry's toolbar, Jump to latest and an Entry's page keep to the Journal's column`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(onPhone(testInfo), "The widths are set on the desktop's Device.");
+    const { inset } = spacingAt(width);
+    const { id } = await contextOfOwn(page, testInfo, "Column held");
+    const lines = (first: string) =>
+      [first, ...Array.from({ length: 4 }, (_, at) => `Line ${at + 1} of ${first}`)].join("\n\n");
+    for (let at = 1; at <= 8; at++)
+      await callContextTool(page, id, "record_entry", { words: lines(`Entry ${at}`) });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const journal = columnNamed(page, "Journal");
+    const entries = journal.getByTestId("entry");
+    await expect(entries).toHaveCount(8);
+    const panel = await boxOf(journal);
+    const column = COLUMN_AT[width] ?? JOURNAL_COLUMN;
+    expect(Math.min(JOURNAL_COLUMN, panel.width - 2 * inset), "the panel less its inset").toBe(
+      column,
+    );
+    const start = panel.x + (panel.width - column) / 2;
+    const end = start + column;
+    const across = async (shown: Locator): Promise<[number, number]> => {
+      const box = await boxOf(shown);
+      return [box.x, box.x + box.width];
+    };
+
+    // Scrolled up a little, the day's caption is held at the column's top, its hairline ending
+    // at the column's end, where the Entries' end.
+    const body = journal.locator(".peer-body");
+    await entries.nth(3).scrollIntoViewIfNeeded();
+    await body.evaluate((scroller) => scroller.scrollBy(0, 40));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    const caption = journal.getByRole("heading", { name: "Today", exact: true });
+    const held = await boxOf(caption.locator(".."));
+    expect(held.y - (await boxOf(body)).y, "the caption held at the column's top").toBeLessThan(2);
+    expect(await across(caption.locator("..")), "the held caption and its hairline").toEqual([
+      expect.closeTo(start, 0),
+      expect.closeTo(end, 0),
+    ]);
+
+    // An Entry's toolbar, shown under the pointer, at its top right, inside the column.
+    const entry = entries.last();
+    await entry.scrollIntoViewIfNeeded();
+    await entry.hover();
+    const toolbar = entry.getByRole("toolbar", { name: "Entry actions", exact: true });
+    await expect(toolbar).toBeVisible();
+    const [, right] = await across(toolbar);
+    expect(right, "the toolbar's end, space-2 in from the column's").toBeCloseTo(end - 8, 0);
+    // `space-2` under the Entry's 1px hairline.
+    expect((await boxOf(toolbar)).y - (await boxOf(entry)).y, "at the Entry's top").toBe(9);
+
+    // Scrolled away from the newest, an Entry that arrives brings Jump to latest, centred in the
+    // column above the composer.
+    await entries.first().scrollIntoViewIfNeeded();
+    await callContextTool(page, id, "record_entry", { words: "Arrived while scrolled up" });
+    const pill = journal.getByRole("button", { name: /Jump to latest$/ });
+    await expect(pill).toBeVisible();
+    const [from, to] = await across(pill);
+    expect((from + to) / 2, "Jump to latest, centred in the column").toBeCloseTo(
+      (start + end) / 2,
+      0,
+    );
+    expect(from, "inside the column").toBeGreaterThanOrEqual(start);
+    expect(to, "inside the column").toBeLessThanOrEqual(end);
+    expect((await boxOf(pill)).y + (await boxOf(pill)).height, "above the composer").toBeLessThan(
+      (await boxOf(journal.getByTestId("composer"))).y,
+    );
+    await pill.click();
+    await expect(pill).toHaveCount(0);
+
+    // An Entry's page covers the whole panel, its words in the same column.
+    await entry.scrollIntoViewIfNeeded();
+    await (await entryAction(entry, "Edit", testInfo)).click();
+    const opened = page.getByRole("dialog", { name: /^The Entry of / });
+    await settled(opened);
+    const covers = await boxOf(opened);
+    expect([covers.x, covers.y, covers.width, covers.height], "the page over the panel").toEqual([
+      panel.x,
+      panel.y,
+      panel.width,
+      panel.height,
+    ]);
+    const words = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
+    expect(await across(words), "the page's words, the column's width").toEqual([
+      expect.closeTo(start, 0),
+      expect.closeTo(end, 0),
+    ]);
+  });
+}
+
+test("below 720px the panels' spacing is as it was: the gutter 16px, the screen edge to edge", async ({
+  page,
+}, testInfo) => {
+  const title = `Oil the hinge ${crypto.randomUUID().slice(0, 8)}`;
+  await contextWith(page, testInfo, [title]);
+  // The phone's own width, and a window under 720px with a mouse.
+  if (!onPhone(testInfo)) await page.setViewportSize({ width: 600, height: 800 });
+  await page.goto("/");
+  const width = await page.evaluate(() => window.innerWidth);
+  const bar = await boxOf(page.getByRole("banner"));
+  expect([bar.x, bar.y, bar.width], "the top bar, edge to edge").toEqual([0, 0, width]);
+  const tabs = await boxOf(page.getByRole("navigation", { name: "Tabs" }));
+  expect([tabs.x, tabs.width], "the tabs' pill on the gutter").toEqual([16, width - 32]);
+
+  const attention = columnNamed(page, "Attention");
+  const panel = await boxOf(attention);
+  expect([panel.x, panel.y, panel.width], "Attention, edge to edge under the bar").toEqual([
+    0,
+    bar.height,
+    width,
+  ]);
+  const heading = await boxOf(attention.getByRole("heading", { name: "Attention", exact: true }));
+  expect([heading.x, heading.y], "Attention's title").toEqual([16, bar.height + 11]);
+  const row = await boxOf(attention.getByRole("listitem").filter({ hasText: title }));
+  expect([row.x, row.width], "a row of Attention on the gutter").toEqual([16, width - 32]);
+
+  // The phone's tab, at either width under 720px.
+  await page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: /^Journal/ })
+    .click();
+  const journal = columnNamed(page, "Journal");
+  const composer = await boxOf(journal.getByTestId("composer"));
+  const written = await boxOf(journal);
+  expect([composer.x, composer.width], "the Journal's composer on the gutter").toEqual([
+    16,
+    width - 32,
+  ]);
+  expect(written.y + written.height - (composer.y + composer.height), "under it").toBe(10);
 });

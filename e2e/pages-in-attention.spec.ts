@@ -17,6 +17,7 @@ import {
   onPhone,
   opensPage,
   settled,
+  sidePanelShown,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -36,8 +37,9 @@ const SURFACE = "rgb(255, 255, 255)";
 
 /**
  * The page shown over Attention holds the column's frame: a header as high as a peer's, Back at the
- * column's inset (44px high on a phone, 40px with a mouse), an edge under the header only once scrolled, and on a phone
- * its boxes on surface over the ground.
+ * column's inset (44px high on a phone, 40px with a mouse), an edge under the header only once
+ * scrolled, and on a phone its boxes on surface over the ground. From 720px to 1799px the page
+ * covers the side panel below its tabs, its header under theirs, a step shorter.
  */
 async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back: string) {
   const attention = page.getByRole("region", { name: "Attention", exact: true });
@@ -54,18 +56,32 @@ async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back:
     : page.getByRole("region", { name: "Journal", exact: true });
   const peers = await boxOf(peer.locator(".peer-header"));
   const title = await boxOf(peer.getByRole("heading", { level: 2 }));
-  expect(header.height, name).toBeCloseTo(peers.height, 0);
+  if (!onPhone(testInfo) && sidePanelShown(page)) {
+    const tabs = await boxOf(page.getByRole("navigation", { name: "Side panel" }));
+    expect(header.y, name).toBeGreaterThanOrEqual(tabs.y + tabs.height - 4);
+    expect(header.height, name).toBeCloseTo(64, 0);
+    // On the column's inset, 28px from 1024px.
+    expect(backBox.x - column.x, name).toBeCloseTo(28, 0);
+    expect(backBox.height, `${name}'s Back`).toBe(40);
+    // The tabs stand on the peers' line, centred where the Journal's title is.
+    expect(tabs.y + tabs.height / 2, name).toBeCloseTo(title.y + title.height / 2, 0);
+  } else {
+    expect(header.height, name).toBeCloseTo(peers.height, 0);
+  }
   if (onPhone(testInfo)) {
     expect(backBox.x - column.x, name).toBeCloseTo(16, 0);
     expect(backBox.height, name).toBeGreaterThanOrEqual(44);
-  } else {
-    expect(header.height, name).toBeCloseTo(72, 0);
-    expect(backBox.x - column.x, name).toBeCloseTo(20, 0);
+  } else if (!sidePanelShown(page)) {
+    // The column's 28px inset over its 40px line and the 12px under it, from 1024px.
+    expect(header.height, name).toBeCloseTo(80, 0);
+    expect(backBox.x - column.x, name).toBeCloseTo(28, 0);
     // A desktop's control with a mouse, 40px high, on the header's own line.
     expect(backBox.height, `${name}'s Back`).toBe(40);
   }
-  // Back stands on the peers' line, centred where their titles are.
-  expect(backBox.y + backBox.height / 2, name).toBeCloseTo(title.y + title.height / 2, 0);
+  // Back stands on the peers' line, centred where their titles are, but under the side panel's tabs.
+  if (onPhone(testInfo) || !sidePanelShown(page)) {
+    expect(backBox.y + backBox.height / 2, name).toBeCloseTo(title.y + title.height / 2, 0);
+  }
 
   const scroller = shown.locator(".inspector-page");
   await expect(scroller, name).toHaveCSS("border-top-color", NONE);
@@ -87,32 +103,35 @@ test("a Task's page, a Project's and a Task's opened from it keep the column's h
   page,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "light" });
-  // Short, so each page scrolls under its header.
-  await page.setViewportSize({ width: onPhone(testInfo) ? 412 : 1280, height: 520 });
   const loose = "Oil the hinges";
   const held = "Fix the gate";
   await contextWith(page, testInfo, [loose, held], { name: "Garden", holds: [held] });
-  await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
+  // From 720px to 1799px in the side panel, and from 1800px as its own column.
+  for (const width of onPhone(testInfo) ? [412] : [1280, 1800]) {
+    // Short, so each page scrolls under its header.
+    await page.setViewportSize({ width, height: 520 });
+    await page.goto("/");
 
-  await attention
-    .getByRole("region", { name: "Loose", exact: true })
-    .getByRole("button", { name: opensPage(loose) })
-    .click();
-  await holdsTheFrame(page, testInfo, loose, "Back to Attention");
-  await attention.getByRole("button", { name: "Back to Attention", exact: true }).click();
+    await attention
+      .getByRole("region", { name: "Loose", exact: true })
+      .getByRole("button", { name: opensPage(loose) })
+      .click();
+    await holdsTheFrame(page, testInfo, loose, "Back to Attention");
+    await attention.getByRole("button", { name: "Back to Attention", exact: true }).click();
 
-  await attention
-    .getByRole("region", { name: "Projects", exact: true })
-    .getByRole("button", { name: opensPage("Garden") })
-    .click();
-  await holdsTheFrame(page, testInfo, "Garden", "Back to Attention");
+    await attention
+      .getByRole("region", { name: "Projects", exact: true })
+      .getByRole("button", { name: opensPage("Garden") })
+      .click();
+    await holdsTheFrame(page, testInfo, "Garden", "Back to Attention");
 
-  await attention
-    .getByRole("dialog", { name: "Garden" })
-    .getByRole("button", { name: opensPage(held) })
-    .click();
-  await holdsTheFrame(page, testInfo, held, "Back to Garden");
+    await attention
+      .getByRole("dialog", { name: "Garden" })
+      .getByRole("button", { name: opensPage(held) })
+      .click();
+    await holdsTheFrame(page, testInfo, held, "Back to Garden");
+  }
 });
 
 test("each page over Attention has a heading under Attention's, a row's open button its own name, and a finished Task's page says Finished", async ({

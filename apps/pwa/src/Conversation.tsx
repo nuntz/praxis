@@ -20,6 +20,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   on,
   onCleanup,
   onMount,
@@ -39,7 +40,7 @@ import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { CONVERSATION_COMPOSER, ComposerKey } from "./keys.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
-import { pointerHovers } from "./media.ts";
+import { pointerHovers, sidePanel } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterClicks } from "./press.ts";
@@ -85,7 +86,7 @@ export { callGoing as conversationCallGoing };
 /**
  * What the Conversation says out of sight (section 8.11), each time once: through one region the
  * screen keeps at its own level, outside the Conversation's column, so it is heard while the column
- * is hidden behind a phone's tab or inert under Attention in between. The same words said again,
+ * is hidden behind a phone's tab or the side panel's. The same words said again,
  * as a second Message's "Agent working", are said again.
  */
 const [said, setSaid] = createSignal<{ text: string } | null>(null);
@@ -139,7 +140,9 @@ function problemLine() {
  * person's Message whose Run failed keeps a Notice under it, and the newest a way to try again.
  * With the voice key and an Agent a Call starts from the Call button in the header, shown but not
  * pressable offline or at the cap, saying why. On this Device while a Call goes on the header is
- * a status bar with the time so far, and the composer gives way to Mute and End (section 6).
+ * a status bar with the time so far, and the composer gives way to Mute and End (section 6). With
+ * the side panel, its tabs keep the head line, and the Call button or the bar takes a line of its
+ * own under them.
  */
 export function Conversation(props: {
   contextId: string;
@@ -151,8 +154,13 @@ export function Conversation(props: {
   timeZone: string | undefined;
   /** Bring a record a Run changed into view, wherever it is shown. */
   onShowRecord: (shown: RecordShown) => void;
-  /** Out of reach under Attention opened in between (section 8.1). */
-  inert?: boolean;
+  /**
+   * An answer, or a failed Run's Notice, has come, which the side panel's Agent tab marks while
+   * it is not shown (section 8.5).
+   */
+  onArrived: () => void;
+  /** The side panel's tabs, at the header's start from 720px to 1799px (section 8.1). */
+  tabs?: JSX.Element;
 }) {
   const callTool = useCallTool();
   const live = useLive();
@@ -358,17 +366,19 @@ export function Conversation(props: {
     }
     const at = messages.findIndex((shown) => shown.id === message.id);
     // A failed Run's Notice is said as it comes, once: never as the newest page is read again, and
-    // not in a Call, where the voice says it.
+    // not in a Call, where the voice says it. It has come all the same.
     const before = messages[at];
     if (
       message.from === "person" &&
       message.notice !== null &&
-      !call() &&
       (before?.from !== "person" || before.notice?.run !== message.notice.run)
     ) {
-      say(FAILED[message.notice.failure]);
+      props.onArrived();
+      if (!call()) say(FAILED[message.notice.failure]);
     }
     if (at !== -1) return setMessages(at, reconcile(message, { key: "id" }));
+    // An answer has come, in a Call too; a Brief or a Review is unread until the server says not.
+    if (message.from === "agent" && message.clock === null) props.onArrived();
     // Read out once shown, unless a Brief or a Review, or in a Call, where the voice speaks it.
     if (message.from === "agent" && message.clock === null && !call()) setToAnnounce(message.id);
     if (message.from === "agent") arrivedLive.add(message.id);
@@ -786,21 +796,34 @@ export function Conversation(props: {
     <Peer
       id="conversation"
       title="Conversation"
-      inert={props.inert}
+      tabs={props.tabs}
       aside={
-        <Show when={callOffer()}>
-          {(offer) => (
-            <CallButton
-              ref={(element) => {
-                callButton = element;
-              }}
-              contextName={props.contextName}
-              offer={offer()}
-              starting={calling()}
-              onStart={() => void startCall()}
-            />
-          )}
-        </Show>
+        <>
+          <Show when={callOffer()}>
+            {(offer) => (
+              <CallButton
+                ref={(element) => {
+                  callButton = element;
+                }}
+                contextName={props.contextName}
+                offer={offer()}
+                starting={calling()}
+                onStart={() => void startCall()}
+              />
+            )}
+          </Show>
+          {/* With the side panel, the Call's bar takes the line under its tabs. */}
+          <Show when={sidePanel() && call()}>
+            {(going) => (
+              <CallBar
+                contextName={props.contextName}
+                since={going().since}
+                muted={muted()}
+                workingWords={agentWorking() ? workingWords() : null}
+              />
+            )}
+          </Show>
+        </>
       }
     >
       <Show when={noCall()}>
@@ -810,7 +833,7 @@ export function Conversation(props: {
           </p>
         )}
       </Show>
-      <Show when={call()}>
+      <Show when={!sidePanel() && call()}>
         {(going) => (
           <CallBar
             contextName={props.contextName}

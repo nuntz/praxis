@@ -72,8 +72,8 @@ export function Attention(props: {
   /** Open an Entry in the Journal, its column shown first. */
   toJournalEntry: (id: string) => void;
   /**
-   * Hands over the ways into the rows' Tab stop (section 8.3): back to the first row, for Attention
-   * opened afresh in between, and the focus to the stop, for Down from the column's heading.
+   * Hands over the way into the rows' Tab stop (section 8.3): the focus to the stop, for Down from
+   * the column's heading or the side panel's Attention tab.
    */
   giveToRows: (rows: AttentionRowsWay) => void;
 }) {
@@ -198,7 +198,7 @@ export function Attention(props: {
       row.querySelector<HTMLElement>("button.attention-row-open") ??
       row.querySelector<HTMLElement>("input"),
   });
-  props.giveToRows({ toFirst: rows.toFirst, focusStop: rows.focusStop });
+  props.giveToRows({ focusStop: rows.focusStop });
   createEffect(() => {
     const covered = pages().length > 0;
     if (list) list.inert = covered;
@@ -761,8 +761,6 @@ function hasUndo(shown: Said): shown is Said & { undo: NonNullable<Said["undo"]>
 
 /** The ways into Attention's rows from outside the column, as its heading is. */
 export type AttentionRowsWay = {
-  /** The rows' Tab stop goes back to the first row. */
-  toFirst: () => void;
   /** Gives the rows' Tab stop the focus; whether there was a row to take it. */
   focusStop: () => boolean;
 };

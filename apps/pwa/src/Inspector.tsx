@@ -604,7 +604,7 @@ export function Inspector(props: {
     // A field that took the Escape for itself, as a title putting back what was typed, keeps it.
     if (event.key !== "Escape" || event.defaultPrevented) return;
     // While a write is out the page stays, as Back does nothing then: the Escape is spent on it,
-    // so nothing under it, Attention's layer or the search, takes it instead.
+    // so nothing beside it, as the search, takes it instead.
     event.preventDefault();
     event.stopPropagation();
     if (!sending()) back();
