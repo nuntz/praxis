@@ -12,6 +12,7 @@ import {
   entryAction,
   expect,
   holdAgentMessages,
+  holdAnswers,
   MUTED,
   makeContext,
   onPhone,
@@ -284,6 +285,9 @@ test("crossing 720px and 1800px with the focus on a phone's tab hands it on to w
   const composer = column(page, "Conversation").getByRole("textbox", {
     name: /^Message the Agent in /,
   });
+  // Before the Conversation is read there is no composer to take it (the journey after this). Its
+  // column is hidden here, where no role finds it.
+  await expect(page.locator("#new-message")).toBeAttached();
   for (const [tab, width, takes] of [
     ["Attention", 720, sideTab(page, "Attention")],
     ["Journal", 720, heading("Journal")],
@@ -298,6 +302,25 @@ test("crossing 720px and 1800px with the focus on a phone's tab hands it on to w
     await page.setViewportSize({ width, height: 900 });
     await expect(takes, `from the ${tab} tab at ${width}px`).toBeFocused();
   }
+});
+
+test("crossing 720px with the focus on a phone's Agent tab before the Conversation is read hands it to the side panel's Agent tab", async ({
+  page,
+}, testInfo) => {
+  await contextOfOwn(page, testInfo, "Not read yet");
+  const messages = await holdAnswers(page, "list_messages");
+  await page.setViewportSize({ width: 719, height: 900 });
+  await page.goto("/");
+  const tab = page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: "Agent", exact: true });
+  await tab.click();
+  await messages.sent({});
+  await expect(tab).toBeFocused();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(sideTab(page, "Agent")).toBeFocused();
+  await messages.release();
+  await expect(sideTab(page, "Agent")).toBeFocused();
 });
 
 test("crossing 720px with the focus on a phone's Journal tab and an Entry's page open over the Journal hands it to the page's Back", async ({

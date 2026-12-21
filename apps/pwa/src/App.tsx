@@ -354,14 +354,17 @@ export function App() {
   /**
    * What in the Conversation takes the focus from its tab, the phone's or the side panel's, gone as
    * the width changed: on a phone its tab; wider its composer, as `m` gives it, or what stands in
-   * the composer's place, on a Call the Call's Mute (section 6), at the spend cap the cap's Notice.
+   * the composer's place, on a Call the Call's Mute (section 6), else the Notice saying why there is
+   * none, as at the spend cap or with no network. Before the Conversation is read none of them is
+   * there, and the side panel's Agent tab takes it.
    */
   const conversationLanding = (layout: "phone" | "side" | "columns") =>
     layout === "phone"
       ? document.querySelector<HTMLElement>('nav.tabs [aria-controls="conversation"]')
       : (document.getElementById(CONVERSATION_COMPOSER) ??
         document.querySelector<HTMLElement>("#conversation .call-controls button") ??
-        document.querySelector<HTMLElement>("#conversation .cap-reached"));
+        document.querySelector<HTMLElement>('#conversation .peer-foot > [tabindex="-1"]') ??
+        (layout === "side" ? sideTabOf("conversation") : null));
 
   /**
    * Give a composer the caret: its column shown first, by the phone's tab or the side panel's,
