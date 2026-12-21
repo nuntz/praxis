@@ -22,6 +22,7 @@ import {
   opensPage,
   settled,
   showTab,
+  sidePanelShown,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -1742,12 +1743,24 @@ test("a change made elsewhere that takes away the focused row puts the focus on 
   await expect(open("Wash the car")).toBeFocused();
   await expect(said).toHaveCount(0);
 
-  // With no row left, Attention's heading has it.
+  // With no row left, Attention's heading has it, or beside the Journal the side panel's tab.
   await callContextTool(page, id, "finish_task", { id: car?.id });
   await expect(attention.getByText("Nothing is open to act on.", { exact: true })).toBeVisible();
-  await expect(attention.getByRole("heading", { name: "Attention", level: 2 })).toBeFocused();
+  await expect(headingOrTab(page, attention)).toBeFocused();
   await expect(said).toHaveCount(0);
 });
+
+/**
+ * Where the focus goes with no row left to take it: Attention's heading, or from 720px to 1799px,
+ * where that heading is drawn nothing, the side panel's Attention tab (section 8.1).
+ */
+function headingOrTab(page: Page, attention: Locator): Locator {
+  return sidePanelShown(page)
+    ? page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Attention/ })
+    : attention.getByRole("heading", { name: "Attention", level: 2 });
+}
 
 /**
  * A Context of the journey's own whose Tasks with these titles are each Deferred to a day of its
@@ -1814,10 +1827,10 @@ test("a change made elsewhere that takes away the focused row in the weeks ahead
   await expect(control("Wash the car")).toBeFocused();
   await expect(said).toHaveCount(0);
 
-  // With no row left, Attention's heading has it.
+  // With no row left, Attention's heading has it, or beside the Journal the side panel's tab.
   await elsewhere("finish_task", "Wash the car");
   await expect(ahead.getByText(/^Nothing is due or Deferred until/)).toBeVisible();
-  await expect(attention.getByRole("heading", { name: "Attention", level: 2 })).toBeFocused();
+  await expect(headingOrTab(page, attention)).toBeFocused();
   await expect(said).toHaveCount(0);
 });
 

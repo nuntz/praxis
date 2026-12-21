@@ -78,15 +78,20 @@ export type ScrollAnchor = { item: string; offset: number; shown: number };
 
 /**
  * Where the person was as the screen reloaded into a Release (section 8.8): the Context shown, the
- * tab, whether Attention was open in between, the side panel's tab, the pages open over
- * Attention, the Entry whose page was open over the Journal, where the Journal and the
- * Conversation were scrolled, and the search asked, its words and its chips. Settings' section is
- * in the address already.
+ * tab, a field kept from the Release before, the side panel's tab, the pages open over Attention,
+ * the Entry whose page was open over the Journal, where the Journal and the Conversation were
+ * scrolled, and the search asked, its words and its chips. Settings' section is in the address
+ * already.
  */
 export type ReloadPlace = {
   context: string;
   /** The tab shown on a phone, a `PeerId`. */
   tab: "attention" | "journal" | "conversation";
+  /**
+   * Whether Attention was open in between, as the Release before the side panel stored it: always
+   * written false now, and kept so the place that Release stored still reads (CODING_STANDARDS.md,
+   * Upgrades).
+   */
   attention: boolean;
   /** The side panel's tab, from 720px to 1799px (ADR 0029): Attention or the Agent's. */
   side: SideTab;
@@ -106,7 +111,7 @@ export type SideTab = "attention" | "conversation";
  * Attention where it was open in between, else the phone's tab where that is Attention or the
  * Agent's, else Attention, as the screen opens.
  */
-export function sideShown(tab: ReloadPlace["tab"], attentionInBetween: boolean): SideTab {
+function sideShown(tab: ReloadPlace["tab"], attentionInBetween: boolean): SideTab {
   return attentionInBetween || tab === "journal" ? "attention" : tab;
 }
 

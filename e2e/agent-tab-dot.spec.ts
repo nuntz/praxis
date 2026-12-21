@@ -32,7 +32,7 @@ function agentTab(page: Page, testInfo: TestInfo): Locator {
 
 /** The tab carries its dot, said in words with its name. */
 async function carriesTheDot(tab: Locator) {
-  await expect(tab).toHaveAccessibleName(/^Agent ?, unread$/);
+  await expect(tab).toHaveAccessibleName("Agent, unread");
   await expect(tab.locator(".unread-mark")).toBeVisible();
 }
 
@@ -141,16 +141,16 @@ test("an answer come in a Call while Attention is shown names the Agent tab unre
     await expect(conversation.getByRole("region", { name: `Call in ${name}` })).toBeVisible();
     await showTab(page, testInfo, "Attention");
     const tab = agentTab(page, testInfo);
-    await expect(tab).toHaveAccessibleName(/^Agent ?, on a Call$/);
+    await expect(tab).toHaveAccessibleName("Agent, on a Call");
 
     // Typed on another Device in the same Context, as the composer here gives way to the Call.
     await callContextTool(page, id, "send_message", { words: `Say: Written only ${tag}.` });
-    await expect(tab).toHaveAccessibleName(/^Agent ?, unread, on a Call$/);
+    await expect(tab).toHaveAccessibleName("Agent, unread, on a Call");
     await expect(tab.locator(".unread-mark")).toBeVisible();
     await expect(tab.locator(".call-mark")).toBeVisible();
     await tab.click();
     await expect(conversation.getByText(`Written only ${tag}.`, { exact: true })).toBeVisible();
-    await expect(tab).toHaveAccessibleName(/^Agent ?, on a Call$/);
+    await expect(tab).toHaveAccessibleName("Agent, on a Call");
   } finally {
     release();
   }

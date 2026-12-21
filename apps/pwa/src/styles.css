@@ -1535,8 +1535,13 @@ button.accent-swatch[aria-pressed="true"] {
   min-height: 0;
 }
 
-/* A column clips what overflows it rather than scrolling it, so no popover can scroll it sideways. */
+/*
+ * A column clips what overflows it rather than scrolling it, so no popover can scroll it sideways,
+ * and its layers stack inside it, so the Context switcher's open list is above every one of them,
+ * as the side panel's tabs are.
+ */
 .peer {
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1710,6 +1715,15 @@ button.jump-to-latest {
  * 360px. From 1200px it is 420px.
  */
 @media (720px <= width < 1800px) {
+  /*
+   * Tab, in Chrome, takes the panels as they are drawn, the Journal before the side panel; the
+   * page keeps Attention first, as the phone and the three columns from 1800px have it, and Safari
+   * keeps that order until it has `reading-flow` (section 8.1).
+   */
+  .peers {
+    reading-flow: flex-visual;
+  }
+
   .peer.attention,
   .peer.conversation {
     order: 1;
@@ -1801,9 +1815,12 @@ button.jump-to-latest {
     color: var(--accent);
   }
 
-  /* A Task's or Project's page covers the side panel below its tabs, which stay live. */
+  /*
+   * A Task's or Project's page covers the side panel below its tabs, which stay live: 40px, and on
+   * a touch screen 44px (the 44px Rule), as the act's target is.
+   */
   .peer.attention .inspector {
-    top: calc(var(--panel-inset) + 40px);
+    top: calc(var(--panel-inset) + var(--act-target));
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
@@ -1834,13 +1851,6 @@ button.jump-to-latest {
   .peer.conversation {
     flex: 0 0 420px;
     max-width: none;
-  }
-}
-
-/* On a touch screen the tabs are 44px (the 44px Rule), and a page starts below them so. */
-@media (720px <= width < 1800px) and (any-pointer: coarse) {
-  .peer.attention .inspector {
-    top: calc(var(--panel-inset) + 44px);
   }
 }
 
@@ -6227,7 +6237,7 @@ a.entry-mark.held-mark {
  * Below 1200px a Call going, in Settings, and a Release ready each take a line of their own under
  * the bar, the Call's first, with their full words, so the switcher keeps its name and nothing on
  * the first line moves as a line appears (section 8.1). The fill holds the first line at the bar's
- * height, so the switcher, and the Attention button in between, stay under a finger aimed at them.
+ * height, so the switcher stays under a finger aimed at it.
  */
 @media (width < 1200px) {
   .top-bar:has(.on-a-call),
