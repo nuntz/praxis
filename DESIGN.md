@@ -391,7 +391,7 @@ Round throughout, in five radii:
 - **Large** (20px, `radius-lg`): a panel, a composer, the person's own Message, a Call's bar.
 - **Pill** (999px, `radius-pill`): every button with a shape, the Context switcher, badges, chips, the search field, the tab bar and its tabs. A Task's control, a swatch and the Call's dot are full circles.
 
-The app icon's tile is the one exception: 32px with a 9px corner, in proportion to the icon.
+Two shapes stand outside them: the app icon's tile, 32px with a 9px corner, in proportion to the icon, and the side panel's tabs on two lines, whose corners follow the round of the tab inside them.
 
 **The Round Controls Rule.** Anything pressable with a shape is a pill or a circle; a link, a fold and an act in text are words, with none, but for The weeks ahead, a fold drawn as a pill. A square button, or a checkbox drawn as a square, never appears. A switch is a 46×28 pill, never a checkbox.
 

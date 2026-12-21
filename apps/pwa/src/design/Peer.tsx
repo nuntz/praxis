@@ -19,7 +19,8 @@ export function Peer(props: {
   aside?: JSX.Element;
   /**
    * Given, the heading takes the focus from code (`tabindex="-1"`), and is described by the aside,
-   * so a screen reader reads the title and its count together: Attention's, as `a` focuses it.
+   * so a screen reader reads the title and any count together: Attention's, as `a` focuses it, and
+   * the Journal's, as a phone's tab gone with the phone's layout hands the focus on.
    */
   headingRef?: (heading: HTMLHeadingElement) => void;
   /** The key that brings the heading the focus, declared on it: Attention's `a`. */

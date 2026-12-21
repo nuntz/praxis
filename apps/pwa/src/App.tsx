@@ -353,16 +353,15 @@ export function App() {
 
   /**
    * What in the Conversation takes the focus from its tab, the phone's or the side panel's, gone as
-   * the width changed: on a phone its tab; wider its composer, as `m` gives it, or on a Call the
-   * Call's Mute, which stands in the composer's place (section 6). With neither, as at the spend
-   * cap, the side panel's tab where there is one.
+   * the width changed: on a phone its tab; wider its composer, as `m` gives it, or what stands in
+   * the composer's place, on a Call the Call's Mute (section 6), at the spend cap the cap's Notice.
    */
   const conversationLanding = (layout: "phone" | "side" | "columns") =>
     layout === "phone"
       ? document.querySelector<HTMLElement>('nav.tabs [aria-controls="conversation"]')
       : (document.getElementById(CONVERSATION_COMPOSER) ??
         document.querySelector<HTMLElement>("#conversation .call-controls button") ??
-        (layout === "side" ? sideTabOf("conversation") : null));
+        document.querySelector<HTMLElement>("#conversation .cap-reached"));
 
   /**
    * Give a composer the caret: its column shown first, by the phone's tab or the side panel's,
@@ -431,10 +430,13 @@ export function App() {
         // A phone's tab, gone with the phone's layout, hands the focus on to what it showed:
         // Attention's to the side panel's Attention tab, or from 1800px as `focusAttention` has it,
         // the Agent's to what the Conversation offers, and the Journal's to its heading, not its
-        // composer, which would open for words no one asked to write.
+        // composer, which would open for words no one asked to write, or to the Back of an Entry's
+        // page open over it, which leaves the heading out of reach.
         if (phoneTab && layout !== "phone") {
-          if (column === "journal") journalHeading?.focus({ preventScroll: true });
-          else if (column === "conversation") {
+          if (column === "journal") {
+            const entryBack = document.querySelector<HTMLElement>("#journal .entry-page-back");
+            (entryBack ?? journalHeading)?.focus({ preventScroll: true });
+          } else if (column === "conversation") {
             conversationLanding(layout)?.focus({ preventScroll: true });
           } else if (layout === "side") sideTabOf("attention")?.focus({ preventScroll: true });
           else focusAttention({ preventScroll: true });

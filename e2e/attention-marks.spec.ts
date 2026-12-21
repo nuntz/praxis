@@ -4,6 +4,7 @@ import {
   callContextTool,
   contextOfOwn,
   contextWith,
+  drawn,
   expect,
   markDay,
   onPhone,
@@ -11,9 +12,10 @@ import {
   todayOf,
 } from "./fixtures.ts";
 
-// How a row of Attention makes room for its title (section 8.3): the title keeps about 7em, the
-// small signs give way first, and no mark is cut until it says nothing. Measured as rendered, at
-// the desk's 1280px and at a phone's widths, its own and the narrowest, 320px.
+// How a row of Attention makes room for its title (section 8.3): the title keeps about 7em,
+// or 6em from 1024px to 1199px, the small signs give way first, and no mark is cut until it says
+// nothing. Measured as rendered, at the desk's 1280px, or each side panel's width where that is what
+// changes, and at a phone's widths, its own and the narrowest, 320px.
 
 /** The widths a journey measures at: the desk's, or a phone's own and 320px. */
 function widths(testInfo: TestInfo): number[] {
@@ -155,6 +157,8 @@ test("in a side panel of 360px an Overdue day in a year gone by stays on its sho
     [1200, 7],
   ] as const) {
     await page.setViewportSize({ width, height: 800 });
+    // The mark still as it was at the width before could pass until room is made at this one.
+    await drawn(page);
     await expect(async () => {
       for (const title of [short, long]) {
         const shown = await measured(rowOf(attention, title));
@@ -184,8 +188,9 @@ test("a row makes room again once its text grows, though its width does not chan
     await page.goto("/");
     const row = rowOf(attention, title);
     await expect(row).toBeVisible();
-    const before = await measured(row);
-    expect(before.spills, `past its row at ${width}px at rest`).toBe(false);
+    await expect(async () => {
+      expect((await measured(row)).spills, `past its row at ${width}px at rest`).toBe(false);
+    }).toPass({ timeout: 5_000 });
     await atTextSize(attention, 30);
     await expect(async () => {
       const shown = await measured(row);

@@ -1,11 +1,12 @@
 import type { Page } from "@playwright/test";
 import {
   boxOf,
-  callContextTool,
   contextOfOwn,
+  drawn,
   expect,
   onPhone,
   opensPage,
+  overdueTasks,
   spills,
   test,
 } from "./fixtures.ts";
@@ -39,17 +40,6 @@ const sideTabs = (page: Page) => page.getByRole("navigation", { name: "Side pane
 const sideTab = (page: Page, tab: "Attention" | "Agent") =>
   sideTabs(page).getByRole("button", { name: new RegExp(`^${tab}`) });
 
-/** A Context of the journey's own with this many Tasks, each due long ago. */
-async function withOverdue(page: Page, id: string, titles: string[]) {
-  const { record } = await callContextTool(page, id, "record_entry", {
-    words: "Errands",
-    tasks: titles.map((title) => ({ title })),
-  });
-  for (const task of record.tasks as { id: string }[]) {
-    await callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" });
-  }
-}
-
 test("with the browser's text at 24px at least, each of the side panel's tabs takes a line of its own, whole, and a count that comes moves neither", async ({
   page,
 }, testInfo) => {
@@ -64,13 +54,15 @@ test("with the browser's text at 24px at least, each of the side panel's tabs ta
   const without = new Map<number, Awaited<ReturnType<typeof placed>>>();
   for (const [width] of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
+    await drawn(page);
     without.set(width, await placed());
   }
 
-  await withOverdue(page, id, ["Pay the rent", "Renew the passport"]);
+  await overdueTasks(page, id, ["Pay the rent", "Renew the passport"]);
   await expect(sideTab(page, "Attention").locator(".badge")).toContainText("2");
   for (const [width, inset] of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
+    await drawn(page);
     for (const shown of ["Attention", "Conversation"] as const) {
       await sideTab(page, shown === "Attention" ? "Attention" : "Agent").click();
       const panel = await boxOf(column(page, shown));
@@ -103,7 +95,7 @@ test("with the browser's text at 24px at least, a Task's page open over Attentio
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Large rows");
   const title = "Pay the rent";
-  await withOverdue(page, id, [title, "Renew-the-passport-before-the-summer-with-no-space-in-it"]);
+  await overdueTasks(page, id, [title, "Renew-the-passport-before-the-summer-with-no-space-in-it"]);
   await page.goto("/");
   const attention = column(page, "Attention");
   const row = attention.getByRole("button", { name: opensPage(title) });

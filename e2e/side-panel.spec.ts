@@ -8,12 +8,15 @@ import {
   contextOfOwn,
   contextWith,
   conversationOfOwn,
+  drawn,
+  entryAction,
   expect,
   holdAgentMessages,
   MUTED,
   makeContext,
   onPhone,
   opensPage,
+  overdueTasks,
   switcherOf,
   switchTo,
   test,
@@ -297,6 +300,26 @@ test("crossing 720px and 1800px with the focus on a phone's tab hands it on to w
   }
 });
 
+test("crossing 720px with the focus on a phone's Journal tab and an Entry's page open over the Journal hands it to the page's Back", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Page open");
+  await callContextTool(page, id, "record_entry", { words: "The boiler man comes at ten." });
+  await page.setViewportSize({ width: 719, height: 900 });
+  await page.goto("/");
+  const tab = page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: "Journal", exact: true });
+  await tab.click();
+  const entry = column(page, "Journal").getByTestId("entry");
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  const back = column(page, "Journal").locator(".entry-page-back");
+  await expect(back).toBeVisible();
+  await tab.focus();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(back).toBeFocused();
+});
+
 test("the tab shown stays through a switch of Context", async ({ page }, testInfo) => {
   const elsewhere = `Elsewhere ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
   await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });
@@ -368,24 +391,6 @@ async function onACall(page: Page, testInfo: TestInfo): Promise<{ name: string; 
   return { name, bar: conversation.getByText(`On a Call in ${name}`) };
 }
 
-/** Make these many Tasks of a Context, each due long ago, so Attention counts them. */
-async function overdueTasks(page: Page, id: string, count: number) {
-  const { record } = await callContextTool(page, id, "record_entry", {
-    words: `${count} errands`,
-    tasks: Array.from({ length: count }, (_, index) => ({ title: `Errand ${index + 1}` })),
-  });
-  const tasks = record.tasks as { id: string }[];
-  for (let start = 0; start < tasks.length; start += 50) {
-    await Promise.all(
-      tasks
-        .slice(start, start + 50)
-        .map((task) =>
-          callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" }),
-        ),
-    );
-  }
-}
-
 /** Where the Call button stands against the side panel's tabs and the panel's inset. */
 async function callButtonAt(page: Page) {
   const panel = await boxOf(column(page, "Conversation"));
@@ -425,7 +430,7 @@ test("from 720px to 1799px the Call button takes a line of its own under the sid
   // A count come on the Attention tab moves nothing on the Agent's head.
   await page.setViewportSize({ width: 1024, height: 900 });
   const before = await callButtonAt(page);
-  await overdueTasks(page, id, 1);
+  await overdueTasks(page, id, ["Pay the rent"]);
   await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1");
   const after = await callButtonAt(page);
   expect(after.tabs.width, "the Attention tab grown by its count").toBeGreaterThan(
@@ -440,7 +445,11 @@ test("at 1200px, as at 720px, a count of 1,000 on the Attention tab keeps the ta
   // A thousand Tasks, each given its Due Date, take a while to make.
   test.setTimeout(120_000);
   const { id } = await contextOfOwn(page, testInfo, "A thousand");
-  await overdueTasks(page, id, 1000);
+  await overdueTasks(
+    page,
+    id,
+    Array.from({ length: 1000 }, (_, at) => `Errand ${at + 1}`),
+  );
   await page.goto("/");
   await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
     timeout: 30_000,
@@ -465,12 +474,14 @@ test("at 1200px, as at 720px, a count of 1,000 on the Attention tab keeps the ta
 
   // At twice the text size each tab takes a line of its own, inside the panel's inset still.
   await atTextTimes(column(page, "Conversation").locator(".peer-header"), 2);
+  await drawn(page);
   for (const [width, inset] of [
     [720, 20],
     [1024, 28],
     [1280, 28],
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
+    await drawn(page);
     const { panel, tabs, call } = await callButtonAt(page);
     const attention = await boxOf(sideTab(page, "Attention"));
     const agent = await boxOf(sideTab(page, "Agent"));

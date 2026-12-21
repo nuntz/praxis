@@ -9,9 +9,10 @@ import {
   test,
 } from "./fixtures.ts";
 
-// On a phone held sideways the search opened over an empty Journal leaves what the Journal says no
-// room. The column does not scroll there, since it holds nothing the keyboard can reach: what it
-// says shows whole where it fits under the search, and not at all where it does not (section 8.1).
+// On a phone held sideways the search's field, on a line of its own under the Journal's title, leaves
+// what an empty Journal says room for its line alone, and the search opened leaves it none. The
+// column does not scroll there, since it holds nothing the keyboard can reach: what it says shows
+// whole where it fits under the search, and not at all where it does not (section 8.1).
 
 /** A phone held sideways, wider than a phone's one column. */
 const SIDEWAYS = { width: 844, height: 390 };
@@ -22,7 +23,7 @@ async function emptyJournal(page: Page, name: string) {
   const journal = page.getByRole("region", { name: "Journal" });
   const line = journal.getByText(`Nothing recorded in ${name} yet.`, { exact: true });
   const hint = journal.getByText(/^Start a line with \[\] for a Task\./);
-  for (const said of [line, hint]) await expect(said).toBeInViewport({ ratio: 1 });
+  await expect(line).toBeInViewport({ ratio: 1 });
   return { column: journal.locator(".peer-body"), line, hint };
 }
 
@@ -60,7 +61,10 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     page,
   }, testInfo) => {
     const { name } = await contextOfOwn(page, testInfo, "Sideways");
-    const { line, hint } = await emptyJournal(page, name);
+    const { column, line, hint } = await emptyJournal(page, name);
+    // At rest the line shows whole and the hint, with no room under it, not at all.
+    expect(await shown(hint)).toBe("none");
+    expect(await scrolledBy(column)).toBe(0);
     await enterSearch(page);
     for (const said of [line, hint]) await expect(said).not.toBeInViewport();
     // Left so, the search open, for the accessibility check to see it in light and in dark.
@@ -74,7 +78,7 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     await enterSearch(page);
     // Taller a few pixels at a time, less than a line, until there is room for both.
     const seen = new Set<string>();
-    for (let height = SIDEWAYS.height; height <= SIDEWAYS.height + 120; height += 4) {
+    for (let height = SIDEWAYS.height; height <= SIDEWAYS.height + 180; height += 4) {
       await page.setViewportSize({ ...SIDEWAYS, height });
       await drawn(page);
       expect(await scrolledBy(column), `scrolled at ${height}px`).toBe(0);
@@ -93,6 +97,9 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     await page.setViewportSize(SIDEWAYS);
     for (const said of [line, hint]) await expect(said).not.toBeInViewport();
     await page.keyboard.press("Escape");
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await expect(hint).not.toBeInViewport();
+    await page.setViewportSize({ ...SIDEWAYS, height: SIDEWAYS.height + 40 });
     for (const said of [line, hint]) await expect(said).toBeInViewport({ ratio: 1 });
   });
 

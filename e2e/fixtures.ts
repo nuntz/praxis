@@ -1177,6 +1177,24 @@ export async function contextWith(
   return { id, tasks, project: made as { id: string; name: string } };
 }
 
+/** Make these Tasks in a Context, each due long ago, so Attention counts them, fifty at a time. */
+export async function overdueTasks(page: Page, id: string, titles: string[]) {
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: titles.map((title) => ({ title })),
+  });
+  const tasks = record.tasks as { id: string }[];
+  for (let start = 0; start < tasks.length; start += 50) {
+    await Promise.all(
+      tasks
+        .slice(start, start + 50)
+        .map((task) =>
+          callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" }),
+        ),
+    );
+  }
+}
+
 /** Call a Deployment tool as the screen does. */
 export function callDeploymentTool(page: Page, tool: string, input: unknown) {
   return post(page, deploymentToolPath(tool), input);

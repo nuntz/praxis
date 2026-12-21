@@ -2734,7 +2734,10 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   text-align: start;
 }
 
-/* The title keeps about 7em whatever its marks, which give way to it (makeRoom in AttentionRows.tsx). */
+/*
+ * The title keeps about 7em, or 6em below, whatever its marks, which give way to it (makeRoom in
+ * AttentionRows.tsx).
+ */
 .attention-row .attention-row-open > .task-title {
   display: -webkit-box;
   flex: 1;
@@ -2755,9 +2758,17 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   }
 }
 
-/* The size and font Attention's rows are drawn in (`followText` in AttentionRows.tsx). */
-.attention-rows-measure::before {
+/*
+ * The size and font Attention's rows are drawn in, a title's and a mark's, since a browser's
+ * smallest text size can grow the one and not the other (`followText` in AttentionRows.tsx).
+ */
+.attention-rows-measure::before,
+.attention-rows-measure::after {
   content: "Overdue";
+}
+
+.attention-rows-measure::after {
+  font-size: 0.87em;
 }
 
 .attention-row-signs {
@@ -3947,7 +3958,8 @@ button.call-control {
 
 /*
  * Wider than a phone, the field is a pill in the Journal's header, beside its title, or below 1024px
- * under it, and the chips show under the header only while the search is in use: entered, or asking (section 8.4).
+ * under it, and the chips show under the header only while the search is in use: entered, or
+ * asking (section 8.4).
  */
 @media (width >= 720px) {
   .journal-search {
@@ -4007,15 +4019,14 @@ button.call-control {
   }
 
   /*
-   * Open over an empty Journal on a short screen, as a phone held sideways, the search leaves what
-   * the Journal says too little room. The column does not scroll there, so nothing on the screen
+   * On a short screen, as a phone held sideways, the search leaves what an empty Journal says too
+   * little room: open, or below 1024px at rest too, its field then on a line of its own. The column does not scroll there, so nothing on the screen
    * scrolls with nothing in it the keyboard can reach, and no line is cut: the words are a column
    * that wraps from under an empty first item as wide as it is, so a paragraph that does not fit
    * under what is above it goes past its side, where it is clipped. With Show earlier Entries or the
    * note on older Entries above it, the column scrolls as ever.
    */
-  .journal-search.in-use
-    ~ .peer-body:has(> .peer-empty):not(:has(> .journal-earlier, > .peer-note)) {
+  .journal-search ~ .peer-body:has(> .peer-empty):not(:has(> .journal-earlier, > .peer-note)) {
     overflow-y: clip;
 
     > .peer-empty {
