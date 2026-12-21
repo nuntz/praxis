@@ -13,6 +13,7 @@ const KEPT = "praxis.place";
 const NOWHERE: Omit<ReloadPlace, "context"> = {
   tab: "attention",
   attention: false,
+  side: "attention",
   pages: [],
   entry: null,
   journal: null,

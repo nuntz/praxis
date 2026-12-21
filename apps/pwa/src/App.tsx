@@ -71,7 +71,7 @@ import { focusOpenedSettings, SettingsScreen, saysUnread } from "./Settings.tsx"
 import { sectionChanges } from "./SettingsSection.tsx";
 import { followSpend } from "./Spend.tsx";
 import { scrollsAsPage } from "./scrolls-as-page.ts";
-import { readStored, store } from "./stored.ts";
+import { readStored, sideShown, store } from "./stored.ts";
 import { showInTrash } from "./Trash.tsx";
 import {
   CurrentContextId,
@@ -183,9 +183,12 @@ export function App() {
     opened !== null ? "conversation" : openedOnComposer ? "journal" : "attention",
   );
   const [attentionOpen, setAttentionOpen] = createSignal(false);
+  // The side panel's tab is kept from what the screen shows, until #611 draws the side panel.
   holdPlace(() => {
     const context = currentId();
-    return context === null ? {} : { context, tab: tab(), attention: attentionOpen() };
+    if (context === null) return {};
+    const attention = attentionOpen();
+    return { context, tab: tab(), attention, side: sideShown(tab(), attention && inBetween()) };
   });
   // The tab and Attention's layer as that reload left them, once the Context shown is known, and
   // only for the one it showed: on another, as when that one was retired meanwhile, the screen

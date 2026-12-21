@@ -78,15 +78,18 @@ export type ScrollAnchor = { item: string; offset: number; shown: number };
 
 /**
  * Where the person was as the screen reloaded into a Release (section 8.8): the Context shown, the
- * tab, whether Attention was open in between, the pages open over Attention, the Entry whose page
- * was open over the Journal, where the Journal and the Conversation were scrolled, and the search
- * asked, its words and its chips. Settings' section is in the address already.
+ * tab, whether Attention was open in between, the side panel's tab, the pages open over
+ * Attention, the Entry whose page was open over the Journal, where the Journal and the
+ * Conversation were scrolled, and the search asked, its words and its chips. Settings' section is
+ * in the address already.
  */
 export type ReloadPlace = {
   context: string;
   /** The tab shown on a phone, a `PeerId`. */
   tab: "attention" | "journal" | "conversation";
   attention: boolean;
+  /** The side panel's tab, from 720px to 1799px (ADR 0029): Attention or the Agent's. */
+  side: SideTab;
   pages: Opened[];
   entry: string | null;
   journal: ScrollAnchor | null;
@@ -94,6 +97,18 @@ export type ReloadPlace = {
   /** The search asked: its words, and what its chips narrow it to, as narrowing.ts has it. */
   search: { words: string; narrowing: z.infer<typeof narrowingRead> } | null;
 };
+
+/** A tab of the side panel, a `PeerId`: Attention, or the Agent's, which shows the Conversation. */
+export type SideTab = "attention" | "conversation";
+
+/**
+ * The side panel's tab for what the screen shows, as the place stored before it had one is read:
+ * Attention where it was open in between, else the phone's tab where that is Attention or the
+ * Agent's, else Attention, as the screen opens.
+ */
+export function sideShown(tab: ReloadPlace["tab"], attentionInBetween: boolean): SideTab {
+  return attentionInBetween || tab === "journal" ? "attention" : tab;
+}
 
 /** What is stored under each key, as the current screen reads it. */
 type Stored = {
@@ -163,17 +178,36 @@ const narrowingRead = z.object({
     .nullable(),
 });
 
-/** The place as stored, every field built in the order written, and nothing else kept. */
-const placeRead = z.object({
-  context: z.string(),
-  tab: z.enum(["attention", "journal", "conversation"]),
-  attention: z.boolean(),
-  pages: z.array(opened),
-  entry: z.string().nullable(),
-  journal: scrollAnchor,
-  conversation: scrollAnchor,
-  search: z.object({ words: z.string(), narrowing: narrowingRead }).nullable(),
-}) satisfies z.ZodType<ReloadPlace>;
+/**
+ * The place as stored, every field built in the order written, and nothing else kept. The place
+ * stored before the side panel has no tab for it, which is read from what the screen showed.
+ */
+const placeRead = z
+  .object({
+    context: z.string(),
+    tab: z.enum(["attention", "journal", "conversation"]),
+    attention: z.boolean(),
+    side: z.enum(["attention", "conversation"]).optional(),
+    pages: z.array(opened),
+    entry: z.string().nullable(),
+    journal: scrollAnchor,
+    conversation: scrollAnchor,
+    search: z.object({ words: z.string(), narrowing: narrowingRead }).nullable(),
+  })
+  .transform(
+    (place) =>
+      ({
+        context: place.context,
+        tab: place.tab,
+        attention: place.attention,
+        side: place.side ?? sideShown(place.tab, place.attention),
+        pages: place.pages,
+        entry: place.entry,
+        journal: place.journal,
+        conversation: place.conversation,
+        search: place.search,
+      }) satisfies Required<ReloadPlace>,
+  ) satisfies z.ZodType<ReloadPlace>;
 
 /** A key that holds one string as it is, such as an id. */
 const TEXT: Shape<string | null> = { read: (text) => text || null, write: (text) => text };
