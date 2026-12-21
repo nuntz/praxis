@@ -56,13 +56,14 @@ test("at 1280px the Journal stands beside the side panel, which opens on Attenti
   await expect(attention).toBeVisible();
   await expect(column(page, "Conversation")).toBeHidden();
 
-  // The Journal on the left, the side panel 420px on the right, 20px from it and the window's edge.
+  // The Journal on the left, the side panel, 34% of the window, on the right, 20px from it and the
+  // window's edge.
   const shown = await boxOf(journal);
   const side = await boxOf(attention);
-  expect(side.width).toBe(420);
+  expect(side.width).toBeCloseTo(0.34 * 1280, 0);
   expect(shown.x).toBe(20);
-  expect(side.x).toBe(shown.x + shown.width + 20);
-  expect(side.x + side.width).toBe(1280 - 20);
+  expect(side.x).toBeCloseTo(shown.x + shown.width + 20, 0);
+  expect(side.x + side.width).toBeCloseTo(1280 - 20, 0);
 
   // No button for Attention in the top bar, and no phone's tabs: the side panel's tab is it.
   await expect(page.getByRole("banner").getByRole("button", { name: /^Attention/ })).toHaveCount(0);
@@ -83,7 +84,7 @@ test("at 1280px the Journal stands beside the side panel, which opens on Attenti
   // One pill, with no shadow, at the panel's head on its 28px inset, where its title was.
   await expect(sideTabs(page)).toHaveCSS("box-shadow", "none");
   const pill = await boxOf(sideTabs(page));
-  expect(pill.x).toBe(side.x + 28);
+  expect(pill.x).toBeCloseTo(side.x + 28, 0);
   expect(pill.y).toBeLessThan(side.y + 28);
 
   // The title stays a heading for a screen reader, drawn nothing.
@@ -108,7 +109,63 @@ test("at 768px the side panel is 360px and the Journal 366px, today's spacing be
   await expect(sideTab(page, "Agent")).toHaveAttribute("aria-current", "true");
 });
 
-test("from 1800px Attention, the Journal and the Conversation stand side by side, 420px, flexible and 420px, 20px apart, with no tabs", async ({
+test("from 1024px the side panel is about a third of the window, from 420px to 560px, whichever column it shows", async ({
+  page,
+}) => {
+  await page.goto("/");
+  for (const [width, panel] of [
+    [1024, 420],
+    [1180, 420],
+    [1280, 435],
+    [1510, 513],
+    [1648, 560],
+    [1799, 560],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [tab, name] of [
+      ["Attention", "Attention"],
+      ["Agent", "Conversation"],
+    ] as const) {
+      await sideTab(page, tab).click();
+      const side = await boxOf(column(page, name));
+      expect(side.width, `${name} at ${width}px`).toBeCloseTo(panel, -0.3);
+      expect(side.x + side.width, `${name}'s end at ${width}px`).toBeCloseTo(width - 20, 0);
+    }
+  }
+});
+
+test("from 1800px Attention and the Conversation are each about a quarter of the window, up to 560px, the Journal between them, and past 2160px the screen stops growing and stands in the middle", async ({
+  page,
+}) => {
+  await page.goto("/");
+  for (const [width, side, row] of [
+    [1800, 468, 1760],
+    [2000, 520, 1960],
+    [2160, 560, 2120],
+    [2560, 560, 2120],
+    [3200, 560, 2120],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const start = (width - row) / 2;
+    const attention = await boxOf(column(page, "Attention"));
+    const journal = await boxOf(column(page, "Journal"));
+    const conversation = await boxOf(column(page, "Conversation"));
+    const bar = await boxOf(page.getByRole("banner"));
+    const at = `at ${width}px`;
+    expect(attention.width, `Attention ${at}`).toBeCloseTo(side, 0);
+    expect(conversation.width, `the Conversation ${at}`).toBeCloseTo(side, 0);
+    expect(journal.width, `the Journal ${at}`).toBeCloseTo(row - 2 * side - 40, 0);
+    expect(attention.x, `the row's start ${at}`).toBeCloseTo(start, 0);
+    expect(conversation.x + conversation.width, `the row's end ${at}`).toBeCloseTo(start + row, 0);
+    // The top bar with it, so the mark and Settings stand over the columns.
+    expect([bar.x, bar.width], `the top bar ${at}`).toEqual([
+      expect.closeTo(start, 0),
+      expect.closeTo(row, 0),
+    ]);
+  }
+});
+
+test("from 1800px Attention, the Journal and the Conversation stand side by side, 20px apart, with no tabs", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
@@ -120,8 +177,6 @@ test("from 1800px Attention, the Journal and the Conversation stand side by side
   }
   const [attention, journal, conversation] = boxes;
   if (!attention || !journal || !conversation) throw new Error("The three columns are measured");
-  expect(attention.width).toBe(420);
-  expect(conversation.width).toBe(420);
   expect(attention.x).toBe(20);
   expect(journal.x).toBe(attention.x + attention.width + 20);
   expect(conversation.x).toBe(journal.x + journal.width + 20);
@@ -463,45 +518,75 @@ async function callButtonAt(page: Page) {
   return { panel, tabs, call };
 }
 
-test("from 720px to 1799px the Call button takes a line of its own under the side panel's tabs, at its end, and does not move as Attention's count comes", async ({
+/** An act on the tabs' line: beside them, its middle on theirs. */
+function expectOnTheTabsLine(
+  tabs: Awaited<ReturnType<typeof boxOf>>,
+  act: Awaited<ReturnType<typeof boxOf>>,
+  at: string,
+) {
+  expect(act.y + act.height / 2, `the Call button on the tabs' line ${at}`).toBeCloseTo(
+    tabs.y + tabs.height / 2,
+    0,
+  );
+  expect(act.x, `the Call button after the tabs ${at}`).toBeGreaterThanOrEqual(
+    tabs.x + tabs.width + 7.5,
+  );
+}
+
+test("from 720px to 1023px the tabs fill the side panel's line, half each, and the Call button takes a line of its own under them, ending where they end", async ({
   page,
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Room for a Call");
+  await overdueTasks(page, id, ["Pay the rent", "Pay the gas", "Pay the water", "Pay the tax"]);
   await page.goto("/");
+  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("4");
   await sideTab(page, "Agent").click();
-  for (const [width, inset] of [
-    [720, 20],
-    [768, 20],
-    [1023, 20],
-    [1024, 28],
-    [1199, 28],
-    [1200, 28],
-    [1799, 28],
-  ] as const) {
+  for (const width of [720, 768, 1023]) {
     await page.setViewportSize({ width, height: 900 });
     const { panel, tabs, call } = await callButtonAt(page);
-    expect(call.y, `the Call button under the tabs at ${width}px`).toBeGreaterThanOrEqual(
+    const at = `at ${width}px`;
+    expect(tabs.x, `the tabs' start ${at}`).toBeCloseTo(panel.x + 20, 0);
+    expect(tabs.x + tabs.width, `the tabs' end ${at}`).toBeCloseTo(panel.x + panel.width - 20, 0);
+    const attention = await boxOf(sideTab(page, "Attention"));
+    const agent = await boxOf(sideTab(page, "Agent"));
+    expect(attention.width, `two equal tabs ${at}`).toBeCloseTo(agent.width, 0);
+    expect(call.y, `the Call button under the tabs ${at}`).toBeGreaterThanOrEqual(
       tabs.y + tabs.height,
     );
-    expect(call.x + call.width, `the Call button's end at ${width}px`).toBeCloseTo(
-      panel.x + panel.width - inset,
-      0,
-    );
+    expect(call.x + call.width, `the Call button's end ${at}`).toBeCloseTo(tabs.x + tabs.width, 0);
   }
-
-  // A count come on the Attention tab moves nothing on the Agent's head.
-  await page.setViewportSize({ width: 1024, height: 900 });
-  const before = await callButtonAt(page);
-  await overdueTasks(page, id, ["Pay the rent"]);
-  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1");
-  const after = await callButtonAt(page);
-  expect(after.tabs.width, "the Attention tab grown by its count").toBeGreaterThan(
-    before.tabs.width,
-  );
-  expect(after.call).toEqual(before.call);
 });
 
-test("at 1200px, as at 720px, a count of 1,000 on the Attention tab keeps the tabs and the Call button inside the side panel's inset", async ({
+test("from 1024px to 1799px the Call button sits on the side panel's tabs' line, at its end, and does not move as Attention's count comes", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Beside the tabs");
+  await page.goto("/");
+  await sideTab(page, "Agent").click();
+  const WIDE = [1024, 1180, 1280, 1439, 1440, 1510, 1799];
+  const placed = async () => {
+    const calls = new Map<number, Awaited<ReturnType<typeof boxOf>>>();
+    for (const width of WIDE) {
+      await page.setViewportSize({ width, height: 900 });
+      await drawn(page);
+      const { panel, tabs, call } = await callButtonAt(page);
+      const at = `at ${width}px`;
+      expectOnTheTabsLine(tabs, call, at);
+      expect(call.x + call.width, `the Call button's end ${at}`).toBeCloseTo(
+        panel.x + panel.width - 28,
+        0,
+      );
+      calls.set(width, call);
+    }
+    return calls;
+  };
+  const before = await placed();
+  await overdueTasks(page, id, ["Pay the rent", "Pay the gas", "Pay the water", "Pay the tax"]);
+  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("4");
+  expect(await placed(), "the Call button as with no count").toEqual(before);
+});
+
+test("a count of 1,000 on the Attention tab keeps the tabs and the Call button inside the side panel's inset, beside each other from 1024px, starting a Call too", async ({
   page,
 }, testInfo) => {
   // A thousand Tasks, each given its Due Date, take a while to make.
@@ -512,27 +597,59 @@ test("at 1200px, as at 720px, a count of 1,000 on the Attention tab keeps the ta
     id,
     Array.from({ length: 1000 }, (_, at) => `Errand ${at + 1}`),
   );
+  await fakeVoice(page);
+  // Asked for, a Call is never started: a Deployment holds one at a time, and others need it.
+  await page.route(/\/tools\/start_call$/, () => {});
   await page.goto("/");
   await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
     timeout: 30_000,
   });
   await sideTab(page, "Agent").click();
-  for (const [width, inset] of [
-    [1200, 28],
-    [720, 20],
-  ] as const) {
+  const inside = async (width: number, act: Locator) => {
     await page.setViewportSize({ width, height: 900 });
-    const { panel, tabs, call } = await callButtonAt(page);
+    await drawn(page);
+    const at = `at ${width}px`;
+    const inset = width >= 1024 ? 28 : 20;
+    const panel = await boxOf(column(page, "Conversation"));
+    const tabs = await boxOf(sideTabs(page));
+    const call = await boxOf(act);
     const end = panel.x + panel.width - inset;
-    expect(tabs.x + tabs.width, `the tabs' end at ${width}px`).toBeLessThanOrEqual(end + 0.5);
-    expect(call.y, `the Call button under the tabs at ${width}px`).toBeGreaterThanOrEqual(
-      tabs.y + tabs.height,
+    expect(tabs.x + tabs.width, `the tabs' end ${at}`).toBeLessThanOrEqual(end + 0.5);
+    expect(call.x + call.width, `the Call button's end ${at}`).toBeCloseTo(end, 0);
+    if (width >= 1024) expectOnTheTabsLine(tabs, call, at);
+    else expect(call.y, `under the tabs ${at}`).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+    // What their one line or two is decided by is as wide as the pill with this count.
+    if (width >= 1024) {
+      const measure = await boxOf(sideTabs(page).locator(".side-tabs-room"));
+      expect(Math.abs(measure.width - tabs.width), `the measure ${at}`).toBeLessThan(5);
+      const act = await boxOf(sideTabs(page).locator(".side-call-room"));
+      expect(Math.abs(act.width - 87), `the Call button's measure ${at}`).toBeLessThan(2);
+    }
+  };
+  const conversation = column(page, "Conversation");
+  const call = conversation.getByRole("button", { name: /^Start a Call/ });
+  for (const width of [720, 1024, 1180, 1280, 1440, 1510]) await inside(width, call);
+
+  // Starting a Call, its word is longer, and fits there too.
+  await call.click();
+  const busy = conversation.getByRole("button", { name: /^Starting a Call/ });
+  await expect(busy).toHaveText("Starting…");
+  for (const width of [1024, 1180, 1439, 1440, 1510]) {
+    await page.setViewportSize({ width, height: 900 });
+    await drawn(page);
+    const tabs = await boxOf(sideTabs(page));
+    const panel = await boxOf(conversation);
+    const act = await boxOf(busy);
+    expectOnTheTabsLine(tabs, act, `starting a Call at ${width}px`);
+    expect(act.x + act.width, `its end at ${width}px`).toBeLessThanOrEqual(
+      panel.x + panel.width - 28 + 0.5,
     );
-    expect(call.x + call.width, `the Call button's end at ${width}px`).toBeCloseTo(end, 0);
-    // What the tabs' one line or two is decided by is as wide as the pill with this count.
-    const measure = await boxOf(sideTabs(page).locator(".side-tabs-room"));
-    expect(Math.abs(measure.width - tabs.width), `the measure at ${width}px`).toBeLessThan(5);
   }
+  await page.reload();
+  await sideTab(page, "Agent").click();
+  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1,000", {
+    timeout: 30_000,
+  });
 
   // At twice the text size each tab takes a line of its own, inside the panel's inset still.
   await atTextTimes(column(page, "Conversation").locator(".peer-header"), 2);
@@ -569,12 +686,14 @@ test("while Attention is shown a Call goes on, the Agent tab says so and the swi
     await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });
     const { bar } = await onACall(page, testInfo);
     // The Call's bar takes a line of its own under the tabs, its full width, at every side panel
-    // width, its words never running out of it.
+    // width, its words never running out of it: beside the tabs it would never have room for them.
     for (const [width, inset] of [
       [720, 20],
       [768, 20],
       [1024, 28],
       [1280, 28],
+      [1510, 28],
+      [1799, 28],
     ] as const) {
       await page.setViewportSize({ width, height: 900 });
       const panel = await boxOf(column(page, "Conversation"));

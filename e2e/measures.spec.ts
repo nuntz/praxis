@@ -952,8 +952,11 @@ const spacingAt = (width: number) =>
 /** A column title's 26px line, centred on the 40px head line under the panel's inset. */
 const TITLE_DROP = (40 - 26) / 2;
 
-for (const width of [768, 1024, 1280, 1800]) {
-  test(`at ${width}px the panels are ${spacingAt(width).gap}px apart and from the window's edge, each panel's header, content and composer ${spacingAt(width).inset}px in`, async ({
+/** Where the screen starts: `panel-gap` in, and past 2160px as far in as centres its 2120px. */
+const startAt = (width: number) => Math.max(spacingAt(width).gap, (width - 2120) / 2);
+
+for (const width of [768, 1024, 1280, 1510, 1800, 2560]) {
+  test(`at ${width}px the panels are ${spacingAt(width).gap}px apart and ${startAt(width)}px from the window's sides, each panel's header, content and composer ${spacingAt(width).inset}px in`, async ({
     page,
   }, testInfo) => {
     test.skip(onPhone(testInfo), "The widths are set on the desktop's Device.");
@@ -968,31 +971,36 @@ for (const width of [768, 1024, 1280, 1800]) {
     const row = attention.getByRole("listitem").filter({ hasText: title });
     await expect(row).toBeVisible();
 
-    // The top bar `gap` from the window's top and sides, and the panels `gap` under it.
+    const edge = startAt(width);
+    // The top bar `gap` from the window's top, and the panels `gap` under it.
     const bar = await boxOf(page.getByRole("banner"));
-    expect(bar.x, "the top bar from the window's left").toBe(gap);
+    expect(bar.x, "the top bar from the window's left").toBe(edge);
     expect(bar.y, "the top bar from the window's top").toBe(gap);
-    expect(bar.x + bar.width, "the top bar's end").toBe(width - gap);
+    expect(bar.x + bar.width, "the top bar's end").toBe(width - edge);
 
-    // Each panel shown, left to right, `gap` from the next and from the window's edges.
+    // Each panel shown, left to right, `gap` from the next, the first and last under the bar's ends.
     const threeColumns = width >= 1800;
     const panels = threeColumns ? [attention, journal, conversation] : [journal, attention];
     const boxes = [];
     for (const panel of panels) boxes.push(await boxOf(panel));
     for (const [at, box] of boxes.entries()) {
-      if (at === 0) expect(box.x, "the first panel from the window's left").toBe(gap);
+      if (at === 0) expect(box.x, "the first panel from the window's left").toBe(edge);
       expect(box.y, `panel ${at} under the top bar`).toBe(bar.y + bar.height + gap);
       expect(box.y + box.height, `panel ${at} from the window's foot`).toBe(800 - gap);
       const before = boxes[at - 1];
       if (before)
-        expect(box.x, `panel ${at} from the one before`).toBe(before.x + before.width + gap);
+        expect(box.x, `panel ${at} from the one before`).toBeCloseTo(
+          before.x + before.width + gap,
+          1,
+        );
       if (at === boxes.length - 1)
-        expect(box.x + box.width, "the last panel's end").toBe(width - gap);
+        expect(box.x + box.width, "the last panel's end").toBeCloseTo(width - edge, 1);
     }
 
     // Attention's header: its title from 1800px, below it the side panel's tabs in its place.
     const side = await boxOf(attention);
-    if (threeColumns) expect(side.width, "Attention from 1800px").toBe(420);
+    if (threeColumns)
+      expect(side.width, "Attention from 1800px").toBeCloseTo(Math.min(0.26 * width, 560), 1);
     const head = threeColumns
       ? await boxOf(attention.getByRole("heading", { name: "Attention", exact: true }))
       : await boxOf(page.getByRole("navigation", { name: "Side panel" }));
@@ -1044,7 +1052,7 @@ for (const width of [768, 1024, 1280, 1800]) {
     await page.goto("/settings/devices");
     const sections = page.getByRole("navigation", { name: "Settings sections" });
     const list = await boxOf(sections);
-    expect(list.x, "Settings' list from the window's left").toBe(gap);
+    expect(list.x, "Settings' list where the main screen starts").toBe(edge);
     expect(list.y, "Settings' list under the top bar").toBe(bar.y + bar.height + gap);
     const named = await boxOf(sections.getByRole("heading", { name: "Settings", exact: true }));
     expect(named.x, "Settings' title").toBe(list.x + inset);
@@ -1060,9 +1068,9 @@ for (const width of [768, 1024, 1280, 1800]) {
 const JOURNAL_COLUMN = 680;
 
 /** The Journal's column where its panel is narrower than 736px: its text at 768px and 1024px. */
-const COLUMN_AT: Record<number, number> = { 768: 326, 1024: 548 };
+const COLUMN_AT: Record<number, number> = { 768: 326, 1024: 488 };
 
-for (const width of [768, 1024, 1280, 1800]) {
+for (const width of [768, 1024, 1280, 1510, 1800, 2560]) {
   test(`at ${width}px the Journal's header, day captions, Entries and composer keep to one column of at most 680px, centred in the panel`, async ({
     page,
   }, testInfo) => {
@@ -1078,7 +1086,7 @@ for (const width of [768, 1024, 1280, 1800]) {
     await expect(entries).toHaveCount(2);
 
     // The column: the panel's width less its inset either side, up to 680px, in the middle. At
-    // 768px the panel is 366px and at 1024px 604px; from 1280px it is wider than 736px.
+    // 768px the panel is 366px and at 1024px 544px; from 1280px it is wider than 736px.
     const panel = await boxOf(journal);
     const column = COLUMN_AT[width] ?? JOURNAL_COLUMN;
     expect(Math.min(JOURNAL_COLUMN, panel.width - 2 * inset), "the panel less its inset").toBe(

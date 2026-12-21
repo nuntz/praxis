@@ -13,8 +13,7 @@ import {
 } from "./fixtures.ts";
 
 // How a row of Attention makes room for its title (section 8.3): the title keeps about 7em,
-// or 6em from 1024px to 1199px, the small signs give way first, and no mark is cut until it says
-// nothing. Measured as rendered, at the desk's 1280px, or each side panel's width where that is what
+// the small signs give way first, and no mark is cut until it says nothing. Measured as rendered, at the desk's 1280px, or each side panel's width where that is what
 // changes, and at a phone's widths, its own and the narrowest, 320px.
 
 /** The widths a journey measures at: the desk's, or a phone's own and 320px. */
@@ -132,7 +131,7 @@ test("a Task Overdue since last year, Recurring, Waiting and Delegated keeps abo
   );
 });
 
-test("in a side panel of 360px an Overdue day in a year gone by stays on its short title's line, whose floor there is about 6em from 1024px, and about 7em elsewhere", async ({
+test("in the side panel at its narrowest an Overdue day in a year gone by stays on its title's line, which keeps about 7em at every width", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "The side panel's widths are set on the desktop's Device.");
@@ -149,13 +148,7 @@ test("in a side panel of 360px an Overdue day in a year gone by stays on its sho
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await expect(rowOf(attention, short)).toBeVisible();
-  for (const [width, floor] of [
-    [768, 7],
-    [1023, 7],
-    [1024, 6],
-    [1199, 6],
-    [1200, 7],
-  ] as const) {
+  for (const width of [768, 1023, 1024, 1199, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     // The mark still as it was at the width before could pass until room is made at this one.
     await drawn(page);
@@ -164,7 +157,7 @@ test("in a side panel of 360px an Overdue day in a year gone by stays on its sho
         const shown = await measured(rowOf(attention, title));
         expect(shown.lead, `"${title}" at ${width}px`).toBe("6 Jan 2020, Overdue");
         expect(shown.leadWraps, `the mark of "${title}" on two lines at ${width}px`).toBe(false);
-        expect(shown.titleEm, `"${title}" at ${width}px`).toBeGreaterThanOrEqual(floor - 0.05);
+        expect(shown.titleEm, `"${title}" at ${width}px`).toBeGreaterThanOrEqual(6.95);
         expect(shown.spills, `"${title}" past its row at ${width}px`).toBe(false);
       }
     }).toPass({ timeout: 5_000 });

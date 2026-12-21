@@ -51,7 +51,7 @@ test("from 1024px the field is on the Journal's title's line at its end, and at 
 
     // At the usual text size the field is at the header's end, its line centred on the title's:
     // the end of the Journal's column of words, the panel's inset in at 1024px, and at 1280px
-    // where the column of 680px centred in the 800px panel ends (DESIGN.md Layout).
+    // where the column of 680px centred in the 785px panel ends (DESIGN.md Layout).
     const column = await boxOf(journal);
     const titled = await boxOf(title);
     const beside = await boxOf(pill);
@@ -59,7 +59,7 @@ test("from 1024px the field is on the Journal's title's line at its end, and at 
     expect(
       column.x + column.width - (beside.x + beside.width),
       `the field's inset from the column's end at ${width}px`,
-    ).toBeCloseTo(width === 1024 ? 28 : 60, 0);
+    ).toBeCloseTo(width === 1024 ? 28 : 52.4, 0);
     expect(
       beside.y + beside.height / 2,
       `the field's middle, on the title's line, at ${width}px`,
