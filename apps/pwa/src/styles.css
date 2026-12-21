@@ -1845,6 +1845,46 @@ button.jump-to-latest {
 }
 
 /*
+ * From 720px up the Journal's words keep to one column of at most 680px, centred in its panel
+ * (DESIGN.md Layout): its header, the search's field and chips, what scrolls under them, an Entry's
+ * page and the composer each keep the panel's inset, or as much more as centres the column, so
+ * below a panel 736px wide the column is the panel's less its inset and nothing moves there.
+ * `--journal-inset` is reckoned from the panel's width, so only what is as wide as the panel, or
+ * placed against it, takes it; `--journal-room` is how much further in than the inset the column
+ * stands. What scrolls stays the panel's width, so the edge under the header is the panel's.
+ */
+@media (width >= 720px) {
+  .peer.journal {
+    --journal-inset: max(var(--panel-inset), (100% - 680px) / 2);
+    --journal-room: calc(var(--journal-inset) - var(--panel-inset));
+  }
+
+  .peer.journal > :is(.peer-header, .journal-search, .peer-body, .peer-foot),
+  .peer.journal .entry-page-body {
+    padding-inline: var(--journal-inset);
+  }
+
+  .peer.journal .journal-search .search-row {
+    right: var(--journal-inset);
+  }
+
+  .peer.journal .entry-page-head {
+    padding-inline: calc(var(--space-3) + var(--journal-room))
+      calc(var(--space-4) + var(--journal-room));
+  }
+
+  .peer.journal .entry-page-ask {
+    margin-inline: calc(var(--space-4) + var(--journal-room));
+  }
+
+  /* Centred above the composer, its words wrapping within the column, as within the panel. */
+  .peer.journal button.jump-to-latest {
+    inset-inline: var(--journal-room);
+    max-width: calc(100% - 2 * var(--journal-room) - 2 * var(--space-4));
+  }
+}
+
+/*
  * The Journal: Entries in time order, each with its links and Tasks, parted into days, each day its
  * caption over its own list, spaced as one column.
  */

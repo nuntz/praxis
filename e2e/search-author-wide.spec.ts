@@ -50,9 +50,12 @@ test("the Author picker is as wide as its longest name, from 220px up to the col
   const picker = journal.getByRole("dialog", { name: "Author" });
   const nameOf = (name: string) =>
     picker.getByRole("button", { name, exact: true }).getByText(name, { exact: true });
-  /** The picker inside the Journal's column, a pixel given for rounding. */
+  /**
+   * The picker inside the Journal's column of words, at most 680px from 720px up, which the row of
+   * chips spans (DESIGN.md Layout), a pixel given for rounding.
+   */
   const insideTheColumn = async () => {
-    const column = await boxOf(journal);
+    const column = await boxOf(chips);
     const box = await boxOf(picker);
     expect(box.width).toBeLessThanOrEqual(column.width + 1);
     expect(box.x).toBeGreaterThanOrEqual(column.x - 1);
@@ -74,7 +77,8 @@ test("the Author picker is as wide as its longest name, from 220px up to the col
   await expect(nameOf(longer)).toBeVisible();
   await insideTheColumn();
   const box = await boxOf(picker);
-  expect(box.width).toBeGreaterThanOrEqual((await boxOf(journal)).width - 1);
+  expect(box.width).toBeGreaterThanOrEqual((await boxOf(chips)).width - 1);
+  expect(box.width, "the column at 1280px").toBeCloseTo(680, 0);
   const words = await boxOf(nameOf(longer));
   expect(words.x + words.width).toBeLessThanOrEqual(box.x + box.width + 1);
 });
