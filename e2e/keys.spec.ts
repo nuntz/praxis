@@ -129,15 +129,16 @@ test("on a desktop the first Tab reaches the skip link to the Journal's composer
   await page.keyboard.press("Enter");
   await expect(attentionLanding(page)).toBeFocused();
 
-  // The journey ends on a skip link shown, at the top left, for the accessibility check.
+  // The journey ends on a skip link shown, at the top left, for the accessibility check: in the top
+  // bar, within the screen's edge, 20px at the desktop's 1280px.
   await page.reload();
   await expect(entry).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(skip).toBeFocused();
   const box = await skip.boundingBox();
   if (!box) throw new Error("the skip link is shown");
-  expect(box.x).toBeLessThan(20);
-  expect(box.y).toBeLessThan(20);
+  expect(box.x).toBeLessThanOrEqual(20);
+  expect(box.y).toBeLessThanOrEqual(20);
 });
 
 test("on a desktop r and m give their composer the caret from the page, and in a field each is typed, not taken", async ({

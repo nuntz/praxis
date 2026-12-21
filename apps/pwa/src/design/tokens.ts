@@ -128,10 +128,19 @@ export const spacing = {
   "space-3": 12,
   /** The phone's side gutter. Between sections in a column. */
   "space-4": 16,
-  /** A desktop panel's inset, shared by every column's header, content and composer. */
+  /** A button's room at either side of its words, and the room above a heading in the words. */
   "space-5": 20,
-  /** Between panels, and between the panels and the edge of the window. */
+  /** Between panels, and between the panels and the edge of the window, from 720px to 1023px. */
   "panel-gap": 14,
+  /**
+   * A panel's inset, shared by every column's header, content and composer, Settings' list and
+   * its section's top, from 720px to 1023px.
+   */
+  "panel-inset": 20,
+  /** `panel-gap` from 1024px up, which the stylesheet sets in its place there alone. */
+  "panel-gap-wide": 20,
+  /** `panel-inset` from 1024px up, which the stylesheet sets in its place there alone. */
+  "panel-inset-wide": 28,
 } as const;
 
 export const radius = {

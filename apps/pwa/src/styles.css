@@ -395,6 +395,18 @@ p:not(.composer-follow-up) > button.text-act {
 
 /* The screen: a top bar over the peers, on the ground. */
 
+/*
+ * From 1024px up the panels stand further apart and further in from their edges (DESIGN.md
+ * Layout). Below it they keep `panel-gap` and `panel-inset`, so the Journal keeps its width of text
+ * at 768px; below 720px the phone's gutter and gaps are its own, and nothing there moves.
+ */
+@media (width >= 1024px) {
+  :root {
+    --panel-gap: var(--panel-gap-wide);
+    --panel-inset: var(--panel-inset-wide);
+  }
+}
+
 .screen {
   display: flex;
   flex-direction: column;
@@ -679,12 +691,12 @@ button.settings-done {
 }
 
 /*
- * The list of sections is a panel: its title and its contents on the panel's 20px inset, 8px here
- * and the 12px a link and a group's heading keep inside it.
+ * The list of sections is a panel: its title and its contents on the panel's inset, what is left
+ * of it here after the 12px a link and a group's heading keep inside it.
  */
 .settings-sections {
   flex: 0 0 300px;
-  padding: 0 var(--space-2) var(--space-4);
+  padding: 0 calc(var(--panel-inset) - var(--space-3)) var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--surface);
   overflow-y: auto;
@@ -695,7 +707,7 @@ button.settings-done {
   display: flex;
   align-items: center;
   min-height: 40px;
-  padding: var(--space-5) var(--space-3) var(--space-3);
+  padding: var(--panel-inset) var(--space-3) var(--space-3);
   box-sizing: content-box;
 }
 
@@ -804,13 +816,13 @@ button.settings-done {
  * right, or under them, starting where they start, where it does not fit beside them. What a
  * section lists is a box of rows the same way. Its heading, its note and each group's heading and
  * box start on its edge, `panel-gap` from the list; its heading sits on the line a peer's title
- * does, centred in the 40px under its header's 20px.
+ * does, centred in the 40px under its header's inset.
  */
 .settings-shown > .settings {
   width: 100%;
   max-width: 720px;
   gap: var(--space-4);
-  padding: calc(var(--space-5) + (40px - 26px) / 2) 0 var(--space-5);
+  padding: calc(var(--panel-inset) + (40px - 26px) / 2) 0 var(--panel-inset);
   border-radius: 0;
   background: none;
 }
@@ -1537,7 +1549,7 @@ button.accent-swatch[aria-pressed="true"] {
 .peer.attention {
   /* A Task's or Project's page opens over the whole column, header and all. */
   position: relative;
-  flex: 0 0 350px;
+  flex: 0 0 420px;
 }
 
 /* The Journal's search is placed against it: its field in the header, on a phone its button. */
@@ -1559,7 +1571,7 @@ button.accent-swatch[aria-pressed="true"] {
   justify-content: space-between;
   gap: var(--space-4);
   min-height: 40px;
-  padding: var(--space-5) var(--space-5) var(--space-3);
+  padding: var(--panel-inset) var(--panel-inset) var(--space-3);
   box-sizing: content-box;
 }
 
@@ -1637,7 +1649,7 @@ button.accent-swatch[aria-pressed="true"] {
    * what it holds, and as much kept clear at either edge when the focus scrolls a control into view,
    * are the reach of the focus outline, which is cut at the edge of what scrolls.
    */
-  padding: var(--space-1) var(--space-5) var(--space-5);
+  padding: var(--space-1) var(--panel-inset) var(--panel-inset);
   border-top: 1px solid transparent;
   overflow-y: auto;
   scroll-padding-block: var(--space-1);
@@ -1663,7 +1675,7 @@ button.accent-swatch[aria-pressed="true"] {
   position: relative;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-5) var(--space-5);
+  padding: var(--space-3) var(--panel-inset) var(--panel-inset);
 }
 
 /*
@@ -1791,7 +1803,7 @@ button.jump-to-latest {
 
   /* A Task's or Project's page covers the side panel below its tabs, which stay live. */
   .peer.attention .inspector {
-    top: calc(var(--space-5) + 40px);
+    top: calc(var(--panel-inset) + 40px);
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
@@ -1828,7 +1840,7 @@ button.jump-to-latest {
 /* On a touch screen the tabs are 44px (the 44px Rule), and a page starts below them so. */
 @media (720px <= width < 1800px) and (any-pointer: coarse) {
   .peer.attention .inspector {
-    top: calc(var(--space-5) + 44px);
+    top: calc(var(--panel-inset) + 44px);
   }
 }
 
@@ -2543,7 +2555,7 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 }
 
 .attention-said[data-said] {
-  padding: calc((var(--act-target) - var(--line-meta)) / 2 + 2px) var(--space-5);
+  padding: calc((var(--act-target) - var(--line-meta)) / 2 + 2px) var(--panel-inset);
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
 }
@@ -3329,7 +3341,7 @@ button.release-button[aria-busy="true"] {
 
 /* Why it cannot be pressed, in words under it: a touch screen has no tooltip to show. */
 .call-unavailable {
-  margin: calc(-1 * var(--space-2)) var(--space-5) var(--space-2);
+  margin: calc(-1 * var(--space-2)) var(--panel-inset) var(--space-2);
   color: var(--muted);
   font: var(--type-meta);
   text-align: right;
@@ -3356,7 +3368,7 @@ button.release-button[aria-busy="true"] {
   flex-shrink: 0;
   align-items: flex-start;
   gap: var(--space-4);
-  margin: var(--space-3) var(--space-5);
+  margin: var(--space-3) var(--panel-inset);
   padding: 14px var(--space-5);
   border-radius: var(--radius-lg);
   background: var(--accent-tint);
@@ -3804,7 +3816,7 @@ button.call-control {
  */
 .journal-search {
   flex-shrink: 0;
-  padding: var(--space-1) var(--space-5) var(--space-3);
+  padding: var(--space-1) var(--panel-inset) var(--space-3);
 }
 
 /*
@@ -3813,7 +3825,7 @@ button.call-control {
  */
 @media (width >= 720px) {
   .journal-search {
-    padding: 0 var(--space-5);
+    padding: 0 var(--panel-inset);
   }
 
   .journal-search:is(.in-use, :has(#journal-search-offline)) {
@@ -3823,8 +3835,8 @@ button.call-control {
   .journal-search .search-row {
     position: absolute;
     /* Its 44px centred on the title's 40px line. */
-    top: calc(var(--space-5) - 2px);
-    right: var(--space-5);
+    top: calc(var(--panel-inset) - 2px);
+    right: var(--panel-inset);
     /*
      * Wide enough that "Search within this Project" is whole in Body on a phone beside the Esc key
      * cap, the wider of the field's two, which a Project chip set shows, with room for a browser
@@ -3845,7 +3857,7 @@ button.call-control {
 
   .journal-search[data-under] .search-row {
     position: static;
-    width: min(300px, calc(100% + 2 * var(--space-5) - 150px));
+    width: min(300px, calc(100% + 2 * var(--panel-inset) - 150px));
   }
 
   .journal-search:not(.in-use) .search-chips {
@@ -5230,7 +5242,7 @@ button.release-box-go {
   align-content: start;
   gap: var(--space-3);
   min-height: 0;
-  padding: var(--space-2) var(--space-5) var(--space-5);
+  padding: var(--space-2) var(--panel-inset) var(--panel-inset);
   overflow-y: auto;
 }
 

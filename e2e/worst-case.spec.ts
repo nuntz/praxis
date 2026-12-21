@@ -29,8 +29,8 @@ import { controlled, releaseButton, stageRelease } from "./release-staging.ts";
 // The Journal and its composer hold up under worst-case data (`scripts/worst-case.ts`): the values
 // here are those that showed each break, kept so it stays mended.
 
-/** `space-5`, in px (design/tokens.ts). */
-const SPACE_5 = 20;
+/** `panel-inset-wide`, in px, the widest a column's inset is, from 1024px up (design/tokens.ts). */
+const PANEL_INSET = 28;
 
 test("an Entry's words keep a gap between their blocks", async ({ page }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Worst-case words");
@@ -95,7 +95,7 @@ test("a single Entry stands just above the composer, and what a search finds sti
       const scroller = await boxOf(column);
       return scroller.y + scroller.height - (shown.y + shown.height);
     }, "from the Entry's bottom to the composer's area")
-    .toBeLessThanOrEqual(SPACE_5);
+    .toBeLessThanOrEqual(PANEL_INSET);
 
   // A search shown in the same column lists what it found from the column's top.
   const field = await enterSearch(page);
@@ -106,7 +106,7 @@ test("a single Entry stands just above the composer, and what a search finds sti
   expect(
     (await boxOf(found)).y - scroller.y,
     "from the column's top to what was found",
-  ).toBeLessThan(SPACE_5);
+  ).toBeLessThan(PANEL_INSET);
 });
 
 /** An outside agent with a Connection's address pasted into it, signed in as the person. */

@@ -26,8 +26,8 @@ async function titleLine(page: Page) {
   return (await boxOf(title)).y;
 }
 
-/** `panel-gap`, between one panel and the next (DESIGN.md Layout). */
-const PANEL_GAP = 14;
+/** `panel-gap`, between one panel and the next, `panel-gap-wide` from 1024px (DESIGN.md Layout). */
+const panelGapAt = (width: number) => (width >= 1024 ? 20 : 14);
 
 /** The widths each Device is measured at: three of a desktop's, and a phone's. */
 function widths(testInfo: TestInfo) {
@@ -106,12 +106,14 @@ for (const name of ["Brief and Review", "Trash", "Backups and Export", "Contexts
       } else {
         const list = await boxOf(sections);
         expect(edge, `${name}'s heading, panel-gap from the list`).toBe(
-          list.x + list.width + PANEL_GAP,
+          list.x + list.width + panelGapAt(width),
         );
         const title = sections.getByRole("heading", { name: "Settings", exact: true, level: 2 });
         expect((await boxOf(title)).y, `the list's Settings at ${width}px`).toBe(line);
         expect((await boxOf(heading)).y, `${name}'s heading at ${width}px`).toBe(line);
-        if (width === 1280) expect(line, "the column titles' line at 1280px (#411)").toBe(107);
+        // 20px down to the top bar's 52px, 20px to the panel and its 28px inset, then 7px into the
+        // 40px head line to the 26px title.
+        if (width === 1280) expect(line, "the column titles' line at 1280px (#411)").toBe(127);
       }
       const starts = section.locator(
         ".settings-note, .settings-rows-heading, .settings-box, .settings-none",

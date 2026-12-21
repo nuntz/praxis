@@ -60,7 +60,8 @@ async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back:
     const tabs = await boxOf(page.getByRole("navigation", { name: "Side panel" }));
     expect(header.y, name).toBeGreaterThanOrEqual(tabs.y + tabs.height - 4);
     expect(header.height, name).toBeCloseTo(64, 0);
-    expect(backBox.x - column.x, name).toBeCloseTo(20, 0);
+    // On the column's inset, 28px from 1024px.
+    expect(backBox.x - column.x, name).toBeCloseTo(28, 0);
     expect(backBox.height, `${name}'s Back`).toBe(40);
     // The tabs stand on the peers' line, centred where the Journal's title is.
     expect(tabs.y + tabs.height / 2, name).toBeCloseTo(title.y + title.height / 2, 0);
@@ -71,8 +72,9 @@ async function holdsTheFrame(page: Page, testInfo: TestInfo, name: string, back:
     expect(backBox.x - column.x, name).toBeCloseTo(16, 0);
     expect(backBox.height, name).toBeGreaterThanOrEqual(44);
   } else if (!sidePanelShown(page)) {
-    expect(header.height, name).toBeCloseTo(72, 0);
-    expect(backBox.x - column.x, name).toBeCloseTo(20, 0);
+    // The column's 28px inset over its 40px line and the 12px under it, from 1024px.
+    expect(header.height, name).toBeCloseTo(80, 0);
+    expect(backBox.x - column.x, name).toBeCloseTo(28, 0);
     // A desktop's control with a mouse, 40px high, on the header's own line.
     expect(backBox.height, `${name}'s Back`).toBe(40);
   }

@@ -50,12 +50,13 @@ test("at 1280px the Journal stands beside the side panel, which opens on Attenti
   await expect(attention).toBeVisible();
   await expect(column(page, "Conversation")).toBeHidden();
 
-  // The Journal on the left, the side panel 420px on the right, 14px from it and the window's edge.
+  // The Journal on the left, the side panel 420px on the right, 20px from it and the window's edge.
   const shown = await boxOf(journal);
   const side = await boxOf(attention);
   expect(side.width).toBe(420);
-  expect(side.x).toBe(shown.x + shown.width + 14);
-  expect(side.x + side.width).toBe(1280 - 14);
+  expect(shown.x).toBe(20);
+  expect(side.x).toBe(shown.x + shown.width + 20);
+  expect(side.x + side.width).toBe(1280 - 20);
 
   // No button for Attention in the top bar, and no phone's tabs: the side panel's tab is it.
   await expect(page.getByRole("banner").getByRole("button", { name: /^Attention/ })).toHaveCount(0);
@@ -73,11 +74,11 @@ test("at 1280px the Journal stands beside the side panel, which opens on Attenti
   await expect(current).toHaveAttribute("title", "Attention (a)");
   await expect(other).toHaveAttribute("title", "Agent (m)");
   for (const tab of [current, other]) expect((await boxOf(tab)).height).toBe(40);
-  // One pill, with no shadow, at the panel's head, where its title was.
+  // One pill, with no shadow, at the panel's head on its 28px inset, where its title was.
   await expect(sideTabs(page)).toHaveCSS("box-shadow", "none");
   const pill = await boxOf(sideTabs(page));
-  expect(pill.x).toBe(side.x + 20);
-  expect(pill.y).toBeLessThan(side.y + 20);
+  expect(pill.x).toBe(side.x + 28);
+  expect(pill.y).toBeLessThan(side.y + 28);
 
   // The title stays a heading for a screen reader, drawn nothing.
   const heading = attention.getByRole("heading", { name: "Attention", exact: true });
@@ -101,7 +102,7 @@ test("at 768px the side panel is 360px and the Journal 366px, today's spacing be
   await expect(sideTab(page, "Agent")).toHaveAttribute("aria-current", "true");
 });
 
-test("from 1800px Attention, the Journal and the Conversation stand side by side, with no tabs", async ({
+test("from 1800px Attention, the Journal and the Conversation stand side by side, 420px, flexible and 420px, 20px apart, with no tabs", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
@@ -112,10 +113,13 @@ test("from 1800px Attention, the Journal and the Conversation stand side by side
     boxes.push(await boxOf(column(page, name)));
   }
   const [attention, journal, conversation] = boxes;
-  expect(attention?.width).toBe(350);
-  expect(conversation?.width).toBe(420);
-  expect(attention?.x).toBeLessThan(journal?.x ?? 0);
-  expect(journal?.x).toBeLessThan(conversation?.x ?? 0);
+  if (!attention || !journal || !conversation) throw new Error("The three columns are measured");
+  expect(attention.width).toBe(420);
+  expect(conversation.width).toBe(420);
+  expect(attention.x).toBe(20);
+  expect(journal.x).toBe(attention.x + attention.width + 20);
+  expect(conversation.x).toBe(journal.x + journal.width + 20);
+  expect(conversation.x + conversation.width).toBe(1800 - 20);
   await expect(sideTabs(page)).toBeHidden();
   // Attention's title is drawn, and `a` focuses it, as on a desktop before.
   const heading = column(page, "Attention").getByRole("heading", { name: "Attention" });
