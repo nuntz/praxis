@@ -17,6 +17,7 @@ import {
   settled,
   showTab,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 // Rules of DESIGN.md held by measuring the screen as rendered: the 44px Rule and the Round Controls
@@ -120,7 +121,7 @@ test("at the narrowest phone, a long current Context's name wraps in the switche
   expect(list.x + list.width).toBeLessThanOrEqual(320 - 16 + 1);
 });
 
-test("from 720px up, the top bar shows the mark and the word Praxis", async ({
+test("from 720px up, the top bar shows the mark and the word Praxis, as far in at its start as Settings is at its end", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "The widths from 720px up are set on the desktop's Device.");
@@ -131,6 +132,13 @@ test("from 720px up, the top bar shows the mark and the word Praxis", async ({
     await expect(heading).toBeVisible();
     // The 32px mark, its gap and the word.
     expect((await boxOf(heading)).width, `at ${width}px`).toBeGreaterThan(80);
+    // The bar's two ends stand as far in from the panels' edges, 12px: the mark and Settings.
+    const bar = await boxOf(page.getByRole("banner"));
+    const gear = await boxOf(
+      page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }),
+    );
+    expect((await boxOf(heading)).x - bar.x, `the mark at ${width}px`).toBe(12);
+    expect(bar.x + bar.width - (gear.x + gear.width), `Settings at ${width}px`).toBe(12);
   }
 });
 
@@ -506,6 +514,32 @@ async function gapsBetween(rows: Locator): Promise<number[]> {
   });
 }
 
+test("a Project's name in Attention starts where a Task's title does, its folder centred where a Task's circle is", async ({
+  page,
+}, testInfo) => {
+  const { id, tasks } = await contextWith(page, testInfo, ["Pay the water bill"]);
+  await callContextTool(page, id, "set_task_dates", {
+    id: tasks[0]?.id,
+    due_date: await todayOf(page, id),
+  });
+  await callContextTool(page, id, "create_project", { name: "Autumn planting" });
+  await page.goto("/");
+  const attention = columnNamed(page, "Attention");
+  const row = (words: string) => attention.locator(".attention-row").filter({ hasText: words });
+  const [task, project] = [row("Pay the water bill"), row("Autumn planting")];
+  await expect(task).toBeVisible();
+  await expect(project).toBeVisible();
+  const titled = (of: Locator) => boxOf(of.locator(".task-title"));
+  expect((await titled(project)).x, "the name").toBe((await titled(task)).x);
+  const middle = async (of: Locator) => {
+    const box = await boxOf(of);
+    return box.x + box.width / 2;
+  };
+  expect(await middle(project.locator(".attention-row-control svg")), "its folder").toBe(
+    await middle(task.getByRole("checkbox")),
+  );
+});
+
 test("a row that opens a page takes a tone step while hovered, and its chevron turns ink", async ({
   page,
 }, testInfo) => {
@@ -597,11 +631,18 @@ test("on a desktop, an Entry at rest is parted by a square-ended hairline, round
   await expect(entry).toBeVisible();
   await page.mouse.move(0, 0);
 
-  await expect(entry).toHaveCSS("border-top-style", "solid");
+  // The hairline, drawn over the Entry's top, goes while the Entry sits on inset.
+  const hairline = () =>
+    entry.evaluate((shown) => {
+      const line = getComputedStyle(shown, "::before");
+      return line.display === "none" ? null : `${line.borderTopWidth} ${line.borderTopColor}`;
+    });
+  expect(await hairline()).toBe(`1px ${RULE}`);
   await expect(entry).toHaveCSS("border-top-left-radius", "0px");
   await expect(entry).toHaveCSS("border-top-right-radius", "0px");
   await entry.hover();
   await expect(entry).toHaveCSS("border-top-left-radius", "14px");
+  expect(await hairline()).toBeNull();
   // Given the focus, as Restore gives it, with the pointer away, it rounds too.
   await page.mouse.move(0, 0);
   await expect(entry).toHaveCSS("border-top-left-radius", "0px");
@@ -1067,6 +1108,16 @@ for (const width of [768, 1024, 1280, 1510, 1800, 2560]) {
 /** The Journal's column at its widest (DESIGN.md Layout). */
 const JOURNAL_COLUMN = 680;
 
+/** Where what a box holds starts and ends across the page, its padding left out. */
+const contentOf = (shown: Locator): Promise<[number, number]> =>
+  shown.evaluate((element) => {
+    const [box, style] = [element.getBoundingClientRect(), getComputedStyle(element)];
+    return [
+      box.left + Number.parseFloat(style.paddingLeft),
+      box.right - Number.parseFloat(style.paddingRight),
+    ];
+  });
+
 /** The Journal's column where its panel is narrower than 736px: its text at 768px and 1024px. */
 const COLUMN_AT: Record<number, number> = { 768: 326, 1024: 488 };
 
@@ -1077,8 +1128,11 @@ for (const width of [768, 1024, 1280, 1510, 1800, 2560]) {
     test.skip(onPhone(testInfo), "The widths are set on the desktop's Device.");
     const { inset } = spacingAt(width);
     const { id } = await contextOfOwn(page, testInfo, "Column");
-    for (const words of ["The first of the day", "The second of the day"])
-      await callContextTool(page, id, "record_entry", { words });
+    await callContextTool(page, id, "record_entry", { words: "The first of the day" });
+    await callContextTool(page, id, "record_entry", {
+      words: "The second of the day",
+      tasks: [{ title: "Sweep the yard" }],
+    });
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/");
     const journal = columnNamed(page, "Journal");
@@ -1101,21 +1155,48 @@ for (const width of [768, 1024, 1280, 1510, 1800, 2560]) {
     const field = await boxOf(journal.getByRole("search"));
     expect(field.x + field.width, "the search's field's end").toBeCloseTo(end, 0);
 
-    // A day's caption and its hairline, and each Entry, run from the column's start to its end.
-    const day = await boxOf(
-      journal.getByRole("heading", { name: "Today", exact: true }).locator(".."),
-    );
-    expect([day.x, day.x + day.width], "the day's caption and its hairline").toEqual([
+    // A day's caption and its hairline, and each Entry's time, words and Tasks, start on the
+    // column's own edge, the title's and the composer's.
+    const caption = journal.getByRole("heading", { name: "Today", exact: true });
+    expect((await boxOf(caption)).x, "the day's caption").toBeCloseTo(start, 0);
+    expect(await contentOf(caption.locator("..")), "its hairline's end").toEqual([
       expect.closeTo(start, 0),
       expect.closeTo(end, 0),
     ]);
     for (const entry of await entries.all()) {
+      expect((await boxOf(entry.locator(".entry-time"))).x, "an Entry's time").toBeCloseTo(
+        start,
+        0,
+      );
+      const words = await boxOf(entry.getByTestId("words"));
+      expect(words.x, "an Entry's words").toBeCloseTo(start, 0);
+      expect(words.x + words.width, "inside the column").toBeLessThanOrEqual(end + 0.5);
+      // Its box, which is drawn only while it is hovered or focused, reaches `space-3` past them.
       const box = await boxOf(entry);
-      expect([box.x, box.x + box.width], "an Entry").toEqual([
-        expect.closeTo(start, 0),
-        expect.closeTo(end, 0),
+      expect([box.x, box.x + box.width], "an Entry's box").toEqual([
+        expect.closeTo(start - 12, 0),
+        expect.closeTo(end + 12, 0),
       ]);
     }
+    const task = await boxOf(entries.last().locator(".task"));
+    expect([task.x, task.x + task.width], "an Entry's Task").toEqual([
+      expect.closeTo(start, 0),
+      expect.closeTo(end, 0),
+    ]);
+    // The hairline between two Entries is the column's, whatever its box reaches.
+    expect(
+      await entries.last().evaluate((entry) => {
+        const [box, line] = [entry.getBoundingClientRect(), getComputedStyle(entry, "::before")];
+        const [left, right] = [Number.parseFloat(line.left), Number.parseFloat(line.right)];
+        return [box.left + left, box.right - right, line.borderTopWidth];
+      }),
+      "the Entries' hairline",
+    ).toEqual([expect.closeTo(start, 0), expect.closeTo(end, 0), "1px"]);
+    // Nothing the column holds is wider than what scrolls, so it never scrolls sideways.
+    expect(
+      await journal.locator(".peer-body").evaluate((body) => body.scrollWidth - body.clientWidth),
+      "no sideways scroll",
+    ).toBe(0);
 
     // The composer, the column's width, its foot on the panel's inset.
     const composer = await boxOf(journal.getByTestId("composer"));
@@ -1166,10 +1247,14 @@ for (const width of [768, 1024, 1280, 1510, 1800, 2560]) {
     const caption = journal.getByRole("heading", { name: "Today", exact: true });
     const held = await boxOf(caption.locator(".."));
     expect(held.y - (await boxOf(body)).y, "the caption held at the column's top").toBeLessThan(2);
-    expect(await across(caption.locator("..")), "the held caption and its hairline").toEqual([
+    expect(await contentOf(caption.locator("..")), "the held caption and its hairline").toEqual([
       expect.closeTo(start, 0),
       expect.closeTo(end, 0),
     ]);
+    // Its ground covers as much as an Entry scrolled under it is drawn on, hovered or focused.
+    expect(await across(caption.locator("..")), "the held caption's ground").toEqual(
+      await across(entries.nth(3)),
+    );
 
     // An Entry's toolbar, shown under the pointer, at its top right, inside the column.
     const entry = entries.last();
@@ -1178,7 +1263,7 @@ for (const width of [768, 1024, 1280, 1510, 1800, 2560]) {
     const toolbar = entry.getByRole("toolbar", { name: "Entry actions", exact: true });
     await expect(toolbar).toBeVisible();
     const [, right] = await across(toolbar);
-    expect(right, "the toolbar's end, space-2 in from the column's").toBeCloseTo(end - 8, 0);
+    expect(right, "the toolbar's end, the column's").toBeCloseTo(end, 0);
     // `space-2` under the Entry's 1px hairline.
     expect((await boxOf(toolbar)).y - (await boxOf(entry)).y, "at the Entry's top").toBe(9);
 

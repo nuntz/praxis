@@ -94,6 +94,54 @@ test("an Entry found's excerpt is set at Words, as an Entry's words are in the J
   expect(await typeOf(excerpt)).toEqual(inJournal);
 });
 
+for (const width of [768, 1280]) {
+  test(`at ${width}px an Entry found starts where the Journal's Entry does, on the column's edge, its hairline the column's, and only the hovered one's background reaches past it`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(onPhone(testInfo), "A phone's Entries are cards on the gutter.");
+    const tag = tagOf(testInfo);
+    const context = await contextOfOwn(page, testInfo, "Lined up");
+    for (const words of [`Pruned the pear ${tag}`, `Pruned the plum ${tag}`])
+      await callContextTool(page, context.id, "record_entry", { words });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    const { journal } = await openJournal(page, testInfo);
+    const entry = journal.getByTestId("entry").filter({ hasText: "Pruned the pear" });
+    const inJournal = await boxOf(entry.getByTestId("words"));
+
+    const field = await enterSearch(page);
+    await field.fill(tag);
+    const hits = journal.getByRole("region", { name: /^Entries / }).getByTestId("search-hit");
+    await expect(hits).toHaveCount(2);
+    const column = await boxOf(journal.getByTestId("composer"));
+    for (const hit of await hits.all()) {
+      const words = await boxOf(hit.getByTestId("search-excerpt"));
+      expect(words.x, "its words, the column's edge").toBeCloseTo(column.x, 0);
+      expect(words.x, "as in the Journal").toBeCloseTo(inJournal.x, 0);
+      const drawn = await boxOf(hit.getByRole("link"));
+      expect([drawn.x, drawn.x + drawn.width], "its box, 12px past the column").toEqual([
+        expect.closeTo(column.x - 12, 0),
+        expect.closeTo(column.x + column.width + 12, 0),
+      ]);
+    }
+    // The hairline over the second is the column's, and goes while either beside it is hovered.
+    const line = () =>
+      hits.last().evaluate((hit) => {
+        const [box, drawn] = [hit.getBoundingClientRect(), getComputedStyle(hit, "::before")];
+        return { shown: drawn.display !== "none", x: box.x, width: box.width };
+      });
+    expect(await line()).toEqual({
+      shown: true,
+      x: expect.closeTo(column.x, 0),
+      width: expect.closeTo(column.width, 0),
+    });
+    for (const hit of await hits.all()) {
+      await hit.hover();
+      await expect.poll(async () => (await line()).shown).toBe(false);
+    }
+  });
+}
+
 test("Close in meaning's fold is drawn as every fold, shut and open, and its hairline parts it from the Entries", async ({
   page,
 }, testInfo) => {
