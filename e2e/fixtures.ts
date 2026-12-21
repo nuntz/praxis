@@ -211,8 +211,17 @@ export async function typeOf(text: Locator) {
  * and a part with a `font` of its own, as a Task's mark has, ignores a size set only on its line.
  * What the screen draws inside `scope` afterwards keeps its own size.
  */
-export async function atTextSize(scope: Locator, px: number) {
-  await scope.evaluate((root, size) => {
+export function atTextSize(scope: Locator, px: number) {
+  return drawnLarger(scope, { px });
+}
+
+/** Everything inside `scope` at this many times its own size, set as `atTextSize` sets it. */
+export function atTextTimes(scope: Locator, times: number) {
+  return drawnLarger(scope, { times });
+}
+
+async function drawnLarger(scope: Locator, to: { px: number } | { times: number }) {
+  await scope.evaluate((root, to) => {
     const elements = [root, ...root.querySelectorAll<HTMLElement | SVGElement>("*")];
     // Each read before any is set, since a size set on one changes what its children inherit.
     const drawn = elements.map((element) => {
@@ -220,6 +229,7 @@ export async function atTextSize(scope: Locator, px: number) {
       return { element, size: Number.parseFloat(style.fontSize), line: style.lineHeight };
     });
     for (const { element, size: was, line } of drawn) {
+      const size = "px" in to ? to.px : was * to.times;
       element.style.setProperty("font-size", `${size}px`, "important");
       if (line.endsWith("px") && was > 0) {
         const grown = (Number.parseFloat(line) * size) / was;
@@ -227,7 +237,7 @@ export async function atTextSize(scope: Locator, px: number) {
         element.style.setProperty("line-height", `${grown}px`);
       }
     }
-  }, px);
+  }, to);
 }
 
 /**

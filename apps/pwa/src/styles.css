@@ -3946,8 +3946,8 @@ button.call-control {
 }
 
 /*
- * Wider than a phone, the field is a pill in the Journal's header, beside its title, and the chips
- * show under the header only while the search is in use: entered, or asking (section 8.4).
+ * Wider than a phone, the field is a pill in the Journal's header, beside its title, or below 1024px
+ * under it, and the chips show under the header only while the search is in use: entered, or asking (section 8.4).
  */
 @media (width >= 720px) {
   .journal-search {

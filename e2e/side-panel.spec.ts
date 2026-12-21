@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import type { LiveMessage } from "@praxis/domain";
 import {
+  atTextTimes,
   boxOf,
   callContextTool,
   contextMenu,
@@ -460,6 +461,29 @@ test("at 1200px, as at 720px, a count of 1,000 on the Attention tab keeps the ta
     // What the tabs' one line or two is decided by is as wide as the pill with this count.
     const measure = await boxOf(sideTabs(page).locator(".side-tabs-room"));
     expect(Math.abs(measure.width - tabs.width), `the measure at ${width}px`).toBeLessThan(5);
+  }
+
+  // At twice the text size each tab takes a line of its own, inside the panel's inset still.
+  await atTextTimes(column(page, "Conversation").locator(".peer-header"), 2);
+  for (const [width, inset] of [
+    [720, 20],
+    [1024, 28],
+    [1280, 28],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const { panel, tabs, call } = await callButtonAt(page);
+    const attention = await boxOf(sideTab(page, "Attention"));
+    const agent = await boxOf(sideTab(page, "Agent"));
+    const at = `at ${width}px, twice the text size`;
+    expect(agent.y, `the Agent tab under Attention's ${at}`).toBeGreaterThanOrEqual(
+      attention.y + attention.height,
+    );
+    expect(tabs.x + tabs.width, `the tabs' end ${at}`).toBeLessThanOrEqual(
+      panel.x + panel.width - inset + 0.5,
+    );
+    expect(call.y, `the Call button under the tabs ${at}`).toBeGreaterThanOrEqual(
+      tabs.y + tabs.height,
+    );
   }
 });
 
