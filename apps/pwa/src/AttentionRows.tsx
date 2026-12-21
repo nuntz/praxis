@@ -438,10 +438,10 @@ function LeadMark(props: { lead: Lead | null; kept: number | undefined }): JSX.E
 
 /**
  * Makes room in a row for its title (roomFor) once it is shown, again each time its width
- * changes, and each time what it shows does. A change of its height alone, as its title takes a
- * line more or less, is not looked at again. The row is no size container: iOS Safari locks up for
- * good when a row's marks are laid out again and again inside one. `body` is what holds its
- * title and marks, the part of the row that opens its page or, in a row with none, the same line;
+ * changes, each time the size or the font of its text does (`followText`), and each time what it
+ * shows does. A change of its height alone, as its title takes a line more or less, is not looked
+ * at again. The row is no size container: iOS Safari locks up for good when a row's marks are laid
+ * out again and again inside one. `body` is what holds its title and marks, the part of the row that opens its page or, in a row with none, the same line;
  * `keep` sets how many words of a Delegated mark's Person's name the row shows.
  */
 function makesRoom(
@@ -476,6 +476,25 @@ const widths = new ResizeObserver((seen) => {
   }
 });
 
+/**
+ * Makes room again in every row once their text is drawn at another size or in another font, as
+ * the person changes the browser's text size or a font comes late: a row's width stays as it was
+ * then, so nothing else says it. Given a hidden measure in a title's type and a mark's, from its `ref`, whose
+ * width is its text's; hidden with its column it measures nothing, and shown again at the width it
+ * had it asks for nothing, as the rows ask for themselves.
+ */
+export function followText(measure: HTMLElement) {
+  let had = 0;
+  const text = new ResizeObserver(() => {
+    const width = measure.getBoundingClientRect().width;
+    if (width === 0 || width === had) return;
+    if (had > 0) for (const row of seenWidth.keys()) askRoom(row as HTMLElement);
+    had = width;
+  });
+  onMount(() => text.observe(measure));
+  onCleanup(() => text.disconnect());
+}
+
 /** The rows to make room in, together, once what is changing now has changed. */
 const asked = new Set<HTMLElement>();
 
@@ -505,13 +524,14 @@ function makeRoom() {
 }
 
 /**
- * A row leaves its title room (section 8.3). The title keeps about 7em (styles.css), and where the
+ * A row leaves its title room (section 8.3). The title keeps its floor, about 7em or in the
+ * narrower side panel 6em (styles.css), and where the
  * marks would take it below that, the signs give way first, since the row's description and its
  * page still say them. Any mark but Overdue and due today takes at most 40% of the part of the row
  * that opens it, and leaves the title whole in its two lines where it can: past that it takes a
  * second line. A Delegated mark, its day then under its Person's name, keeps the day and cuts the
  * name after a whole word, down to the first, as little as keeps the name within that 40% and the
- * title whole; where its first word is more than that, it takes what the title's 7em leaves, and
+ * title whole; where its first word is more than that, it takes what the title's floor leaves, and
  * where not even that fits, its day stands alone with the sign for Delegated. A mark shown whole or
  * not at all is left out if its second line is not enough. Overdue, due today, a count and a
  * one-word state are never cut nor left out: where even their second line runs past the row, as at
@@ -551,7 +571,7 @@ function* roomFor(body: HTMLElement): Generator<() => void, void, void> {
   const style = getComputedStyle(body);
   const end = box.right - Number.parseFloat(style.paddingRight);
   const content = end - box.left - Number.parseFloat(style.paddingLeft);
-  // Nothing runs past the row's end: the title has its 7em and each mark its width. Under the
+  // Nothing runs past the row's end: the title has its floor and each mark its width. Under the
   // title, a mark too wide for its line would push what ends the row to a line of its own.
   const fits = () => {
     const ends = rowEnd.getBoundingClientRect();

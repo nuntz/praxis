@@ -1,10 +1,11 @@
 import type { Locator } from "@playwright/test";
 import { atTextSize, boxOf, expect, onPhone, test } from "./fixtures.ts";
 
-// Wider than a phone, the search's field stands at the end of the Journal's header, on its title's
+// From 1024px the search's field stands at the end of the Journal's header, on its title's
 // line; when the title and the field do not both fit on that line, as at twice the text size, the
 // field goes to a line of its own under the title, as wide as it is beside it, so it never covers
-// the title and its placeholder is whole (section 8.4; DESIGN.md, the One Line Rule).
+// the title and its placeholder is whole (section 8.4; DESIGN.md, the One Line Rule). From 720px to
+// 1023px it is always on a line of its own under the title, the column's width.
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -33,7 +34,7 @@ function sizeOf(text: Locator) {
   return text.evaluate((shown) => Number.parseFloat(getComputedStyle(shown).fontSize));
 }
 
-test("wider than a phone, the field is on the Journal's title's line at its end, and at twice the text size it goes under the title, as wide, its placeholder whole while it is focused", async ({
+test("from 1024px the field is on the Journal's title's line at its end, and at twice the text size it goes under the title, as wide, its placeholder whole while it is focused", async ({
   page,
 }, testInfo) => {
   test.skip(onPhone(testInfo), "On a phone the field is a screen of its own, opened by a button.");
@@ -94,5 +95,39 @@ test("wider than a phone, the field is on the Journal's title's line at its end,
     expect(room.drawn, `the placeholder, whole in the field at ${width}px`).toBeLessThanOrEqual(
       room.room,
     );
+  }
+});
+
+test("from 720px to 1023px the field is always on a line of its own under the Journal's title, the column's width, and using it moves nothing", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "On a phone the field is a screen of its own, opened by a button.");
+  await page.goto("/");
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  const title = journal.getByRole("heading", { name: "Journal", exact: true });
+  const field = journal.getByRole("searchbox", { name: "Search this Context", exact: true });
+  const pill = field.locator("..");
+  await expect(field).toBeVisible();
+  for (const width of [720, 768, 1023]) {
+    await page.setViewportSize({ width, height: 900 });
+    const column = await boxOf(journal);
+    const titled = await boxOf(title);
+    const rest = await boxOf(pill);
+    expect(rest.y, `the field under the title at ${width}px`).toBeGreaterThanOrEqual(
+      titled.y + titled.height,
+    );
+    expect(rest.x, `the field's start at ${width}px`).toBeCloseTo(column.x + 20, 0);
+    expect(rest.width, `the field's width at ${width}px`).toBeCloseTo(column.width - 40, 0);
+
+    await field.fill("Northwind renewal");
+    await expect(journal.getByRole("group", { name: "Narrow the search" })).toBeVisible();
+    expect(await boxOf(pill), `the field in use at ${width}px`).toEqual(rest);
+    // What is asked shows whole, beside the clear button and the Esc key cap.
+    expect(
+      await field.evaluate((input) => input.scrollWidth - input.clientWidth),
+      `the words asked, past the field at ${width}px`,
+    ).toBeLessThanOrEqual(0);
+    await field.press("Escape");
+    await expect(field).toHaveValue("");
   }
 });

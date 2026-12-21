@@ -211,8 +211,17 @@ export async function typeOf(text: Locator) {
  * and a part with a `font` of its own, as a Task's mark has, ignores a size set only on its line.
  * What the screen draws inside `scope` afterwards keeps its own size.
  */
-export async function atTextSize(scope: Locator, px: number) {
-  await scope.evaluate((root, size) => {
+export function atTextSize(scope: Locator, px: number) {
+  return drawnLarger(scope, { px });
+}
+
+/** Everything inside `scope` at this many times its own size, set as `atTextSize` sets it. */
+export function atTextTimes(scope: Locator, times: number) {
+  return drawnLarger(scope, { times });
+}
+
+async function drawnLarger(scope: Locator, to: { px: number } | { times: number }) {
+  await scope.evaluate((root, to) => {
     const elements = [root, ...root.querySelectorAll<HTMLElement | SVGElement>("*")];
     // Each read before any is set, since a size set on one changes what its children inherit.
     const drawn = elements.map((element) => {
@@ -220,6 +229,7 @@ export async function atTextSize(scope: Locator, px: number) {
       return { element, size: Number.parseFloat(style.fontSize), line: style.lineHeight };
     });
     for (const { element, size: was, line } of drawn) {
+      const size = "px" in to ? to.px : was * to.times;
       element.style.setProperty("font-size", `${size}px`, "important");
       if (line.endsWith("px") && was > 0) {
         const grown = (Number.parseFloat(line) * size) / was;
@@ -227,7 +237,7 @@ export async function atTextSize(scope: Locator, px: number) {
         element.style.setProperty("line-height", `${grown}px`);
       }
     }
-  }, px);
+  }, to);
 }
 
 /**
@@ -1165,6 +1175,24 @@ export async function contextWith(
     await callContextTool(page, id, "move_task", { id: task.id, project_id: made.id });
   }
   return { id, tasks, project: made as { id: string; name: string } };
+}
+
+/** Make these Tasks in a Context, each due long ago, so Attention counts them, fifty at a time. */
+export async function overdueTasks(page: Page, id: string, titles: string[]) {
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Errands",
+    tasks: titles.map((title) => ({ title })),
+  });
+  const tasks = record.tasks as { id: string }[];
+  for (let start = 0; start < tasks.length; start += 50) {
+    await Promise.all(
+      tasks
+        .slice(start, start + 50)
+        .map((task) =>
+          callContextTool(page, id, "set_task_dates", { id: task.id, due_date: "2020-01-06" }),
+        ),
+    );
+  }
 }
 
 /** Call a Deployment tool as the screen does. */

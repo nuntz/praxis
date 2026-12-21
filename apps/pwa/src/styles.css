@@ -1709,6 +1709,17 @@ button.jump-to-latest {
 }
 
 /*
+ * Text drawn nothing and said by nothing, whose width follows the size the text beside it is drawn
+ * at, however the person set it, and its font: watched where a layout must be made again as the
+ * text grows and no box of its own changes width.
+ */
+.text-measure {
+  position: absolute;
+  width: max-content;
+  visibility: hidden;
+}
+
+/*
  * From 720px to 1799px: the Journal, then one side panel, which shows Attention or the
  * Conversation, the other hidden, chosen by the two tabs at its head (ADR 0029). Below 1200px it
  * takes up to 360px and is never wider than the Journal: both grow from nothing, and it stops at
@@ -1786,6 +1797,44 @@ button.jump-to-latest {
     font-weight: 700;
   }
 
+  /*
+   * Where the text is too large for both tabs on one line of the panel, each takes a line of its
+   * own, whole, their icons in line, and the pill's ends keep the round of a tab's. Decided from
+   * the text's size and the panel's width, never from the count (`stackTabs` in side-tabs.ts).
+   */
+  .side-tabs[data-stacked] {
+    flex-direction: column;
+    border-radius: calc(var(--act-target) / 2 + 4px);
+  }
+
+  .side-tabs[data-stacked] button {
+    justify-content: flex-start;
+  }
+
+  /*
+   * What that is decided by, drawn nothing: as wide as the pill on one line with 1,000 on
+   * Attention's tab, whatever the count is. Its words are the tabs' and that count's, in their
+   * type; its padding is all in the pill that does not grow with the text: the gaps between icon,
+   * name and count, the badge's padding, the gap between the tabs and the pill's own edge, then
+   * each tab's icon and padding. It runs out at its start, where nothing scrolls to it.
+   */
+  .side-tabs-room {
+    right: 0;
+    padding-inline: calc(5 * var(--space-2) + var(--space-1) + 8px)
+      calc(2 * (18px + var(--space-3) + var(--space-4)));
+    font: var(--type-button);
+  }
+
+  .side-tabs-room::before {
+    content: "AttentionAgent";
+  }
+
+  .side-tabs-room::after {
+    font-size: 0.87em;
+    font-variant-numeric: tabular-nums;
+    content: "1,000";
+  }
+
   /* The Agent's icon, with the phone's marks at its shoulders: the unread dot, the Call's phone. */
   .side-tab-icon {
     position: relative;
@@ -1823,6 +1872,10 @@ button.jump-to-latest {
     top: calc(var(--panel-inset) + var(--act-target));
     border-top-left-radius: 0;
     border-top-right-radius: 0;
+  }
+
+  .peer.attention:has(.side-tabs[data-stacked]) .inspector {
+    top: calc(var(--panel-inset) + 2 * var(--act-target) + var(--space-1));
   }
 
   .peer.attention .inspector-head {
@@ -2681,7 +2734,10 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   text-align: start;
 }
 
-/* The title keeps about 7em whatever its marks, which give way to it (makeRoom in AttentionRows.tsx). */
+/*
+ * The title keeps about 7em, or 6em below, whatever its marks, which give way to it (makeRoom in
+ * AttentionRows.tsx).
+ */
 .attention-row .attention-row-open > .task-title {
   display: -webkit-box;
   flex: 1;
@@ -2690,6 +2746,29 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+}
+
+/*
+ * About 6em where the side panel is 360px and its inset 28px, so an Overdue day in a year gone by
+ * stays on the title's line, as it does where the inset is 20px or the panel 420px.
+ */
+@media (1024px <= width < 1200px) {
+  .attention-row .attention-row-open > .task-title {
+    min-width: 6em;
+  }
+}
+
+/*
+ * The size and font Attention's rows are drawn in, a title's and a mark's, since a browser's
+ * smallest text size can grow the one and not the other (`followText` in AttentionRows.tsx).
+ */
+.attention-rows-measure::before,
+.attention-rows-measure::after {
+  content: "Overdue";
+}
+
+.attention-rows-measure::after {
+  font-size: 0.87em;
 }
 
 .attention-row-signs {
@@ -3878,8 +3957,9 @@ button.call-control {
 }
 
 /*
- * Wider than a phone, the field is a pill in the Journal's header, beside its title, and the chips
- * show under the header only while the search is in use: entered, or asking (section 8.4).
+ * Wider than a phone, the field is a pill in the Journal's header, beside its title, or below 1024px
+ * under it, and the chips show under the header only while the search is in use: entered, or
+ * asking (section 8.4).
  */
 @media (width >= 720px) {
   .journal-search {
@@ -3923,15 +4003,42 @@ button.call-control {
   }
 
   /*
-   * Open over an empty Journal on a short screen, as a phone held sideways, the search leaves what
-   * the Journal says too little room. The column does not scroll there, so nothing on the screen
+   * Below 1024px the Journal is too narrow for a field beside its title to hold what is asked, so
+   * the field is always on a line of its own under the title, the column's width, whether or not a
+   * search is in use, and never moves.
+   */
+  @media (width < 1024px) {
+    .journal-search {
+      padding-bottom: var(--space-3);
+    }
+
+    .peer.journal .journal-search .search-row {
+      position: static;
+      width: 100%;
+    }
+
+    /*
+     * Its line leaves an empty Journal on a phone held sideways just room for its two lines: they
+     * take what is under them, the inset over the composer and the gap before the days, of which it
+     * has none.
+     */
+    .peer.journal
+      .journal-search:not(.in-use)
+      ~ .peer-body:has(> .peer-empty):not(:has(> .journal-earlier, > .peer-note)) {
+      gap: 0;
+      padding-bottom: var(--space-1);
+    }
+  }
+
+  /*
+   * On a short screen, as a phone held sideways, the search leaves what an empty Journal says too
+   * little room: open, or below 1024px at rest too, its field then on a line of its own. The column does not scroll there, so nothing on the screen
    * scrolls with nothing in it the keyboard can reach, and no line is cut: the words are a column
    * that wraps from under an empty first item as wide as it is, so a paragraph that does not fit
    * under what is above it goes past its side, where it is clipped. With Show earlier Entries or the
    * note on older Entries above it, the column scrolls as ever.
    */
-  .journal-search.in-use
-    ~ .peer-body:has(> .peer-empty):not(:has(> .journal-earlier, > .peer-note)) {
+  .journal-search ~ .peer-body:has(> .peer-empty):not(:has(> .journal-earlier, > .peer-note)) {
     overflow-y: clip;
 
     > .peer-empty {

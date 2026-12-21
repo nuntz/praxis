@@ -60,7 +60,9 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     page,
   }, testInfo) => {
     const { name } = await contextOfOwn(page, testInfo, "Sideways");
-    const { line, hint } = await emptyJournal(page, name);
+    // At rest, its field on a line of its own under the title, both show whole already.
+    const { column, line, hint } = await emptyJournal(page, name);
+    expect(await scrolledBy(column), "scrolled at rest").toBe(0);
     await enterSearch(page);
     for (const said of [line, hint]) await expect(said).not.toBeInViewport();
     // Left so, the search open, for the accessibility check to see it in light and in dark.
@@ -72,9 +74,20 @@ test.describe("on a phone held sideways, the search opened over an empty Journal
     const { name } = await contextOfOwn(page, testInfo, "Sideways room");
     const { column, line, hint } = await emptyJournal(page, name);
     await enterSearch(page);
+    // Shorter at rest, no line is cut either.
+    await page.keyboard.press("Escape");
+    for (let height = SIDEWAYS.height; height >= SIDEWAYS.height - 60; height -= 4) {
+      await page.setViewportSize({ ...SIDEWAYS, height });
+      await drawn(page);
+      expect(await scrolledBy(column), `scrolled at rest at ${height}px`).toBe(0);
+      for (const said of [line, hint]) {
+        expect(await shown(said), `at rest at ${height}px`).not.toBe("cut");
+      }
+    }
+    await enterSearch(page);
     // Taller a few pixels at a time, less than a line, until there is room for both.
     const seen = new Set<string>();
-    for (let height = SIDEWAYS.height; height <= SIDEWAYS.height + 120; height += 4) {
+    for (let height = SIDEWAYS.height; height <= SIDEWAYS.height + 180; height += 4) {
       await page.setViewportSize({ ...SIDEWAYS, height });
       await drawn(page);
       expect(await scrolledBy(column), `scrolled at ${height}px`).toBe(0);

@@ -15,7 +15,7 @@ import Sparkles from "lucide-solid/icons/sparkles";
 import UserRound from "lucide-solid/icons/user-round";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
-import { type CameUpSaid, ProjectRow, TaskRow } from "./AttentionRows.tsx";
+import { type CameUpSaid, followText, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { createArrowList } from "./arrow-list.ts";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
@@ -542,6 +542,7 @@ export function Attention(props: {
           </Show>
         </p>
       </div>
+      <span class="text-measure attention-rows-measure" aria-hidden="true" ref={followText} />
       <PeerBody
         class="attention-body"
         ref={(element) => {

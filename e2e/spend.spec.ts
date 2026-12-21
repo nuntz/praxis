@@ -4,12 +4,14 @@ import {
   boxOf,
   capStandIn,
   closeSettings,
+  contextOfOwn,
   drawn,
   expect,
   heard,
   holdCall,
   lastShown,
   makeContext,
+  onPhone,
   openSettings,
   sentTo,
   showTab,
@@ -383,6 +385,27 @@ test("Set cap pressed while the spend is being read sends nothing, and sets the 
   await expect(spend.getByRole("status")).toHaveText("The cap is now $55.00.");
   await expect(spend.getByTestId("spend-against-cap")).toHaveText("$4.00 of $55.00");
   expect(sent).toEqual([{ cap: 55 }]);
+});
+
+test("at the cap, crossing 720px with the focus on the phone's Agent tab hands it to the cap's Notice, in the composer's place", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The widths are set on the desktop's Device.");
+  const { id } = await contextOfOwn(page, testInfo, "Capped crossing");
+  await lastShown(page, id);
+  // The shared Deployment is never at the cap, so this screen is told it is.
+  await capStandIn(page);
+  await page.setViewportSize({ width: 719, height: 900 });
+  await page.goto("/");
+  const tab = page
+    .getByRole("navigation", { name: "Tabs" })
+    .getByRole("button", { name: "Agent", exact: true });
+  await tab.click();
+  const notice = page.getByRole("region", { name: "Conversation" }).locator(".cap-reached");
+  await expect(notice).toBeVisible();
+  await expect(tab).toBeFocused();
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(notice).toBeFocused();
 });
 
 test("at the cap, the Conversation's composer gives way to a Notice that opens the cap in settings, as Attention's Notice of it does", async ({
