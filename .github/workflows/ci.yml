@@ -47,6 +47,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Empty on a push to master, where nothing is closing.
           PULL_REQUEST: ${{ github.event.pull_request.number }}
+      - name: A change to the screen's styles has its checks on a real device done or put off
+        run: bun run check:devices
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Empty on a push to master, where there is no body to read.
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
       - name: Domain package (bun test)
         run: bun run test:domain
       - name: PWA (bun test)
