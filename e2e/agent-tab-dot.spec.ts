@@ -5,9 +5,11 @@ import {
   callContextTool,
   closeSettings,
   conversationOfOwn,
+  drawn,
   expect,
   heard,
   holdAgentMessages,
+  holdCleared,
   holdFailedRuns,
   installedApp,
   makeContext,
@@ -180,6 +182,72 @@ test("on a phone, an answer come in Settings keeps its dot when a launch leaves 
   await expect(page.getByRole("region", { name: "Journal", exact: true })).toBeVisible();
   await expect(conversation).toBeHidden();
   await carriesTheDot(agentTab(page));
+});
+
+test("an answer come while the live channel was down, as on a phone asleep, puts the dot on the Agent tab once it is read, and one already seen never does", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Asleep");
+  const agent = await holdAgentMessages(page);
+  const { conversation, send } = await open();
+  await send(`Say: While asleep ${tag}.`);
+  await expect.poll(agent.held).toBe(1);
+  await showTab(page, testInfo, "Attention");
+  const tab = agentTab(page);
+  await carriesNothing(tab);
+  await agent.lose();
+  await carriesTheDot(tab);
+  await tab.click();
+  await expect(conversation.getByText(`While asleep ${tag}.`, { exact: true })).toBeVisible();
+  await carriesNothing(tab);
+
+  // Read again as the channel joins again, and first as the screen opens, it is no news.
+  await showTab(page, testInfo, "Attention");
+  await agent.lose();
+  await drawn(page);
+  await carriesNothing(tab);
+  const read = page.waitForResponse(/\/tools\/list_messages$/);
+  await page.reload();
+  await read;
+  // The column is hidden, so its words are found on the page.
+  await expect(page.getByText(`While asleep ${tag}.`, { exact: true })).toBeAttached();
+  await carriesNothing(tab);
+});
+
+test("a failed Run's Notice come while the live channel was down puts the dot on the Agent tab once it is read", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Failed asleep");
+  const failures = await holdFailedRuns(page);
+  const { send } = await open();
+  await send(`Unreachable once: is the van booked ${tag}`);
+  await expect.poll(failures.held).toBe(1);
+  await showTab(page, testInfo, "Attention");
+  const tab = agentTab(page);
+  await carriesNothing(tab);
+  await failures.lose();
+  await carriesTheDot(tab);
+});
+
+test("the Conversation cleared drops the dot for an answer not yet seen, heard at once or once the live channel joins again", async ({
+  page,
+}, testInfo) => {
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Cleared");
+  const clearing = await holdCleared(page);
+  const { composer } = await open();
+  await expect(composer).toBeVisible();
+  await showTab(page, testInfo, "Attention");
+  const tab = agentTab(page);
+  for (const heardBy of [() => clearing.release(), () => clearing.lose()]) {
+    const words = `Soon gone ${tag} ${crypto.randomUUID().slice(0, 8)}.`;
+    await callContextTool(page, id, "send_message", { words: `Say: ${words}` });
+    await expect(heard(page, `The Agent answered: ${words}`)).toBeVisible();
+    await carriesTheDot(tab);
+    await callContextTool(page, id, "clear_conversation", { up_to: new Date().toISOString() });
+    await expect.poll(clearing.held).toBe(1);
+    await heardBy();
+    await carriesNothing(tab);
+  }
 });
 
 test("a failed Run's Notice come while Attention is shown puts the dot on the Agent tab, until the tab is shown", async ({

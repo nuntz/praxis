@@ -8,6 +8,7 @@ import {
   type Page,
   type Route,
   type TestInfo,
+  type WebSocketRoute,
 } from "@playwright/test";
 import type { Accent, ContextListing, LiveMessage, Spend } from "@praxis/domain";
 
@@ -1518,8 +1519,10 @@ export async function installedApp(page: Page) {
 async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
   const holding: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
+  let channel: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
+    channel = socket;
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {
       if (!held(JSON.parse(String(message)))) return socket.send(message);
@@ -1536,7 +1539,22 @@ async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
     release: (count = holding.length) => {
       for (const message of holding.splice(0, count)) toScreen?.(message);
     },
+    /**
+     * Drop the channel with what is held lost, as on a phone that slept while it came: the screen
+     * joins again, and reads the newest Messages, which hold it. Returns once that read is answered.
+     */
+    lose: async () => {
+      holding.length = 0;
+      const readAfresh = page.waitForResponse(/\/tools\/list_messages$/);
+      await channel?.close();
+      await readAfresh;
+    },
   };
+}
+
+/** Hold the word that the Conversation was cleared on the live channel until released. */
+export function holdCleared(page: Page) {
+  return holdLive(page, (heard) => heard.kind === "cleared");
 }
 
 /**

@@ -222,7 +222,8 @@ export function App() {
   /**
    * Whether an answer, or a failed Run's Notice, came while the Agent tab was not shown: its dot
    * says so until it is, across 720px too (section 8.5). It is the screen's alone, unlike a Brief's
-   * or a Review's unread, which is the server's: a switch of Context drops it.
+   * or a Review's unread, which is the server's: a switch of Context drops it, and so
+   * does the Conversation cleared.
    */
   const [unseen, setUnseen] = createSignal(false);
   function markUnseen() {
@@ -990,6 +991,7 @@ export function App() {
                           timeZone={timeZone()}
                           onShowRecord={showRecord}
                           onArrived={markUnseen}
+                          onCleared={() => setUnseen(false)}
                           tabs={sideTabs()}
                         />
                       </main>

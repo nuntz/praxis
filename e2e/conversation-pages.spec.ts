@@ -1,6 +1,7 @@
 import type { Page, Request, TestInfo, WebSocketRoute } from "@playwright/test";
 import type { Message, MessagesPage } from "@praxis/domain";
 import {
+  agentTab,
   belowKeptClear,
   boxOf,
   callContextTool,
@@ -8,6 +9,7 @@ import {
   drawn,
   expect,
   outlineCut,
+  showTab,
   test,
 } from "./fixtures.ts";
 
@@ -257,6 +259,29 @@ test("an earlier page still out when the Conversation is cleared shows nothing, 
   ).toBeVisible();
   await expect(messages).toHaveCount(0);
   expect(asked.filter((cursor) => cursor !== undefined)).toEqual(["before-3"]);
+});
+
+test("a newest page that reaches further back than the Messages shown brings no dot to the Agent tab, and one that brings an answer after them does", async ({
+  page,
+}, testInfo) => {
+  const { tag, open, drop } = await conversationWithChannel(page, testInfo, "Reaching back");
+  const all = said(tag, [1, 2, 3]);
+  let holds: [from: number, to: number] = [2, 2];
+  await pages(page, async () => ({ messages: exchanges(all, ...holds), next_cursor: null }));
+  const { messages } = await open();
+  await expect(messages).toHaveText(wordsOf(exchanges(all, 2, 2)));
+  await showTab(page, testInfo, "Attention");
+
+  // Behind the tab the column is hidden, so its words are found on the page.
+  holds = [1, 2];
+  await drop();
+  await expect(page.getByText(`Answer 1 ${tag}`, { exact: true })).toBeAttached();
+  await drawn(page);
+  await expect(agentTab(page)).toHaveAccessibleName("Agent");
+
+  holds = [1, 3];
+  await drop();
+  await expect(agentTab(page)).toHaveAccessibleName("Agent, unread");
 });
 
 test("a newest page that holds none of the Messages shown replaces them, at its newest, and the earlier pages bring them back in order", async ({
