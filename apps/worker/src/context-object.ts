@@ -853,9 +853,9 @@ export function contextObject(
       }
       const result = await this.serve(request);
       // Every call from a Connection is kept, reads included, as none of what it sent or was
-      // given (section 7.3). None reaches a Context being deleted, which is retired first, and
-      // retiring it ended its Connections. A stuck object keeps none, above, since it serves
-      // nothing and its tables may be from before the record.
+      // given (section 7.3). Retiring a Context ends its Connections, so one deleted has none to
+      // keep but a call its deletion overtook, whose record would go with it. A stuck object keeps
+      // none, above, since it serves nothing and its tables may be from before the record.
       const { caller } = request;
       if (isConnection(caller) && !this.#deleted) {
         const { tool, arrivedAt: at } = request;
@@ -963,6 +963,7 @@ export function contextObject(
       if (!meaningBuilt(sql)) return { words_only: "stale" };
       try {
         const spend = await this.deployment().beforeEmbedding(await this.spendReport(at), at);
+        if (!(await this.stillHere())) return null;
         if (spend.notice === "cap_reached") return { words_only: "cap_reached" };
         const found = await this.beforeDeletion(async () => {
           const [embedding] = await index.embed([words]);
@@ -1341,6 +1342,8 @@ export function contextObject(
       key: string | undefined,
       run: () => Promise<ToolResult<unknown>>,
     ): Promise<ToolResult<unknown>> {
+      // One of the Call tools may have waited here for the one before it.
+      if (!(await this.stillHere())) return notReachable();
       const sql = this.ctx.storage.sql;
       const keyed = { caller: request.caller, key, tool, at: request.arrivedAt };
       const repeated = repeatedKey(sql, keyed);
@@ -1387,11 +1390,12 @@ export function contextObject(
       const set = await voice.setUp(sessionRequest(input.offer));
       if (set === "key_refused") await this.reportVoiceKey({ key: "refused", at });
       if (typeof set === "string") return refusal(VOICE_REFUSED[set], []);
-      if (!(await this.stillHere())) {
-        // Set up for a Context deleted meanwhile, which holds no Call: nothing else would end it.
+      // Set up for a Context deleted meanwhile, which holds no Call: nothing else would end it.
+      const endedAsDeleted = async () => {
         await voice.end(set.session);
         return notReachable();
-      }
+      };
+      if (!(await this.stillHere())) return endedAsDeleted();
       const id = crypto.randomUUID();
       insertCall(this.ctx.storage.sql, { id, session: set.session, at });
       // Armed first, so a Call the Deployment object never hears of still ends once it is silent.
@@ -1402,6 +1406,7 @@ export function contextObject(
       } catch {
         console.error(JSON.stringify({ call: "untold", told: "starting" }));
       }
+      if (!(await this.stillHere())) return endedAsDeleted();
       return success({ call: { id, answer: set.answer } });
     }
 
@@ -1548,6 +1553,8 @@ export function contextObject(
     private async endCallsUnheard(at: number): Promise<void> {
       if (!(await this.stillHere())) return;
       for (const call of callsGoing(this.ctx.storage.sql)) {
+        // Ending the one before told the Deployment object so.
+        if (!(await this.stillHere())) return;
         if (call.alive_at + SIGN_OF_LIFE_LAPSE <= at) {
           await this.endAtProvider(call.id, { at, ended: "no_sign_of_life" });
         }
@@ -1689,9 +1696,16 @@ export function contextObject(
       };
     }
 
-    /** The Deployment object this Context was made by, which it asks things of (section 9.2). */
+    /** The id of the Deployment object this Context was made by, once read. */
+    #madeBy: string | null = null;
+
+    /**
+     * The Deployment object this Context was made by, which it asks things of (section 9.2). Read
+     * from the storage once, so what a deletion overtook can still tell it what it has to.
+     */
     private deployment() {
-      const kept = deploymentOfContext(this.ctx.storage.sql);
+      if (!this.#deleted) this.#madeBy ??= deploymentOfContext(this.ctx.storage.sql);
+      const kept = this.#madeBy;
       return kept === null
         ? deploymentOf(this.env)
         : this.env.DEPLOYMENT.get(this.env.DEPLOYMENT.idFromString(kept));

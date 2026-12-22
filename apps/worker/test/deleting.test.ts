@@ -1,4 +1,4 @@
-import type { RunRecord } from "@praxis/domain";
+import type { Caller, RunRecord } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { embeddingCost } from "../src/meaning.ts";
 import { holdNextAsk } from "./answer-faults.ts";
@@ -13,9 +13,16 @@ import {
   setMeaningFailing,
   setRemovalBatch,
 } from "./meaning-fake.ts";
-import { answering, heldAnswer, scriptModel } from "./model-fake.ts";
+import {
+  answering,
+  answeringAtCost,
+  failing,
+  heldAnswer,
+  KEY_REFUSED,
+  scriptModel,
+} from "./model-fake.ts";
 import { received } from "./push-fake.ts";
-import { atOnce, contextIn, contextWithItsDeployment, hand, value } from "./seam.ts";
+import { atOnce, connection, contextIn, contextWithItsDeployment, hand, value } from "./seam.ts";
 import { holdRunCheck, holdSpendReport } from "./spend-faults.ts";
 import { holdEnd, holdSetUp, voiceSessions } from "./voice-fake.ts";
 
@@ -253,8 +260,8 @@ describe("delete_context as a Message sent before the Context was retired waits 
 describe("delete_context while a call sent before the Context was retired is under way", () => {
   const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=device\r\n";
 
-  const calling = ({ deployment, id }: Made, tool: string, input: object) =>
-    deployment.callUnjudgedIn(id, hand, tool, input);
+  const calling = ({ deployment, id }: Made, tool: string, input: object, by: Caller = hand) =>
+    deployment.callUnjudgedIn(id, by, tool, input);
 
   async function startedCall(made: Made): Promise<string> {
     const result = await made.context.callAny(hand, "start_call", { offer: OFFER });
@@ -262,12 +269,12 @@ describe("delete_context while a call sent before the Context was retired is und
   }
 
   /** Delete the Context as this call waits on the Deployment object, and give the call's answer. */
-  async function overtaken(made: Made, tool: string, input: object) {
+  async function overtaken(made: Made, tool: string, input: object, by?: Caller) {
     await retire(made);
     let answer: Promise<unknown> = Promise.resolve();
     value(
       await deletingWhile(made, () => {
-        answer = calling(made, tool, input);
+        answer = calling(made, tool, input, by);
       }),
     );
     const answered = await answer;
@@ -277,15 +284,31 @@ describe("delete_context while a call sent before the Context was retired is und
 
   const NOT_REACHED = { ok: false, error: { code: "not_found" } };
 
-  test("a search embeds nothing once the Context is deleted, and is answered as made in none", async () => {
+  test.each([
+    ["the hand", hand],
+    ["a Connection", connection],
+  ])(
+    "a search by %s embeds nothing once the Context is deleted, and is answered as made in none",
+    async (_, by) => {
+      const made = await contextBeforeBrief();
+      const words = marked("Weeded the garden");
+      atOnce(await made.context.call(hand, "record_entry", { words }));
+      await made.context.meaningSettled();
+
+      expect(await overtaken(made, "search", { words: "garden" }, by)).toMatchObject(NOT_REACHED);
+
+      expect(await spent(made)).toBeCloseTo(embeddingCost([words]), 12);
+    },
+  );
+
+  test("a search at the cap is answered as made in none", async () => {
+    scriptModel(answeringAtCost(2));
     const made = await contextBeforeBrief();
-    const words = marked("Weeded the garden");
-    atOnce(await made.context.call(hand, "record_entry", { words }));
-    await made.context.meaningSettled();
+    value(await made.context.callAny(hand, "send_message", { words: marked("Hello") }));
+    await made.context.runsEnded();
+    value(await made.deployment.call(hand, "set_spend_cap", { cap: 1 }));
 
     expect(await overtaken(made, "search", { words: "garden" })).toMatchObject(NOT_REACHED);
-
-    expect(await spent(made)).toBeCloseTo(embeddingCost([words]), 12);
   });
 
   test("a search whose words are being embedded is waited for, and what it cost counts", async () => {
@@ -359,6 +382,42 @@ describe("delete_context while a call sent before the Context was retired is und
     expect(voiceSessions()).toMatchObject([{ endedByObject: true, timesEnded: 1 }]);
   });
 
+  test("a Call set up once the deletion has begun is ended at the provider too", async () => {
+    const made = await contextBeforeBrief();
+    const letGo = holdSetUp();
+    const starting = calling(made, "start_call", { offer: OFFER });
+    await onItsWay();
+    await retire(made);
+
+    value(await deletingWhile(made, letGo));
+
+    expect(await starting).toMatchObject(NOT_REACHED);
+    expect(voiceSessions()).toMatchObject([{ endedByObject: true, timesEnded: 1 }]);
+  });
+
+  test("the end of a Call waiting behind its sign of life is answered as in none", async () => {
+    const made = await contextBeforeBrief();
+    const call = await startedCall(made);
+    await retire(made);
+    let answers: Promise<unknown>[] = [];
+
+    value(
+      await deletingWhile(made, () => {
+        answers = [
+          calling(made, "note_call_alive", { call }),
+          calling(made, "end_call", {
+            call,
+            ended: "hung_up",
+            provider_end: null,
+            key: crypto.randomUUID(),
+          }),
+        ];
+      }),
+    );
+
+    expect(await Promise.all(answers)).toMatchObject([NOT_REACHED, NOT_REACHED]);
+  });
+
   test("a sign of life in a Call is answered as in none", async () => {
     const made = await contextBeforeBrief();
     const call = await startedCall(made);
@@ -395,6 +454,33 @@ describe("delete_context while the Context's alarm is at work", () => {
     letGo();
 
     await waking;
+    expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+  });
+
+  test("two Calls gone silent, it looks for the second in no table, and the start of it ends it", async () => {
+    const made = await contextBeforeBrief();
+    value(await made.context.call(hand, "set_brief_time", { time: null }));
+    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    // The second is going, and the first is yet to hear that it took its place.
+    const replaced = holdNextAsk("endReplaced");
+    const second = made.deployment.callUnjudgedIn(made.id, hand, "start_call", {
+      offer: "v=0\r\n",
+    });
+    await replaced.reached;
+    await retire(made);
+    made.deployment.advance(MINUTE);
+    let waking = Promise.resolve();
+
+    value(
+      await deletingWhile(made, () => {
+        waking = made.deployment.fireAlarmOf(made.id);
+      }),
+    );
+
+    await waking;
+    replaced.release();
+    expect(await second).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(voiceSessions()).toMatchObject([{ timesEnded: 1 }, { timesEnded: 1 }]);
     expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
   });
 
@@ -550,6 +636,23 @@ describe("delete_context as a Run winds up, past what its report counts", () => 
     });
     report.release();
     await onItsWay();
+  });
+
+  test("still tells the Deployment that the provider refused the key", async () => {
+    scriptModel(failing(KEY_REFUSED));
+    const made = await contextWithItsDeployment("2026-11-16T06:59:00.000Z");
+    const { context: home } = await contextIn(made.deployment, "Home");
+    const report = holdSpendReport();
+    value(await made.context.callAny(hand, "send_message", { words: marked("Hello") }));
+    await report.reached;
+    await retire(made);
+    value(await deleting(made));
+
+    report.release();
+
+    await expect
+      .poll(async () => value(await home.call(hand, "list_notices", {})).items)
+      .toMatchObject([{ kind: "key_refused" }]);
   });
 
   test("tells no Device of a Brief whose Context was deleted as it ended", async () => {
