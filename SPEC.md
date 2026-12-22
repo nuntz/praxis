@@ -994,7 +994,7 @@ ADR 0018.
 Settings shows when the last Backup was made, from `get_last_backup`. When none has succeeded for three days a standing Notice appears in Attention, leading to Backups and Export in settings. It is not a Notification.
 
 - The three days count from the last Backup made or, before any, from the first Context made. A day the daily trigger did not fire counts as one that failed.
-- Each day's Backup, made or failed, deletes those made 30 days or more before it, so a record removed for good outlives its 30 days in no Backup.
+- Each day's Backup, made or failed, deletes those made 30 days or more before it, counted in UTC days whatever the time of day of either, so a record removed for good outlives its 30 days in no Backup.
 - The daily trigger fires at 03:00 UTC, and a Backup is named after the day it was due, `praxis-export-YYYY-MM-DD.zip`, the name an Export downloads under.
 
 ### 10.4 Deleting a Context
@@ -1016,7 +1016,7 @@ Settings shows when the last Backup was made, from `get_last_backup`. When none 
 | The record of a Connection's calls | 90 days |
 | Run records and Call records | For good |
 | Conversation text | Until the person clears that Conversation |
-| Backups | 30 days, except the last one holding a stuck Context |
+| Backups | 30 days, counted in UTC, except the last one holding a stuck Context |
 | A caller's key for a write | 30 days |
 | An Unsent write | Until sent or discarded |
 | Sound | Never |
