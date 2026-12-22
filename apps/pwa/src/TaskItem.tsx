@@ -178,6 +178,30 @@ export function reopenedSaid(title: string): string {
   return `Reopened “${title}”.`;
 }
 
+/** A finish or a Reopen sent from this screen, its answer still out: which of the two it is. */
+type OnItsWay = { finish: boolean };
+
+/**
+ * The finish or Reopen on its way for each Task, by the Task's id. Kept here and not in the row it
+ * was pressed on: a read meanwhile can draw that row again, as a new object or in another section,
+ * and every row showing the Task, old or new, is busy until the answer is in.
+ */
+const [onTheirWay, setOnTheirWay] = createSignal<ReadonlyMap<string, OnItsWay>>(new Map());
+
+/** A Task's finish or Reopen sent. Returns how to say its answer is in. */
+function sendOnItsWay(id: string, finish: boolean): () => void {
+  const mine: OnItsWay = { finish };
+  setOnTheirWay((out) => new Map(out).set(id, mine));
+  return () =>
+    setOnTheirWay((out) => {
+      // One sent since, as a Try again pressed meanwhile, is still on its way.
+      if (out.get(id) !== mine) return out;
+      const left = new Map(out);
+      left.delete(id);
+      return left;
+    });
+}
+
 /**
  * Finishing and reopening a Task from where it is shown, by its round control, through the tools
  * Attention uses: with no network a finish is kept Unsent, and a finish still Unsent is undone on
@@ -201,16 +225,16 @@ export function createFinishing(props: {
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
-  const [sending, setSending] = createSignal(false);
+  // What a press asked for, on this row or another showing the Task, until its answer is in.
+  const onItsWay = () => onTheirWay().get(props.task().id);
+  const sending = () => onItsWay() !== undefined;
   const finished = () => props.task().state.is === "finished";
   // Finished on this Device and not yet sent; one the server refused is shown in Attention instead.
   const unsentFinish = () => unsentFinishOf(props.task().id);
   const shownFinished = () => finished() || unsentFinish() !== null;
-  // What the person's press on the round control asked for, until its answer is in.
-  const [pressed, setPressed] = createSignal<boolean | null>(null);
   // As pressed while its answer is out: a read of the Task meanwhile, from before the change, would
   // take back what the person sees they did.
-  const checked = () => pressed() ?? shownFinished();
+  const checked = () => onItsWay()?.finish ?? shownFinished();
 
   /** What a refusal says goes to `refused`, as the round control's own does. */
   async function setFinished(
@@ -226,7 +250,7 @@ export function createFinishing(props: {
     // Read before the answer, since the Task may be a store's, which the live channel changes.
     const { id, title, recurrence } = props.task();
     const task = { id, title, recurrence };
-    setSending(true);
+    const answered = sendOnItsWay(id, finish);
     try {
       if (finish) {
         // With no network the finish is kept Unsent, and the Task shows it.
@@ -250,7 +274,7 @@ export function createFinishing(props: {
     } catch (error) {
       refused(unreachableMessage(error));
     } finally {
-      setSending(false);
+      answered();
     }
     return null;
   }
@@ -262,7 +286,6 @@ export function createFinishing(props: {
   async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
     const finish = box.checked;
     props.onSending?.();
-    setPressed(finish);
     await change(finish, box, from, (message) =>
       props.onProblem(message, () => sendAgain(finish, box, from)),
     );
@@ -276,7 +299,6 @@ export function createFinishing(props: {
     refused: (message: string) => void,
   ) {
     const finished = await setFinished(finish, refused);
-    setPressed(null);
     // As the server last said it is, or finished Unsent on this Device.
     box.checked = shownFinished();
     if (finished) props.onFinished?.(finished, from);

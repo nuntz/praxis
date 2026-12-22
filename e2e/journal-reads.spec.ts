@@ -1,4 +1,4 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo, WebSocketRoute } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
@@ -15,6 +15,7 @@ import {
   routeOnce,
   showTab,
   test,
+  todayOf,
 } from "./fixtures.ts";
 
 // The Journal's reads and the changes it hears of meanwhile, in either order (CODING_STANDARDS.md,
@@ -276,6 +277,114 @@ test("a Task finished in the Journal stays ticked when a read of it sent before 
     journal.getByRole("checkbox", { name: "Oil the latches", exact: true }),
   ).toBeChecked();
 });
+
+/** Counts each finish and Reopen the screen sends from now on. */
+function countChanges(page: Page): () => number {
+  let sent = 0;
+  page.on("request", (request) => {
+    if (/\/tools\/(finish|reopen)_task$/.test(request.url())) sent++;
+  });
+  return () => sent;
+}
+
+test("a Task finished on an Entry's page the Journal no longer shows stays ticked and busy as a change made elsewhere draws its row again before the finish is answered", async ({
+  page,
+}, testInfo) => {
+  let channel: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    socket.connectToServer();
+    channel = socket;
+  });
+  const { id } = await contextOfOwn(page, testInfo, "Page's copy");
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: "Roof",
+    tasks: [{ title: "Clear the gutters" }],
+  });
+  const [task] = record.tasks as { id: string }[];
+  await olderThanAPage(page, id, "since");
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entries = journal.getByTestId("entry");
+  await expect(entries).toHaveCount(50);
+  await journal.getByRole("button", { name: "Show earlier Entries", exact: true }).click();
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  await expect(opened).toBeVisible();
+
+  // Changes gone from the log as the live channel rejoins: the Journal is read afresh, and shows
+  // its newest page alone, so the page is left on its own copy of the Entry, once read again.
+  await page.route(/\/tools\/list_changes$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
+  );
+  const copied = readOf(page, id, "get_entry", record.id);
+  expect(channel, "the live channel, routed").toBeDefined();
+  await channel?.close();
+  await copied;
+  await expect(entries).toHaveCount(50);
+  await expect(entry).toHaveCount(0);
+
+  // Held before it reaches the server, so what is read meanwhile has the Task still open.
+  const changesSent = countChanges(page);
+  const finish = await holdCall(page, /\/tools\/finish_task$/);
+  await opened.getByRole("checkbox", { name: "Clear the gutters", exact: true }).click();
+  await finish.asked();
+  await callContextTool(page, id, "rename_task", { id: task?.id, title: "Clear the drains" });
+  const box = opened.getByRole("checkbox", { name: "Clear the drains", exact: true });
+  await expect(box).toBeVisible();
+  expect(await box.isChecked(), "while the finish is out").toBe(true);
+  // Under an Entry a control is off while its change is on its way.
+  expect(await box.isDisabled(), "while the finish is out").toBe(true);
+  await box.click({ force: true });
+
+  const answer = page.waitForResponse(/\/tools\/finish_task$/);
+  finish.letGo();
+  expect((await (await answer).json()).ok).toBe(true);
+  await expect(box).toBeEnabled();
+  await expect(box).toBeChecked();
+  expect(changesSent(), "the finishes and Reopens sent").toBe(1);
+});
+
+for (const ends of ["made", "refused"] as const) {
+  test(`a Task finished in Attention stays ticked and busy as a change made elsewhere moves it to another section before the finish is answered, and is shown as it stands once it is ${ends}`, async ({
+    page,
+  }, testInfo) => {
+    const { id, tasks } = await contextWith(page, testInfo, ["Sweep the hearth"]);
+    const today = await todayOf(page, id);
+    await page.goto("/");
+    await showTab(page, testInfo, "Attention");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    const due = attention.getByRole("region", { name: /^Due( \d+)?$/ });
+    const changesSent = countChanges(page);
+    // Held before it reaches the server, so what is read meanwhile has the Task still open.
+    const finish = await holdCall(page, /\/tools\/finish_task$/, (route) =>
+      ends === "made"
+        ? route.continue()
+        : route.fulfill({
+            json: { ok: false, error: { code: "invalid_input", message: "Not finished now." } },
+          }),
+    );
+    await attention.getByRole("checkbox", { name: "Sweep the hearth", exact: true }).click();
+    await finish.asked();
+    await callContextTool(page, id, "set_task_dates", { id: tasks[0]?.id, due_date: today });
+    const box = due.getByRole("checkbox", { name: "Sweep the hearth", exact: true });
+    await expect(box).toBeVisible();
+    expect(await box.isChecked(), "while the finish is out").toBe(true);
+    await expect(box).toHaveAttribute("aria-busy", "true");
+    await box.click();
+    await expect(box).toBeChecked();
+
+    finish.letGo();
+    if (ends === "made") {
+      await expect(box).toHaveCount(0);
+    } else {
+      await expect(attention.getByText("Not finished now.")).toBeVisible();
+      await expect(box).not.toBeChecked();
+      await expect(box).not.toHaveAttribute("aria-busy");
+    }
+    expect(changesSent(), "the finishes and Reopens sent").toBe(1);
+  });
+}
 
 test("an earlier page, its answer held while Entries on it are deleted and edited elsewhere, shows them as they now are", async ({
   page,
