@@ -10,7 +10,7 @@ import { testMeaning } from "./meaning-fake.ts";
 import { testModel } from "./model-fake.ts";
 import { nextMoveFault } from "./move-faults.ts";
 import { fakePush } from "./push-fake.ts";
-import { befallCorrection } from "./spend-faults.ts";
+import { befallCorrection, befallRunCheck } from "./spend-faults.ts";
 import { ladderOf, testRelease } from "./upgrade-faults.ts";
 import { testVoice } from "./voice-fake.ts";
 
@@ -19,7 +19,7 @@ import { testVoice } from "./voice-fake.ts";
 // index on the fake (test/meaning-fake.ts), its Notifications sent to the fake push service
 // (test/push-fake.ts), its Calls set up at the fake voice provider (test/voice-fake.ts), its Backups kept in a bucket a test can make refuse them
 // (test/bucket.ts), a move into a Context made to fail as a test says (test/move-faults.ts), a
-// correction of a month's spend refused or held as a test says (test/spend-faults.ts), the answer
+// correction of a month's spend, or the check before a Run, refused or held as a test says (test/spend-faults.ts), the answer
 // to what the Deployment object asks of a Context lost on its way back, by an adapter at the one
 // module that asks it (src/context-reach.ts), as a test says (test/answer-faults.ts), and
 // each object waking under the release a test names, with steps a test gives it
@@ -53,11 +53,13 @@ const losingAnswers: Asking = async <M extends Asked>(
   return answer;
 };
 
-export class DeploymentObject extends deploymentObject(
+const DeploymentObjectBase = deploymentObject(
   () => fakePush,
   (id) => ladderOf(DEPLOYMENT_LADDER, id),
   losingAnswers,
-) {
+);
+
+export class DeploymentObject extends DeploymentObjectBase {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, { ...underRelease(env), BACKUPS: refusableBucket(env.BACKUPS) });
   }
@@ -66,6 +68,14 @@ export class DeploymentObject extends deploymentObject(
   override async takeSpendReport(report: SpendReport): Promise<void> {
     if (report.corrects === true) await befallCorrection();
     return super.takeSpendReport(report);
+  }
+
+  /** The check before a Run is refused or held, when the test says so. */
+  override async beforeRun(
+    ...asked: Parameters<InstanceType<typeof DeploymentObjectBase>["beforeRun"]>
+  ) {
+    await befallRunCheck();
+    return super.beforeRun(...asked);
   }
 }
 

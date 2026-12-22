@@ -1,6 +1,8 @@
-import type { AgentMessage, MessagesPage, PushSubscription } from "@praxis/domain";
+import type { AgentMessage, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
+import { deviceSwitchedOn } from "./devices.ts";
 import { marked } from "./markers.ts";
+import { embeddingHeld, holdEmbedding } from "./meaning-fake.ts";
 import {
   answering,
   failing,
@@ -9,8 +11,9 @@ import {
   scriptModel,
   UNAVAILABLE,
 } from "./model-fake.ts";
-import { holdPush, received, subscribe } from "./push-fake.ts";
-import { contextIn, contextWithItsDeployment, DAY, type Deployment, hand, value } from "./seam.ts";
+import { holdPush, received } from "./push-fake.ts";
+import { contextIn, contextWithItsDeployment, DAY, hand, value } from "./seam.ts";
+import { refuseRunChecks } from "./spend-faults.ts";
 
 // When a Context's object next wakes (section 9.2, docs/pi-durable.md): one alarm serves all it
 // waits for, and the Agent's heartbeat stands in it only while a Run is going. An object evicted
@@ -19,6 +22,17 @@ import { contextIn, contextWithItsDeployment, DAY, type Deployment, hand, value 
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
+
+/** As `Date` counts them. */
+const WEEKDAYS = [
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+] as const;
 
 type Made = Awaited<ReturnType<typeof contextWithItsDeployment>>;
 type Context = Made["context"];
@@ -31,12 +45,21 @@ async function contextWithNoClock(): Promise<Made> {
   return made;
 }
 
-/** A Context whose clock is the real one, and when its next Brief is: in two to three hours. */
-async function contextWithBriefAhead(): Promise<Made & { brief: number }> {
+/** A Context whose clock is the real one, and when its next Brief or Review is: in two to three hours. */
+async function contextWithAhead(kind: "Brief" | "Review"): Promise<Made & { at: number }> {
   const made = await contextWithNoClock();
-  const brief = Math.floor((Date.now() + 3 * HOUR) / HOUR) * HOUR;
-  const time = new Date(brief).toISOString().slice(11, 16);
-  value(await made.context.call(hand, "set_brief_time", { time }));
+  const at = Math.floor((Date.now() + 3 * HOUR) / HOUR) * HOUR;
+  const time = new Date(at).toISOString().slice(11, 16);
+  if (kind === "Brief") value(await made.context.call(hand, "set_brief_time", { time }));
+  else {
+    const day = WEEKDAYS[new Date(at).getUTCDay()];
+    value(await made.context.call(hand, "set_review_time", { day, time }));
+  }
+  return { ...made, at };
+}
+
+async function contextWithBriefAhead(): Promise<Made & { brief: number }> {
+  const { at: brief, ...made } = await contextWithAhead("Brief");
   return { ...made, brief };
 }
 
@@ -49,31 +72,20 @@ function toTheSecond(at: number | null): number | null {
   return at === null ? null : Math.round(at / 1000) * 1000;
 }
 
-/** An iPhone with Notifications switched on, by the subscription its browser was given. */
-async function phoneSwitchedOn(deployment: Deployment): Promise<PushSubscription> {
-  const phone = subscribe();
-  value(
-    await deployment.call(hand, "set_device_notifications", {
-      id: crypto.randomUUID(),
-      on: true,
-      subscription: phone,
-      user_agent: "Mozilla/5.0 (iPhone) Version/18.1 Safari/604.1",
-    }),
-  );
-  return phone;
-}
-
 describe("the alarm of a Context with nothing to do", () => {
-  test("is at its next Brief after each wake, though the object is evicted before every one", async () => {
-    const { deployment, id, context, brief } = await contextWithBriefAhead();
+  test.each(["Brief", "Review"] as const)(
+    "is at its next %s after each wake, though the object is evicted before every one",
+    async (kind) => {
+      const { deployment, id, context, at } = await contextWithAhead(kind);
 
-    for (let wake = 0; wake < 3; wake += 1) {
-      await deployment.wakeAgain(id);
-      expect(await context.runScheduledAlarm()).toBe(true);
+      for (let wake = 0; wake < 3; wake += 1) {
+        await deployment.wakeAgain(id);
+        expect(await context.runScheduledAlarm()).toBe(true);
 
-      await expect.poll(() => deployment.alarmOf(id)).toBe(brief);
-    }
-  });
+        await expect.poll(() => deployment.alarmOf(id)).toBe(at);
+      }
+    },
+  );
 
   test("stays where it was when a request that reads the Conversation wakes the object", async () => {
     const { deployment, id, context } = await contextWithBriefAhead();
@@ -181,7 +193,7 @@ describe("the alarm while a Run is going", () => {
   test("stays within the minute until the Run has wound up, once the runtime is done with it", async () => {
     scriptModel(answering("One is due."));
     const { deployment, id, context } = await contextWithBriefAhead();
-    const phone = await phoneSwitchedOn(deployment);
+    const device = await deviceSwitchedOn(deployment);
     const push = holdPush();
     deployment.advance(3 * HOUR);
     await context.fireAlarm();
@@ -193,7 +205,7 @@ describe("the alarm while a Run is going", () => {
 
     push.release();
     await context.runsEnded();
-    expect(received(phone)).toHaveLength(1);
+    expect(received(device)).toHaveLength(1);
     await expect.poll(() => deployment.alarmOf(id)).toBeGreaterThan(Date.now() + MINUTE);
   });
 
@@ -204,7 +216,7 @@ describe("the alarm while a Run is going", () => {
       lastWords(args[0]) === hello ? script(...args) : answering("One is due.")(...args),
     );
     const { deployment, id, context } = await contextWithBriefAhead();
-    const phone = await phoneSwitchedOn(deployment);
+    const device = await deviceSwitchedOn(deployment);
     // The Brief has ended by its record, and its Run is still telling the Devices.
     const push = holdPush();
     deployment.advance(3 * HOUR);
@@ -219,12 +231,50 @@ describe("the alarm while a Run is going", () => {
     await expect.poll(() => model.state.callCount).toBe(2);
 
     push.release();
-    await expect.poll(() => received(phone)).toHaveLength(1);
+    await expect.poll(() => received(device)).toHaveLength(1);
     // What the Run does once the Devices are told has no end a test can see.
     await scheduler.wait(100);
 
     expect(await deployment.alarmOf(id)).toBeLessThanOrEqual(Date.now() + MINUTE);
     answer();
     await context.runsEnded();
+  });
+});
+
+describe("the alarm while the object is at work", () => {
+  test("comes back within the minute for a Brief that could not be started, which it then starts", async () => {
+    scriptModel(answering("One is due."));
+    const { deployment, id, context } = await contextWithBriefAhead();
+    deployment.advance(3 * HOUR);
+    value(await context.call(hand, "list_entries", {}));
+    refuseRunChecks(1);
+
+    await expect(context.runScheduledAlarm()).rejects.toThrow("The check before a Run");
+    // The Agent opened for it says it is idle a moment after.
+    await scheduler.wait(100);
+
+    expect(await messages(context)).toEqual([]);
+    expect(await deployment.alarmOf(id)).toBeLessThanOrEqual(Date.now() + MINUTE);
+    expect(await context.runScheduledAlarm()).toBe(true);
+    await context.runsEnded();
+    expect(await messages(context)).toMatchObject([
+      { words: "One is due.", clock: { kind: "brief" } },
+    ]);
+    await expect.poll(() => deployment.alarmOf(id)).toBeGreaterThan(Date.now() + MINUTE);
+  });
+
+  test("is within the minute while words are being embedded, and then goes back", async () => {
+    const { deployment, id, context } = await contextWithBriefAhead();
+    const before = await deployment.alarmOf(id);
+    const release = holdEmbedding();
+    const held = embeddingHeld();
+    value(await context.call(hand, "record_entry", { words: marked("Garden") }));
+    await held;
+
+    expect(await deployment.alarmOf(id)).toBeLessThanOrEqual(Date.now() + MINUTE);
+
+    release();
+    await context.meaningSettled();
+    expect(await deployment.alarmOf(id)).toBe(before);
   });
 });

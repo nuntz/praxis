@@ -446,9 +446,7 @@ export class ContextAgent {
   readonly #host: AgentHost;
   readonly #model: AgentModel;
   #opened: Promise<{ harness: Harness; root: Conversation }> | null = null;
-  /** The runtime once it is open, for what it says it needs next. */
-  #harness: Harness | null = null;
-  /** How many Runs are being started, which the runtime does not know of yet. */
+  /** How many starts are under way (`#whileStarting`), which the runtime may not know of yet. */
   #starting = 0;
   /**
    * The answer of the Run going now, as carried down the live channel: what earlier rounds said,
@@ -569,7 +567,6 @@ export class ContextAgent {
       },
       context,
     );
-    this.#harness = harness;
     const agent = {
       model: { provider: this.#model.provider, modelId: this.#model.id },
       maxTurns: RUN_ROUNDS.message,
@@ -598,32 +595,35 @@ export class ContextAgent {
       },
       context,
     );
-    await this.#whileStarting(() => {
+    await this.#whileStarting(harness, () => {
       harness.resume();
       for (const run of runsNotEnded(this.#host.sql)) this.#follow(harness, root, run);
     });
     return { harness, root };
   }
 
-  /** Have the host's alarm armed for what the runtime needs next, and each Run not yet ended. */
-  #arm(wake: Wake = this.#harness?.wake() ?? { active: false }): Promise<void> {
+  /**
+   * Have the host's alarm armed for what the runtime says it needs next, for each start under way
+   * and for each Run not yet wound up.
+   */
+  #arm(wake: Wake): Promise<void> {
     const active = wake.active || this.#starting > 0 || this.#settling.size > 0;
     return this.#host.arm({ ...wake, active });
   }
 
   /**
-   * Start a Run, with the heartbeat armed before anything can start and until the Run is followed,
-   * so an object evicted meanwhile is woken to finish it: the runtime may say it is idle until it
-   * has taken the Run in.
+   * Start a Run, or have the runtime take up what is due, with the heartbeat armed before anything
+   * can start and until each Run started is followed, so an object evicted meanwhile is woken to
+   * finish it: the runtime may say it is idle until it has taken a Run in.
    */
-  async #whileStarting<T>(start: () => T | Promise<T>): Promise<T> {
+  async #whileStarting<T>(harness: Harness, start: () => T | Promise<T>): Promise<T> {
     this.#starting += 1;
     try {
-      await this.#arm();
+      await this.#arm(harness.wake());
       return await start();
     } finally {
       this.#starting -= 1;
-      await this.#arm();
+      await this.#arm(harness.wake());
     }
   }
 
@@ -667,7 +667,7 @@ export class ContextAgent {
   ): Promise<void> {
     const { harness, root } = await this.open(storage);
     const data: ClockData = { id: crypto.randomUUID(), kind, at };
-    await this.#whileStarting(async () => {
+    await this.#whileStarting(harness, async () => {
       const submission = await root.submit(
         {
           type: "input",
@@ -691,7 +691,7 @@ export class ContextAgent {
   /** The runtime fired the alarm: run what is due, and what a lost instance left. */
   async wake(storage: DurableObjectStorage): Promise<void> {
     const { harness } = await this.open(storage);
-    await this.#whileStarting(() => harness.resume());
+    await this.#whileStarting(harness, () => harness.resume());
   }
 
   /**
@@ -705,7 +705,7 @@ export class ContextAgent {
   ): Promise<PersonMessage> {
     const { harness, root } = await this.open(storage);
     const data: MessageData = { id: crypto.randomUUID(), ...message };
-    return this.#whileStarting(async () => {
+    return this.#whileStarting(harness, async () => {
       const submission = await root.submit(
         {
           type: "input",
@@ -746,7 +746,7 @@ export class ContextAgent {
     );
     if (newest?.id !== failed.message) return null;
     const last = (await root.entries({ order: "descending" }, 1, undefined, context)).items[0];
-    return this.#whileStarting(async () => {
+    return this.#whileStarting(harness, async () => {
       let submission: Submission;
       try {
         submission = await root.submit(
@@ -809,7 +809,7 @@ export class ContextAgent {
   #follow(harness: Harness, root: Conversation, run: RunRow): void {
     const settling = this.#settle(harness, root, run).finally(() => {
       this.#settling.delete(settling);
-      return this.#arm();
+      return this.#arm(harness.wake());
     });
     this.#settling.add(settling);
   }

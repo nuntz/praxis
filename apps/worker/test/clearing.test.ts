@@ -12,6 +12,7 @@ import {
   UNAVAILABLE,
 } from "./model-fake.ts";
 import { contextWithItsDeployment, hand, newContext, value } from "./seam.ts";
+import { holdRunCheck } from "./spend-faults.ts";
 
 // Clearing a Conversation (section 5.8, ADR 0010): the person drops all of the runtime's record
 // at once, by hand from the Context's settings, and the Journal, the change log and the Run
@@ -102,6 +103,22 @@ describe("clear_conversation", () => {
 
     expect(refused).toMatchObject({ ok: false, error: { code: "refused", in_the_way: [] } });
     answer();
+    await context.runsEnded();
+    expect((await messages(context)).items.map(({ from }) => from)).toEqual(["agent", "person"]);
+  });
+
+  test("is refused while a Message is on its way to a Run, which then answers it", async () => {
+    scriptModel(answering("Noted."));
+    const { context } = await contextWithItsDeployment();
+    const check = holdRunCheck();
+    const sending = context.callAny(hand, "send_message", { words: marked("Hello") });
+    await check.reached;
+
+    const refused = await context.call(hand, "clear_conversation", { up_to: SHOWN });
+
+    expect(refused).toMatchObject({ ok: false, error: { code: "refused", in_the_way: [] } });
+    check.release();
+    value(await sending);
     await context.runsEnded();
     expect((await messages(context)).items.map(({ from }) => from)).toEqual(["agent", "person"]);
   });

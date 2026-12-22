@@ -207,10 +207,13 @@ const handlers: Handlers = {
 const ALARM_GAP = 24 * 60 * 60 * 1000;
 
 /**
- * How soon the alarm comes back while the Agent is working, so an object evicted mid-Run is woken
- * to finish it.
+ * How soon the alarm comes back while the object is at work: a Run going, a Brief or a Review being
+ * started, or a pass over the meaning index's queue. One evicted meanwhile is woken to finish it.
  */
-const RUN_HEARTBEAT = 60 * 1000;
+const HEARTBEAT = 60 * 1000;
+
+/** The Conversation tools that start a Run. */
+const STARTS_A_RUN: ReadonlySet<ConversationToolName> = new Set(["send_message", "retry_run"]);
 
 /** Why a Message is refused when there is no Agent: the person mends it in the configuration. */
 const NO_AGENT: Record<NoAgent, string> = {
@@ -352,13 +355,11 @@ export function contextObject(
     /** What the Agent last said it needs a process for. */
     #agentWake: Wake = { active: false };
     /**
-     * The alarm while it is set only as the Agent's heartbeat, by the platform's clock: when, and
-     * where it stands without it, null for nowhere. Kept in memory alone: evicted, the object is
+     * The alarm while it is set only as the heartbeat, by the platform's clock: when, and where it
+     * stands without it, null for nowhere. Kept in memory alone: evicted, the object is
      * woken by the heartbeat within the minute, and that wake does all the clock had to do.
      */
     #heartbeat: { at: number; instead: number | null } | null = null;
-    /** The alarm is kept one call at a time, each reading it as the one before left it. */
-    #keepingAlarm: Promise<void> = Promise.resolve();
     /**
      * How far the clock requests arrive by stands from the platform's: none when deployed, and
      * wherever a test has set it. The Agent's calls arrive by it, the alarm wakes by it, and the
@@ -956,7 +957,8 @@ export function contextObject(
       const answered = this.ctx.storage.transactionSync((): ToolResult<unknown> => {
         const repeated = repeatedKey(sql, keyed);
         if (repeated) return repeated;
-        if (runsNotEnded(sql).length > 0) {
+        // One a call is starting has no record yet, and would go on in the Agent let go here.
+        if (this.#runsStarting > 0 || runsNotEnded(sql).length > 0) {
           return refusal(
             "A Run is going in this Conversation, so nothing was cleared: try again once it has ended.",
             [],
@@ -1087,11 +1089,12 @@ export function contextObject(
       if (this.#embedding || this.#deleting || meaningOf(this.env) === null) return;
       if (!anythingQueued(this.ctx.storage.sql)) return;
       this.#embedding = true;
-      this.#meaning = this.embedQueued().then(async (finished) => {
+      const embedded = this.keepAlarm().then(() => this.embedQueued());
+      this.#meaning = embedded.then(async (finished) => {
         this.#embedding = false;
         this.#meaningStopped = !finished;
         if (finished) this.keepMeaning();
-        else await this.keepAlarm();
+        await this.keepAlarm();
       });
     }
 
@@ -1179,10 +1182,24 @@ export function contextObject(
     ): Promise<ToolResult<unknown>> {
       const elapsed = startTimer();
       const result = offeredConversationTool(request.caller)
-        ? await this.runConversationTool(tool, request)
+        ? await this.countingStarts(tool, () => this.runConversationTool(tool, request))
         : failure("not_offered", `The tool ${tool} is not offered to this caller.`);
       logCall({ tool, write: false }, result, elapsed());
       return result;
+    }
+
+    /** How many calls are starting a Run, none of which has a record of it until the start is over. */
+    #runsStarting = 0;
+
+    /** Run a Conversation tool, counted while it is one that starts a Run. */
+    private async countingStarts<T>(tool: ConversationToolName, run: () => Promise<T>): Promise<T> {
+      if (!STARTS_A_RUN.has(tool)) return run();
+      this.#runsStarting += 1;
+      try {
+        return await run();
+      } finally {
+        this.#runsStarting -= 1;
+      }
     }
 
     private async runConversationTool(
@@ -1822,8 +1839,16 @@ export function contextObject(
       await this.keepAlarm();
     }
 
-    /** The clock's starts run one at a time, so two wakes never start one Brief twice. */
+    /**
+     * The clock's starts run one at a time, so two wakes never start one Brief twice. One that
+     * failed is not kept, so the next wake starts what it left.
+     */
     #clocking: Promise<void> = Promise.resolve();
+    /**
+     * Whether the clock's starts are under way, or the last of them failed: a Brief or a Review due
+     * now is in no later alarm (`nextClockWake`), so the heartbeat comes back for it.
+     */
+    #clockStarting = false;
 
     /**
      * Start each Brief and Review due at `at` (section 5.4), unless one of its kind is going. At
@@ -1831,32 +1856,40 @@ export function contextObject(
      * is ever due.
      */
     private startClockRuns(at: number): Promise<void> {
-      this.#clocking = this.#clocking.then(async () => {
+      const started = this.#clocking.then(async () => {
         if (this.#deleting) return;
-        const agent = await this.conversation();
-        const sql = this.ctx.storage.sql;
-        // A Conversation the runtime cannot open takes no Brief or Review until it can.
-        if (agent === "unavailable") return;
-        if (typeof agent === "string") return noClockWithoutAgent(sql, at);
-        startSchedule(sql, at);
-        const going = new Set(runsNotEnded(sql).map((run) => run.started_by));
-        for (const { kind, due } of dueClockRuns(sql, readSettings(sql, at), at)) {
-          if (going.has(kind)) continue;
-          const { otherContexts, spend } = await this.deployment().beforeRun(
-            this.ctx.id.toString(),
-            at,
-          );
-          if (spend.notice === "cap_reached") {
-            if (clockCapped(sql, kind, due, at)) {
-              recordRunNotStarted(sql, { at, model: agent.model, startedBy: kind });
-            }
-            continue;
-          }
-          clockStarted(sql, kind, due);
-          await agent.startClock(this.ctx.storage, kind, at, this.clockBearings(at, otherContexts));
-        }
+        this.#clockStarting = true;
+        await this.keepAlarm();
+        await this.startDue(at);
+        this.#clockStarting = false;
       });
-      return this.#clocking;
+      this.#clocking = started.catch(() => {});
+      return started;
+    }
+
+    private async startDue(at: number): Promise<void> {
+      const agent = await this.conversation();
+      const sql = this.ctx.storage.sql;
+      // A Conversation the runtime cannot open takes no Brief or Review until it can.
+      if (agent === "unavailable") return;
+      if (typeof agent === "string") return noClockWithoutAgent(sql, at);
+      startSchedule(sql, at);
+      const going = new Set(runsNotEnded(sql).map((run) => run.started_by));
+      for (const { kind, due } of dueClockRuns(sql, readSettings(sql, at), at)) {
+        if (going.has(kind)) continue;
+        const { otherContexts, spend } = await this.deployment().beforeRun(
+          this.ctx.id.toString(),
+          at,
+        );
+        if (spend.notice === "cap_reached") {
+          if (clockCapped(sql, kind, due, at)) {
+            recordRunNotStarted(sql, { at, model: agent.model, startedBy: kind });
+          }
+          continue;
+        }
+        clockStarted(sql, kind, due);
+        await agent.startClock(this.ctx.storage, kind, at, this.clockBearings(at, otherContexts));
+      }
     }
 
     /**
@@ -1895,18 +1928,14 @@ export function contextObject(
     }
 
     /**
-     * Keep the alarm armed for the earliest thing this object has to do: the Agent, while it works
-     * or sleeps, and the daily pruning while there is something to prune.
+     * Keep the alarm armed for the earliest thing this object has to do: the heartbeat while it is
+     * at work, the Agent's next try while it sleeps, and the daily pruning while there is something
+     * to prune.
      */
-    private keepAlarm(): Promise<void> {
-      const kept = this.#keepingAlarm.then(() => this.setAlarmForNext());
-      this.#keepingAlarm = kept.catch(() => {});
-      return kept;
-    }
-
-    private async setAlarmForNext(): Promise<void> {
+    private async keepAlarm(): Promise<void> {
       const storage = this.ctx.storage;
-      // Read first: what is wanted is then as it stands when the alarm is set.
+      // Read first, and nothing awaits from here to the alarm being set: what is wanted is then as
+      // it stands when it is set, so of two calls at once neither sets one the other has outdated.
       const set = await storage.getAlarm();
       if (this.#deleting) return;
       // The object's time, which a test sets; the platform's alarm is set by the real clock.
@@ -1939,15 +1968,16 @@ export function contextObject(
         if (clock !== null) wanted.push(clock);
       }
       // The daily wake is kept as it was set; only something sooner moves it. A heartbeat stands in
-      // for the alarm it was set before, which comes back once the Agent is idle.
-      const beating = set !== null && set === this.#heartbeat?.at;
-      const kept = beating ? (this.#heartbeat?.instead ?? null) : set;
+      // for the alarm it was set before, which comes back once the object is no longer at work.
+      const heartbeatSet = set !== null && set === this.#heartbeat?.at;
+      const kept = heartbeatSet ? (this.#heartbeat?.instead ?? null) : set;
       const due = [...wanted.map((at) => at - skew), ...(kept === null ? [] : [kept])];
       const instead = due.length === 0 ? null : Math.min(...due);
-      const beat = beating ? set : now - skew + RUN_HEARTBEAT;
-      const beats = this.#agentWake.active && (instead === null || beat < instead);
-      this.#heartbeat = beats ? { at: beat, instead } : null;
-      const next = beats ? beat : instead;
+      const heartbeatAt = heartbeatSet ? set : now - skew + HEARTBEAT;
+      const atWork = this.#agentWake.active || this.#clockStarting || this.#embedding;
+      const heartbeatFirst = atWork && (instead === null || heartbeatAt < instead);
+      this.#heartbeat = heartbeatFirst ? { at: heartbeatAt, instead } : null;
+      const next = heartbeatFirst ? heartbeatAt : instead;
       if (next === set) return;
       if (next === null) await storage.deleteAlarm();
       else await storage.setAlarm(next);

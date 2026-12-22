@@ -1,11 +1,12 @@
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { conversationAddress, type PushSubscription } from "@praxis/domain";
+import { conversationAddress } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { NOTHING_TO_RAISE } from "../src/agent.ts";
 import { topicOf } from "../src/push.ts";
+import { deviceSwitchedOn } from "./devices.ts";
 import { marked } from "./markers.ts";
 import { answering, failing, lastWords, scriptModel, UNAVAILABLE } from "./model-fake.ts";
-import { received, setPushFailing, subscribe, unsubscribe } from "./push-fake.ts";
+import { received, setPushFailing, unsubscribe } from "./push-fake.ts";
 import {
   contextIn,
   contextWithItsDeployment,
@@ -26,20 +27,6 @@ const HOUR = 60 * 60 * 1000;
 
 /** A Monday, an hour before a new Context's 07:00 Brief. */
 const BEFORE_THE_BRIEF = "2026-11-16T06:00:00.000Z";
-
-/** A Device with Notifications switched on, by the subscription its browser was given. */
-async function deviceSwitchedOn(deployment: Deployment): Promise<PushSubscription> {
-  const subscription = subscribe();
-  value(
-    await deployment.call(hand, "set_device_notifications", {
-      id: crypto.randomUUID(),
-      on: true,
-      subscription,
-      user_agent: "Mozilla/5.0 (iPhone) Version/18.1 Safari/604.1",
-    }),
-  );
-  return subscription;
-}
 
 /** Fire the Context's alarm at the time set, and wait for every Run it started to end. */
 async function wake(deployment: Deployment, id: string) {
