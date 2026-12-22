@@ -349,8 +349,16 @@ export function contextObject(
   return class ContextObject extends DurableObject<Env> {
     /** The Agent, opened on first use: most requests never need it. */
     #agent: ContextAgent | NoAgent | undefined;
-    /** What the Agent's runtime last said it needs a process for. */
+    /** What the Agent last said it needs a process for. */
     #agentWake: Wake = { active: false };
+    /**
+     * The alarm while it is set only as the Agent's heartbeat, by the platform's clock: when, and
+     * where it stands without it, null for nowhere. Kept in memory alone: evicted, the object is
+     * woken by the heartbeat within the minute, and that wake does all the clock had to do.
+     */
+    #heartbeat: { at: number; instead: number | null } | null = null;
+    /** The alarm is kept one call at a time, each reading it as the one before left it. */
+    #keepingAlarm: Promise<void> = Promise.resolve();
     /**
      * How far the clock requests arrive by stands from the platform's: none when deployed, and
      * wherever a test has set it. The Agent's calls arrive by it, the alarm wakes by it, and the
@@ -1600,28 +1608,31 @@ export function contextObject(
     private agent(): ContextAgent | NoAgent {
       if (this.#agent !== undefined) return this.#agent;
       const model = modelOf(this.env);
-      this.#agent =
-        typeof model === "string"
-          ? model
-          : new ContextAgent(
-              {
-                call: (tool, input, caller, wordsAnswered) =>
-                  this.callAsAgent(tool, input, caller, wordsAnswered),
-                sql: this.ctx.storage.sql,
-                send: (message) => this.send(message),
-                arm: (wake) => {
-                  this.#agentWake = wake;
-                  return this.keepAlarm();
-                },
-                reportKey: (report) => this.deployment().takeKeyReport(report),
-                clockEnded: (run) => this.clockEnded(run),
-                notify: (kind) => this.notify(kind),
-                reportSpend: async (at) =>
-                  this.deployment().takeSpendReport(await this.spendReport(at)),
-              },
-              model,
-            );
-      return this.#agent;
+      if (typeof model === "string") {
+        this.#agent = model;
+        return model;
+      }
+      const agent: ContextAgent = new ContextAgent(
+        {
+          call: (tool, input, caller, wordsAnswered) =>
+            this.callAsAgent(tool, input, caller, wordsAnswered),
+          sql: this.ctx.storage.sql,
+          send: (message) => this.send(message),
+          arm: async (wake) => {
+            // One let go as the Conversation was cleared says nothing of the one opened since.
+            if (this.#agent !== agent) return;
+            this.#agentWake = wake;
+            await this.keepAlarm();
+          },
+          reportKey: (report) => this.deployment().takeKeyReport(report),
+          clockEnded: (run) => this.clockEnded(run),
+          notify: (kind) => this.notify(kind),
+          reportSpend: async (at) => this.deployment().takeSpendReport(await this.spendReport(at)),
+        },
+        model,
+      );
+      this.#agent = agent;
+      return agent;
     }
 
     /**
@@ -1884,12 +1895,20 @@ export function contextObject(
     }
 
     /**
-     * Keep the alarm armed for the earliest thing this object has to do: the Agent's runtime,
-     * while it works or sleeps, and the daily pruning while there is something to prune.
+     * Keep the alarm armed for the earliest thing this object has to do: the Agent, while it works
+     * or sleeps, and the daily pruning while there is something to prune.
      */
-    private async keepAlarm(): Promise<void> {
-      if (this.#deleting) return;
+    private keepAlarm(): Promise<void> {
+      const kept = this.#keepingAlarm.then(() => this.setAlarmForNext());
+      this.#keepingAlarm = kept.catch(() => {});
+      return kept;
+    }
+
+    private async setAlarmForNext(): Promise<void> {
       const storage = this.ctx.storage;
+      // Read first: what is wanted is then as it stands when the alarm is set.
+      const set = await storage.getAlarm();
+      if (this.#deleting) return;
       // The object's time, which a test sets; the platform's alarm is set by the real clock.
       const skew = this.#clockSkew;
       const now = arrivalTime() + skew;
@@ -1903,7 +1922,6 @@ export function contextObject(
       }
       const expiry = nextExpiry(storage.sql);
       if (expiry !== null) wanted.push(expiry);
-      if (this.#agentWake.active) wanted.push(now + RUN_HEARTBEAT);
       if (this.#agentWake.at !== undefined) wanted.push(this.#agentWake.at + skew);
       if (this.#meaningStopped && anythingQueued(storage.sql)) wanted.push(now + MEANING_RETRY);
       if (movesOut(storage.sql).length > 0) wanted.push(now + MOVE_RETRY);
@@ -1920,11 +1938,19 @@ export function contextObject(
         const clock = nextClockWake(storage.sql, readSettings(storage.sql, now), now);
         if (clock !== null) wanted.push(clock);
       }
-      const set = await storage.getAlarm();
-      if (wanted.length === 0) return;
-      const earliest = Math.min(...wanted) - skew;
-      // The daily wake is kept as it was set; only something sooner moves it.
-      if (set === null || earliest < set) await storage.setAlarm(earliest);
+      // The daily wake is kept as it was set; only something sooner moves it. A heartbeat stands in
+      // for the alarm it was set before, which comes back once the Agent is idle.
+      const beating = set !== null && set === this.#heartbeat?.at;
+      const kept = beating ? (this.#heartbeat?.instead ?? null) : set;
+      const due = [...wanted.map((at) => at - skew), ...(kept === null ? [] : [kept])];
+      const instead = due.length === 0 ? null : Math.min(...due);
+      const beat = beating ? set : now - skew + RUN_HEARTBEAT;
+      const beats = this.#agentWake.active && (instead === null || beat < instead);
+      this.#heartbeat = beats ? { at: beat, instead } : null;
+      const next = beats ? beat : instead;
+      if (next === set) return;
+      if (next === null) await storage.deleteAlarm();
+      else await storage.setAlarm(next);
     }
   };
 }

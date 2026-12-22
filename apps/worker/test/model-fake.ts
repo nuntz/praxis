@@ -90,10 +90,12 @@ export function scriptModel(
     wordsPerSecond,
     contextWindow = 200_000,
     compaction,
+    retry = SCRIPTED_RETRY,
   }: {
     wordsPerSecond?: number;
     contextWindow?: number;
     compaction?: Partial<CompactionPolicy>;
+    retry?: RunRetry;
   } = {},
 ) {
   const faux = fauxProvider({
@@ -128,7 +130,7 @@ export function scriptModel(
     models,
     provider: "scripted",
     id: DEFAULT_MODEL,
-    retry: SCRIPTED_RETRY,
+    retry,
     ...(compaction === undefined ? {} : { compaction }),
   };
   return faux;

@@ -146,6 +146,29 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
     wakeAgain(id: string) {
       return wakeAgain(contextOf(id));
     },
+    /** When the platform fires a Context's alarm, by the real clock, or null with none set. */
+    alarmOf(id: string): Promise<number | null> {
+      return runInDurableObject(contextOf(id), (_, state) => state.storage.getAlarm());
+    },
+    /**
+     * The alarm of a Context as it stood when its Agent's runtime next began a commit, which is what
+     * wakes an object evicted right after: `alarm` settles once it has begun one.
+     */
+    async alarmAtNextCommit(id: string): Promise<{ alarm: Promise<number | null> }> {
+      let began = (_: number | null) => {};
+      const alarm = new Promise<number | null>((resolve) => {
+        began = resolve;
+      });
+      await runInDurableObject(contextOf(id), (_, { storage }) => {
+        const transaction = storage.transaction.bind(storage);
+        storage.transaction = async (closure) => {
+          storage.transaction = transaction;
+          began(await storage.getAlarm());
+          return transaction(closure);
+        };
+      });
+      return { alarm };
+    },
     /** Wake this Deployment's own object again, as `wakeAgain` does a Context's. */
     wakeItselfAgain() {
       return wakeAgain(deployment());
