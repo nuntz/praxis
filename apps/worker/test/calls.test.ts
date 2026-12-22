@@ -499,9 +499,10 @@ describe("end_call", () => {
       // Sent before the words are counted, and taken only once the deletion is done.
       const waking = deployment.fireAlarmOf(id);
       await scheduler.wait(100);
-      letGo();
-      await scheduler.wait(100);
+      // The deletion waits for the words being embedded, and hands over what they cost.
       begun.release();
+      await scheduler.wait(100);
+      letGo();
 
       value(await deleted);
       await waking;
