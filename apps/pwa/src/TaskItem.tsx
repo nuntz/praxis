@@ -179,6 +179,20 @@ export function reopenedSaid(title: string): string {
 }
 
 /**
+ * The finish or Reopen on its way for each Task, by the Task's id: true for a finish. Kept here and
+ * not in the row it was pressed on: a read meanwhile can draw that row again, as a new object or in
+ * another section, and every row showing the Task, old or new, is busy until the answer is in. A
+ * Task has one out at a time, as every round control showing it, and its Try again, asks first.
+ */
+const [changesOut, setChangesOut] = createSignal<ReadonlyMap<string, boolean>>(new Map());
+
+/** A Task's finish or Reopen is sent. Returns how to say its answer is in. */
+function markOut(id: string, finish: boolean): () => void {
+  setChangesOut((out) => new Map(out).set(id, finish));
+  return () => setChangesOut((out) => new Map([...out].filter(([task]) => task !== id)));
+}
+
+/**
  * Finishing and reopening a Task from where it is shown, by its round control, through the tools
  * Attention uses: with no network a finish is kept Unsent, and a finish still Unsent is undone on
  * the Device. What the server says of the Task after is given to `onTask`, and a finish made, sent
@@ -201,16 +215,16 @@ export function createFinishing(props: {
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
-  const [sending, setSending] = createSignal(false);
+  // What a press asked for, on this row or another showing the Task, until its answer is in.
+  const asked = () => changesOut().get(props.task().id);
+  const sending = () => asked() !== undefined;
   const finished = () => props.task().state.is === "finished";
   // Finished on this Device and not yet sent; one the server refused is shown in Attention instead.
   const unsentFinish = () => unsentFinishOf(props.task().id);
   const shownFinished = () => finished() || unsentFinish() !== null;
-  // What the person's press on the round control asked for, until its answer is in.
-  const [pressed, setPressed] = createSignal<boolean | null>(null);
   // As pressed while its answer is out: a read of the Task meanwhile, from before the change, would
   // take back what the person sees they did.
-  const checked = () => pressed() ?? shownFinished();
+  const checked = () => asked() ?? shownFinished();
 
   /** What a refusal says goes to `refused`, as the round control's own does. */
   async function setFinished(
@@ -226,7 +240,7 @@ export function createFinishing(props: {
     // Read before the answer, since the Task may be a store's, which the live channel changes.
     const { id, title, recurrence } = props.task();
     const task = { id, title, recurrence };
-    setSending(true);
+    const answered = markOut(id, finish);
     try {
       if (finish) {
         // With no network the finish is kept Unsent, and the Task shows it.
@@ -250,7 +264,7 @@ export function createFinishing(props: {
     } catch (error) {
       refused(unreachableMessage(error));
     } finally {
-      setSending(false);
+      answered();
     }
     return null;
   }
@@ -262,7 +276,6 @@ export function createFinishing(props: {
   async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
     const finish = box.checked;
     props.onSending?.();
-    setPressed(finish);
     await change(finish, box, from, (message) =>
       props.onProblem(message, () => sendAgain(finish, box, from)),
     );
@@ -276,7 +289,6 @@ export function createFinishing(props: {
     refused: (message: string) => void,
   ) {
     const finished = await setFinished(finish, refused);
-    setPressed(null);
     // As the server last said it is, or finished Unsent on this Device.
     box.checked = shownFinished();
     if (finished) props.onFinished?.(finished, from);
@@ -288,6 +300,12 @@ export function createFinishing(props: {
     box: HTMLInputElement,
     from: HTMLElement,
   ): Promise<string | null> {
+    // Pressed meanwhile on another row showing the Task, whose answer says how it stands.
+    if (sending()) {
+      return "Another change to this Task is on its way to Praxis: try again once it is in.";
+    }
+    // Finished since from another row and kept Unsent, as was asked: sent on, it would be undone.
+    if (finish && unsentFinish()) return null;
     let refusal: string | null = null;
     await change(finish, box, from, (message) => {
       refusal = message;

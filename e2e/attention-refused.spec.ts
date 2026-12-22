@@ -6,9 +6,12 @@ import {
   contextWith,
   dayAfter,
   expect,
+  holdCall,
   markDay,
   opensPage,
   routeOnce,
+  sentTo,
+  showTab,
   test,
   todayOf,
 } from "./fixtures.ts";
@@ -92,6 +95,61 @@ test("a finish refused from a row is said on the said line in place of what it s
   await accepted(page, "rename_task", () => title.press("Enter"));
   await expect(said).toHaveText("");
   await expect(attention.getByRole("button", { name: /Try again/ })).toHaveCount(0);
+});
+
+test("Try again on a finish refused sends nothing while a finish of the same Task from the Journal is on its way, and says so", async ({
+  page,
+}, testInfo) => {
+  await contextWith(page, testInfo, ["Sweep the porch"]);
+  await page.goto("/");
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = attention.getByRole("status").first();
+  const row = attention.getByRole("checkbox", { name: "Sweep the porch", exact: true });
+  await refuseNextFinish(page);
+  await row.click();
+  await expect(said).toHaveText(`${refused} Try again`);
+
+  const finish = await holdCall(page, /\/tools\/finish_task$/);
+  const sent = sentTo(page, "finish_task");
+  await showTab(page, testInfo, "Journal");
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  await journal.getByRole("checkbox", { name: "Sweep the porch", exact: true }).click();
+  await finish.asked();
+  await showTab(page, testInfo, "Attention");
+  await said.getByRole("button", { name: "Try again" }).click();
+  await expect(said).toHaveText(
+    "Another change to this Task is on its way to Praxis: try again once it is in. Try again",
+  );
+  await expect(row).toBeChecked();
+  finish.letGo();
+  await expect(row).toHaveCount(0);
+  expect(sent, "the finishes sent").toHaveLength(1);
+});
+
+test("Try again on a finish refused keeps a finish of the same Task made since from the Journal and kept Unsent", async ({
+  page,
+}, testInfo) => {
+  await contextWith(page, testInfo, ["Sweep the porch"]);
+  await page.goto("/");
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = attention.getByRole("status").first();
+  await refuseNextFinish(page);
+  await attention.getByRole("checkbox", { name: "Sweep the porch", exact: true }).click();
+  await expect(said).toHaveText(`${refused} Try again`);
+
+  await page.context().setOffline(true);
+  await showTab(page, testInfo, "Journal");
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  const unsent = journal.getByText("Finished, Unsent", { exact: true });
+  await journal.getByRole("checkbox", { name: "Sweep the porch", exact: true }).click();
+  await expect(unsent).toBeVisible();
+  await showTab(page, testInfo, "Attention");
+  await said.getByRole("button", { name: "Try again" }).click();
+  await expect(said).toHaveText("");
+  await showTab(page, testInfo, "Journal");
+  await expect(unsent).toBeVisible();
 });
 
 test("a finish refused from the weeks ahead is said on the said line, with Try again, and no row moves", async ({
