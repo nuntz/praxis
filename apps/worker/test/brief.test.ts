@@ -5,9 +5,11 @@ import {
   type MessagesPage,
   offeredTo,
   type PersonMessage,
+  type RunRecord,
 } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { NOTHING_TO_RAISE } from "../src/agent.ts";
+import { deviceSwitchedOn } from "./devices.ts";
 import { marked } from "./markers.ts";
 import {
   answering,
@@ -15,6 +17,7 @@ import {
   calling,
   declining,
   failing,
+  heldAnswer,
   KEY_REFUSED,
   lastWords,
   noModel,
@@ -26,6 +29,7 @@ import {
   UNAVAILABLE,
   unresolvedTools,
 } from "./model-fake.ts";
+import { holdPush, received } from "./push-fake.ts";
 import {
   atOnce,
   contextIn,
@@ -37,6 +41,7 @@ import {
   underChangedDeclaration,
   value,
 } from "./seam.ts";
+import { holdSpendReport } from "./spend-faults.ts";
 
 // The Brief and the Review (section 5.4, ADR 0004): once a day and once a week, at times the person
 // sets for the Context, the clock starts a Run that reads the Journal and leaves one Message. The
@@ -50,6 +55,19 @@ type Context = ReturnType<typeof newContext>;
 async function messages(context: Context): Promise<MessagesPage["items"]> {
   return (value(await context.callAny(hand, "list_messages", {})) as MessagesPage).items;
 }
+
+/** Every Run in the Context, newest first. */
+async function runs(context: Pick<Context, "call">): Promise<RunRecord[]> {
+  return value(await context.call(hand, "list_runs", {})).items;
+}
+
+/** The standing Notice of the Brief of Monday 07:00, which the model could not be reached for. */
+const BRIEF_UNAVAILABLE = {
+  kind: "clock_failed",
+  clock: "brief",
+  failure: "model_unavailable",
+  since: "2026-11-16T07:00:00.000Z",
+};
 
 /** Fire the Context's alarm at the time set, and wait for every Run it started to end. */
 async function wake(context: Context) {
@@ -408,6 +426,98 @@ describe("a Brief during an outage", () => {
       { words: "Back again.", clock: { kind: "brief", taken: "2026-11-16T07:15:00.000Z" } },
     ]);
     expect(value(await context.call(hand, "list_notices", {})).items).toEqual([]);
+  });
+});
+
+describe("an alarm that fires after a Run has ended by its record, and before it has wound up", () => {
+  test.each([
+    ["Brief", "2026-11-16T06:59:00.000Z"],
+    ["Review", "2026-11-15T16:59:00.000Z"],
+  ])("starts no second %s while the first's Notification is on its way", async (_, startAt) => {
+    scriptModel(answering("One is due."));
+    const { deployment, context } = await contextWithItsDeployment(startAt);
+    const device = await deviceSwitchedOn(deployment);
+    const push = holdPush();
+    deployment.advance(MINUTE);
+    await context.fireAlarm();
+    await push.reached;
+
+    deployment.advance(MINUTE);
+    await context.fireAlarm();
+
+    push.release();
+    await context.runsEnded();
+    expect(await runs(context)).toHaveLength(1);
+    expect(received(device)).toHaveLength(1);
+  });
+
+  test("starts no second Brief in an object evicted while the first's Notification is on its way", async () => {
+    scriptModel(answering("One is due."));
+    const { deployment, id, context } = await contextWithItsDeployment("2026-11-16T06:59:00.000Z");
+    await deviceSwitchedOn(deployment);
+    const push = holdPush();
+    deployment.advance(MINUTE);
+    await context.fireAlarm();
+    await push.reached;
+
+    await deployment.wakeAgain(id);
+    deployment.advance(MINUTE);
+    await context.fireAlarm();
+
+    push.release();
+    await context.runsEnded();
+    expect(await runs(context)).toHaveLength(1);
+  });
+
+  test("tries a failed Brief again only after its gap, its Notice standing, while its spend is being reported", async () => {
+    scriptModel(failing(UNAVAILABLE));
+    const context = newContext("2026-11-16T06:59:00.000Z");
+    const report = holdSpendReport();
+    context.advance(MINUTE);
+    await context.fireAlarm();
+    await report.reached;
+
+    const notices = value(await context.call(hand, "list_notices", {})).items;
+    context.advance(MINUTE);
+    await context.fireAlarm();
+    const beforeGap = await runs(context);
+    report.release();
+    await context.runsEnded();
+    context.advance(4 * MINUTE);
+    await wake(context);
+
+    expect(notices).toEqual([BRIEF_UNAVAILABLE]);
+    expect(beforeGap).toHaveLength(1);
+    expect(await runs(context)).toHaveLength(2);
+  });
+
+  test("does the same for a Brief whose submission the runtime no longer has", async () => {
+    const { script, answer } = heldAnswer("One is due.");
+    const model = scriptModel(script);
+    const { deployment, id, context } = await contextWithItsDeployment("2026-11-16T06:59:00.000Z");
+    deployment.advance(MINUTE);
+    await context.fireAlarm();
+    await expect.poll(() => model.state.callCount).toBe(1);
+    await deployment.loseSubmissions(id);
+    await deployment.wakeAgain(id);
+    answer();
+    const report = holdSpendReport();
+    value(await context.callAny(hand, "list_messages", {}));
+    await report.reached;
+
+    const notices = value(await context.call(hand, "list_notices", {})).items;
+    deployment.advance(MINUTE);
+    await context.fireAlarm();
+    const beforeGap = await runs(context);
+    report.release();
+    await context.runsEnded();
+    deployment.advance(4 * MINUTE);
+    await context.fireAlarm();
+    await context.runsEnded();
+
+    expect(notices).toEqual([BRIEF_UNAVAILABLE]);
+    expect(beforeGap).toHaveLength(1);
+    expect(await runs(context)).toHaveLength(2);
   });
 });
 

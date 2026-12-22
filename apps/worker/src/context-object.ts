@@ -1909,7 +1909,11 @@ export function contextObject(
       }
     }
 
-    /** A Brief's or Review's Run has ended: the clock takes it from there, and keeps the alarm. */
+    /**
+     * A Brief's or Review's Run has ended: the clock takes it from there, and keeps the alarm. The
+     * schedule is written first, before anything is awaited: the Agent calls this in the same step
+     * as it closes the Run's record, so no alarm comes between the two and starts it again.
+     */
     private async clockEnded(run: RunRow): Promise<void> {
       if (run.started_by === "message" || run.ended === null) return;
       clockEnded(this.ctx.storage.sql, run.started_by, {
