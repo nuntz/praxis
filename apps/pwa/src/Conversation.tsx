@@ -61,7 +61,7 @@ const moneyFormat = new Intl.NumberFormat(undefined, {
 
 /**
  * The kinds of the Briefs and Reviews the current Context's Conversation shows that are not yet
- * read, at most one of each: the Agent tab carries a mark for them on a phone (section 8.5).
+ * read, at most one of each: the Agent tab carries its dot for them, and names them (section 8.5).
  */
 const [unread, setUnread] = createSignal<ClockFold["kind"][]>([]);
 

@@ -1,4 +1,5 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import type { ClockFold, LiveMessage } from "@praxis/domain";
 import {
   callContextTool,
   conversationOfOwn,
@@ -9,24 +10,25 @@ import {
   makeContext,
   onPhone,
   showTab,
+  sidePanelShown,
   switchTo,
   test,
 } from "./fixtures.ts";
 import { holdTheCall } from "./one-call.ts";
 import { fakeVoice } from "./voice-fake.ts";
 
-// The side panel's Agent tab carries its dot while something in the Conversation is unseen: a
-// Brief or a Review unread, the server's to say (e2e/side-panel.spec.ts), or an answer, or a failed
+// The Agent tab, the phone's and the side panel's, carries its dot while something in the
+// Conversation is unseen: a Brief or a Review unread, the server's to say, or an answer, or a failed
 // Run's Notice, come while the tab was not shown, the screen's alone, gone once it is shown and
-// dropped by a switch of Context (section 8.5, ADR 0029). On a phone the dot keeps its meaning.
-// Each journey has a Context of its own, so what comes to it is its own.
+// dropped by a switch of Context (section 8.5, ADR 0029). Each journey has a Context of its own, so
+// what comes to it is its own.
 
 /**
- * The Agent tab: the side panel's, of the column shown, from 720px to 1799px; the phone's below.
- * Its name begins with "Agent", and goes on with its marks.
+ * The Agent tab at the window's width now: the side panel's, of the column shown, from 720px to
+ * 1799px; the phone's below. Its name begins with "Agent", and goes on with its marks.
  */
-function agentTab(page: Page, testInfo: TestInfo): Locator {
-  const tabs = page.getByRole("navigation", { name: onPhone(testInfo) ? "Tabs" : "Side panel" });
+function agentTab(page: Page): Locator {
+  const tabs = page.getByRole("navigation", { name: sidePanelShown(page) ? "Side panel" : "Tabs" });
   return tabs.getByRole("button", { name: /^Agent/ });
 }
 
@@ -42,7 +44,7 @@ async function carriesNothing(tab: Locator) {
   await expect(tab.locator(".unread-mark")).toHaveCount(0);
 }
 
-test("an answer come while Attention is shown puts the dot on the Agent tab, named in words, until the tab is shown; on a phone, none", async ({
+test("an answer come while Attention is shown puts the dot on the Agent tab, named in words, until the tab is shown", async ({
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Unseen");
@@ -52,13 +54,12 @@ test("an answer come while Attention is shown puts the dot on the Agent tab, nam
   await expect.poll(agent.held).toBe(1);
   await showTab(page, testInfo, "Attention");
   await expect(conversation).toBeHidden();
-  const tab = agentTab(page, testInfo);
+  const tab = agentTab(page);
   await carriesNothing(tab);
 
   agent.release();
   // Read out through the screen's one region, whichever tab is shown.
   await expect(heard(page, `The Agent answered: Out of sight ${tag}.`)).toBeVisible();
-  if (onPhone(testInfo)) return carriesNothing(tab);
   await carriesTheDot(tab);
 
   // Gone once the tab is shown, and not back with Attention shown again.
@@ -70,7 +71,59 @@ test("an answer come while Attention is shown puts the dot on the Agent tab, nam
   await carriesNothing(tab);
 });
 
-test("a failed Run's Notice come while Attention is shown puts the dot on the Agent tab, until the tab is shown; on a phone, none", async ({
+test("on a phone, an answer come while the Journal is shown puts the dot on the Agent tab, until the tab is shown", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Wider, the Journal has no tab.");
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Behind the Journal");
+  const agent = await holdAgentMessages(page);
+  const { conversation, send } = await open();
+  await send(`Say: Out of sight ${tag}.`);
+  await expect.poll(agent.held).toBe(1);
+  // From the Agent's tab straight to the Journal's, which leaves the side panel's on the Agent.
+  await showTab(page, testInfo, "Journal");
+  await expect(conversation).toBeHidden();
+  const tab = agentTab(page);
+  await carriesNothing(tab);
+
+  agent.release();
+  await expect(heard(page, `The Agent answered: Out of sight ${tag}.`)).toBeVisible();
+  await carriesTheDot(tab);
+  await tab.click();
+  await expect(conversation.getByText(`Out of sight ${tag}.`, { exact: true })).toBeVisible();
+  await carriesNothing(tab);
+});
+
+test("an answer not yet seen keeps its dot across 720px, either way, and seen at one width is seen at the other", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Turned");
+  const agent = await holdAgentMessages(page);
+  const { conversation, send } = await open();
+  await send(`Say: Before the turn ${tag}.`);
+  await expect.poll(agent.held).toBe(1);
+  await showTab(page, testInfo, "Attention");
+  agent.release();
+  await expect(heard(page, `The Agent answered: Before the turn ${tag}.`)).toBeVisible();
+  await carriesTheDot(agentTab(page));
+
+  const own = page.viewportSize();
+  if (!own) throw new Error("The window has a width");
+  const across = onPhone(testInfo) ? { width: 1024, height: 900 } : { width: 412, height: 839 };
+  await page.setViewportSize(across);
+  await carriesTheDot(agentTab(page));
+  await page.setViewportSize(own);
+  await carriesTheDot(agentTab(page));
+
+  await page.setViewportSize(across);
+  await agentTab(page).click();
+  await expect(conversation.getByText(`Before the turn ${tag}.`, { exact: true })).toBeVisible();
+  await carriesNothing(agentTab(page));
+  await page.setViewportSize(own);
+  await carriesNothing(agentTab(page));
+});
+
+test("a failed Run's Notice come while Attention is shown puts the dot on the Agent tab, until the tab is shown", async ({
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Failed");
@@ -80,7 +133,7 @@ test("a failed Run's Notice come while Attention is shown puts the dot on the Ag
   await expect.poll(failures.held).toBe(1);
   await showTab(page, testInfo, "Attention");
   await expect(conversation).toBeHidden();
-  const tab = agentTab(page, testInfo);
+  const tab = agentTab(page);
   await carriesNothing(tab);
 
   failures.release();
@@ -90,7 +143,6 @@ test("a failed Run's Notice come while Attention is shown puts the dot on the Ag
       "The model could not be reached, so the Agent did not answer. Your Message is kept.",
     ),
   ).toBeVisible();
-  if (onPhone(testInfo)) return carriesNothing(tab);
   await carriesTheDot(tab);
 
   await tab.click();
@@ -100,8 +152,51 @@ test("a failed Run's Notice come while Attention is shown puts the dot on the Ag
   await carriesNothing(tab);
 });
 
+test("the Agent tab names the Brief and the Review unread, whether or not an answer is unseen too, and says unread for the answer alone", async ({
+  page,
+}, testInfo) => {
+  // A Brief and a Review come at their minutes on the clock: brought here by the live channel.
+  let toScreen: ((message: LiveMessage) => void) | undefined;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    socket.connectToServer();
+    toScreen = (message) => socket.send(JSON.stringify(message));
+  });
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Named");
+  const { conversation } = await open();
+  await showTab(page, testInfo, "Attention");
+  await expect(conversation).toBeHidden();
+  const tab = agentTab(page);
+  await carriesNothing(tab);
+  const comes = (kind: ClockFold["kind"], read: boolean) =>
+    toScreen?.({
+      kind: "message",
+      message: {
+        id: `${kind}-${tag}`,
+        from: "agent",
+        words: `One errand waits ${tag}.`,
+        run: { id: `run-${kind}-${tag}`, calls: [], ended: "answered", cost: 0 },
+        answers: null,
+        clock: { kind, taken: new Date().toISOString(), read, finished_since: 0 },
+      },
+    });
+
+  comes("brief", false);
+  await expect(tab).toHaveAccessibleName("Agent Brief unread");
+  comes("review", false);
+  await expect(tab).toHaveAccessibleName("Agent Brief and Review unread");
+  // Shown on another Device, the Brief is read here too.
+  comes("brief", true);
+  await expect(tab).toHaveAccessibleName("Agent Review unread");
+
+  await callContextTool(page, id, "send_message", { words: `Say: Beside the Review ${tag}.` });
+  await expect(heard(page, `The Agent answered: Beside the Review ${tag}.`)).toBeVisible();
+  await expect(tab).toHaveAccessibleName("Agent Review unread");
+  await expect(tab.locator(".unread-mark")).toBeVisible();
+  comes("review", true);
+  await carriesTheDot(tab);
+});
+
 test("a switch of Context drops the dot for an answer not yet seen", async ({ page }, testInfo) => {
-  test.skip(onPhone(testInfo), "The phone's dot keeps its meaning.");
   const elsewhere = `Elsewhere ${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
   await makeContext(page, { name: elsewhere, time_zone: "UTC", accent: "rust" });
   const { tag, name, open } = await conversationOfOwn(page, testInfo, "Left");
@@ -112,7 +207,7 @@ test("a switch of Context drops the dot for an answer not yet seen", async ({ pa
   await showTab(page, testInfo, "Attention");
   agent.release();
   await expect(heard(page, `The Agent answered: Before the switch ${tag}.`)).toBeVisible();
-  const tab = agentTab(page, testInfo);
+  const tab = agentTab(page);
   await carriesTheDot(tab);
 
   // Attention stays shown through the switch, and the dot goes, the way back too.
@@ -127,7 +222,6 @@ test("a switch of Context drops the dot for an answer not yet seen", async ({ pa
 test("an answer come in a Call while Attention is shown names the Agent tab unread and on a Call", async ({
   page,
 }, testInfo) => {
-  test.skip(onPhone(testInfo), "The phone's dot keeps its meaning.");
   const release = await holdTheCall(testInfo);
   try {
     await fakeVoice(page);
@@ -140,7 +234,7 @@ test("an answer come in a Call while Attention is shown names the Agent tab unre
     expect((await (await started).json()).ok).toBe(true);
     await expect(conversation.getByRole("region", { name: `Call in ${name}` })).toBeVisible();
     await showTab(page, testInfo, "Attention");
-    const tab = agentTab(page, testInfo);
+    const tab = agentTab(page);
     await expect(tab).toHaveAccessibleName("Agent, on a Call");
 
     // Typed on another Device in the same Context, as the composer here gives way to the Call.

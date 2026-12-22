@@ -14,7 +14,7 @@ ADR 0022 rejected the Journal as the screen with the Agent in a dock, because a 
 ## Consequences
 
 - Below 1800px Attention and the Conversation are never in view together. A Task's or a Project's page, opened from the Journal, a Run's fold or a Held Change's marker, shows Attention first, as on a phone, and a Project opened from a Run's fold hides the Conversation it was opened from. The live Attention list stands beside a Brief only from 1800px.
-- What changes in the tab not shown is told on its tab: the Attention tab's count, live, and the Agent tab's dot, for an unread Brief or Review, or an answer or a failed Run's Notice that came while it was hidden. On a phone the dot keeps its meaning.
+- What changes in the tab not shown is told on its tab: the Attention tab's count, live, and the Agent tab's dot, for an unread Brief or Review, or an answer or a failed Run's Notice that came while it was hidden. Amended: on a phone the dot first kept its narrower meaning, an unread Brief or Review alone. It now means there what it means here, since an answer that comes behind the phone's tabs is as hidden (#617).
 - While Attention is shown, a Call goes on, the Agent tab carrying its mark; a Message half typed waits in the Conversation's composer; and "Agent working" stands in the Conversation as before.
 - The tab shown stays through a switch of Context and a reload into a Release, and nothing else is remembered.
 - `r` and `/` act at once, since the Journal is always shown. `m` shows the Agent tab, then gives its composer the caret. `a` shows the Attention tab and puts the focus on it, named with its count.
