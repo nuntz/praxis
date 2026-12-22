@@ -163,11 +163,14 @@ export function deploymentObject(
 
     /**
      * A Context's report of what its Runs, its Calls and its embedding have spent in a calendar
-     * month, in all, counted against the cap (section 5.7).
+     * month, in all, counted against the cap (section 5.7). A correction that its Context's deletion
+     * overtook lowers nothing: the deletion handed over the month as it stood after.
      */
-    async takeSpendReport(report: SpendReport): Promise<void> {
+    async takeSpendReport({ corrects, ...report }: SpendReport): Promise<void> {
       this.serving();
-      takeSpendReport(this.ctx.storage.sql, report);
+      const sql = this.ctx.storage.sql;
+      const correcting = corrects === true && isListed(sql, report.context);
+      takeSpendReport(sql, correcting ? { ...report, corrects } : report);
     }
 
     /**

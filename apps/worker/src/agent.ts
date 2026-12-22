@@ -164,6 +164,8 @@ export type AgentHost = {
    * its Notification to the Devices, when the Context's switch is on (section 8.7).
    */
   notify(kind: ClockKind): Promise<void>;
+  /** Whether the Context is still there, once any deletion of it for good is decided. */
+  stillHere(): Promise<boolean>;
 };
 
 /**
@@ -898,6 +900,8 @@ export class ContextAgent {
       await this.#reportKey({ key: "refused", at: run.at, provider: "model" });
     else if (reachedModel(records))
       await this.#reportKey({ key: "taken", at: run.at, provider: "model" });
+    // The Context may have been deleted meanwhile, its Conversation with it: nothing is left to carry.
+    if (!(await this.#host.stillHere())) return;
     // A Message sent meanwhile may already be newer than this Run's.
     const recent = (await this.page(root, undefined, RECENT_MESSAGES)).items;
     const answer = recent.find((message) => message.from === "agent" && message.run.id === run.id);

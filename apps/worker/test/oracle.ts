@@ -493,7 +493,7 @@ export function judgeDeployment(seen: SeenDeployment): string[] {
 }
 
 /** What a deleted Context's object still holds, each a problem: it should hold nothing. */
-function leftBehind(stub: Stub): Promise<string[]> {
+export function leftBehind(stub: Stub): Promise<string[]> {
   return runInDurableObject(stub, async (_, state) => {
     const id = state.id.toString();
     const problems: string[] = [];
