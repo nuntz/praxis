@@ -17,18 +17,23 @@ export const backupHandlers: Pick<DeploymentHandlers, BackupToolName> = {
 /** What a daily Backup came to: made and kept, or failed, which the Notice tells in time. */
 export type BackupOutcome = "made" | "failed";
 
-/** How long a Backup is kept (section 10.5). */
-const KEPT_FOR = 30 * 24 * 60 * 60 * 1000;
+/** How many days a Backup is kept, counted in UTC (section 10.5). */
+const KEPT_DAYS = 30;
+
+/** The day an instant falls on in UTC, as a count of days, or NaN for an instant that is none. */
+function utcDayNumber(instant: number): number {
+  return Math.floor(instant / (24 * 60 * 60 * 1000));
+}
 
 /**
  * Make the daily Backup as at `at` (section 10.1, ADR 0018): the Export's file, the same zip the
  * person downloads, kept in the Deployment's bucket under the day it was made. A Context whose
  * object is stuck on its upgrade writes no file: the Backup carries on for the others, and the
  * last that holds it is kept until it upgrades (section 11). One whose object does not answer
- * fails it, to be tried again the next day, rather than be left out. Then every other Backup made 30 days
- * or more before it is deleted, whether this one was made or not, so nothing removed for good
- * outlives its 30 days in a Backup (ADR 0018). A failure is logged and answered, never thrown,
- * since nothing waits on the daily trigger: the standing Notice is how the person learns.
+ * fails it, to be tried again the next day, rather than be left out. Then every other Backup made
+ * 30 UTC days or more before it is deleted, whether this one was made or not, so nothing removed
+ * for good outlives its 30 days in a Backup (ADR 0018). A failure is logged and answered, never
+ * thrown, since nothing waits on the daily trigger: the standing Notice is how the person learns.
  */
 export async function backUp(
   sql: SqlStorage,
@@ -76,7 +81,8 @@ function logFailure(step: "making" | "deleting", error: unknown): void {
 /**
  * Delete each Backup made 30 days or more before `at`, by the instant it carries, but those kept
  * by the instant they were made: the last holding each Context stuck on its upgrade (section
- * 10.5). Anything else in the bucket is not Praxis's and is left.
+ * 10.5). The days are UTC days, whatever the time of day of either, since the daily trigger's time
+ * is not the same to the second for ever. Anything else in the bucket is not Praxis's and is left.
  */
 async function deleteAgedOut(bucket: R2Bucket, at: number, kept: Set<string>): Promise<void> {
   const aged: string[] = [];
@@ -86,7 +92,8 @@ async function deleteAgedOut(bucket: R2Bucket, at: number, kept: Set<string>): P
     for (const object of page.objects) {
       const madeAtIso = object.customMetadata?.made_at ?? "";
       if (kept.has(madeAtIso)) continue;
-      if (at - Date.parse(madeAtIso) >= KEPT_FOR) aged.push(object.key);
+      if (utcDayNumber(at) - utcDayNumber(Date.parse(madeAtIso)) >= KEPT_DAYS)
+        aged.push(object.key);
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);

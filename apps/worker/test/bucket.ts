@@ -69,6 +69,12 @@ export async function keptBackups(): Promise<Map<string, Uint8Array>> {
   return found;
 }
 
+/** Put something that is no Backup in the bucket beside them, carrying this `made_at` if any. */
+export async function putBeside(name: string, madeAt?: string): Promise<void> {
+  const customMetadata = madeAt === undefined ? {} : { made_at: madeAt };
+  await env.BACKUPS.put(name, "Not a Backup", { customMetadata });
+}
+
 /** Empty the bucket, so a test starts with none kept. */
 export async function emptyBucket(): Promise<void> {
   const listed = await env.BACKUPS.list();

@@ -1,7 +1,7 @@
 import { exportZip } from "@praxis/domain";
 import { beforeEach, describe, expect, test } from "vitest";
 import { loseNextAnswer } from "./answer-faults.ts";
-import { emptyBucket, holdKeeping, keptBackups, setBucketRefusing } from "./bucket.ts";
+import { emptyBucket, holdKeeping, keptBackups, putBeside, setBucketRefusing } from "./bucket.ts";
 import { marked } from "./markers.ts";
 import {
   atOnce,
@@ -87,6 +87,46 @@ describe("the daily Backup", () => {
     ]);
   });
 
+  test("is deleted on its 30th day in UTC, though that day's Backup is made a few seconds earlier in the day than it was", async () => {
+    // The trigger's time is not the same to the second for ever: these are two production had.
+    const { deployment } = await contextWithItsDeployment("2026-11-20T03:00:45.413Z");
+    expect(await deployment.backUp()).toBe("made");
+    deployment.advance(30 * DAY - 3_413);
+
+    await deployment.backUp();
+
+    expect([...(await keptBackups()).keys()]).toEqual(["praxis-export-2026-12-20.zip"]);
+  });
+
+  test("is kept on its 29th day in UTC, though that day's Backup is made later in the day than it was", async () => {
+    const { deployment } = await contextWithItsDeployment("2026-11-20T03:00:42.000Z");
+    await deployment.backUp();
+    deployment.advance(29 * DAY + 20 * 60 * 60 * 1000);
+
+    await deployment.backUp();
+
+    expect([...(await keptBackups()).keys()]).toEqual([
+      "praxis-export-2026-11-20.zip",
+      "praxis-export-2026-12-19.zip",
+    ]);
+  });
+
+  test("leaves alone what in the bucket does not say when it was made, and still deletes the Backup that is 30 days old", async () => {
+    const { deployment } = await contextWithItsDeployment("2026-11-15T03:00:00.000Z");
+    expect(await deployment.backUp()).toBe("made");
+    await putBeside("no-made-at.txt");
+    await putBeside("unreadable-made-at.txt", "a while ago");
+    deployment.advance(30 * DAY);
+
+    await deployment.backUp();
+
+    expect([...(await keptBackups()).keys()]).toEqual([
+      "no-made-at.txt",
+      "praxis-export-2026-12-15.zip",
+      "unreadable-made-at.txt",
+    ]);
+  });
+
   test("none made for three days since the first Context was made is a standing Notice in every Context, tried or not, until one is made", async () => {
     const deployment = newDeployment("2026-11-15T03:00:00.000Z");
     const { context: work } = await contextIn(deployment, "Work");
@@ -139,11 +179,11 @@ describe("the daily Backup", () => {
     expect(await deployment.backUp()).toBe("made");
   });
 
-  test("is deleted once it is 30 days old by the Backup tried that day, even one that fails", async () => {
-    const { deployment } = await contextWithItsDeployment("2026-11-15T03:00:00.000Z");
-    await deployment.backUp();
+  test("is deleted on its 30th day in UTC by the Backup tried that day, even one that fails, a few seconds earlier in the day than it was made", async () => {
+    const { deployment } = await contextWithItsDeployment("2026-11-20T03:00:45.413Z");
+    expect(await deployment.backUp()).toBe("made");
     setBucketRefusing(true);
-    deployment.advance(30 * DAY);
+    deployment.advance(30 * DAY - 3_413);
 
     expect(await deployment.backUp()).toBe("failed");
 
