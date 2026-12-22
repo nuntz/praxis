@@ -4,6 +4,7 @@ import {
   type FauxResponseFactory,
   fauxAssistantMessage,
   fauxProvider,
+  fauxText,
   fauxToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
@@ -247,6 +248,18 @@ export function calling(
     if (!next) return fauxAssistantMessage(answer);
     return fauxAssistantMessage(fauxToolCall(...next), { stopReason: "toolUse" });
   };
+}
+
+/** A script that says `first` as it makes one call, then answers each Message with `answer`. */
+export function sayingFirst(
+  first: string,
+  answer: string,
+  call: [string, JsonObject] = ["list_tasks", {}],
+): Script {
+  return (context) =>
+    context.messages.at(-1)?.role === "toolResult"
+      ? fauxAssistantMessage(answer)
+      : fauxAssistantMessage([fauxText(first), fauxToolCall(...call)], { stopReason: "toolUse" });
 }
 
 /**

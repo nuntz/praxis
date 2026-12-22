@@ -539,6 +539,8 @@ export class ContextAgent {
           // The limit of model rounds and the tools offered are the Run's: the clock's are its own.
           hook(GenerationTask, {
             beforeRequest: (request, api, within) => this.#fitRequest(request, api, within),
+            // The last of what a round says is not always seen as it is written.
+            afterResponse: (message, api, within) => this.#carryRound(message, api, within),
           }),
         ],
       }),
@@ -986,25 +988,67 @@ export class ContextAgent {
   }
 
   /**
-   * Carry the answer being written down the live channel as it grows: only what was added to it,
-   * so what travels and what the screen draws grow with the answer and not with its square. A Run
-   * may answer over several rounds of the model, between its calls: what an earlier round said
-   * is kept before what this one is saying.
+   * Carry the answer being written down the live channel as it grows. A Run may answer over several
+   * rounds of the model, between its calls: what an earlier round said is kept before what this
+   * one is saying.
    */
   #carryAnswer(live: Readonly<LiveState>): void {
-    // A Run is the one answering a Message: its task is handed on from round to round.
-    const run = live.run?.inputs[0];
-    // A Brief or a Review arrives whole, once it is known to have something to raise.
-    if (byClock(runAnswering(this.#host.sql, run))) return;
-    if (run !== this.#answer.run) this.#answer = noAnswer(run);
+    const answer = this.#answerOf(live);
+    if (!answer) return;
     const message = live.generation?.message as AssistantMessage | undefined;
     const words = message ? textOf(message) : "";
-    const { said, saying, carried } = this.#answer;
-    // A round that ended, or a new one that does not go on from it.
+    const { said, saying } = answer;
+    // A response that failed and is asked again, or a round `#carryRound` could not keep.
     if (saying !== "" && !words.startsWith(saying)) said.push(saying);
-    this.#answer.saying = words;
-    if (words === "" || words === saying) return;
+    answer.saying = words;
+    if (words !== "" && words !== saying) this.#carryWords(words);
+  }
+
+  /**
+   * Carry all that a round said once it has ended in tool calls, from its finished message, and
+   * keep it before what the next rounds say: the runtime drops the last piece of a round it had
+   * not yet shown. Never throws: a hook that throws is skipped (docs/pi-durable.md), and the round
+   * is then kept as far as it was seen.
+   */
+  async #carryRound(message: AssistantMessage, api: HookApi, within: Context): Promise<void> {
+    // Neither a response that failed, nor the last round, whose words come whole in the Message.
+    if (message.stopReason !== "toolUse") return;
+    if (!message.content.some((block) => block.type === "toolCall")) return;
+    try {
+      const live = await api.snapshot(LiveDoc, api.conversationId, within);
+      const answer = live && this.#answerOf(live);
+      if (!answer) return;
+      answer.saying = "";
+      const words = textOf(message);
+      if (words === "") return;
+      this.#carryWords(words);
+      answer.said.push(words);
+    } catch {
+      console.error(JSON.stringify({ agent: "round_not_carried" }));
+    }
+  }
+
+  /**
+   * What is carried of the answer of the Run going now, begun afresh as each Run starts. Null for a
+   * Brief or a Review, which arrives whole, once it is known to have something to raise.
+   */
+  #answerOf(live: Readonly<LiveState>): ReturnType<typeof noAnswer> | null {
+    // A Run is the one answering a Message: its task is handed on from round to round.
+    const run = live.run?.inputs[0];
+    if (byClock(runAnswering(this.#host.sql, run))) return null;
+    if (run !== this.#answer.run) this.#answer = noAnswer(run);
+    return this.#answer;
+  }
+
+  /**
+   * Carry the answer with this round's `words` so far after what earlier rounds said: only what was
+   * added to it, so what travels and what the screen draws grow with the answer and not with its
+   * square.
+   */
+  #carryWords(words: string): void {
+    const { said, carried } = this.#answer;
     const whole = [...said, words].join("\n\n");
+    if (whole === carried) return;
     this.#answer.carried = whole;
     // Each piece goes on from the last, but should one not, the answer is carried whole again.
     const from = whole.startsWith(carried) ? carried.length : 0;

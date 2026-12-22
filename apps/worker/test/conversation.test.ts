@@ -1,4 +1,5 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import type { JsonObject } from "@earendil-works/pi-durable";
 import {
   ANSWER_IN_PIECES,
   type LiveMessage,
@@ -8,12 +9,14 @@ import {
 import { describe, expect, test } from "vitest";
 import { HEARD } from "../src/agent.ts";
 import { marked } from "./markers.ts";
+import { embeddingHeld, holdEmbedding } from "./meaning-fake.ts";
 import {
   answering,
   calling,
   lastWords,
   noModel,
   type Script,
+  sayingFirst,
   scriptModel,
   textOf,
 } from "./model-fake.ts";
@@ -540,33 +543,114 @@ describe("send_message on the live channel, its tool calls counted", () => {
   });
 });
 
+/** The answer as a screen draws it at each piece, until the Agent's Message arrives whole. */
+async function drawnUntilAnswered(channel: { next(): Promise<LiveMessage> }) {
+  const drawn: string[] = [];
+  for (;;) {
+    const message = await channel.next();
+    if (message.kind === "answer")
+      drawn.push((drawn.at(-1) ?? "").slice(0, message.from) + message.words);
+    if (message.kind === "message" && message.message.from === "agent") return drawn;
+  }
+}
+
+/** An answer long enough, at 200 words a second, for some of it to be carried as it is written. */
+const LONG_ANSWER = "Nothing is due today, nor on any day of this week. ".repeat(6).trim();
+
+/** Send a Message to a new Context whose Agent plays `script`, and give the answer as it was drawn. */
+async function drawnOf(script: Script, wordsPerSecond?: number): Promise<string[]> {
+  scriptModel(script, wordsPerSecond === undefined ? {} : { wordsPerSecond });
+  const context = newContext();
+  const channel = await context.listen();
+  await channel.next();
+  await context.callAny(hand, "send_message", { words: "What is due?" });
+  await context.runsEnded();
+  const drawn = await drawnUntilAnswered(channel);
+  channel.close();
+  return drawn;
+}
+
+/** Hold the answer last drawn to `before`, once, then some of `LONG_ANSWER` and nothing else. */
+function expectThenTheAnswer(drawn: string[], before: string) {
+  const last = drawn.at(-1) ?? "";
+  expect(last.slice(0, before.length + 2)).toBe(`${before}\n\n`);
+  const after = last.slice(before.length + 2);
+  expect(after).not.toBe("");
+  expect(LONG_ANSWER.startsWith(after)).toBe(true);
+}
+
 describe("send_message on the live channel, over rounds", () => {
   test("what an earlier round said stays in the answer while a later one is written", async () => {
-    scriptModel(
-      (context) =>
-        context.messages.at(-1)?.role === "toolResult"
-          ? fauxAssistantMessage("Nothing is due today.")
-          : fauxAssistantMessage([fauxText("Let me look."), fauxToolCall("list_tasks", {})], {
-              stopReason: "toolUse",
-            }),
-      { wordsPerSecond: 20 },
+    const drawn = await drawnOf(sayingFirst("Let me look.", "Nothing is due today."), 20);
+
+    expect(drawn.at(-1)).toContain("Let me look.");
+    expect(drawn.at(-1)).toContain("Nothing is due");
+  });
+
+  test("a round over before any of it was carried is whole before the next round's words", async () => {
+    expectThenTheAnswer(
+      await drawnOf(sayingFirst("Let me look.", LONG_ANSWER), 200),
+      "Let me look.",
     );
+  });
+
+  test("a round carried in part as it was written is made whole as it ends, and is there once", async () => {
+    const first = "Let me look at each day of this week, one after the other. ".repeat(4).trim();
+    const drawn = await drawnOf(sayingFirst(first, LONG_ANSWER), 200);
+
+    // Some of it was carried before its end, and each piece goes on from the last.
+    expect(drawn[0]).not.toBe(first);
+    expect(first.startsWith(drawn[0] ?? "")).toBe(true);
+    for (const [at, words] of drawn.entries())
+      expect(words.startsWith(drawn[at - 1] ?? "")).toBe(true);
+    expect(drawn).toContain(first);
+    expectThenTheAnswer(drawn, first);
+  });
+
+  test("a round carried whole as it was written, before its call was, is not carried again", async () => {
+    // The call takes long enough to write for all the words before it to be carried.
+    const call: [string, JsonObject] = ["search", { words: "boiler ".repeat(40).trim() }];
+    const drawn = await drawnOf(sayingFirst("Let me look.", LONG_ANSWER, call), 200);
+
+    expect(drawn.filter((words) => words === "Let me look.")).toHaveLength(1);
+    expectThenTheAnswer(drawn, "Let me look.");
+  });
+
+  test("a round none of which was carried as it was written is carried whole as it ends", async () => {
+    expect(await drawnOf(sayingFirst("Let me look.", "Nothing is due today."))).toEqual([
+      "Let me look.",
+    ]);
+  });
+
+  test("a round that says nothing before its call adds nothing, no empty paragraph either", async () => {
+    const said = ["", "Let me look.", ""];
+    const drawn = await drawnOf((context) => {
+      const words = said[context.messages.filter(({ role }) => role === "toolResult").length];
+      if (words === undefined) return fauxAssistantMessage(LONG_ANSWER);
+      return fauxAssistantMessage(
+        [...(words === "" ? [] : [fauxText(words)]), fauxToolCall("list_tasks", {})],
+        { stopReason: "toolUse" },
+      );
+    }, 200);
+
+    expect(drawn[0]).toBe("Let me look.");
+    expectThenTheAnswer(drawn, "Let me look.");
+  });
+
+  test("a channel opened while a round's tool is running is given that round's words whole", async () => {
+    scriptModel(sayingFirst("Let me look.", "Nothing.", ["search", { words: "boiler" }]));
     const context = newContext();
-    const channel = await context.listen();
-    await channel.next();
+    const release = holdEmbedding();
+    const searching = embeddingHeld();
+    await context.callAny(hand, "send_message", { words: "What of the boiler?" });
+    await searching;
 
-    await context.callAny(hand, "send_message", { words: "What is due?" });
+    const joining = await context.listen();
+    expect(await joining.next()).toMatchObject({ kind: "changes" });
+    expect(await joining.next()).toEqual({ kind: "answer", words: "Let me look.", from: 0 });
+    release();
     await context.runsEnded();
-
-    let last = "";
-    for (;;) {
-      const message = await channel.next();
-      if (message.kind === "answer") last = last.slice(0, message.from) + message.words;
-      if (message.kind === "message" && message.message.from === "agent") break;
-    }
-    expect(last).toContain("Let me look.");
-    expect(last).toContain("Nothing is due");
-    channel.close();
+    joining.close();
   });
 });
 
