@@ -357,6 +357,24 @@ describe("the alarm while the object is at work", () => {
     await expect.poll(() => deployment.alarmOf(id)).toBeGreaterThan(Date.now() + 20 * HOUR);
   });
 
+  test("does not come back every minute for a Run left going in a Conversation that cannot be opened", async () => {
+    const { script, answer } = heldAnswer();
+    const model = scriptModel(script);
+    const { deployment, id, context, brief } = await contextWithBriefAhead();
+    value(await context.callAny(hand, "send_message", { words: marked("Hello") }));
+    await expect.poll(() => model.state.callCount).toBe(1);
+    await deployment.leaveLiveStateNewer(id);
+    await deployment.wakeAgain(id);
+    answer();
+
+    expect(await context.runScheduledAlarm()).toBe(true);
+
+    expect(await context.callAny(hand, "list_messages", {})).toMatchObject({
+      value: { agent: "unavailable" },
+    });
+    await expect.poll(async () => toTheSecond(await deployment.alarmOf(id))).toBe(brief);
+  });
+
   test("is within the minute while words are being embedded, and then goes back", async () => {
     const { deployment, id, context } = await contextWithBriefAhead();
     const before = toTheSecond(await deployment.alarmOf(id));

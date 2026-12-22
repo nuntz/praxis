@@ -204,6 +204,19 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
     leaveRuntimeUnopenable(id: string) {
       return leaveRuntimeUnopenable(contextOf(id));
     },
+    /**
+     * Leave a Context with a Run its runtime opens on and cannot take up, once its object wakes
+     * again: the live state of its Conversation as a later release would have kept it.
+     */
+    async leaveLiveStateNewer(id: string) {
+      await runInDurableObject(contextOf(id), (_, state) => {
+        const changed = state.storage.sql.exec(
+          `UPDATE "${RUNTIME_TABLES}document_revisions" SET version = 99
+           WHERE document_id IN (SELECT id FROM "${RUNTIME_TABLES}documents" WHERE kind = 'pi.live')`,
+        ).rowsWritten;
+        if (changed === 0) throw new Error("The runtime keeps no live state of the Conversation");
+      });
+    },
     /** Wake this Deployment's own object again, as `wakeAgain` does a Context's. */
     wakeItselfAgain() {
       return wakeAgain(deployment());

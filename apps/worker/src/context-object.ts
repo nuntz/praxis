@@ -208,8 +208,8 @@ const handlers: Handlers = {
 const ALARM_GAP = 24 * 60 * 60 * 1000;
 
 /**
- * How soon the alarm comes back while the object is at work: a Run going, a Brief or a Review being
- * started, or a pass over the meaning index's queue. One evicted meanwhile is woken to finish it.
+ * How soon the alarm comes back while the object is at work: a Run going, a Brief or a Review due and
+ * not going, or a pass over the meaning index's queue. One evicted meanwhile is woken to finish it.
  */
 const HEARTBEAT = 60 * 1000;
 
@@ -1951,6 +1951,10 @@ export function contextObject(
       const now = arrivalTime() + skew;
       const wanted: number[] = [];
       let clockDue = false;
+      // A runtime that could not open the Conversation does nothing for as long as this object
+      // lives, whatever it last said and whatever Run it was left with.
+      const opens = !(this.#agent instanceof ContextAgent && this.#agent.unopened);
+      const agentWake: Wake = opens ? this.#agentWake : { active: false };
       if (
         holdsKeys(storage.sql) ||
         holdsChanges(storage.sql) ||
@@ -1960,7 +1964,7 @@ export function contextObject(
       }
       const expiry = nextExpiry(storage.sql);
       if (expiry !== null) wanted.push(expiry);
-      if (this.#agentWake.at !== undefined) wanted.push(this.#agentWake.at + skew);
+      if (agentWake.at !== undefined) wanted.push(agentWake.at + skew);
       if (this.#meaningStopped && anythingQueued(storage.sql)) wanted.push(now + MEANING_RETRY);
       if (movesOut(storage.sql).length > 0) wanted.push(now + MOVE_RETRY);
       if (holdsCorrections(storage.sql)) wanted.push(now + CORRECTION_RETRY);
@@ -1977,9 +1981,8 @@ export function contextObject(
         const clock = nextClockWake(storage.sql, settings, now);
         if (clock !== null) wanted.push(clock);
         // One due now is in no later alarm: whether it is being started, could not be, or waited for
-        // one of its kind now over, the heartbeat comes back for it. Not for a Conversation that
-        // cannot be opened, which takes none.
-        const opens = !(this.#agent instanceof ContextAgent && this.#agent.unopened);
+        // one of its kind now over, the heartbeat comes back for it. A Conversation that cannot
+        // be opened takes none.
         clockDue = opens && this.clockRunsToStart(settings, now).length > 0;
       }
       // The daily wake is kept as it was set; only something sooner moves it. A heartbeat stands in
@@ -1989,7 +1992,7 @@ export function contextObject(
       const due = [...wanted.map((at) => at - skew), ...(kept === null ? [] : [kept])];
       const instead = due.length === 0 ? null : Math.min(...due);
       const heartbeatAt = heartbeatSet ? set : now - skew + HEARTBEAT;
-      const atWork = this.#agentWake.active || clockDue || this.#embedding;
+      const atWork = agentWake.active || clockDue || this.#embedding;
       const heartbeatFirst = atWork && (instead === null || heartbeatAt < instead);
       this.#heartbeat = heartbeatFirst ? { at: heartbeatAt, instead } : null;
       const next = heartbeatFirst ? heartbeatAt : instead;
