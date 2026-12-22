@@ -1,7 +1,9 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import type { ClockFold, LiveMessage } from "@praxis/domain";
 import {
+  agentTab,
   callContextTool,
+  closeSettings,
   conversationOfOwn,
   expect,
   heard,
@@ -9,8 +11,8 @@ import {
   holdFailedRuns,
   makeContext,
   onPhone,
+  openSettings,
   showTab,
-  sidePanelShown,
   switchTo,
   test,
 } from "./fixtures.ts";
@@ -22,15 +24,6 @@ import { fakeVoice } from "./voice-fake.ts";
 // Run's Notice, come while the tab was not shown, the screen's alone, gone once it is shown and
 // dropped by a switch of Context (section 8.5, ADR 0029). Each journey has a Context of its own, so
 // what comes to it is its own.
-
-/**
- * The Agent tab at the window's width now: the side panel's, of the column shown, from 720px to
- * 1799px; the phone's below. Its name begins with "Agent", and goes on with its marks.
- */
-function agentTab(page: Page): Locator {
-  const tabs = page.getByRole("navigation", { name: sidePanelShown(page) ? "Side panel" : "Tabs" });
-  return tabs.getByRole("button", { name: /^Agent/ });
-}
 
 /** The tab carries its dot, said in words with its name. */
 async function carriesTheDot(tab: Locator) {
@@ -123,6 +116,52 @@ test("an answer not yet seen keeps its dot across 720px, either way, and seen at
   await carriesNothing(agentTab(page));
 });
 
+test("on a phone turned sideways and back in Settings, which shows no Conversation, an answer not yet seen keeps its dot, and one come meanwhile sets it", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Wider, the Journal has no tab.");
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "In Settings");
+  await open();
+  // The Journal's tab leaves the side panel's on the Agent, which sideways would be shown.
+  await showTab(page, testInfo, "Journal");
+  const answered = async (words: string) => {
+    await callContextTool(page, id, "send_message", { words: `Say: ${words} ${tag}.` });
+    await expect(heard(page, `The Agent answered: ${words} ${tag}.`)).toBeVisible();
+  };
+  const own = page.viewportSize();
+  if (!own) throw new Error("The window has a width");
+  // Turned, once the screen has drawn the width's layout: the sections beside the one shown are
+  // sideways' alone, and Settings left sooner would be left at the width before.
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  const turnSideways = async () => {
+    await page.setViewportSize({ width: own.height, height: own.width });
+    await expect(sections).toBeVisible();
+  };
+  const turnUpright = async () => {
+    await page.setViewportSize(own);
+    await expect(sections).toBeHidden();
+  };
+  const tab = agentTab(page);
+
+  await answered("Before Settings");
+  await carriesTheDot(tab);
+  await openSettings(page, "Devices");
+  await turnSideways();
+  await turnUpright();
+  await closeSettings(page);
+  await carriesTheDot(tab);
+  await tab.click();
+  await carriesNothing(tab);
+
+  await showTab(page, testInfo, "Journal");
+  await openSettings(page, "Devices");
+  await turnSideways();
+  await answered("In Settings");
+  await turnUpright();
+  await closeSettings(page);
+  await carriesTheDot(tab);
+});
+
 test("a failed Run's Notice come while Attention is shown puts the dot on the Agent tab, until the tab is shown", async ({
   page,
 }, testInfo) => {
@@ -167,6 +206,7 @@ test("the Agent tab names the Brief and the Review unread, whether or not an ans
   await expect(conversation).toBeHidden();
   const tab = agentTab(page);
   await carriesNothing(tab);
+  await expect.poll(() => toScreen !== undefined).toBe(true);
   const comes = (kind: ClockFold["kind"], read: boolean) =>
     toScreen?.({
       kind: "message",

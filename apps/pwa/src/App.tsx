@@ -212,9 +212,13 @@ export function App() {
     if (shown !== "journal") setSide(shown);
   }
 
-  /** Whether the Conversation is the column shown, by the phone's tab or the side panel's. */
+  /**
+   * Whether the Conversation is in view: by the phone's tab or the side panel's, and from 1800px
+   * always, but never in Settings, which hides every column.
+   */
   const conversationShown = () =>
-    onPhone() ? tab() === "conversation" : !sidePanel() || side() === "conversation";
+    !inSettings() &&
+    (onPhone() ? tab() === "conversation" : !sidePanel() || side() === "conversation");
   /**
    * Whether an answer, or a failed Run's Notice, came while the Agent tab was not shown: its dot
    * says so until it is, across 720px too (section 8.5). It is the screen's alone, unlike a Brief's
@@ -1040,15 +1044,25 @@ function TabButton(props: {
 }
 
 /**
- * The Agent tab's marks (section 8.5), the phone's and the side panel's: the unread dot, while a
- * Brief or a Review is unread or what `unseen` says came while the tab was not shown, and while a
- * Call goes on its phone at the icon's other shoulder, so the two are never taken for each other.
- * Drawn only: `AgentName` says them.
+ * What of the Conversation the Agent tab says is unread, after its name, or nothing (section 8.5):
+ * which of a Brief and a Review is, " Brief unread", else ", unread" where `unseen` says an answer
+ * or a failed Run's Notice came while the tab was not shown.
+ */
+function agentUnread(unseen: boolean): string {
+  const kinds = unreadBriefs().map((kind) => (kind === "brief" ? "Brief" : "Review"));
+  if (kinds.length > 0) return ` ${kinds.join(" and ")} unread`;
+  return unseen ? ", unread" : "";
+}
+
+/**
+ * The Agent tab's marks (section 8.5), the phone's and the side panel's: the unread dot, and while
+ * a Call goes on its phone at the icon's other shoulder, so the two are never taken for each
+ * other. Drawn only: `AgentName` says them.
  */
 function AgentMarks(props: { unseen: boolean }) {
   return (
     <>
-      <Show when={unreadBriefs().length > 0 || props.unseen}>
+      <Show when={agentUnread(props.unseen)}>
         <span class="unread-mark" aria-hidden="true" />
       </Show>
       <Show when={conversationCallGoing()}>
@@ -1062,22 +1076,16 @@ function AgentMarks(props: { unseen: boolean }) {
 
 /**
  * The Agent tab's name, the phone's and the side panel's, with what its marks say after it, in one
- * piece: which of a Brief and a Review is unread, "Agent Brief unread, on a Call", and where only an
- * answer or a failed Run's Notice is unseen, "Agent, unread, on a Call". The browser puts a space
+ * piece, "Agent Brief unread, on a Call" or "Agent, unread, on a Call". The browser puts a space
  * before each piece hidden for a screen reader, which would stand before a comma after the word
  * drawn: so the word drawn is hidden from it, and said again in the piece.
  */
 function AgentName(props: { unseen: boolean }) {
-  const marks = () => {
-    const briefs = unreadBriefs().map((kind) => (kind === "brief" ? "Brief" : "Review"));
-    const unread =
-      briefs.length > 0 ? ` ${briefs.join(" and ")} unread` : props.unseen ? ", unread" : "";
-    return `${unread}${conversationCallGoing() ? ", on a Call" : ""}`;
-  };
+  const said = () => `${agentUnread(props.unseen)}${conversationCallGoing() ? ", on a Call" : ""}`;
   return (
-    <Show when={marks()} fallback="Agent">
+    <Show when={said()} fallback="Agent">
       <span aria-hidden="true">Agent</span>
-      <span class="visually-hidden">{`Agent${marks()}`}</span>
+      <span class="visually-hidden">{`Agent${said()}`}</span>
     </Show>
   );
 }

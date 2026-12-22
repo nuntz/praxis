@@ -2,11 +2,11 @@ import type { Locator, Page, Request } from "@playwright/test";
 import type { AgentMessage, LiveMessage, MessagesPage } from "@praxis/domain";
 import {
   accepted,
+  agentTab,
   boxOf,
   contextWith,
   expect,
   holdAnswers,
-  onPhone,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -145,9 +145,7 @@ test("the Agent tab carries the unread dot and the Call's mark at once, each at 
     // Behind its tab the Conversation leaves the Brief unread.
     await showTab(page, testInfo, "Attention");
     toScreen?.({ kind: "message", message: brief(tag, false, 0) });
-    const agent = page
-      .getByRole("navigation", { name: onPhone(testInfo) ? "Tabs" : "Side panel" })
-      .getByRole("button", { name: /^Agent/ });
+    const agent = agentTab(page);
     await expect(agent).toHaveAccessibleName("Agent Brief unread, on a Call");
 
     // The dot at the icon's one shoulder, the Call's mark at its other, and neither over the other.

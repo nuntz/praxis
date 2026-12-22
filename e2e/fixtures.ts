@@ -792,6 +792,15 @@ export async function showTab(
   if ((await button.getAttribute("aria-current")) !== "true") await button.click();
 }
 
+/**
+ * The Agent tab at the window's width now: the side panel's, of the column shown, from 720px to
+ * 1799px; the phone's below. Its name begins with "Agent", and goes on with its marks.
+ */
+export function agentTab(page: Page): Locator {
+  const tabs = page.getByRole("navigation", { name: sidePanelShown(page) ? "Side panel" : "Tabs" });
+  return tabs.getByRole("button", { name: /^Agent/ });
+}
+
 /** Whether the window is as wide as the side panel's, from 720px to 1799px (ADR 0029). */
 export function sidePanelShown(page: Page): boolean {
   const width = page.viewportSize()?.width;

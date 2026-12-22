@@ -76,8 +76,8 @@ const [composerShown, setComposerShown] = createSignal(false);
 export { composerShown as conversationComposerShown };
 
 /**
- * Whether a Call goes on on this Device in the current Context: the Agent tab carries its mark on a
- * phone, Settings' top bar says so, and the Context switcher says switching ends it (section 8.5).
+ * Whether a Call goes on on this Device in the current Context: the Agent tab carries its mark,
+ * Settings' top bar says so, and the Context switcher says switching ends it (section 8.5).
  */
 const [callGoing, setCallGoing] = createSignal(false);
 
@@ -155,8 +155,8 @@ export function Conversation(props: {
   /** Bring a record a Run changed into view, wherever it is shown. */
   onShowRecord: (shown: RecordShown) => void;
   /**
-   * An answer, or a failed Run's Notice, has come, which the side panel's Agent tab marks while
-   * it is not shown (section 8.5).
+   * An answer, or a failed Run's Notice, has come, which the Agent tab marks while it is not
+   * shown (section 8.5).
    */
   onArrived: () => void;
   /** The side panel's tabs, at the header's start from 720px to 1799px (section 8.1). */
