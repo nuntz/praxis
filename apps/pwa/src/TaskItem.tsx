@@ -182,7 +182,7 @@ export function reopenedSaid(title: string): string {
  * The finish or Reopen on its way for each Task, by the Task's id: true for a finish. Kept here and
  * not in the row it was pressed on: a read meanwhile can draw that row again, as a new object or in
  * another section, and every row showing the Task, old or new, is busy until the answer is in. A
- * Task has one out at a time, as every way to send one asks first.
+ * Task has one out at a time, as every round control showing it, and its Try again, asks first.
  */
 const [changesOut, setChangesOut] = createSignal<ReadonlyMap<string, boolean>>(new Map());
 
@@ -304,6 +304,8 @@ export function createFinishing(props: {
     if (sending()) {
       return "Another change to this Task is on its way to Praxis: try again once it is in.";
     }
+    // Finished since from another row and kept Unsent, as was asked: sent on, it would be undone.
+    if (finish && unsentFinish()) return null;
     let refusal: string | null = null;
     await change(finish, box, from, (message) => {
       refusal = message;

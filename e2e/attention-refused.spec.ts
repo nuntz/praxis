@@ -127,6 +127,31 @@ test("Try again on a finish refused sends nothing while a finish of the same Tas
   expect(sent, "the finishes sent").toHaveLength(1);
 });
 
+test("Try again on a finish refused keeps a finish of the same Task made since from the Journal and kept Unsent", async ({
+  page,
+}, testInfo) => {
+  await contextWith(page, testInfo, ["Sweep the porch"]);
+  await page.goto("/");
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const said = attention.getByRole("status").first();
+  await refuseNextFinish(page);
+  await attention.getByRole("checkbox", { name: "Sweep the porch", exact: true }).click();
+  await expect(said).toHaveText(`${refused} Try again`);
+
+  await page.context().setOffline(true);
+  await showTab(page, testInfo, "Journal");
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  const unsent = journal.getByText("Finished, Unsent", { exact: true });
+  await journal.getByRole("checkbox", { name: "Sweep the porch", exact: true }).click();
+  await expect(unsent).toBeVisible();
+  await showTab(page, testInfo, "Attention");
+  await said.getByRole("button", { name: "Try again" }).click();
+  await expect(said).toHaveText("");
+  await showTab(page, testInfo, "Journal");
+  await expect(unsent).toBeVisible();
+});
+
 test("a finish refused from the weeks ahead is said on the said line, with Try again, and no row moves", async ({
   page,
 }) => {
