@@ -8,6 +8,7 @@ import {
   type Page,
   type Route,
   type TestInfo,
+  type WebSocketRoute,
 } from "@playwright/test";
 import type { Accent, ContextListing, LiveMessage, Spend } from "@praxis/domain";
 
@@ -792,6 +793,15 @@ export async function showTab(
   if ((await button.getAttribute("aria-current")) !== "true") await button.click();
 }
 
+/**
+ * The Agent tab at the window's width now: the side panel's, of the column shown, from 720px to
+ * 1799px; the phone's below. Its name begins with "Agent", and goes on with its marks.
+ */
+export function agentTab(page: Page): Locator {
+  const tabs = page.getByRole("navigation", { name: sidePanelShown(page) ? "Side panel" : "Tabs" });
+  return tabs.getByRole("button", { name: /^Agent/ });
+}
+
 /** Whether the window is as wide as the side panel's, from 720px to 1799px (ADR 0029). */
 export function sidePanelShown(page: Page): boolean {
   const width = page.viewportSize()?.width;
@@ -1509,8 +1519,10 @@ export async function installedApp(page: Page) {
 async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
   const holding: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
+  let channel: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
+    channel = socket;
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {
       if (!held(JSON.parse(String(message)))) return socket.send(message);
@@ -1527,7 +1539,22 @@ async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
     release: (count = holding.length) => {
       for (const message of holding.splice(0, count)) toScreen?.(message);
     },
+    /**
+     * Drop the channel with what is held lost, as on a phone that slept while it came: the screen
+     * joins again, and reads the newest Messages, which hold it. Returns once that read is answered.
+     */
+    lose: async () => {
+      holding.length = 0;
+      const readAfresh = page.waitForResponse(/\/tools\/list_messages$/);
+      await channel?.close();
+      await readAfresh;
+    },
   };
+}
+
+/** Hold the word that the Conversation was cleared on the live channel until released. */
+export function holdCleared(page: Page) {
+  return holdLive(page, (heard) => heard.kind === "cleared");
 }
 
 /**

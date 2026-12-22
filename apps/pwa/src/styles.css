@@ -7089,6 +7089,15 @@ a.entry-mark.held-mark {
     box-sizing: content-box;
   }
 
+  /* Each mark's ring is the tone of the tab it is on. */
+  .tabs button[aria-current="true"] .unread-mark {
+    border-color: var(--inset);
+  }
+
+  .tabs button[aria-current="true"] .call-mark {
+    background: var(--inset);
+  }
+
   .tabs button[aria-current="true"] {
     background: var(--inset);
     color: var(--ink);

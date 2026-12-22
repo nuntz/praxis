@@ -491,7 +491,7 @@ test("the Agent tab carries the unread dot for a Brief come while Attention is s
     },
   });
   const agentTab = sideTab(page, "Agent");
-  await expect(agentTab).toHaveAccessibleName("Agent, unread");
+  await expect(agentTab).toHaveAccessibleName("Agent Brief unread");
   // The dot's ring is the tone of the tab it is on: the pill's, then, shown, the current tab's.
   const dot = agentTab.locator(".unread-mark");
   await expect(dot).toBeVisible();

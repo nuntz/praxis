@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
+  agentTab,
   callContextTool,
   expect,
   lastShown,
@@ -51,10 +52,9 @@ test("on a phone each tab shows its icon beside its name, and the Attention tab'
   for (const tab of await buttons.all()) await expect(tab.locator("svg")).toBeVisible();
 });
 
-test("on a phone the Agent tab carries a mark, read out by name, while a Brief is unread", async ({
+test("the Agent tab carries a mark, read out by name, while a Brief is unread", async ({
   page,
-}, testInfo) => {
-  test.skip(!onPhone(testInfo), "Only a phone has the tabs.");
+}) => {
   // The Brief comes at the next minute on the clock, which can be most of two away.
   test.setTimeout(150_000);
   // A Context named so, the journeys' scripted model leaves a Brief with something to raise.
@@ -69,7 +69,7 @@ test("on a phone the Agent tab carries a mark, read out by name, while a Brief i
   await callContextTool(page, id, "set_brief_time", { time });
 
   await page.goto("/");
-  const agent = tabs(page).getByRole("button", { name: /^Agent/ });
+  const agent = agentTab(page);
   await expect(agent).toHaveAccessibleName("Agent");
   // The Conversation is behind its tab, so the Brief stays unread while Attention is shown.
   await expect(agent).toHaveAccessibleName("Agent Brief unread", { timeout: 120_000 });
