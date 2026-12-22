@@ -155,8 +155,8 @@ export type AgentHost = {
    */
   reportKey(report: KeyReport): Promise<void>;
   /**
-   * A Brief's or Review's Run has ended and its record says how: the clock takes it from there. Its
-   * schedule is written before anything is awaited, so no alarm finds that Run ended and still due.
+   * A Brief's or Review's Run has ended and its record says how: the clock takes it from there,
+   * writing its schedule before it awaits anything (`#clockEnded`).
    */
   clockEnded(run: RunRow): Promise<void>;
   /**
@@ -886,7 +886,7 @@ export class ContextAgent {
       );
       // Each one replaced leaves every screen open on the Context, its Message named by its Run.
       for (const gone of replaced) this.#host.send({ kind: "gone", message: gone });
-      // Nothing is awaited from the record's end to here, and what follows may take long or be lost.
+      // Before what follows, which may take long or be lost.
       await this.#clockEnded(run);
       // One with nothing to raise sends nothing, whether it leaves a Message or not (ADR 0013).
       const notifies = raised && shown !== NOTHING_TO_RAISE;
@@ -913,8 +913,8 @@ export class ContextAgent {
 
   /**
    * Hand a Brief's or Review's Run, now ended, back to the clock, as its record now says. Called
-   * with nothing awaited since `endRun`: a Run ended by its record and not by the clock's schedule
-   * is one the next alarm starts again.
+   * with nothing awaited since `endRun`: an alarm that finds the Run ended by its record, and the
+   * clock's schedule not yet told, starts that Brief or Review again.
    */
   async #clockEnded(run: RunRow): Promise<void> {
     if (!byClock(run)) return;

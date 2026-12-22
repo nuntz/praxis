@@ -1911,8 +1911,8 @@ export function contextObject(
 
     /**
      * A Brief's or Review's Run has ended: the clock takes it from there, and keeps the alarm. The
-     * schedule is written first, before anything is awaited: the Agent calls this in the same step
-     * as it closes the Run's record, so no alarm comes between the two and starts it again.
+     * schedule is written before anything is awaited, in the same step as the Agent closed the
+     * Run's record.
      */
     private async clockEnded(run: RunRow): Promise<void> {
       if (run.started_by === "message" || run.ended === null) return;
