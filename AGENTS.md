@@ -34,7 +34,7 @@ A journey that keeps coming back flaky, or fails on its retry in CI: `docs/flaky
 
 ### Real phone
 
-A bug only an iPhone shows, or a change to the screen's styles before merge: `docs/phone-pages.md`.
+A bug only an iPhone shows, or a change to the screen's styles before merge: `docs/phone-pages.md`. Such a change's pull request lists its device checks under the heading `## On a real device`.
 
 ### Production
 

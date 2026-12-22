@@ -46,6 +46,19 @@ describe("the checks on a real device", () => {
     expect(left[0]).toContain("Held sideways: the tabs and the Call button.");
   });
 
+  test("say, when they fail, the heading and the two forms a box may take", () => {
+    const missing = deviceChecksLeft({ files: styles, body: body() });
+    const unticked = deviceChecksLeft({
+      files: styles,
+      body: body("## On a real device", "- [ ] Upright."),
+    });
+    for (const said of [...missing, ...unticked]) {
+      expect(said).toContain('"## On a real device"');
+      expect(said).toContain('"- [x] <the check>"');
+      expect(said).toContain('"- [ ] Put off: <the check>, and why"');
+    }
+  });
+
   test("let it go once each is ticked, or put off with why", () => {
     expect(
       deviceChecksLeft({

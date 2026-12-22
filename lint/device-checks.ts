@@ -40,16 +40,17 @@ export function deviceChecksLeft({ files, body }: PullRequest): string[] {
   const changed = styles.join(", ");
   if (boxes === null || boxes.length === 0) {
     return [
-      `${changed} changes, so the body lists the checks on a real device (docs/phone-pages.md) as boxes under a heading "On a real device".`,
+      `${changed} changes, so the body lists the checks on a real device (docs/phone-pages.md). ${boxForms}`,
     ];
   }
   return boxes
     .filter((box) => !box.ticked && !/^Put off:\s*\S/.test(box.words))
-    .map(
-      (box) =>
-        `Not yet checked on a real device: "${box.words}". Tick it once checked, or begin it with "Put off:" and why.`,
-    );
+    .map((box) => `Not yet checked on a real device: "${box.words}". ${boxForms}`);
 }
+
+/** The two forms a box under "## On a real device" lets the pull request merge in. */
+const boxForms =
+  'Under the heading "## On a real device", each box is either "- [x] <the check>", once done, or "- [ ] Put off: <the check>, and why".';
 
 async function main() {
   const pullRequest = process.env.PULL_REQUEST;
