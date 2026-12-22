@@ -154,7 +154,10 @@ export type AgentHost = {
    * 5.6).
    */
   reportKey(report: KeyReport): Promise<void>;
-  /** A Brief's or Review's Run has ended and its record says how: the clock takes it from there. */
+  /**
+   * A Brief's or Review's Run has ended and its record says how: the clock takes it from there,
+   * writing its schedule before it awaits anything (`#clockEnded`).
+   */
   clockEnded(run: RunRow): Promise<void>;
   /**
    * The Agent has left a Brief or a Review with something to raise: the Deployment object sends
@@ -834,8 +837,8 @@ export class ContextAgent {
         { how: "failed", failure: "model_unavailable" },
         NOTHING_SPENT,
       );
-      await this.#reportSpend(run.at);
       await this.#clockEnded(run);
+      await this.#reportSpend(run.at);
       return;
     }
     const settled = await submission.wait(context);
@@ -883,6 +886,8 @@ export class ContextAgent {
       );
       // Each one replaced leaves every screen open on the Context, its Message named by its Run.
       for (const gone of replaced) this.#host.send({ kind: "gone", message: gone });
+      // Before what follows, which may take long or be lost.
+      await this.#clockEnded(run);
       // One with nothing to raise sends nothing, whether it leaves a Message or not (ADR 0013).
       const notifies = raised && shown !== NOTHING_TO_RAISE;
       if (notifies) await this.#host.notify(kind);
@@ -904,10 +909,13 @@ export class ContextAgent {
       (message) => message.from === "person" && message.notice?.run === run.id,
     );
     if (noticed) this.#host.send({ kind: "message", message: noticed });
-    await this.#clockEnded(run);
   }
 
-  /** Hand a Brief's or Review's Run, now ended, back to the clock, as its record now says. */
+  /**
+   * Hand a Brief's or Review's Run, now ended, back to the clock, as its record now says. Called
+   * with nothing awaited since `endRun`: an alarm that finds the Run ended by its record, and the
+   * clock's schedule not yet told, starts that Brief or Review again.
+   */
   async #clockEnded(run: RunRow): Promise<void> {
     if (!byClock(run)) return;
     const ended = runById(this.#host.sql, run.id);

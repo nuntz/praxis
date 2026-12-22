@@ -217,6 +217,18 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
         if (changed === 0) throw new Error("The runtime keeps no live state of the Conversation");
       });
     },
+    /**
+     * Leave a Context with every Run going as one whose submission the runtime no longer has, once
+     * its object wakes again.
+     */
+    async loseSubmissions(id: string) {
+      await runInDurableObject(contextOf(id), (_, state) => {
+        const changed = state.storage.sql.exec(
+          `UPDATE runs SET submission = submission + 1000000 WHERE ended IS NULL`,
+        ).rowsWritten;
+        if (changed === 0) throw new Error("No Run is going in the Context");
+      });
+    },
     /** Wake this Deployment's own object again, as `wakeAgain` does a Context's. */
     wakeItselfAgain() {
       return wakeAgain(deployment());
