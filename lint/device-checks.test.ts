@@ -72,20 +72,60 @@ describe("the checks on a real device", () => {
     ).toEqual([]);
   });
 
-  test("count a box put off with no reason as unticked", () => {
+  test("count a box put off with no check or no reason as unticked", () => {
     expect(
-      deviceChecksLeft({ files: styles, body: body("## On a real device", "- [ ] Put off:") }),
-    ).toHaveLength(1);
+      deviceChecksLeft({
+        files: styles,
+        body: body("## On a real device", "- [ ] Put off:", "- [ ] Put off: Upright."),
+      }),
+    ).toHaveLength(2);
   });
 
-  test("end at the next heading, so a box below it is no device check", () => {
+  test("end at the next heading at its level or above, so a box below it is no device check", () => {
     expect(deviceBoxes(body("## On a real device", "- [x] Upright."))).toEqual([
       { ticked: true, words: "Upright." },
     ]);
   });
 
-  test("read the pull request as gh gives it", () => {
-    const view = JSON.stringify({ files: [{ path: "apps/pwa/src/styles.css" }], body: "Words" });
-    expect(pullRequestFrom(view)).toEqual({ files: ["apps/pwa/src/styles.css"], body: "Words" });
+  test("count the boxes under its own sub-headings, and none in a code block", () => {
+    const left = deviceChecksLeft({
+      files: styles,
+      body: body(
+        "## On a real device",
+        "### Upright",
+        "- [x] The screen draws.",
+        "```sh",
+        "# run the loop",
+        "- [ ] Not a box: it is in the block.",
+        "```",
+        "### During a Call",
+        "- [ ] The Call's bar.",
+      ),
+    });
+    expect(left).toHaveLength(1);
+    expect(left[0]).toContain("The Call's bar.");
+  });
+
+  test("count every box GitHub draws, bulleted with + or numbered", () => {
+    const boxes = deviceBoxes(
+      body(
+        "## On a real device",
+        "- [x] Upright.",
+        "+ [ ] Sideways.",
+        "1. [ ] Call.",
+        "2) [ ] Bar.",
+      ),
+    );
+    expect(boxes?.map((box) => box.words)).toEqual(["Upright.", "Sideways.", "Call.", "Bar."]);
+  });
+
+  test("read every file of the pull request, past the first hundred", () => {
+    const files = [
+      ...Array.from({ length: 140 }, (_, index) => `e2e/renamed-${index}.spec.ts`),
+      "apps/pwa/src/styles.css",
+    ].join("\n");
+    const pull = pullRequestFrom(JSON.stringify({ body: "Words" }), `${files}\n`);
+    expect(pull.files).toHaveLength(141);
+    expect(deviceChecksLeft(pull)).toHaveLength(1);
   });
 });
