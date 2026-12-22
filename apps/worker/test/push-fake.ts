@@ -1,5 +1,6 @@
 import type { PushSubscription } from "@praxis/domain";
 import type { Notification, PushSender } from "../src/push.ts";
+import { clearBeforeChecks } from "./after-test.ts";
 import { carried } from "./markers.ts";
 
 // The Web Push sender is one of the faked things (section 13). The fake stands in for every
@@ -13,6 +14,7 @@ export type Pushed = { notification: Notification; topic: string };
 const subscribed = new Map<string, Pushed[]>();
 let failing = false;
 let keyed = true;
+let held: { reached: () => void; release: Promise<void> } | null = null;
 
 /** The fake's public key: what a browser would subscribe with. */
 export const FAKE_PUSH_KEY = "BFakePushKeyOfTheTestDeployment";
@@ -22,6 +24,8 @@ export const fakePush: PushSender = {
     return keyed ? FAKE_PUSH_KEY : null;
   },
   async send(to, notification, { topic }) {
+    held?.reached();
+    await held?.release;
     if (failing) return "failed";
     const received = subscribed.get(to.endpoint);
     if (received === undefined) return "gone";
@@ -52,6 +56,29 @@ export function received(subscription: PushSubscription): Pushed[] {
 /** Stand for a Deployment with no signing key pair, or with one again. */
 export function setPushKeyed(to: boolean): void {
   keyed = to;
+}
+
+/**
+ * Hold everything sent to the push service until `release` lets it go; `reached` settles once
+ * something is held, its sender waiting on it. What a test leaves held is let go after it.
+ */
+export function holdPush(): { reached: Promise<void>; release: () => void } {
+  let reached = () => {};
+  let release = () => {};
+  const reaching = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  held = {
+    reached,
+    release: new Promise((resolve) => {
+      release = () => {
+        held = null;
+        resolve();
+      };
+    }),
+  };
+  clearBeforeChecks(() => release());
+  return { reached: reaching, release: () => release() };
 }
 
 /** Make the push service refuse everything, as an outage would, or take it again. */
