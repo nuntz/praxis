@@ -6,6 +6,7 @@ import {
   makeContext,
   onPhone,
   opensPage,
+  routeOnce,
   test,
 } from "./fixtures.ts";
 
@@ -233,16 +234,12 @@ test("the browser's Back while a change made from a page is on its way leaves th
   const answered = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  await page.route(
-    /\/tools\/make_project_from_task$/,
-    async (route) => {
-      await answered;
-      await route.fulfill({
-        json: { ok: false, error: { code: "refused", message: "Not made, for this journey." } },
-      });
-    },
-    { times: 1 },
-  );
+  await routeOnce(page, /\/tools\/make_project_from_task$/, async (route) => {
+    await answered;
+    await route.fulfill({
+      json: { ok: false, error: { code: "refused", message: "Not made, for this journey." } },
+    });
+  });
 
   await looseRow.click();
   const toProject = loosePage.getByRole("button", { name: /^Turn into a Project/ });

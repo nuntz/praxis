@@ -8,6 +8,7 @@ import {
   makeContext,
   openSettings,
   outlineCut,
+  routeOnce,
   sharedContext,
   test,
 } from "./fixtures.ts";
@@ -143,11 +144,8 @@ test("a Context deleted is said where its row stood, the last row's too, with th
   const rows = rowsOf(contexts);
   await expect(rows).toHaveCount(3);
 
-  await page.route(
-    /\/tools\/delete_context$/,
-    (route) =>
-      route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
-    { times: 1 },
+  await routeOnce(page, /\/tools\/delete_context$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not now." } } }),
   );
   await behindMore(rowOf(contexts, middle.name), middle.name, "Delete…", "keyboard");
   const { form, typed, remove } = deleting(contexts, middle.name);

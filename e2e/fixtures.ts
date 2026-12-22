@@ -1347,18 +1347,27 @@ export async function holdAnswers(page: Page, tool: string) {
 }
 
 /**
- * Route the next call at one address, and pass every later one on, in place of `times: 1`, whose
- * route goes once its call is taken. With no route left Playwright turns its interception off as
- * that call ends: another call still held is then answered for its journey, as where
- * `e2e/journal-reads.spec.ts` holds a Task's read and a finish at once, and under load the call the
- * screen sends on hearing the end is answered but never told of, so a journey waiting for its
- * response waits for good, as `e2e/settings-queued.spec.ts` did.
+ * Route the next call at one address, or the next `calls` of them, and pass every later one on:
+ * the one way a journey routes so few, since `times` (`lint/route-once.grit`) takes its route away
+ * once its calls are taken. With no route left Playwright turns its interception off as the last
+ * of them ends: another call
+ * still held is then answered for its journey, as where `e2e/journal-reads.spec.ts` holds a Task's
+ * read and a finish at once, and under load the call the screen sends on hearing the end is
+ * answered but never told of, so a journey waiting for its response waits for good, as
+ * `e2e/settings-queued.spec.ts` did. Where the page reads more than one Context, as the Offline
+ * Copy reads each Context's newest page, the address names the journey's own
+ * (`/api/contexts/<id>/tools/<tool>`), or the call routed may be another Context's.
  */
-async function routeNext(page: Page, address: RegExp, take: (route: Route) => Promise<void>) {
-  let taken = false;
+export async function routeOnce(
+  page: Page,
+  address: RegExp,
+  take: (route: Route) => Promise<void> | void,
+  calls = 1,
+) {
+  let taken = 0;
   await page.route(address, async (route) => {
-    if (taken) return route.fallback();
-    taken = true;
+    if (taken === calls) return route.fallback();
+    taken += 1;
     await take(route);
   });
 }
@@ -1384,7 +1393,7 @@ export async function holdNext(page: Page, address: RegExp) {
   const wasAnswered = new Promise<void>((resolve) => {
     answered = resolve;
   });
-  await routeNext(page, address, async (route) => {
+  await routeOnce(page, address, async (route) => {
     asked();
     const answer = await route.fetch();
     await released;
@@ -1421,7 +1430,7 @@ export async function holdCall(
   const wasAsked = new Promise<void>((resolve) => {
     asked = resolve;
   });
-  await routeNext(page, address, async (route) => {
+  await routeOnce(page, address, async (route) => {
     asked();
     await goes;
     await ends(route);

@@ -16,6 +16,7 @@ import {
   openJournal,
   openSettings,
   opensPage,
+  routeOnce,
   settled,
   showSection,
   showTab,
@@ -743,9 +744,7 @@ test("a mark the tap could not send is said as leaving says it, and the screen s
   await expect(button).toBeVisible();
 
   // The network fails the send, though the Device says it has one.
-  await page.route(/\/end_connection$/, (route) => route.abort("internetdisconnected"), {
-    times: 1,
-  });
+  await routeOnce(page, /\/end_connection$/, (route) => route.abort("internetdisconnected"));
   await markBeforeReload(page);
   await button.click();
   await expect(page.getByRole("alert")).toHaveText(
@@ -772,10 +771,8 @@ test("a fault on the way, as an answer no tool gave, is said, and the button is 
   await expect(button).toBeVisible();
 
   // Something on the way answers in a tool's place, as a page of its own.
-  await page.route(
-    /\/end_connection$/,
-    (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>Not Praxis</p>" }),
-    { times: 1 },
+  await routeOnce(page, /\/end_connection$/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<p>Not Praxis</p>" }),
   );
   await markBeforeReload(page);
   await button.click();
@@ -831,7 +828,7 @@ test("an Unsent write on its way is not waited for: the tap reloads, and the new
   const sending = new Promise<void>((resolve) => {
     asked = resolve;
   });
-  await page.route(/\/tools\/record_entry$/, () => asked(), { times: 1 });
+  await routeOnce(page, /\/tools\/record_entry$/, () => asked());
   await page.context().setOffline(false);
   await sending;
 
@@ -930,15 +927,11 @@ test("a write on its way that fails keeps the screen to say so, the button there
   const wasAsked = new Promise<void>((resolve) => {
     asked = resolve;
   });
-  await page.route(
-    /\/tools\/rename_task$/,
-    async (route) => {
-      asked();
-      await failing;
-      await route.abort();
-    },
-    { times: 1 },
-  );
+  await routeOnce(page, /\/tools\/rename_task$/, async (route) => {
+    asked();
+    await failing;
+    await route.abort();
+  });
   await markBeforeReload(page);
   await button.click();
   await wasAsked;

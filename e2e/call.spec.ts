@@ -21,6 +21,7 @@ import {
   lastShown,
   makeContext,
   onPhone,
+  routeOnce,
   showTab,
   timesSaid,
 } from "./fixtures.ts";
@@ -570,10 +571,8 @@ test("when a spoken Message is refused in a Call, the voice says why and the scr
   const { tag, name, conversation } = await inContext(page, testInfo, "Turned away");
   await startCall(page, conversation, name);
   const words = `Made up for the journey: not sent ${tag}.`;
-  await page.route(
-    /\/tools\/send_message$/,
-    (route) => route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
-    { times: 1 },
+  await routeOnce(page, /\/tools\/send_message$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: words } } }),
   );
 
   const handover = await voice.say(`Say: Turned away ${tag}`);
@@ -921,16 +920,12 @@ async function endToSay(page: Page, words: string) {
  * life on time. The clock is moved on to that sign of life.
  */
 async function objectEnds(page: Page, ended: "cap_reached" | "no_sign_of_life") {
-  await page.route(
-    /\/tools\/note_call_alive$/,
-    async (route) => {
-      const answer = await route.fetch();
-      const { value } = (await answer.json()) as { value: { call: CallRecord } };
-      const call: CallRecord = { ...value.call, ended, end_heard_by: "object" };
-      await route.fulfill({ response: answer, json: { ok: true, value: { ...value, call } } });
-    },
-    { times: 1 },
-  );
+  await routeOnce(page, /\/tools\/note_call_alive$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: { call: CallRecord } };
+    const call: CallRecord = { ...value.call, ended, end_heard_by: "object" };
+    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, call } } });
+  });
   const alive = page.waitForResponse(/\/tools\/note_call_alive$/);
   await page.clock.fastForward(SIGN_OF_LIFE_EVERY);
   expect((await (await alive).json()).value.call).toMatchObject({ ended });

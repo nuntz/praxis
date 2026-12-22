@@ -11,6 +11,7 @@ import {
   openJournal,
   opensPage,
   pickTime,
+  routeOnce,
   settled,
   showTab,
   slowAnimations,
@@ -134,14 +135,10 @@ test("the Context shown retired meanwhile: the screen opens on another as Praxis
   await expect(releaseButton(page)).toBeVisible();
 
   // Retired elsewhere as the new screen opens, before it reads the Contexts.
-  await page.route(
-    /\/tools\/list_contexts$/,
-    async (route) => {
-      await callDeploymentTool(page, "retire_context", { id });
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  await routeOnce(page, /\/tools\/list_contexts$/, async (route) => {
+    await callDeploymentTool(page, "retire_context", { id });
+    await route.continue();
+  });
   await markBeforeReload(page);
   await releaseButton(page).click();
   await reloaded(page);
@@ -166,10 +163,8 @@ test("an Entry's page whose read fails for anything but the network is skipped",
   await expect(entryPage).toBeVisible();
 
   // Something on the way answers the new screen's read of the Entry in a tool's place.
-  await page.route(
-    /\/tools\/get_entry$/,
-    (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>Not Praxis</p>" }),
-    { times: 1 },
+  await routeOnce(page, /\/tools\/get_entry$/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<p>Not Praxis</p>" }),
   );
   await reloadIntoRelease(page, "entry-fault");
   await expect(journal.getByTestId("entry").filter({ hasText: "Errands" })).toBeVisible();
