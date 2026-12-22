@@ -9,6 +9,7 @@ import {
   heard,
   holdAgentMessages,
   holdFailedRuns,
+  installedApp,
   makeContext,
   onPhone,
   openSettings,
@@ -121,7 +122,9 @@ test("on a phone turned sideways and back in Settings, which shows no Conversati
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "Wider, the Journal has no tab.");
   const { tag, id, open } = await conversationOfOwn(page, testInfo, "In Settings");
-  await open();
+  // Shown once the Conversation is first read: what comes sooner is that read's, not an arrival.
+  const { composer } = await open();
+  await expect(composer).toBeVisible();
   // The Journal's tab leaves the side panel's on the Agent, which sideways would be shown.
   await showTab(page, testInfo, "Journal");
   const answered = async (words: string) => {
@@ -160,6 +163,23 @@ test("on a phone turned sideways and back in Settings, which shows no Conversati
   await turnUpright();
   await closeSettings(page);
   await carriesTheDot(tab);
+});
+
+test("on a phone, an answer come in Settings keeps its dot when a launch leaves Settings for the Journal, though the Agent's tab was left shown", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Wider, the Journal has no tab.");
+  const launch = await installedApp(page);
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Launched");
+  const { composer, conversation } = await open();
+  await expect(composer).toBeVisible();
+  await openSettings(page, "Devices");
+  await callContextTool(page, id, "send_message", { words: `Say: In Settings ${tag}.` });
+  await expect(heard(page, `The Agent answered: In Settings ${tag}.`)).toBeVisible();
+  await launch("/new-entry");
+  await expect(page.getByRole("region", { name: "Journal", exact: true })).toBeVisible();
+  await expect(conversation).toBeHidden();
+  await carriesTheDot(agentTab(page));
 });
 
 test("a failed Run's Notice come while Attention is shown puts the dot on the Agent tab, until the tab is shown", async ({
@@ -201,7 +221,9 @@ test("the Agent tab names the Brief and the Review unread, whether or not an ans
     toScreen = (message) => socket.send(JSON.stringify(message));
   });
   const { tag, id, open } = await conversationOfOwn(page, testInfo, "Named");
-  const { conversation } = await open();
+  // Shown once the Conversation is first read, which replaces what was brought before it.
+  const { conversation, composer } = await open();
+  await expect(composer).toBeVisible();
   await showTab(page, testInfo, "Attention");
   await expect(conversation).toBeHidden();
   const tab = agentTab(page);

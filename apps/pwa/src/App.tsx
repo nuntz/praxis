@@ -507,8 +507,10 @@ export function App() {
     followLaunches(openedAt, (address) => {
       const opening = composerOpened(address);
       if (!opening) return;
-      leaveSettings();
+      // First, so Settings left never shows the tab left behind it, as the Agent's, for an instant:
+      // that would count an answer come meanwhile as seen.
       setTab("journal");
+      leaveSettings();
       openComposer(opening);
     }),
   );
