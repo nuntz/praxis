@@ -6,14 +6,13 @@
 // something in the Context once a Deployment write has begun.
 
 import type { Asked } from "../src/context-reach.ts";
+import { newHold } from "./hold.ts";
 
 /** For each call, how many of the next lose their answer. */
 const lost = new Map<Asked, number>();
 
-type Hold = { reached: () => void; release: Promise<void> };
-
 /** For each call, the holds the next of them wait at, in order. */
-const held = new Map<Asked, Hold[]>();
+const held = new Map<Asked, (() => Promise<void>)[]>();
 
 /**
  * Hold the next call of this kind before it reaches the Context's object, until `release`; `reached`
@@ -21,24 +20,14 @@ const held = new Map<Asked, Hold[]>();
  * the write that makes the call, as it does whenever a write is going.
  */
 export function holdNextAsk(call: Asked): { reached: Promise<void>; release: () => void } {
-  let reached = () => {};
-  let release = () => {};
-  const reaching = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  held.set(call, [...(held.get(call) ?? []), { reached, release: released }]);
-  return { reached: reaching, release };
+  const { hold, wait } = newHold();
+  held.set(call, [...(held.get(call) ?? []), wait]);
+  return hold;
 }
 
 /** Wait while the test holds this call, if it does. */
 export async function askHeld(call: Asked): Promise<void> {
-  const hold = held.get(call)?.shift();
-  if (hold === undefined) return;
-  hold.reached();
-  await hold.release;
+  await held.get(call)?.shift()?.();
 }
 
 /** Each object's id that answered nothing, and what it was asked from then on, in order. */

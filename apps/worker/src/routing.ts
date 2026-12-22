@@ -44,6 +44,11 @@ export function newContextObject(env: Env): { id: DurableObjectId; stub: Context
   return { id, stub: namespace.get(id) };
 }
 
+/** A Context no request reaches: it was never made, is retired, or was deleted on the way. */
+export function notReachable(): ToolResult<never> {
+  return failure("not_found", "There is no such Context, or it is retired.");
+}
+
 /**
  * The object of the Context with this id. The Worker asks the Deployment object first, on every
  * request, so a retired Context is out of reach from the next request on (section 9.2). A
@@ -55,7 +60,7 @@ export async function reachContext(
   id: string,
 ): Promise<ToolResult<ContextStub>> {
   if (!(await deployment.isReachable(id))) {
-    return failure("not_found", "There is no such Context, or it is retired.");
+    return notReachable();
   }
   return success(env.CONTEXT.get(env.CONTEXT.idFromString(id)));
 }

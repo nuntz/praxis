@@ -126,7 +126,7 @@ import {
   type ToolRequest,
 } from "./registry.ts";
 import { putBack, type Restoring } from "./restore-rows.ts";
-import { deploymentOf } from "./routing.ts";
+import { deploymentOf, notReachable } from "./routing.ts";
 import {
   forgetConversation,
   lastToldChange,
@@ -268,11 +268,6 @@ function callCapRefusal(cap: number): ToolResult<never> {
 export const CAP_SAID =
   "This month's spend has reached its cap, so this Call ends now. Raising the cap in the settings lets another start.";
 
-/** A Message sent as its Context was retired and deleted for good, which the deletion overtook. */
-function contextDeleted(): ToolResult<never> {
-  return failure("not_found", "There is no such Context, or it is retired.");
-}
-
 /** A Message `note_shown` names that is no Brief or Review shown in this Conversation. */
 function noSuchBrief(): ToolResult<never> {
   return failure("not_found", "There is no such Brief or Review in this Context's Conversation.");
@@ -387,7 +382,7 @@ export function contextObject(
     /** Set once its storage is gone. */
     #deleted = false;
     /** What a deletion waits for before it is decided: see `beforeDeletion`. */
-    readonly #beforeDeletion = new Set<Promise<unknown>>();
+    readonly #deletionWaitsFor = new Set<Promise<unknown>>();
     /**
      * Why it serves nothing, while it is stuck on its upgrade (section 11): until it wakes under
      * another release, nothing reads or writes its tables and its clock stops.
@@ -692,6 +687,8 @@ export function contextObject(
           console.error(JSON.stringify({ move: "not_carried" }));
           continue;
         }
+        // Let go meanwhile, by the write that moved it, the unit no longer kept the Context.
+        if (!(await this.stillHere())) return;
         if (carried === "taken") {
           letGo(sql, out.move.id);
           continue;
@@ -722,15 +719,16 @@ export function contextObject(
     }
 
     /**
-     * Each correction kept, then this month's total when anything was spent in it: a Run or a pass
-     * over the meaning index's queue may have spent what it has yet to report, and once the Context
-     * is deleted it no longer can.
+     * Each correction kept, then the totals of last month and this one when anything was spent in
+     * them: a Run or a pass over the meaning index's queue may have spent what it has yet to report,
+     * in the month it started, and once the Context is deleted it no longer can.
      */
     private reportsDue(): SpendReport[] {
-      const month = this.monthTotal(arrivalTime() + this.#clockSkew);
+      const now = arrivalTime() + this.#clockSkew;
+      const lastMonth = boundsOfMonth(monthOf(now)).start - 1;
       return [
         ...this.correctionsDue().map(({ report }) => report),
-        ...(month.spent > 0 ? [month] : []),
+        ...[lastMonth, now].map((at) => this.monthTotal(at)).filter(({ spent }) => spent > 0),
       ];
     }
 
@@ -778,11 +776,11 @@ export function contextObject(
     private async beforeDeletion<T>(work: () => Promise<T>): Promise<{ done: T } | null> {
       if (!(await this.stillHere())) return null;
       const doing = work();
-      this.#beforeDeletion.add(doing);
+      this.#deletionWaitsFor.add(doing);
       try {
         return { done: await doing };
       } finally {
-        this.#beforeDeletion.delete(doing);
+        this.#deletionWaitsFor.delete(doing);
       }
     }
 
@@ -791,7 +789,7 @@ export function contextObject(
       const sql = this.ctx.storage.sql;
       const runGoing = () => runsNotEnded(sql).length > 0;
       // One going already refuses it, with nothing to wait for.
-      if (!runGoing()) await Promise.allSettled(this.#beforeDeletion);
+      if (!runGoing()) await Promise.allSettled(this.#deletionWaitsFor);
       if (runGoing()) {
         return refusal(
           "A Run is going in this Context, so nothing was deleted: try again once it has ended.",
@@ -859,7 +857,7 @@ export function contextObject(
       // retiring it ended its Connections. A stuck object keeps none, above, since it serves
       // nothing and its tables may be from before the record.
       const { caller } = request;
-      if (isConnection(caller)) {
+      if (isConnection(caller) && !this.#deleted) {
         const { tool, arrivedAt: at } = request;
         keepConnectionCall(this.ctx.storage.sql, { caller, tool, at, result });
         await this.keepAlarm();
@@ -916,12 +914,9 @@ export function contextObject(
     private async listNotices(request: ToolRequest): Promise<ToolResult<unknown>> {
       const admitted = admit(request);
       if (!admitted.ok) return admitted;
-      return success({
-        items: [
-          ...(await this.deployment().standingNotices(request.arrivedAt)),
-          ...clockNotices(this.ctx.storage.sql),
-        ],
-      });
+      const standing = await this.deployment().standingNotices(request.arrivedAt);
+      if (!(await this.stillHere())) return notReachable();
+      return success({ items: [...standing, ...clockNotices(this.ctx.storage.sql)] });
     }
 
     /**
@@ -947,6 +942,7 @@ export function contextObject(
         return success(found(asked.value, { nearest: [] }));
       }
       const meaning = await this.askMeaning(input.words, request.arrivedAt);
+      if (meaning === null) return notReachable();
       // Read again as the store stands once the meaning index has answered: a Project or Person
       // narrowed by may have gone to the Trash meanwhile.
       const now = askSearch(sql, input);
@@ -957,9 +953,10 @@ export function contextObject(
     /**
      * The Entries the meaning index finds nearest the words, alike enough to be found; or why it
      * was left out: there is none, it is being built, it did not answer, or the month's spend has
-     * reached the cap, where embedding stops (section 5.7).
+     * reached the cap, where embedding stops (section 5.7). Null once the Context is deleted, with
+     * nothing embedded after.
      */
-    private async askMeaning(words: string, at: number): Promise<MeaningAnswer> {
+    private async askMeaning(words: string, at: number): Promise<MeaningAnswer | null> {
       const index = meaningOf(this.env);
       if (index === null) return { words_only: "missing" };
       const sql = this.ctx.storage.sql;
@@ -967,18 +964,22 @@ export function contextObject(
       try {
         const spend = await this.deployment().beforeEmbedding(await this.spendReport(at), at);
         if (spend.notice === "cap_reached") return { words_only: "cap_reached" };
-        const [embedding] = await index.embed([words]);
-        recordEmbedding(sql, at, [words]);
-        if (embedding === undefined) throw new Error("No embedding for the words searched");
-        const nearest = await index.nearest(this.contextId(), embedding, NEAREST);
+        const found = await this.beforeDeletion(async () => {
+          const [embedding] = await index.embed([words]);
+          recordEmbedding(sql, at, [words]);
+          if (embedding === undefined) throw new Error("No embedding for the words searched");
+          return index.nearest(this.contextId(), embedding, NEAREST);
+        });
+        // Asked again, since a deletion waiting for the index goes on once it has answered.
+        if (found === null || !(await this.stillHere())) return null;
         return {
-          nearest: nearest
-            .filter((found) => found.likeness >= LIKE_ENOUGH)
+          nearest: found.done
+            .filter(({ likeness }) => likeness >= LIKE_ENOUGH)
             .map(({ entry }) => entry),
         };
       } catch (error) {
         meaningFailed("search", error);
-        return { words_only: "unreachable" };
+        return (await this.stillHere()) ? { words_only: "unreachable" } : null;
       }
     }
 
@@ -1006,6 +1007,7 @@ export function contextObject(
         (!this.hasAgent() || (await this.conversation()) === "unavailable");
       // A Brief or a Review the clock is starting is going too, once it has started.
       await this.#clocking;
+      if (!(await this.stillHere())) return notReachable();
       // From here nothing awaits: no Run can start, and no Message come, between what is read and
       // the drop, and the key is read as the drop finds it.
       const keyed = {
@@ -1091,13 +1093,15 @@ export function contextObject(
 
     /**
      * What this Context has spent in the month `at` falls in, in all: the bare total, which only a
-     * correction (`correctionsDue`) carries as it is. Every other report goes through `spendReport`.
+     * correction (`correctionsDue`) and the deletion (`reportsDue`) carry as it is. Every other
+     * report goes through `spendReport`. Nothing once the Context is deleted, which counts nothing,
+     * since a report without a correction never lowers a month: the deletion handed over the rest.
      */
     private monthTotal(at: number): SpendReport {
       return {
         context: this.contextId(),
         month: monthOf(at),
-        spent: spentInMonth(this.ctx.storage.sql, at),
+        spent: this.#deleted ? 0 : spentInMonth(this.ctx.storage.sql, at),
       };
     }
 
@@ -1219,8 +1223,6 @@ export function contextObject(
           });
         }
       } catch (error) {
-        // One that stopped as the Context was deleted, its tables gone, failed at nothing.
-        if (this.#deleted) return false;
         meaningFailed("embedding", error);
       }
       if (spent && (await this.stillHere())) {
@@ -1380,10 +1382,16 @@ export function contextObject(
       const voice = voiceOf(this.env);
       if (voice === null) return refusal(NO_VOICE, []);
       const spend = await this.deployment().beforeCall(await this.spendReport(at), at);
+      if (!(await this.stillHere())) return notReachable();
       if (spend.notice === "cap_reached") return callCapRefusal(spend.cap);
       const set = await voice.setUp(sessionRequest(input.offer));
       if (set === "key_refused") await this.reportVoiceKey({ key: "refused", at });
       if (typeof set === "string") return refusal(VOICE_REFUSED[set], []);
+      if (!(await this.stillHere())) {
+        // Set up for a Context deleted meanwhile, which holds no Call: nothing else would end it.
+        await voice.end(set.session);
+        return notReachable();
+      }
       const id = crypto.randomUUID();
       insertCall(this.ctx.storage.sql, { id, session: set.session, at });
       // Armed first, so a Call the Deployment object never hears of still ends once it is silent.
@@ -1448,7 +1456,7 @@ export function contextObject(
       else if (endCall(sql, input.call, { ...end, heard: input.provider_end })) {
         await this.reportCallEnded(input.call, end.at);
       }
-      return success({ call: this.callRecordOf(input.call) });
+      return this.callAnswered(input.call);
     }
 
     /**
@@ -1468,11 +1476,11 @@ export function contextObject(
         noteAlive(sql, call.id, at);
         await this.keepAlarm();
         const spend = await this.deployment().beforeCall(await this.spendReport(at), at);
-        if (spend.notice === "cap_reached") {
+        if (spend.notice === "cap_reached" && (await this.stillHere())) {
           await this.endAtProvider(call.id, { at, ended: "cap_reached" }, CAP_SAID);
         }
       }
-      return success({ call: this.callRecordOf(input.call) });
+      return this.callAnswered(input.call);
     }
 
     /**
@@ -1521,6 +1529,11 @@ export function contextObject(
       }
     }
 
+    /** What a Call tool answers of a Call this Context has, once whatever it told of it is over. */
+    private async callAnswered(id: string): Promise<ToolResult<{ call: CallRecord }>> {
+      return (await this.stillHere()) ? success({ call: this.callRecordOf(id) }) : notReachable();
+    }
+
     /** The record of a Call this Context has, read as it stands now. */
     private callRecordOf(id: string): CallRecord {
       const now = callById(this.ctx.storage.sql, id);
@@ -1533,6 +1546,7 @@ export function contextObject(
      * provider itself, as at `at` (section 6): nothing rests on the Device.
      */
     private async endCallsUnheard(at: number): Promise<void> {
+      if (!(await this.stillHere())) return;
       for (const call of callsGoing(this.ctx.storage.sql)) {
         if (call.alive_at + SIGN_OF_LIFE_LAPSE <= at) {
           await this.endAtProvider(call.id, { at, ended: "no_sign_of_life" });
@@ -1592,7 +1606,7 @@ export function contextObject(
       const allowed = await this.mayStartRun(agent, at);
       if (!allowed.ok) return allowed;
       const tried = await this.beforeDeletion(() => agent.retry(this.ctx.storage, failed, at));
-      if (tried === null) return contextDeleted();
+      if (tried === null) return notReachable();
       if (tried.done === null) {
         return refusal("A Run is going in this Conversation: try again once it has ended.", []);
       }
@@ -1612,7 +1626,7 @@ export function contextObject(
         this.ctx.id.toString(),
         at,
       );
-      if (!(await this.stillHere())) return contextDeleted();
+      if (!(await this.stillHere())) return notReachable();
       if (spend.notice === "cap_reached") {
         recordRunNotStarted(this.ctx.storage.sql, { at, model: agent.model });
         return capRefusal(spend.cap);
@@ -1640,7 +1654,7 @@ export function contextObject(
           this.bearings(at, allowed.value.otherContexts),
         ),
       );
-      return sent === null ? contextDeleted() : success({ message: sent.done });
+      return sent === null ? notReachable() : success({ message: sent.done });
     }
 
     /**
@@ -1728,7 +1742,11 @@ export function contextObject(
           clockEnded: (run) => this.clockEnded(run),
           notify: (kind) => this.notify(kind),
           stillHere: () => this.stillHere(),
-          reportSpend: async (at) => this.deployment().takeSpendReport(await this.spendReport(at)),
+          // Once the Context is deleted, the deletion has handed it over.
+          reportSpend: async (at) => {
+            if (!(await this.stillHere())) return;
+            await this.deployment().takeSpendReport(await this.spendReport(at));
+          },
         },
         model,
       );

@@ -1,5 +1,6 @@
 import { MEANING_DIMENSIONS, MEANING_REMOVAL_BATCH, type MeaningIndex } from "../src/meaning.ts";
 import { harnessFault } from "./harness-faults.ts";
+import { newHold } from "./hold.ts";
 
 // The meaning index is one of the faked things (section 13): Workers AI's embeddings and the
 // Vectorize index they are kept in. The fake runs in the tests' own isolate, as the scripted model
@@ -27,8 +28,8 @@ let answersLeft: number | null = null;
 let held: Promise<void> | null = null;
 /** Who waits for the next held embedding to begin. */
 let begun: (() => void)[] = [];
-/** While held, what is taken out waits until the test lets it go; `reached` says one is waiting. */
-let heldRemoval: { reached: () => void; release: Promise<void> } | null = null;
+/** While held, what is taken out waits here until the test lets it go. */
+let heldRemoval: (() => Promise<void>) | null = null;
 
 /**
  * Say these words mean alike: an embedding of any of them carries one meaning. A word keeps the
@@ -116,8 +117,7 @@ export const fakeMeaning: MeaningIndex = {
         `The fake takes out ${removalBatch} at once, and was given ${entries.length}`,
       );
     }
-    heldRemoval?.reached();
-    await heldRemoval?.release;
+    await heldRemoval?.();
     check();
     const part = partOf(context);
     for (const entry of entries) part.delete(entry);
@@ -190,21 +190,15 @@ export function holdEmbedding(): () => void {
  * (`setMeaningFailing`), the call held fails once let go.
  */
 export function holdRemoval(): { reached: Promise<void>; release: () => void } {
-  let reached = () => {};
-  let release = () => {};
-  const reaching = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
-  heldRemoval = {
-    reached,
-    release: new Promise((resolve) => {
-      release = () => {
-        heldRemoval = null;
-        resolve();
-      };
-    }),
+  const { hold, wait } = newHold();
+  heldRemoval = wait;
+  return {
+    reached: hold.reached,
+    release: () => {
+      heldRemoval = null;
+      hold.release();
+    },
   };
-  return { reached: reaching, release };
 }
 
 /** Settles once an embedding held by `holdEmbedding()` begins: whatever asked for it is waiting. */

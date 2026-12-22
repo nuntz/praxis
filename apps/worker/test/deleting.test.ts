@@ -2,6 +2,7 @@ import type { RunRecord } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { embeddingCost } from "../src/meaning.ts";
 import { holdNextAsk } from "./answer-faults.ts";
+import { deviceSwitchedOn } from "./devices.ts";
 import { marked } from "./markers.ts";
 import {
   embeddingHeld,
@@ -13,14 +14,16 @@ import {
   setRemovalBatch,
 } from "./meaning-fake.ts";
 import { answering, heldAnswer, scriptModel } from "./model-fake.ts";
+import { received } from "./push-fake.ts";
 import { atOnce, contextIn, contextWithItsDeployment, hand, value } from "./seam.ts";
 import { holdRunCheck, holdSpendReport } from "./spend-faults.ts";
+import { holdEnd, holdSetUp, voiceSessions } from "./voice-fake.ts";
 
 // Deleting a Context for good while its object is in the middle of something (section 10.4). The
 // Deployment object waits on the Context's object in `delete_context`, so whatever that object asks
 // it from then on waits for the deletion: the deletion goes ahead of it, and never waits on it. The
-// tests make the ask once the write has begun, held as the Context is asked for its corrections:
-// one held inside the Deployment object has got through already, and shows no lock-up.
+// tests make the ask once the write has begun, held as the Context is asked what it has yet to tell
+// of its spend: one held inside the Deployment object has got through already, and shows no lock-up.
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -247,6 +250,186 @@ describe("delete_context as a Message sent before the Context was retired waits 
   });
 });
 
+describe("delete_context while a call sent before the Context was retired is under way", () => {
+  const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=device\r\n";
+
+  const calling = ({ deployment, id }: Made, tool: string, input: object) =>
+    deployment.callUnjudgedIn(id, hand, tool, input);
+
+  async function startedCall(made: Made): Promise<string> {
+    const result = await made.context.callAny(hand, "start_call", { offer: OFFER });
+    return (value(result) as { call: { id: string } }).call.id;
+  }
+
+  /** Delete the Context as this call waits on the Deployment object, and give the call's answer. */
+  async function overtaken(made: Made, tool: string, input: object) {
+    await retire(made);
+    let answer: Promise<unknown> = Promise.resolve();
+    value(
+      await deletingWhile(made, () => {
+        answer = calling(made, tool, input);
+      }),
+    );
+    const answered = await answer;
+    expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+    return answered;
+  }
+
+  const NOT_REACHED = { ok: false, error: { code: "not_found" } };
+
+  test("a search embeds nothing once the Context is deleted, and is answered as made in none", async () => {
+    const made = await contextBeforeBrief();
+    const words = marked("Weeded the garden");
+    atOnce(await made.context.call(hand, "record_entry", { words }));
+    await made.context.meaningSettled();
+
+    expect(await overtaken(made, "search", { words: "garden" })).toMatchObject(NOT_REACHED);
+
+    expect(await spent(made)).toBeCloseTo(embeddingCost([words]), 12);
+  });
+
+  test("a search whose words are being embedded is waited for, and what it cost counts", async () => {
+    const made = await contextBeforeBrief();
+    const words = marked("Weeded the garden");
+    atOnce(await made.context.call(hand, "record_entry", { words }));
+    await made.context.meaningSettled();
+    const letGo = holdEmbedding();
+    const held = embeddingHeld();
+    const searching = calling(made, "search", { words: "garden" });
+    await held;
+    await retire(made);
+
+    const deleted = deleting(made);
+    await onItsWay();
+    letGo();
+
+    value(await deleted);
+    expect(await searching).toMatchObject(NOT_REACHED);
+    expect(await spent(made)).toBeCloseTo(embeddingCost([words]) + embeddingCost(["garden"]), 12);
+  });
+
+  test("the standing Notices are answered as asked of none", async () => {
+    const made = await contextBeforeBrief();
+
+    expect(await overtaken(made, "list_notices", {})).toMatchObject(NOT_REACHED);
+  });
+
+  test("a Conversation cleared as its Brief starts is answered as in none", async () => {
+    const made = await contextBeforeBrief();
+    value(await made.context.callAny(hand, "list_messages", {}));
+    await retire(made);
+    made.deployment.advance(MINUTE);
+    let waking = Promise.resolve();
+    let clearing: Promise<unknown> = Promise.resolve();
+
+    value(
+      await deletingWhile(made, async () => {
+        waking = made.deployment.fireAlarmOf(made.id);
+        await onItsWay();
+        clearing = calling(made, "clear_conversation", {
+          up_to: "2026-11-16T07:00:00.000Z",
+          key: crypto.randomUUID(),
+        });
+      }),
+    );
+
+    await waking;
+    expect(await clearing).toMatchObject(NOT_REACHED);
+  });
+
+  test("a Call is not set up once the Context is deleted", async () => {
+    const made = await contextBeforeBrief();
+
+    expect(await overtaken(made, "start_call", { offer: OFFER })).toMatchObject(NOT_REACHED);
+
+    expect(voiceSessions()).toEqual([]);
+  });
+
+  test("a Call set up as the Context is deleted is ended at the provider", async () => {
+    const made = await contextBeforeBrief();
+    const letGo = holdSetUp();
+    const starting = calling(made, "start_call", { offer: OFFER });
+    await onItsWay();
+    await retire(made);
+
+    value(await deleting(made));
+    letGo();
+
+    expect(await starting).toMatchObject(NOT_REACHED);
+    expect(voiceSessions()).toMatchObject([{ endedByObject: true, timesEnded: 1 }]);
+  });
+
+  test("a sign of life in a Call is answered as in none", async () => {
+    const made = await contextBeforeBrief();
+    const call = await startedCall(made);
+
+    expect(await overtaken(made, "note_call_alive", { call })).toMatchObject(NOT_REACHED);
+  });
+
+  test("the end of a Call is answered as in none", async () => {
+    const made = await contextBeforeBrief();
+    const call = await startedCall(made);
+
+    expect(
+      await overtaken(made, "end_call", {
+        call,
+        ended: "hung_up",
+        provider_end: { reason: null },
+      }),
+    ).toMatchObject(NOT_REACHED);
+  });
+});
+
+describe("delete_context while the Context's alarm is at work", () => {
+  test("a Call it is ending at the provider ends there, and nothing is kept of it", async () => {
+    const made = await contextBeforeBrief();
+    value(await made.context.call(hand, "set_brief_time", { time: null }));
+    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    await retire(made);
+    made.deployment.advance(MINUTE);
+    const letGo = holdEnd();
+    const waking = made.deployment.fireAlarmOf(made.id);
+    await expect.poll(() => voiceSessions()[0]?.timesEnded).toBe(1);
+
+    value(await deleting(made));
+    letGo();
+
+    await waking;
+    expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+  });
+
+  test("a unit it is carrying, let go meanwhile, is not looked for again", async () => {
+    const made = await contextBeforeBrief();
+    const { id: other } = await contextIn(made.deployment, "Garden");
+    const entry = atOnce(
+      await made.context.call(hand, "record_entry", { words: marked("Weeded the beds") }),
+    ).record;
+    await made.context.meaningSettled();
+    const { move } = value(
+      await made.deployment.beginMoveUnheard(made.id, {
+        record: { kind: "entry", id: entry.id },
+        unit: [entry.id],
+        to: other,
+      }),
+    );
+    await retire(made);
+    const begun = holdNextAsk("spendDue");
+    const deleted = made.deployment.callUnjudged(hand, "delete_context", {
+      id: made.id,
+      name: "Work",
+    });
+    await begun.reached;
+    const waking = made.deployment.fireAlarmOf(made.id);
+    await onItsWay();
+    await made.deployment.moveArrivedAt(made.id, move.id);
+    begun.release();
+
+    value(await deleted);
+    await waking;
+    expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+  });
+});
+
 describe("delete_context while a Context's words are being embedded", () => {
   test.each([
     ["a batch still to come", true],
@@ -290,7 +473,10 @@ describe("delete_context while a Context's words are being embedded", () => {
     expect(await spent(made)).toBeCloseTo(embeddingCost([words]), 12);
   });
 
-  test("refused, leaves the words to be embedded as if nothing had been asked", async () => {
+  test.each([
+    ["with a batch still to come", true],
+    ["with the last batch done, its spend being reported", false],
+  ])("refused %s, goes on as if nothing had been asked", async (_, more) => {
     // A Run going is what refuses it, so the meaning index answers throughout.
     const { script, answer } = heldAnswer();
     const model = scriptModel(script);
@@ -299,16 +485,19 @@ describe("delete_context while a Context's words are being embedded", () => {
     await expect.poll(() => model.state.callCount).toBe(1);
     const letGo = holdEmbedding();
     const first = await embeddingWords(made.context, marked("Weeded the garden"));
-    const second = atOnce(
-      await made.context.call(hand, "record_entry", { words: marked("Fixed the bike") }),
-    ).record;
+    const entries = [first.id];
+    if (more) {
+      const words = marked("Fixed the bike");
+      entries.push(atOnce(await made.context.call(hand, "record_entry", { words })).record.id);
+    }
     await retire(made);
 
     const refused = await deletingWhile(made, letGo);
 
     expect(refused).toMatchObject({ ok: false, error: { code: "refused" } });
     await made.deployment.meaningSettledOf(made.id);
-    expect([...heldEmbeddings(made.id).keys()].sort()).toEqual([first.id, second.id].sort());
+    expect([...heldEmbeddings(made.id).keys()].sort()).toEqual(entries.sort());
+    expect(await spent(made)).toBeGreaterThan(0);
     answer();
     await bringBack(made);
     await made.context.runsEnded();
@@ -332,6 +521,62 @@ describe("delete_context as a Run winds up", () => {
     // What the Run does once its report is taken reads nothing of the Context: a throw fails the run.
     report.release();
     await onItsWay();
+    expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+  });
+});
+
+describe("delete_context as a Run winds up, past what its report counts", () => {
+  test("counts what a Run begun last month spent, in that month", async () => {
+    const { script, answer } = heldAnswer();
+    const model = scriptModel(script);
+    const made = await contextWithItsDeployment("2026-11-30T23:59:00.000Z");
+    await contextIn(made.deployment, "Home");
+    value(await made.context.callAny(hand, "send_message", { words: marked("Hello") }));
+    await expect.poll(() => model.state.callCount).toBe(1);
+    made.deployment.advance(2 * MINUTE);
+    value(await made.context.call(hand, "list_entries", {}));
+    const report = holdSpendReport();
+    answer();
+    await report.reached;
+    const cost = (await runs(made))[0]?.cost as number;
+    expect(cost).toBeGreaterThan(0);
+    await retire(made);
+
+    value(await deleting(made));
+
+    const exported = value(await made.deployment.call(hand, "make_export", {}));
+    expect(exported.files[0]?.content).toMatchObject({
+      deleted_contexts_spend: [{ month: "2026-11", dollars: cost }],
+    });
+    report.release();
+    await onItsWay();
+  });
+
+  test("tells no Device of a Brief whose Context was deleted as it ended", async () => {
+    const { script, answer } = heldAnswer("One is due.");
+    const model = scriptModel(script);
+    const made = await contextBeforeBrief();
+    const device = await deviceSwitchedOn(made.deployment);
+    made.deployment.advance(MINUTE);
+    await made.deployment.fireAlarmOf(made.id);
+    await expect.poll(() => model.state.callCount).toBe(1);
+    const ended = made.context.runsEnded();
+    await retire(made);
+    // Its record says the Run has ended, and the clock is keeping the alarm before it tells them.
+    const alarm = await made.deployment.holdAlarmReads(made.id);
+    answer();
+    await alarm.reached;
+    await onItsWay();
+
+    // Past the oracle, whose own read of the alarm would be held too.
+    value(
+      await made.deployment.callUnjudged(hand, "delete_context", { id: made.id, name: "Work" }),
+    );
+    alarm.release();
+
+    await ended;
+    await onItsWay();
+    expect(received(device)).toEqual([]);
     expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
   });
 });

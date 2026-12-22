@@ -20,6 +20,7 @@ import {
 import { RUNTIME_TABLES } from "../src/agent.ts";
 import { reachContext } from "../src/routing.ts";
 import { clearBeforeChecks } from "./after-test.ts";
+import { newHold } from "./hold.ts";
 import { leftBehind, throughDeploymentOracle, throughOracle, wakeThroughOracle } from "./oracle.ts";
 import { addSteps, failingStep } from "./upgrade-faults.ts";
 
@@ -143,6 +144,10 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
         { caller: hand, at: time.now },
       );
     },
+    /** Tell a Context's object a unit it holds on its way out arrived, as `move_record` does last. */
+    moveArrivedAt(from: string, move: string) {
+      return contextOf(from).moveArrived(move);
+    },
     /**
      * Fire a Context's alarm at the time the test has set, retired or not, as the platform fires
      * every object's: a retired Context is reached by no request.
@@ -210,25 +215,17 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
      * `reached` settles once it is held.
      */
     async holdNextCommit(id: string) {
-      let release = () => {};
-      const released = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let held = () => {};
-      const reached = new Promise<void>((resolve) => {
-        held = resolve;
-      });
-      clearBeforeChecks(() => release());
+      const { hold, wait } = newHold();
+      clearBeforeChecks(hold.release);
       await runInDurableObject(contextOf(id), (_, { storage }) => {
         const transaction = storage.transaction.bind(storage);
         storage.transaction = async (closure) => {
           storage.transaction = transaction;
-          held();
-          await released;
+          await wait();
           return transaction(closure);
         };
       });
-      return { reached, release: () => release() };
+      return hold;
     },
     /**
      * The alarm of a Context as it stood when its Agent's runtime next began a commit, which is what
