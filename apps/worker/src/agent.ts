@@ -998,7 +998,7 @@ export class ContextAgent {
     const message = live.generation?.message as AssistantMessage | undefined;
     const words = message ? textOf(message) : "";
     const { said, saying } = answer;
-    // A response that failed and is asked again: what a finished round said is kept by `#carryRound`.
+    // A response that failed and is asked again, or a round `#carryRound` could not keep.
     if (saying !== "" && !words.startsWith(saying)) said.push(saying);
     answer.saying = words;
     if (words !== "" && words !== saying) this.#carryWords(words);
@@ -1011,7 +1011,7 @@ export class ContextAgent {
    * is then kept as far as it was seen.
    */
   async #carryRound(message: AssistantMessage, api: HookApi, within: Context): Promise<void> {
-    // A response that failed is not a finished round, and the last round's Message replaces it.
+    // Neither a response that failed, nor the last round, whose words come whole in the Message.
     if (message.stopReason !== "toolUse") return;
     if (!message.content.some((block) => block.type === "toolCall")) return;
     try {

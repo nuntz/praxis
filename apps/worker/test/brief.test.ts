@@ -1,9 +1,4 @@
-import {
-  fauxAssistantMessage,
-  fauxText,
-  fauxToolCall,
-  type TranscriptContext,
-} from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
 import {
   type AgentMessage,
   type LiveMessage,
@@ -26,6 +21,7 @@ import {
   offeredIn,
   REQUEST_REFUSED,
   type Script,
+  sayingFirst,
   scriptModel,
   UNAVAILABLE,
   unresolvedTools,
@@ -143,36 +139,38 @@ describe("a Clock Run", () => {
     channel.close();
   });
 
-  test("sends no answer as it is written, though a round of it speaks before its call", async () => {
-    scriptModel((context) =>
-      context.messages.at(-1)?.role === "toolResult"
-        ? fauxAssistantMessage("Nothing is due.")
-        : fauxAssistantMessage([fauxText("Let me look."), fauxToolCall("list_tasks", {})], {
-            stopReason: "toolUse",
-          }),
-    );
-    const context = newContext("2026-11-16T06:59:00.000Z");
-    const channel = await context.listen();
-    await channel.next();
-    context.advance(60_000);
+  test.each([
+    ["Brief", "2026-11-16T06:59:00.000Z"],
+    ["Review", "2026-11-15T16:59:00.000Z"],
+  ])(
+    "that is a %s sends no answer as it is written, though a round speaks before its call",
+    async (_, startAt) => {
+      scriptModel(sayingFirst("Let me look.", "Nothing is due."));
+      const context = newContext(startAt);
+      const channel = await context.listen();
+      await channel.next();
+      context.advance(60_000);
 
-    await wake(context);
-    // A Message from the person after it, whose first round is carried, so the Brief's none is not
-    // for want of a round that speaks.
-    await context.callAny(hand, "send_message", { words: marked("What is due?") });
-    await context.runsEnded();
+      await wake(context);
+      // A Message from the person after it, whose first round is carried, so the clock's none is not
+      // for want of a round that speaks.
+      await context.callAny(hand, "send_message", { words: marked("What is due?") });
+      await context.runsEnded();
 
-    const kinds: string[] = [];
-    for (;;) {
-      const message = await channel.next();
-      if (message.kind === "message")
-        kinds.push(message.message.from === "agent" && message.message.clock ? "brief" : "message");
-      else if (message.kind === "answer") kinds.push(message.words);
-      if (kinds.filter((kind) => kind === "message").length === 2) break;
-    }
-    expect(kinds).toEqual(["brief", "message", "Let me look.", "message"]);
-    channel.close();
-  });
+      const kinds: string[] = [];
+      for (;;) {
+        const message = await channel.next();
+        if (message.kind === "message")
+          kinds.push(
+            message.message.from === "agent" && message.message.clock ? "clock" : "message",
+          );
+        else if (message.kind === "answer") kinds.push(message.words);
+        if (kinds.filter((kind) => kind === "message").length === 2) break;
+      }
+      expect(kinds).toEqual(["clock", "message", "Let me look.", "message"]);
+      channel.close();
+    },
+  );
 
   test("is asked to remove no tool it is not offered, after a release changes one it is not", async () => {
     const asked: TranscriptContext[] = [];
