@@ -508,6 +508,11 @@ export class ContextAgent {
   /** Set once the runtime has failed to open its tables, so that is logged once. */
   #unopened = false;
 
+  /** Whether the runtime was tried and could not open its tables. */
+  get unopened(): boolean {
+    return this.#unopened;
+  }
+
   /**
    * The person's words in the Message a Run answers, read from the runtime's record of it, or null
    * once it is not there, as after the Conversation is cleared. Never kept beyond the record.

@@ -123,6 +123,27 @@ describe("clear_conversation", () => {
     expect((await messages(context)).items.map(({ from }) => from)).toEqual(["agent", "person"]);
   });
 
+  test("is refused while a failed Run is on its way to being tried again", async () => {
+    let down = true;
+    scriptModel((...args) => (down ? failing(UNAVAILABLE) : answering("Noted."))(...args));
+    const { context } = await contextWithItsDeployment();
+    value(await context.callAny(hand, "send_message", { words: marked("Hello") }));
+    await context.runsEnded();
+    down = false;
+    const [failed] = value(await context.call(hand, "list_runs", {})).items;
+    const check = holdRunCheck();
+    const retrying = context.callAny(hand, "retry_run", { run: failed?.id });
+    await check.reached;
+
+    const refused = await context.call(hand, "clear_conversation", { up_to: SHOWN });
+
+    expect(refused).toMatchObject({ ok: false, error: { code: "refused", in_the_way: [] } });
+    check.release();
+    value(await retrying);
+    await context.runsEnded();
+    expect((await messages(context)).items.map(({ from }) => from)).toEqual(["agent", "person"]);
+  });
+
   test("a Conversation never opened holds nothing, and is cleared all the same", async () => {
     const { context } = await contextWithItsDeployment();
 

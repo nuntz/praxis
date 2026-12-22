@@ -9,7 +9,6 @@ import {
 } from "@praxis/domain";
 import { describe, expect, test, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/access.ts";
-import { RUNTIME_TABLES } from "../src/agent.ts";
 import { CONTEXT_LADDER, DEPLOYMENT_LADDER, type Step } from "../src/steps/index.ts";
 import { WORDS_INDEX } from "../src/tables.ts";
 import { praxis } from "../src/worker.ts";
@@ -26,6 +25,7 @@ import {
   contextWithItsDeployment,
   DAY,
   hand,
+  leaveRuntimeUnopenable,
   newDeployment,
   value,
   wakeAgain,
@@ -371,24 +371,6 @@ describe.each(fixtures.map((fixture) => [fixture.name, fixture] as const))(
     });
   },
 );
-
-/**
- * Leave a Context's object with runtime tables its runtime will not open, as a release whose
- * runtime does not know their version would: it keeps the version its own tables are at.
- */
-async function leaveRuntimeUnopenable(stub: DurableObjectStub): Promise<void> {
-  await runInDurableObject(stub, (_, state) => {
-    const sql = state.storage.sql;
-    const [versions] = sql
-      .exec<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? AND name LIKE '%schema%'`,
-        `${RUNTIME_TABLES}%`,
-      )
-      .toArray();
-    if (versions === undefined) throw new Error("The runtime keeps no version of its tables");
-    sql.exec(`UPDATE "${versions.name}" SET version = 99`);
-  });
-}
 
 describe("clear_conversation, on a runtime that cannot open its tables", () => {
   test("mends the Conversation: it starts afresh, and the Agent answers again", async () => {

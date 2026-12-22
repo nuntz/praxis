@@ -17,7 +17,9 @@ import {
   type ToolResult,
   tools,
 } from "@praxis/domain";
+import { RUNTIME_TABLES } from "../src/agent.ts";
 import { reachContext } from "../src/routing.ts";
+import { clearBeforeChecks } from "./after-test.ts";
 import { throughDeploymentOracle, throughOracle, wakeThroughOracle } from "./oracle.ts";
 import { addSteps, failingStep } from "./upgrade-faults.ts";
 
@@ -151,6 +153,35 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
       return runInDurableObject(contextOf(id), (_, state) => state.storage.getAlarm());
     },
     /**
+     * Hold the answer to the next `count` reads its object makes of a Context's alarm, each as it
+     * stood when read, until `release`; `reached` settles once one is held.
+     */
+    async holdAlarmReads(id: string, count = Number.POSITIVE_INFINITY) {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let left = count;
+      let held = () => {};
+      const reached = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      clearBeforeChecks(() => release());
+      await runInDurableObject(contextOf(id), (_, { storage }) => {
+        const getAlarm = storage.getAlarm.bind(storage);
+        storage.getAlarm = async () => {
+          const at = await getAlarm();
+          if (left > 0) {
+            left -= 1;
+            held();
+            await released;
+          }
+          return at;
+        };
+      });
+      return { reached, release: () => release() };
+    },
+    /**
      * The alarm of a Context as it stood when its Agent's runtime next began a commit, which is what
      * wakes an object evicted right after: `alarm` settles once it has begun one.
      */
@@ -168,6 +199,10 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
         };
       });
       return { alarm };
+    },
+    /** Leave a Context with a Conversation its runtime cannot open, once its object wakes again. */
+    leaveRuntimeUnopenable(id: string) {
+      return leaveRuntimeUnopenable(contextOf(id));
     },
     /** Wake this Deployment's own object again, as `wakeAgain` does a Context's. */
     wakeItselfAgain() {
@@ -205,6 +240,24 @@ export async function underChangedDeclaration(
   } finally {
     declared.description = before;
   }
+}
+
+/**
+ * Leave a Context's object with runtime tables its runtime will not open, as a release whose
+ * runtime does not know their version would: it keeps the version its own tables are at.
+ */
+export async function leaveRuntimeUnopenable(stub: DurableObjectStub): Promise<void> {
+  await runInDurableObject(stub, (_, state) => {
+    const sql = state.storage.sql;
+    const [versions] = sql
+      .exec<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? AND name LIKE '%schema%'`,
+        `${RUNTIME_TABLES}%`,
+      )
+      .toArray();
+    if (versions === undefined) throw new Error("The runtime keeps no version of its tables");
+    sql.exec(`UPDATE "${versions.name}" SET version = 99`);
+  });
 }
 
 /**

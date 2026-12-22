@@ -12,7 +12,7 @@ import {
   UNAVAILABLE,
 } from "./model-fake.ts";
 import { holdPush, received } from "./push-fake.ts";
-import { contextIn, contextWithItsDeployment, DAY, hand, value } from "./seam.ts";
+import { connection, contextIn, contextWithItsDeployment, DAY, hand, value } from "./seam.ts";
 import { refuseRunChecks } from "./spend-faults.ts";
 
 // When a Context's object next wakes (section 9.2, docs/pi-durable.md): one alarm serves all it
@@ -67,7 +67,10 @@ async function messages(context: Context): Promise<MessagesPage["items"]> {
   return (value(await context.callAny(hand, "list_messages", {})) as MessagesPage).items;
 }
 
-/** An alarm to the second: a request arrives by the test's clock, some milliseconds behind. */
+/**
+ * An alarm to the second: a request arrives by the test's clock, some milliseconds behind, and an
+ * object that wakes can put its own a millisecond off the platform's.
+ */
 function toTheSecond(at: number | null): number | null {
   return at === null ? null : Math.round(at / 1000) * 1000;
 }
@@ -82,19 +85,19 @@ describe("the alarm of a Context with nothing to do", () => {
         await deployment.wakeAgain(id);
         expect(await context.runScheduledAlarm()).toBe(true);
 
-        await expect.poll(() => deployment.alarmOf(id)).toBe(at);
+        await expect.poll(async () => toTheSecond(await deployment.alarmOf(id))).toBe(at);
       }
     },
   );
 
   test("stays where it was when a request that reads the Conversation wakes the object", async () => {
     const { deployment, id, context } = await contextWithBriefAhead();
-    const before = await deployment.alarmOf(id);
+    const before = toTheSecond(await deployment.alarmOf(id));
 
     await deployment.wakeAgain(id);
     await messages(context);
 
-    await expect.poll(() => deployment.alarmOf(id)).toBe(before);
+    await expect.poll(async () => toTheSecond(await deployment.alarmOf(id))).toBe(before);
   });
 
   test("is not put off when it is the daily wake for pruning, by requests in between", async () => {
@@ -162,6 +165,33 @@ describe("the alarm while a Run is going", () => {
     await context.runsEnded();
     const [answered] = (await messages(context)) as [AgentMessage];
     expect(answered).toMatchObject({ from: "agent", words: "Done.", run: { ended: "answered" } });
+    await expect.poll(async () => toTheSecond(await deployment.alarmOf(id))).toBe(brief);
+  });
+
+  test("goes back though a call that read it before the Run ends up setting it after", async () => {
+    const { script, answer } = heldAnswer();
+    const model = scriptModel(script);
+    const { deployment, id, context, brief } = await contextWithBriefAhead();
+    await messages(context);
+    await expect.poll(async () => toTheSecond(await deployment.alarmOf(id))).toBe(brief);
+    // A Connection's call is recorded, which keeps the alarm: this one has read it, and no more.
+    const early = await deployment.holdAlarmReads(id, 1);
+    const reading = context.call(connection, "list_entries", {});
+    await early.reached;
+    value(await context.callAny(hand, "send_message", { words: marked("Hello") }));
+    await expect.poll(() => model.state.callCount).toBe(1);
+    expect(await deployment.alarmOf(id)).toBeLessThanOrEqual(Date.now() + MINUTE);
+    const late = await deployment.holdAlarmReads(id);
+    answer();
+    await late.reached;
+    await scheduler.wait(100);
+
+    early.release();
+    await scheduler.wait(20);
+    late.release();
+
+    await reading;
+    await context.runsEnded();
     await expect.poll(async () => toTheSecond(await deployment.alarmOf(id))).toBe(brief);
   });
 
@@ -263,9 +293,73 @@ describe("the alarm while the object is at work", () => {
     await expect.poll(() => deployment.alarmOf(id)).toBeGreaterThan(Date.now() + MINUTE);
   });
 
+  test("comes back within the minute for a Brief whose next try passed before it had failed", async () => {
+    const { script, answer } = heldAnswer();
+    // Asked once: the model's own next try arms the alarm for at once, which starts the Brief again.
+    const model = scriptModel(
+      async (...args) => {
+        await script(...args);
+        return failing(UNAVAILABLE)(...args);
+      },
+      { retry: { maxRetries: 0, baseDelayMs: 1, maxAgentDelayMs: 1 } },
+    );
+    const { deployment, id, context } = await contextWithBriefAhead();
+    deployment.advance(3 * HOUR);
+    await context.fireAlarm();
+    await expect.poll(() => model.state.callCount).toBe(1);
+
+    // It is tried again five minutes after it started, and fails six minutes after.
+    deployment.advance(6 * MINUTE);
+    value(await context.call(hand, "list_entries", {}));
+    answer();
+    await context.runsEnded();
+    await scheduler.wait(100);
+
+    expect(await deployment.alarmOf(id)).toBeLessThanOrEqual(Date.now() + MINUTE);
+    await context.runScheduledAlarm();
+    await context.runsEnded();
+    expect(value(await context.call(hand, "list_runs", {})).items).toHaveLength(2);
+  });
+
+  test("comes back within the minute for a Brief that came while one was going", async () => {
+    const { script, answer } = heldAnswer("One is due.");
+    const model = scriptModel(script);
+    const { deployment, id, context, brief } = await contextWithBriefAhead();
+    deployment.advance(brief - Date.now() + MINUTE);
+    await context.fireAlarm();
+    await expect.poll(() => model.state.callCount).toBe(1);
+    const time = new Date(brief + 2 * MINUTE).toISOString().slice(11, 16);
+    value(await context.call(hand, "set_brief_time", { time }));
+    deployment.advance(2 * MINUTE);
+    await context.fireAlarm();
+    expect(value(await context.call(hand, "list_runs", {})).items).toHaveLength(1);
+
+    answer();
+    await context.runsEnded();
+    await scheduler.wait(100);
+
+    expect(await deployment.alarmOf(id)).toBeLessThanOrEqual(Date.now() + MINUTE);
+    await context.runScheduledAlarm();
+    await context.runsEnded();
+    expect(value(await context.call(hand, "list_runs", {})).items).toHaveLength(2);
+  });
+
+  test("does not come back every minute for a Brief a Conversation that cannot be opened takes none of", async () => {
+    const { deployment, id, context } = await contextWithBriefAhead();
+    await messages(context);
+    await deployment.leaveRuntimeUnopenable(id);
+    await deployment.wakeAgain(id);
+    deployment.advance(3 * HOUR);
+    value(await context.call(hand, "list_entries", {}));
+
+    expect(await context.runScheduledAlarm()).toBe(true);
+
+    await expect.poll(() => deployment.alarmOf(id)).toBeGreaterThan(Date.now() + 20 * HOUR);
+  });
+
   test("is within the minute while words are being embedded, and then goes back", async () => {
     const { deployment, id, context } = await contextWithBriefAhead();
-    const before = await deployment.alarmOf(id);
+    const before = toTheSecond(await deployment.alarmOf(id));
     const release = holdEmbedding();
     const held = embeddingHeld();
     value(await context.call(hand, "record_entry", { words: marked("Garden") }));
@@ -275,6 +369,6 @@ describe("the alarm while the object is at work", () => {
 
     release();
     await context.meaningSettled();
-    expect(await deployment.alarmOf(id)).toBe(before);
+    expect(toTheSecond(await deployment.alarmOf(id))).toBe(before);
   });
 });

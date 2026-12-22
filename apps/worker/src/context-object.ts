@@ -31,6 +31,7 @@ import {
   type RunTranscript,
   refusal,
   type SearchIndex,
+  type Settings,
   SIGN_OF_LIFE_LAPSE,
   success,
   TOOLS_COUNTED,
@@ -360,6 +361,8 @@ export function contextObject(
      * woken by the heartbeat within the minute, and that wake does all the clock had to do.
      */
     #heartbeat: { at: number; instead: number | null } | null = null;
+    /** How many times `keepAlarm` has set the alarm or the platform fired it, to tell a read outdated. */
+    #alarmChanges = 0;
     /**
      * How far the clock requests arrive by stands from the platform's: none when deployed, and
      * wherever a test has set it. The Agent's calls arrive by it, the alarm wakes by it, and the
@@ -1799,6 +1802,7 @@ export function contextObject(
      * from where the last request set it: the same when deployed. Tests call `wake` themselves.
      */
     async alarm(): Promise<void> {
+      this.#alarmChanges += 1;
       // Stuck, everything on its clock stops, and nothing arms it again until it comes back.
       if (this.#deleting || this.#stuck !== null) return;
       await this.wake(arrivalTime() + this.#clockSkew);
@@ -1844,29 +1848,22 @@ export function contextObject(
      * failed is not kept, so the next wake starts what it left.
      */
     #clocking: Promise<void> = Promise.resolve();
-    /**
-     * Whether the clock's starts are under way, or the last of them failed: a Brief or a Review due
-     * now is in no later alarm (`nextClockWake`), so the heartbeat comes back for it.
-     */
-    #clockStarting = false;
 
-    /**
-     * Start each Brief and Review due at `at` (section 5.4), unless one of its kind is going. At
-     * the cap it waits, and one Run not started is recorded for it. Without the Agent's key none
-     * is ever due.
-     */
+    /** Start each Brief and Review due at `at` (section 5.4), once any start going now is over. */
     private startClockRuns(at: number): Promise<void> {
       const started = this.#clocking.then(async () => {
         if (this.#deleting) return;
-        this.#clockStarting = true;
         await this.keepAlarm();
         await this.startDue(at);
-        this.#clockStarting = false;
       });
       this.#clocking = started.catch(() => {});
       return started;
     }
 
+    /**
+     * At the cap one due waits, and one Run not started is recorded for it. Without the Agent's key
+     * none is ever due.
+     */
     private async startDue(at: number): Promise<void> {
       const agent = await this.conversation();
       const sql = this.ctx.storage.sql;
@@ -1874,9 +1871,7 @@ export function contextObject(
       if (agent === "unavailable") return;
       if (typeof agent === "string") return noClockWithoutAgent(sql, at);
       startSchedule(sql, at);
-      const going = new Set(runsNotEnded(sql).map((run) => run.started_by));
-      for (const { kind, due } of dueClockRuns(sql, readSettings(sql, at), at)) {
-        if (going.has(kind)) continue;
+      for (const { kind, due } of this.clockRunsToStart(readSettings(sql, at), at)) {
         const { otherContexts, spend } = await this.deployment().beforeRun(
           this.ctx.id.toString(),
           at,
@@ -1890,6 +1885,13 @@ export function contextObject(
         clockStarted(sql, kind, due);
         await agent.startClock(this.ctx.storage, kind, at, this.clockBearings(at, otherContexts));
       }
+    }
+
+    /** The Briefs and Reviews due at `at`, but one of a kind that is going, which waits for it. */
+    private clockRunsToStart(settings: Settings, at: number) {
+      const sql = this.ctx.storage.sql;
+      const going = new Set(runsNotEnded(sql).map((run) => run.started_by));
+      return dueClockRuns(sql, settings, at).filter(({ kind }) => !going.has(kind));
     }
 
     /**
@@ -1934,14 +1936,21 @@ export function contextObject(
      */
     private async keepAlarm(): Promise<void> {
       const storage = this.ctx.storage;
-      // Read first, and nothing awaits from here to the alarm being set: what is wanted is then as
-      // it stands when it is set, so of two calls at once neither sets one the other has outdated.
-      const set = await storage.getAlarm();
+      // Read first, and again when another call set it meanwhile: nothing awaits from the last read
+      // to the alarm being set, so each call goes by the alarm and by what is wanted as they stand.
+      let read: number | null;
+      let changes: number;
+      do {
+        changes = this.#alarmChanges;
+        read = await storage.getAlarm();
+      } while (changes !== this.#alarmChanges);
+      const set = read;
       if (this.#deleting) return;
       // The object's time, which a test sets; the platform's alarm is set by the real clock.
       const skew = this.#clockSkew;
       const now = arrivalTime() + skew;
       const wanted: number[] = [];
+      let clockDue = false;
       if (
         holdsKeys(storage.sql) ||
         holdsChanges(storage.sql) ||
@@ -1964,8 +1973,14 @@ export function contextObject(
         this.hasAgent() &&
         storage.sql.exec(`SELECT 1 FROM context_settings`).toArray().length > 0
       ) {
-        const clock = nextClockWake(storage.sql, readSettings(storage.sql, now), now);
+        const settings = readSettings(storage.sql, now);
+        const clock = nextClockWake(storage.sql, settings, now);
         if (clock !== null) wanted.push(clock);
+        // One due now is in no later alarm: whether it is being started, could not be, or waited for
+        // one of its kind now over, the heartbeat comes back for it. Not for a Conversation that
+        // cannot be opened, which takes none.
+        const opens = !(this.#agent instanceof ContextAgent && this.#agent.unopened);
+        clockDue = opens && this.clockRunsToStart(settings, now).length > 0;
       }
       // The daily wake is kept as it was set; only something sooner moves it. A heartbeat stands in
       // for the alarm it was set before, which comes back once the object is no longer at work.
@@ -1974,11 +1989,12 @@ export function contextObject(
       const due = [...wanted.map((at) => at - skew), ...(kept === null ? [] : [kept])];
       const instead = due.length === 0 ? null : Math.min(...due);
       const heartbeatAt = heartbeatSet ? set : now - skew + HEARTBEAT;
-      const atWork = this.#agentWake.active || this.#clockStarting || this.#embedding;
+      const atWork = this.#agentWake.active || clockDue || this.#embedding;
       const heartbeatFirst = atWork && (instead === null || heartbeatAt < instead);
       this.#heartbeat = heartbeatFirst ? { at: heartbeatAt, instead } : null;
       const next = heartbeatFirst ? heartbeatAt : instead;
       if (next === set) return;
+      this.#alarmChanges += 1;
       if (next === null) await storage.deleteAlarm();
       else await storage.setAlarm(next);
     }

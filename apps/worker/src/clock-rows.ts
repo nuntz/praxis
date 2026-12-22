@@ -186,7 +186,8 @@ export function clockEnded(
 
 /**
  * When the alarm should next wake for the clock, as at `at`: a try waiting for its gap, or the next
- * time one comes. One due now is started by the wake that finds it, so it is not armed for here.
+ * time one comes. One due now has no time to come: the object keeps its
+ * heartbeat for it until it is started.
  */
 export function nextClockWake(sql: SqlStorage, settings: Settings, at: number): number | null {
   const wanted: number[] = [];
