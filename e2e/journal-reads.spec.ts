@@ -955,11 +955,13 @@ test.describe("a restore or a delete the live channel never brings", () => {
     await entryReads.stop();
   });
 
-  test("an Entry the person deletes is said with Restore, which has the focus, though the Journal is read afresh before the delete is answered", async ({
-    page,
-  }, testInfo) => {
+  /**
+   * An Entry the person deletes, the Journal read afresh from after the delete while its answer is
+   * held, the channel having told nothing of it.
+   */
+  async function readAfreshUnder(page: Page, testInfo: TestInfo, named: string) {
     const live = await losingChannel(page);
-    const { id } = await contextOfOwn(page, testInfo, "Afresh under");
+    const { id } = await contextOfOwn(page, testInfo, named);
     const tag = crypto.randomUUID().slice(0, 8);
     const { record: hall } = await callContextTool(page, id, "record_entry", {
       words: `Paint the hall ${tag}`,
@@ -982,13 +984,106 @@ test.describe("a restore or a delete the live channel never brings", () => {
       .toBe(1);
     await live.openAgain(id);
     await expectShown(journal, [kept.id]);
+    return {
+      id,
+      journal,
+      kept: kept as { id: string },
+      deleting,
+      restore: journal.getByRole("button", { name: "Restore", exact: true }),
+      /** What the status line says of the Entry deleted, then of the one kept, once it is too. */
+      said: `“Paint the hall ${tag}” is in the Trash. Restore`,
+      saidOfKept: `“Kept ${tag}” is in the Trash. Restore`,
+    };
+  }
 
-    await deleting.release();
-    await expect(journal.getByRole("status")).toHaveText(
-      `“Paint the hall ${tag}” is in the Trash. Restore`,
+  test("an Entry the person deletes is said with Restore, which has the focus, though the Journal is read afresh before the delete is answered", async ({
+    page,
+  }, testInfo) => {
+    const { journal, kept, deleting, restore, said } = await readAfreshUnder(
+      page,
+      testInfo,
+      "Afresh under",
     );
-    await expect(journal.getByRole("button", { name: "Restore", exact: true })).toBeFocused();
+    await deleting.release();
+    await expect(journal.getByRole("status")).toHaveText(said);
+    await expect(restore).toBeFocused();
     await expectShown(journal, [kept.id]);
+  });
+
+  test("an Entry the person deletes is said with Restore though the Journal is read afresh before the delete is answered and the read of it after is refused", async ({
+    page,
+  }, testInfo) => {
+    const { id, journal, deleting, restore, said } = await readAfreshUnder(
+      page,
+      testInfo,
+      "Refused under",
+    );
+    await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/get_entry$`), (route) =>
+      route.fulfill({
+        json: { ok: false, error: { code: "invalid_input", message: "Not read now." } },
+      }),
+    );
+    await deleting.release();
+    await expect(journal.getByRole("status")).toHaveText(said);
+    await expect(restore).toBeFocused();
+  });
+
+  test("an Entry the person deletes, still being read once its delete is answered, is never said over another they delete meanwhile", async ({
+    page,
+  }, testInfo) => {
+    const { id, journal, kept, deleting, restore, saidOfKept } = await readAfreshUnder(
+      page,
+      testInfo,
+      "Said under",
+    );
+    const read = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/get_entry$`));
+    await deleting.release();
+    await read.asked();
+    const other = journal.locator(`[id="entry-${kept.id}"]`);
+    await (await entryAction(other, "Delete", testInfo)).click();
+    await expect(journal.getByRole("status")).toHaveText(saidOfKept);
+    await expect(restore).toBeFocused();
+
+    // Restore, which still has the focus, brings back the Entry the line names.
+    await read.release();
+    await page.keyboard.press("Enter");
+    await expectShown(journal, [kept.id]);
+    await expect(other).toBeFocused();
+  });
+
+  test("an Entry the person deletes, restored elsewhere and brought back by the Journal read afresh before the delete is answered, stays once it is", async ({
+    page,
+  }, testInfo) => {
+    const live = await losingChannel(page);
+    const { id } = await contextOfOwn(page, testInfo, "Back afresh");
+    const tag = crypto.randomUUID().slice(0, 8);
+    const { record: hall } = await callContextTool(page, id, "record_entry", {
+      words: `Paint the hall ${tag}`,
+    });
+    const { record: kept } = await callContextTool(page, id, "record_entry", {
+      words: `Kept ${tag}`,
+    });
+    await page.goto("/");
+    const { journal } = await openJournal(page, testInfo);
+    await expectShown(journal, [hall.id, kept.id]);
+
+    // The channel brings the delete, and is lost before the restore.
+    const deleting = await holdNext(page, /\/tools\/delete_entry$/);
+    const shown = journal.locator(`[id="entry-${hall.id}"]`);
+    await (await entryAction(shown, "Delete", testInfo)).click();
+    await deleting.asked();
+    await expectShown(journal, [kept.id]);
+    live.lose();
+    await callContextTool(page, id, "restore", { id: hall.id });
+    await live.openAgain(id);
+    await expectShown(journal, [hall.id, kept.id]);
+
+    // The answer has the Entry read, not taken off.
+    const reading = readOf(page, id, "get_entry", hall.id);
+    await deleting.release();
+    await reading;
+    await expectShown(journal, [hall.id, kept.id]);
+    await expect(journal.getByRole("status")).toHaveText("");
   });
 });
 
@@ -1231,4 +1326,38 @@ test("an Entry the person deletes, restored elsewhere before the delete is answe
   await deleting.release();
   await expectShown(journal, [hall.id, kept.id]);
   await expect(journal.getByRole("status")).toHaveText("");
+});
+
+test("an Entry the person deletes, restored elsewhere and still being read as the delete is answered, is shown and no longer said to be in the Trash", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Read under");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { record: hall } = await callContextTool(page, id, "record_entry", {
+    words: `Paint the hall ${tag}`,
+  });
+  const { record: kept } = await callContextTool(page, id, "record_entry", {
+    words: `Kept ${tag}`,
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expectShown(journal, [hall.id, kept.id]);
+
+  // The channel brings the delete, then the restore, whose read is held as the delete's answer
+  // comes: the line says the Entry is in the Trash until that read shows it.
+  const deleting = await holdNext(page, /\/tools\/delete_entry$/);
+  const shown = journal.locator(`[id="entry-${hall.id}"]`);
+  await (await entryAction(shown, "Delete", testInfo)).click();
+  await deleting.asked();
+  await expectShown(journal, [kept.id]);
+  const read = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/get_entry$`));
+  await callContextTool(page, id, "restore", { id: hall.id });
+  await read.asked();
+  await deleting.release();
+  const line = journal.getByRole("status");
+  await expect(line).toHaveText(`“Paint the hall ${tag}” is in the Trash. Restore`);
+
+  await read.release();
+  await expectShown(journal, [hall.id, kept.id]);
+  await expect(line).toHaveText("");
 });

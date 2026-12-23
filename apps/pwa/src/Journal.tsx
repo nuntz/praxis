@@ -207,6 +207,8 @@ export function Journal(props: {
           return [...page.toReversed(), ...shown];
         });
         setEarlierCursor(result.value.next_cursor);
+        // Here as the page was read; what went since is taken off again as it lands.
+        notDropped(result.value.items.flatMap(({ id, tasks }) => [id, ...tasks.map((t) => t.id)]));
         pageLanded(out);
       };
       if (cursor === undefined) {
@@ -373,9 +375,6 @@ export function Journal(props: {
     // All of them before anything is read, so none waits on a read another's going asks for.
     for (const effect of effects) if (goes(effect)) dropRecord(effect);
     for (const effect of effects) {
-      // Back from the Trash, however it came back, an Entry is no longer said to be there.
-      const back = effect.kind === "entry" && effect.what !== "deleted";
-      if (back && told()?.restores === effect.id) setTold(null);
       const toRead = !goes(effect) || entryPage()?.id === effect.id;
       if (toRead && effect.kind === "entry") await readEntry(effect.id);
       if (toRead && effect.kind === "task") await readTask(effect.id);
@@ -488,6 +487,8 @@ export function Journal(props: {
       return;
     }
     showEntry(result.value);
+    // Back from the Trash, however it came back, it is no longer said to be there.
+    if (told()?.restores === id) setTold(null);
     if (entryPage()?.id === id) setEntryPage((page) => page && { ...page, gone: null });
   });
 
@@ -719,16 +720,18 @@ export function Journal(props: {
    * An Entry deleted from its actions is said with Restore, which takes the focus from the Entry
    * gone, unless the person has moved on meanwhile. Its row gone before the answer came
    * (`rowGone`), with the Entry not known to be gone, it was restored elsewhere already, or the
-   * Journal read afresh: it is read, and one back is shown and not said to be in the Trash.
+   * Journal read afresh: it is read, and one the read shows is not said to be in the Trash. Nor is
+   * one said over what the line told of meanwhile, whose Restore may have the focus.
    */
   async function deleted(entry: Entry, effects: Effect[], rowGone: boolean) {
     setProblem(null);
     if (rowGone && !dropped().has(entry.id)) {
-      const back = await readEntry(entry.id).then(
-        () => !dropped().has(entry.id),
-        () => false,
-      );
-      if (back) return;
+      const [toldBefore, placedBefore] = [told(), placed(entry.id)];
+      await readEntry(entry.id).catch(() => undefined);
+      if (placed(entry.id) !== placedBefore && !dropped().has(entry.id)) return;
+      if (told() !== null && told() !== toldBefore) {
+        return void patch(effects).catch(() => undefined);
+      }
     }
     const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
