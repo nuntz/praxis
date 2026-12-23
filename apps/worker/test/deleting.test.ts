@@ -24,7 +24,7 @@ import {
 import { received } from "./push-fake.ts";
 import { atOnce, connection, contextIn, contextWithItsDeployment, hand, value } from "./seam.ts";
 import { holdRunCheck, holdSpendReport } from "./spend-faults.ts";
-import { holdEnd, holdSetUp, voiceSessions } from "./voice-fake.ts";
+import { holdEnd, holdSetUp, setEndFailing, setEndReason, voiceSessions } from "./voice-fake.ts";
 
 // Deleting a Context for good while its object is in the middle of something (section 10.4). The
 // Deployment object waits on the Context's object in `delete_context`, so whatever that object asks
@@ -451,6 +451,86 @@ describe("delete_context while a call sent before the Context was retired is und
   });
 });
 
+describe("delete_context while a Call is going", () => {
+  /** A retired Context with a Call going there for 20 seconds, its session the first set up. */
+  async function retiredInCall(): Promise<Made> {
+    const made = await contextBeforeBrief();
+    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    made.deployment.advance(20 * 1000);
+    // The object's clock runs from the last call to reach it.
+    value(await made.context.call(hand, "list_entries", {}));
+    await retire(made);
+    return made;
+  }
+
+  test("ends it at the provider, and counts it until then", async () => {
+    const made = await retiredInCall();
+
+    value(await deleting(made));
+
+    expect(voiceSessions()).toMatchObject([{ endedByObject: true, timesEnded: 1 }]);
+    made.deployment.advance(MINUTE);
+    // A third of a minute at $0.05 a minute, and whatever real time the test took on top.
+    expect(await spent(made)).toBeGreaterThanOrEqual(0.05 / 3);
+    expect(await spent(made)).toBeLessThan(0.05);
+  });
+
+  test("leaves a Call started elsewhere afterwards the only one going", async () => {
+    const made = await retiredInCall();
+    const { context: garden } = await contextIn(made.deployment, "Garden");
+    value(await deleting(made));
+
+    value(await garden.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+
+    expect(voiceSessions()).toMatchObject([{ timesEnded: 1 }, { timesEnded: 0 }]);
+  });
+
+  test("answers before the provider has, and keeps nothing of what it says", async () => {
+    const made = await retiredInCall();
+    const letGo = holdEnd();
+
+    value(await deleting(made));
+
+    expect(voiceSessions()).toMatchObject([{ timesEnded: 1 }]);
+    letGo();
+    await onItsWay();
+    expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+  });
+
+  test.each([
+    ["says nothing", () => setEndReason(null)],
+    ["fails", () => setEndFailing(true)],
+  ])("goes on when the provider %s, asked once", async (_, unanswering) => {
+    const made = await retiredInCall();
+    unanswering();
+
+    value(await deleting(made));
+
+    await onItsWay();
+    expect(voiceSessions()).toMatchObject([{ timesEnded: 1 }]);
+    expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+  });
+
+  test("refused, leaves it going, and the alarm ends it once its Device is silent", async () => {
+    const made = await contextBeforeBrief();
+    atOnce(await made.context.call(hand, "record_entry", { words: marked("Weeded the beds") }));
+    await made.context.meaningSettled();
+    value(await made.context.call(hand, "set_brief_time", { time: null }));
+    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    await retire(made);
+    setMeaningFailing(true);
+
+    expect(await deleting(made)).toMatchObject({ ok: false, error: { code: "refused" } });
+
+    await onItsWay();
+    expect(voiceSessions()).toMatchObject([{ timesEnded: 0 }]);
+    setMeaningFailing(false);
+    made.deployment.advance(MINUTE);
+    await made.deployment.fireAlarmOf(made.id);
+    expect(voiceSessions()).toMatchObject([{ timesEnded: 1 }]);
+  });
+});
+
 describe("delete_context while the Context's alarm is at work", () => {
   test("a Call it is ending at the provider ends there, and nothing is kept of it", async () => {
     const made = await contextBeforeBrief();
@@ -469,7 +549,7 @@ describe("delete_context while the Context's alarm is at work", () => {
     expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
   });
 
-  test("two Calls gone silent, it looks for the second in no table, and the start of it ends it", async () => {
+  test("two Calls gone silent, it looks for the second in no table, and the deletion ends it", async () => {
     const made = await contextBeforeBrief();
     value(await made.context.call(hand, "set_brief_time", { time: null }));
     value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));

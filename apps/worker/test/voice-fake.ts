@@ -30,6 +30,8 @@ let ending: ProviderEnd = { reason: "close_requested" };
 let held: Promise<void> = Promise.resolve();
 /** Sessions set up before any test, as a fixture's were, which the object may end. */
 const setUpBefore = new Set<string>();
+/** Whether ending a session throws, as nothing the object asks of the provider should. */
+let endFailing = false;
 /** What ending a session on the side channel waits on: nothing, unless a test holds it. */
 let endHeld: Promise<void> = Promise.resolve();
 
@@ -54,6 +56,7 @@ const fakeVoice: VoiceProvider = {
     found.timesEnded += 1;
     found.saidAtEnd = saying ?? null;
     await endHeld;
+    if (endFailing) throw new Error("The voice provider failed as a session was ended");
     return ending;
   },
 };
@@ -81,6 +84,11 @@ export function setVoiceRefusing(to: VoiceRefusal | null): void {
 /** What the provider says when the object ends a session, or null for its saying nothing. */
 export function setEndReason(to: string | null): void {
   ending = to === null ? null : { reason: to };
+}
+
+/** Make ending a session fail outright, where the provider would say nothing. */
+export function setEndFailing(to: boolean): void {
+  endFailing = to;
 }
 
 /**
@@ -124,4 +132,5 @@ export function resetVoice(): void {
   ending = { reason: "close_requested" };
   held = Promise.resolve();
   endHeld = Promise.resolve();
+  endFailing = false;
 }

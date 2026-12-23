@@ -747,12 +747,13 @@ export function contextObject(
     /**
      * Delete this Context for good, which the Deployment object asks on `delete_context` before it
      * takes the Context off its list (section 10.4): its part of the meaning index is taken out,
-     * then its alarm and its whole storage go, Journal, Run records and Conversation alike, and its
-     * live channels close. Nothing new starts meanwhile. What is waiting for the Deployment object,
-     * which waits on this call, is never waited for: it goes on once the deletion is refused, and
-     * stops once it is done (`stillHere`). Refused, with nothing deleted, while a Run is going
-     * or when the meaning index does not answer, or while it is stuck on its upgrade: only waiting
-     * mends any of these. It answers what the Deployment object is still to count of its spend.
+     * then its alarm and its whole storage go, Journal, Run records and Conversation alike, its live
+     * channels close, and a Call going there is ended at the provider. Nothing new starts meanwhile.
+     * What is waiting for the Deployment object, which waits on this call, is never waited for: it
+     * goes on once the deletion is refused, and stops once it is done (`stillHere`). Refused, with
+     * nothing deleted, while a Run is going or when the meaning index does not answer, or while it
+     * is stuck on its upgrade: only waiting mends any of these. It answers what the Deployment
+     * object is still to count of its spend.
      */
     async deleteForGood(): Promise<ToolResult<SpendReport[]>> {
       if (this.#stuck !== null) return stuckRefusal(this.#stuck);
@@ -844,10 +845,26 @@ export function contextObject(
       // Its spend outlives it (section 5.7), and what is still to be counted of it is held only here:
       // the Deployment object took it before asking, and takes what came since from this answer.
       const reports = this.reportsDue();
+      const calls = callsGoing(sql);
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.#deleted = true;
+      for (const { session } of calls) void this.endSessionOfDeleted(session);
       return success(reports);
+    }
+
+    /**
+     * End at the provider the session of a Call that was going as the Context was deleted: nothing
+     * else would (section 10.4). Asked once, and not waited for, since the Deployment object waits on
+     * the deletion and the provider may take longer than it can. It says nothing of it to the
+     * Deployment object, whose count the deletion hands over, and touches no storage.
+     */
+    private async endSessionOfDeleted(session: string): Promise<void> {
+      try {
+        await voiceOf(this.env)?.end(session);
+      } catch {
+        console.error(JSON.stringify({ call: "unended", why: "deleted" }));
+      }
     }
 
     /**
@@ -1399,12 +1416,11 @@ export function contextObject(
       const set = await voice.setUp(sessionRequest(input.offer));
       if (set === "key_refused") await this.reportVoiceKey({ key: "refused", at });
       if (typeof set === "string") return refusal(VOICE_REFUSED[set], []);
-      // Set up for a Context deleted meanwhile, which holds no Call: nothing else would end it.
-      const endedAsDeleted = async () => {
+      if (!(await this.stillHere())) {
+        // Set up for a Context deleted meanwhile, which holds no Call: nothing else would end it.
         await voice.end(set.session);
         return notReachable();
-      };
-      if (!(await this.stillHere())) return endedAsDeleted();
+      }
       const id = crypto.randomUUID();
       insertCall(this.ctx.storage.sql, { id, session: set.session, at });
       // Armed first, so a Call the Deployment object never hears of still ends once it is silent.
@@ -1415,7 +1431,8 @@ export function contextObject(
       } catch {
         console.error(JSON.stringify({ call: "untold", told: "starting" }));
       }
-      if (!(await this.stillHere())) return endedAsDeleted();
+      // Its row was there for the deletion, which ended it as any Call going.
+      if (!(await this.stillHere())) return notReachable();
       return success({ call: { id, answer: set.answer } });
     }
 
