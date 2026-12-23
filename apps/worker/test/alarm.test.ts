@@ -48,6 +48,9 @@ async function contextWithNoClock(): Promise<Made> {
 /** A Context whose clock is the real one, and when its next Brief or Review is: in two to three hours. */
 async function contextWithAhead(kind: "Brief" | "Review"): Promise<Made & { at: number }> {
   const made = await contextWithNoClock();
+  // A Context is made with a Brief at 07:00, and keeps the alarm set for it once that is taken away:
+  // from 05:00 to 07:00 UTC it is sooner than the one set here, so it goes first.
+  await made.context.runScheduledAlarm();
   const at = Math.floor((Date.now() + 3 * HOUR) / HOUR) * HOUR;
   const time = new Date(at).toISOString().slice(11, 16);
   if (kind === "Brief") value(await made.context.call(hand, "set_brief_time", { time }));
