@@ -1,4 +1,5 @@
 import {
+  type Change,
   dayIn,
   type Effect,
   type Entry,
@@ -300,8 +301,15 @@ export function Journal(props: {
   onCleanup(
     live.listen({
       // Awaited, as the channel holds what comes after a change until the Journal shows it.
-      changed: (change) => patch(change.effects),
-      readAfresh,
+      changed: async (change) => {
+        await patch(change.effects, isLate(change));
+        if (change.tool === "restore") restoreHeard(change.effects);
+      },
+      // What the log no longer holds, the channel never brings.
+      readAfresh: () => {
+        restoresUnheard.clear();
+        return readAfresh();
+      },
     }),
   );
   // An Unsent write accepted is shown as the server keeps it, as its Unsent copy leaves.
@@ -333,23 +341,43 @@ export function Journal(props: {
     return [...shown, ...unsentHere.slice(next)];
   });
 
-  /** Show what a change did, by reading each record its Effects name as it now is. */
-  async function patch(effects: Effect[]) {
+  /**
+   * How many restores of an Entry this screen asked for that the live channel has yet to bring: a
+   * delete it brings meanwhile is from before them.
+   */
+  const restoresUnheard = new Map<string, number>();
+
+  /** Whether a change is from before a restore this screen asked for. */
+  const isLate = (change: Change) => change.effects.some(({ id }) => restoresUnheard.has(id));
+
+  /** A restore the live channel brought, or that never was, is waited for no longer. */
+  function restoreHeard(effects: { id: string }[]) {
+    for (const { id } of effects) {
+      const unheard = restoresUnheard.get(id) ?? 0;
+      if (unheard > 1) restoresUnheard.set(id, unheard - 1);
+      else restoresUnheard.delete(id);
+    }
+  }
+
+  /**
+   * Show what a change did. A record it says was deleted is taken off at once, with no read of it,
+   * so many deleted together go together; any other its Effects name is read as it now is.
+   * So is one deleted by a change heard `late`, after the person restored it here: taken off, its
+   * row would come back without the focus it has.
+   */
+  async function patch(effects: Effect[], late = false) {
     pageOut?.heard.push(...effects);
+    const goes = (effect: Effect) => effect.what === "deleted" && !late;
+    // All of them before anything is read, so none waits on a read another's going asks for.
+    for (const effect of effects) if (goes(effect)) dropRecord(effect);
     for (const effect of effects) {
       // Back from the Trash, however it came back, an Entry is no longer said to be there.
       const back = effect.kind === "entry" && effect.what !== "deleted";
       if (back && told()?.restores === effect.id) setTold(null);
-      // Gone, a record is not shown from a page being read, which answers from before, even while
-      // its own read is still out.
-      if (effect.what === "deleted" && effect.kind === "entry") {
-        pageOut?.meanwhile.push(() => dropEntry(effect.id));
-      }
-      if (effect.what === "deleted" && effect.kind === "task") {
-        pageOut?.meanwhile.push(() => dropTask(effect.id));
-      }
-      if (effect.kind === "entry") await readEntry(effect.id);
-      if (effect.kind === "task") await readTask(effect.id);
+      // Gone, an Entry is read only for its page open on it, which says where it went.
+      const read = !goes(effect) || entryPage()?.id === effect.id;
+      if (read && effect.kind === "entry") await readEntry(effect.id);
+      if (read && effect.kind === "task") await readTask(effect.id);
       if (effect.what === "changed") renameLinksTo(effect);
       await readReferring(effect);
     }
@@ -560,6 +588,24 @@ export function Journal(props: {
     if (result.error.code === "not_found") dropTask(id);
   });
 
+  /**
+   * A record a change says was deleted is no longer shown. A read still out that holds it, its own
+   * or, of a Task, its Entry's, answers from before the delete and would bring it back: it is sent
+   * again.
+   */
+  function dropRecord({ kind, id }: Effect) {
+    if (kind === "entry") {
+      readEntry.changed(id);
+      dropEntry(id);
+    }
+    if (kind === "task") {
+      readTask.changed(id);
+      const origin = entries.find((entry) => entry.tasks.some((task) => task.id === id));
+      if (origin) readEntry.changed(origin.id);
+      dropTask(id);
+    }
+  }
+
   /** An Entry gone from the Context is no longer shown, now nor over a page being read. */
   function dropEntry(id: string) {
     place(id);
@@ -653,7 +699,9 @@ export function Journal(props: {
     const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
     if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
-    void patch(effects);
+    // A read of what refers to it that fails, as with the network just lost, leaves that as shown:
+    // the live channel brings the same change, and it is read again then.
+    void patch(effects).catch(() => undefined);
   }
 
   /**
@@ -799,9 +847,13 @@ export function Journal(props: {
   async function restoreEntry(id: string): Promise<Restored> {
     if (restoring()) return { back: false };
     setRestoring(true);
+    // Counted before it is sent, as the live channel may bring it before its answer.
+    restoresUnheard.set(id, (restoresUnheard.get(id) ?? 0) + 1);
+    let restored = false;
     try {
       const result = await callTool("restore", { id });
       if (!result.ok) return { back: false, problem: result.error.message };
+      restored = true;
       // Back, from the status line or from its page, an earlier problem is no longer the news.
       setProblem(null);
       await patch(result.value.effects);
@@ -809,6 +861,7 @@ export function Journal(props: {
     } catch (error) {
       return { back: false, problem: unreachableMessage(error) };
     } finally {
+      if (!restored) restoreHeard([{ id }]);
       setRestoring(false);
     }
   }
