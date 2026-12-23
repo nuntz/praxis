@@ -1,4 +1,7 @@
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+// pi-ai imports its Anthropic client the first time a model is asked. Imported here, it loads before
+// the tests, not inside the 5s of the first to ask, which it ran past in a full run under load.
+import "@earendil-works/pi-ai/api/anthropic-messages";
 import { describe, expect, inject, test } from "vitest";
 import {
   type AgentModel,
