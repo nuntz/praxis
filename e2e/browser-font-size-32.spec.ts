@@ -133,7 +133,7 @@ for (const size of SIZES) {
   });
 }
 
-test("with the browser's font size at 32px on a 320px phone, the Call button is whole in the Conversation's header, each tab's name inside its tab, and each value on a Task's page readable", async ({
+test("with the browser's font size at 32px on a 320px phone, the Call button is whole in the Conversation's header, each tab's name inside its tab, each value on a Task's page readable, and a Task's date whole in the Journal", async ({
   page,
 }, testInfo) => {
   test.skip(!onPhone(testInfo), "Only a phone has the tabs at the bottom.");
@@ -170,6 +170,20 @@ test("with the browser's font size at 32px on a 320px phone, the Call button is 
   );
   expect.soft(values.filter(({ readable }) => !readable)).toEqual([]);
   await opened.getByRole("button", { name: "Back to Attention", exact: true }).click();
+
+  // The day in a date field is the browser's own drawing, in no text node: its room is measured, less
+  // the field's edges and its picker's button, 36px as Chrome draws it at this size.
+  const { journal } = await openJournal(page, testInfo);
+  await journal.getByRole("button", { name: `Dates for ${RENT}`, exact: true }).click();
+  const short = await journal.getByLabel("Due Date", { exact: true }).evaluate((field) => {
+    const pen = document.createElement("canvas").getContext("2d");
+    if (!pen) throw new Error("The browser measures text on a canvas");
+    const style = getComputedStyle(field);
+    pen.font = style.font;
+    const edges = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+    return pen.measureText("28/12/2020").width - (field.clientWidth - edges - 36);
+  });
+  expect.soft(short, "what a Task's date is cut by").toBeLessThanOrEqual(0);
 
   await showTab(page, testInfo, "Agent");
   const conversation = page.getByRole("region", { name: "Conversation", exact: true });
