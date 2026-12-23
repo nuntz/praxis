@@ -22,6 +22,9 @@ import {
 // not text to select, as a button's are not (DESIGN.md, the 44px Rule). The Run is
 // given through the server's answer, its changes made for real first, so each link has a record.
 
+// Routes stand in for the server's answers here, which the service worker's own fetches would miss.
+test.use({ serviceWorkers: "block" });
+
 /** The Conversation read with one Message of the person's and the Agent's answer, made these calls. */
 async function answeredWith(page: Page, calls: RunCall[]) {
   await page.route(/\/tools\/list_messages$/, async (route) => {

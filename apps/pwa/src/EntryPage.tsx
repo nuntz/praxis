@@ -53,9 +53,9 @@ export function EntryPage(props: {
    * Hands over the way to close the page for a link into the Journal followed from elsewhere, which
    * would lead under it: as Back does, asking first about what is at stake, then on to the link.
    */
-  giveCloseFor: (closeFor: (link: LinkFollowed) => void) => void;
-  /** The page closes, for the link given if one closes it, which is then to be gone on to. */
-  onClose: (link: LinkFollowed | null) => void;
+  giveCloseFor: (closeFor: (goOn: GoOn) => void) => void;
+  /** The page closes, to go on to what a link leads to if it closes for one. */
+  onClose: (goOn: GoOn | null) => void;
 }) {
   const callTool = useCallTool();
   // As the page opened on it, or as it last saved it: what the next change is made against.
@@ -73,8 +73,11 @@ export function EntryPage(props: {
   // The Entry changed elsewhere since the Version the words were changed from: Save would be
   // refused, and stays off.
   const [stale, setStale] = createSignal(false);
-  // The link the question waits on, which closing the page goes on to: the last one followed.
-  let link: LinkFollowed | null = null;
+  // What closing the page goes on to, while its question is up for a link: the last one followed.
+  let goOn: GoOn | null = null;
+  // Whether the page has closed: a save out as it did, answered since, has no page left to close,
+  // and never closes the one opened after it.
+  let closed = false;
   const changed = () => words() !== opened().words;
   const typed = () => title().trim() !== "";
   // What leaving would lose, as the question before it names it: nothing, once the words are saved
@@ -130,6 +133,7 @@ export function EntryPage(props: {
   onCleanup(() => {
     for (const child of under) child.inert = false;
     setInPage(false);
+    closed = true;
   });
 
   /**
@@ -168,7 +172,7 @@ export function EntryPage(props: {
   createEffect(
     on(atStake, (stake) => {
       if (stake !== null || !asking()) return;
-      if (link) close();
+      if (goOn) close();
       else handFocus(ask, stopAsking, taskField);
     }),
   );
@@ -245,22 +249,26 @@ export function EntryPage(props: {
 
   /**
    * Back to the Journal, asking first when the words were changed and not saved, or a Task typed
-   * and not added.
+   * and not added. Pressed while the question is up for a link, it asks for itself, in the link's
+   * place.
    */
   function leave() {
-    if (atStake() !== null && !asking()) return askFirst();
+    if (atStake() !== null && (!asking() || goOn)) {
+      goOn = null;
+      return askFirst();
+    }
     close();
   }
 
-  /** Close the page, for the link that waited on it if one did. */
+  /** Close the page, going on to what a link that waited on it leads to, if one did. */
   function close() {
-    props.onClose(link);
+    if (!closed) props.onClose(goOn);
   }
 
   // A link followed while the question is up, by Back or by another link, is asked about too, in
   // the first one's place: only an answer, never a second link, discards what is at stake.
   props.giveCloseFor((followed) => {
-    link = followed;
+    goOn = followed;
     if (atStake() === null) close();
     else askFirst();
   });
@@ -273,7 +281,7 @@ export function EntryPage(props: {
 
   /** The question goes with the page kept, and with it the link that waited on its answer. */
   function stopAsking() {
-    link = null;
+    goOn = null;
     setAsking(false);
   }
 
@@ -402,8 +410,9 @@ export function EntryPage(props: {
             class="entry-page-words"
             value={words()}
             onInput={(event) => {
-              setWords(event.currentTarget.value);
+              // First, or words put back as they were would close the page for a link.
               stopAsking();
+              setWords(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -434,8 +443,8 @@ export function EntryPage(props: {
                 placeholder="Add a Task to this Entry"
                 value={title()}
                 onInput={(event) => {
-                  setTitle(event.currentTarget.value);
                   stopAsking();
+                  setTitle(event.currentTarget.value);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -464,8 +473,8 @@ export function EntryPage(props: {
   );
 }
 
-/** A link into the Journal followed from elsewhere on the screen: goes on to what it leads to. */
-export type LinkFollowed = () => void;
+/** Goes on to what a link into the Journal, followed from elsewhere on the screen, leads to. */
+export type GoOn = () => void;
 
 /** Where an Entry's page puts the caret on opening: in its words, or in the field that adds a Task. */
 export type PageStart = "words" | "task";

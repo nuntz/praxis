@@ -27,13 +27,7 @@ import { FoldChevron } from "./design/Fold.tsx";
 import { PeerBody } from "./design/Peer.tsx";
 import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
-import {
-  EntryPage,
-  type Gone,
-  type LinkFollowed,
-  type PageStart,
-  type Restored,
-} from "./EntryPage.tsx";
+import { EntryPage, type Gone, type GoOn, type PageStart, type Restored } from "./EntryPage.tsx";
 import { stepAlongEntries } from "./entry-steps.ts";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
@@ -519,7 +513,7 @@ export function Journal(props: {
    * the one before it, else the composer. Closed for a link, the page goes on to it once the column
    * under it is in reach, and what the link leads to takes the focus.
    */
-  function closePage(link: LinkFollowed | null) {
+  function closePage(goOn: GoOn | null) {
     const page = entryPage();
     if (!page) return;
     const at = pageEntry()?.at;
@@ -536,26 +530,26 @@ export function Journal(props: {
       )?.focus(options);
     };
     queueMicrotask(() => {
-      if (!link) return focusBack();
+      if (!goOn) return focusBack();
       // A focus the page took with it is kept in the Journal, should the link lead to nothing now,
       // as to an Entry deleted since.
       if (focusInOrLost(null)) focusBack({ preventScroll: true });
-      link();
+      goOn();
     });
   }
 
   // The way to close the page open for a link, handed over by each page as it opens.
-  let closePageFor: ((link: LinkFollowed) => void) | undefined;
+  let closePageFor: ((goOn: GoOn) => void) | undefined;
 
   /**
    * Go on to what a link followed from elsewhere on the screen leads to: at once, or, with an
    * Entry's page open over the column, once it closes, which it may ask about first (section 8.4).
    * Each way in from elsewhere goes through here, so none leads under the page.
    */
-  function followIntoJournal(link: LinkFollowed) {
+  function followIntoJournal(goOn: GoOn) {
     linkFollowed = true;
-    if (entryPage() && closePageFor) closePageFor(link);
-    else link();
+    if (entryPage() && closePageFor) closePageFor(goOn);
+    else goOn();
   }
 
   /**

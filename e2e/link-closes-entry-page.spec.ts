@@ -6,6 +6,7 @@ import {
   entryAction,
   expect,
   holdLiveChanges,
+  holdNext,
   openJournal,
   opensPage,
   routeOnce,
@@ -79,6 +80,9 @@ async function pageOpenBesideALink(
     changes,
   };
 }
+
+// Routes stand in for some of the server's answers here, which the service worker's own fetches miss.
+test.use({ serviceWorkers: "block" });
 
 /** The page is closed, and the Entry the link leads to is in view with the focus, and keeps it. */
 async function wentOnTo(page: Page, opened: Locator, entry: Locator) {
@@ -189,6 +193,85 @@ test("a Task typed and not added is asked about before a link goes on, after a S
   await expect(another.row.getByTestId("words")).toHaveText(`${another.words} by the wall`);
 });
 
+test("with a link's question up, an edit that puts the words back drops the link and keeps the page, and Back asks for itself before it discards", async ({
+  page,
+}, testInfo) => {
+  const { another, opened, field, keep, asked, discard, followLink } = await pageOpenBesideALink(
+    page,
+    testInfo,
+    "Link and edits",
+  );
+  await field.press("End");
+  await field.pressSequentially("x");
+  await followLink();
+  await expect(keep).toBeFocused();
+  await field.press("End");
+  await field.press("Backspace");
+  await expect(asked).toHaveCount(0);
+  await drawn(page);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(another.words);
+
+  // One press of Back discards nothing: it asks, in the link's place.
+  await field.pressSequentially(" by the wall");
+  await followLink();
+  await expect(keep).toBeFocused();
+  await opened.getByRole("button", { name: "Back to the Journal" }).click();
+  await expect(keep).toBeFocused();
+  await expect(field).toHaveValue(`${another.words} by the wall`);
+  await discard.click();
+  await expect(opened).toHaveCount(0);
+  await drawn(page);
+  await expect(another.row.locator(":focus")).toHaveCount(1);
+});
+
+test("a link followed while a Save is out goes on once the words are saved", async ({
+  page,
+}, testInfo) => {
+  const { entry, another, opened, field, save, keep, followLink } = await pageOpenBesideALink(
+    page,
+    testInfo,
+    "Link mid-save",
+  );
+  await field.press("End");
+  await field.pressSequentially(" by the wall");
+  const saving = await holdNext(page, /\/tools\/edit_entry$/);
+  await save.click();
+  await saving.served();
+  await followLink();
+  await expect(keep).toBeFocused();
+  await saving.release();
+  await wentOnTo(page, opened, entry);
+  await expect(another.row.getByTestId("words")).toHaveText(`${another.words} by the wall`);
+});
+
+test("a Save answered after its page was discarded for a link leaves the page opened since, and its words", async ({
+  page,
+}, testInfo) => {
+  const { entry, another, opened, field, save, keep, discard, followLink } =
+    await pageOpenBesideALink(page, testInfo, "Late save");
+  await field.press("End");
+  await field.pressSequentially(" by the wall");
+  const saving = await holdNext(page, /\/tools\/edit_entry$/);
+  await save.click();
+  await saving.served();
+  await followLink();
+  await expect(keep).toBeFocused();
+  await discard.click();
+  await wentOnTo(page, opened, entry);
+
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  await expect(field).toBeFocused();
+  await field.press("End");
+  await field.pressSequentially(" in rows");
+  const typed = await field.inputValue();
+  await saving.release();
+  await drawn(page);
+  await expect(another.row.getByTestId("words")).toHaveText(`${another.words} by the wall`);
+  await expect(field).toHaveValue(typed);
+  await expect(field).toBeFocused();
+});
+
 test("a Save not reached, then one refused, keeps the page, its words, the question and the link, and Discard them goes on to the Entry", async ({
   page,
 }, testInfo) => {
@@ -236,7 +319,15 @@ test("a link to an Entry deleted since closes the page all the same, and the foc
   await expect(keep).toBeFocused();
   await callContextTool(page, id, "delete_entry", { id: originId });
   await expect(entry).toHaveCount(0);
+  // The Task gone with it, its page in Attention closes and takes the focus to Restore, before the
+  // question is answered here.
+  await expect(
+    page
+      .getByRole("region", { name: "Attention", exact: true, includeHidden: true })
+      .getByRole("button", { name: "Restore", includeHidden: true }),
+  ).toBeAttached();
   await discard.click();
   await expect(opened).toHaveCount(0);
+  await drawn(page);
   await expect(another.row.locator(":focus")).toHaveCount(1);
 });
