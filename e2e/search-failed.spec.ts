@@ -2,9 +2,11 @@ import type { Page, TestInfo } from "@playwright/test";
 import {
   callContextTool,
   contextOfOwn,
+  drawn,
   enterSearch,
   expect,
   holdAnswers,
+  holdCall,
   openJournal,
   pickTime,
   test,
@@ -126,6 +128,56 @@ test("Show more found's page Praxis answers with an error is asked again by Try 
   await expect(hits).toHaveCount(51);
   await expect(problem).toHaveCount(0);
   await expect(more).toHaveCount(0);
+  const after = await found.getByTestId("search-excerpt").allTextContents();
+  const brought = hits.nth(after.findIndex((excerpt) => !before.includes(excerpt)));
+  await expect(brought.getByRole("link")).toBeFocused();
+});
+
+test("Show more found's page that failed is still asked by Try again when the list, read again for a change made while that page was out, fails too", async ({
+  page,
+}, testInfo) => {
+  const tag = tagOf(testInfo);
+  const context = await contextOfOwn(page, testInfo, "More failed twice");
+  // Fifty-one Tasks, one more than a page's fifty, so the list offers more.
+  const { record: chores } = await callContextTool(page, context.id, "record_entry", {
+    words: "Chores",
+    tasks: Array.from({ length: 51 }, (_, at) => ({ title: `Chore ${at + 1} ${tag}` })),
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  const hits = found.getByTestId("search-hit");
+  const more = found.getByRole("button", { name: "Show more found" });
+  const problem = found.getByRole("alert");
+  await expect(hits).toHaveCount(50);
+  const before = await found.getByTestId("search-excerpt").allTextContents();
+
+  const lift = await praxisErrs(page);
+  const morePage = await holdCall(page, SEARCH, (route) =>
+    route.fulfill({ status: 500, body: "Internal error" }),
+  );
+  await more.click();
+  await morePage.asked();
+  const [first] = chores.tasks as { id: string }[];
+  await callContextTool(page, context.id, "set_task_dates", {
+    id: first?.id,
+    due_date: "2099-01-05",
+  });
+  const readAgain = page.waitForResponse(
+    (response) =>
+      SEARCH.test(response.url()) && response.request().postDataJSON().cursor === undefined,
+  );
+  morePage.letGo();
+  await readAgain;
+  await drawn(page);
+  await expect(problem).toHaveText("The search could not be done. Try again");
+  await expect(hits).toHaveCount(50);
+
+  await lift();
+  await problem.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(hits).toHaveCount(51);
+  await expect(problem).toHaveCount(0);
   const after = await found.getByTestId("search-excerpt").allTextContents();
   const brought = hits.nth(after.findIndex((excerpt) => !before.includes(excerpt)));
   await expect(brought.getByRole("link")).toBeFocused();

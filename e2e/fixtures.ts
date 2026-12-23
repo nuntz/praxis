@@ -1399,6 +1399,10 @@ export async function holdNext(page: Page, address: RegExp) {
   const wasAsked = new Promise<void>((resolve) => {
     asked = resolve;
   });
+  let served!: () => void;
+  const wasServed = new Promise<void>((resolve) => {
+    served = resolve;
+  });
   let answered!: () => void;
   const wasAnswered = new Promise<void>((resolve) => {
     answered = resolve;
@@ -1406,12 +1410,15 @@ export async function holdNext(page: Page, address: RegExp) {
   await routeOnce(page, address, async (route) => {
     asked();
     const answer = await route.fetch();
+    served();
     await released;
     await route.fulfill({ response: answer });
     answered();
   });
   return {
     asked: () => wasAsked,
+    /** The server has answered, so the held answer is from before any write made from here on. */
+    served: () => wasServed,
     /** Let the held answer through, and wait until the screen has it. */
     async release() {
       release();
