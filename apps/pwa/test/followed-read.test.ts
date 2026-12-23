@@ -152,14 +152,139 @@ describe("a view's followed read", () => {
     expect(read.answered()).toBe("later");
   });
 
-  test("reads again on a change the live channel brings, dropping a read sent before it", async () => {
+  test("keeps the live channel waiting on no read, of a change or afresh", async () => {
+    const { channel, tool } = await shown();
+    let handedOn = 0;
+    for (const listener of channel.listeners) {
+      void Promise.resolve(listener.changed?.(change("task"))).then(() => (handedOn += 1));
+      void Promise.resolve(listener.readAfresh?.()).then(() => (handedOn += 1));
+    }
+    await settle();
+    // Both reads are still out.
+    expect(tool.calls).toHaveLength(3);
+    expect(handedOn).toBe(2);
+  });
+
+  test("changes that come while a read is out are read once, after it is shown", async () => {
+    const { channel, tool, read } = await shown();
+    await channel.changed(change("task"));
+    await channel.changed(change("task"));
+    await channel.changed(change("task"));
+    expect(tool.calls).toHaveLength(2);
+    await tool.last().answer("after the first change");
+    expect(read.answered()).toBe("after the first change");
+    expect(tool.calls).toHaveLength(3);
+    await tool.last().answer("after every change");
+    expect(read.answered()).toBe("after every change");
+    expect(tool.calls).toHaveLength(3);
+  });
+
+  test("a change that comes while the view's own read is out is read after it is shown", async () => {
     const { channel, tool, read } = await shown();
     void read.read();
     await channel.changed(change("task"));
-    expect(tool.calls).toHaveLength(3);
+    expect(tool.calls).toHaveLength(2);
+    await tool.last().answer("before the change");
+    expect(read.answered()).toBe("before the change");
     await tool.last().answer("after the change");
-    await tool.last(1).answer("before the change");
     expect(read.answered()).toBe("after the change");
+    expect(tool.calls).toHaveLength(3);
+  });
+
+  test("a read that failed, refused or never reaching the tool, still has the one owed sent", async () => {
+    const { channel, tool, read } = await shown();
+    await channel.changed(change("task"));
+    await channel.changed(change("task"));
+    await tool.last().refuse("The view could not be read.");
+    expect(read.problem()).toBe("The view could not be read.");
+    expect(tool.calls).toHaveLength(3);
+    await channel.changed(change("task"));
+    await tool.last().unreachable();
+    expect(tool.calls).toHaveLength(4);
+    await tool.last().answer("after every change");
+    expect(read.answered()).toBe("after every change");
+    expect(read.problem()).toBeNull();
+  });
+
+  test("a read sent for a change that throws a fault leaves nothing uncaught, and has the one owed sent", async () => {
+    const channel = fakeLive();
+    const faults: (() => void)[] = [];
+    const read = within(channel.live, () =>
+      followedRead<string>({
+        read: () =>
+          new Promise((_, reject) => faults.push(() => reject(new Error("A fault of the screen")))),
+      }),
+    );
+    const uncaught: unknown[] = [];
+    const hear = (error: unknown) => uncaught.push(error);
+    process.on("unhandledRejection", hear);
+    try {
+      await channel.changed(change("task"));
+      await channel.changed(change("task"));
+      expect(faults).toHaveLength(1);
+      await landed(() => faults[0]?.());
+      expect(faults).toHaveLength(2);
+      await landed(() => faults[1]?.());
+    } finally {
+      process.off("unhandledRejection", hear);
+    }
+    expect(uncaught).toEqual([]);
+    expect(read.failures()).toBe(0);
+  });
+
+  test("the view's own read drops the live channel's still out, and leaves nothing owed", async () => {
+    const { channel, tool, read } = await shown();
+    await channel.changed(change("task"));
+    await channel.changed(change("task"));
+    void read.read();
+    expect(tool.calls).toHaveLength(3);
+    await tool.last(1).answer("the live channel's");
+    expect(read.answered()).toBe("first");
+    await tool.last().answer("the view's own");
+    expect(read.answered()).toBe("the view's own");
+    expect(tool.calls).toHaveLength(3);
+  });
+
+  test("a view changed by a write of its own leaves nothing owed, its read sent again after every change", async () => {
+    const { channel, tool, read } = await shown();
+    await channel.changed(change("task"));
+    await channel.changed(change("task"));
+    read.amend((shown) => `${shown}, renamed`);
+    await tool.last().answer("from before the write");
+    expect(read.answered()).toBe("first, renamed");
+    expect(tool.calls).toHaveLength(3);
+    await tool.last().answer("after the write");
+    expect(read.answered()).toBe("after the write");
+    expect(tool.calls).toHaveLength(3);
+  });
+
+  test("sends nothing owed once taken down", async () => {
+    const { channel, tool, read } = await shown();
+    await channel.changed(change("task"));
+    await channel.changed(change("task"));
+    read.dispose();
+    await tool.last().answer("after the first change");
+    expect(tool.calls).toHaveLength(2);
+  });
+
+  test("sends nothing owed while the view says the live channel moves it not, nor once it does again", async () => {
+    const channel = fakeLive();
+    const tool = fakeTool<string>();
+    let follows = true;
+    const read = within(channel.live, () =>
+      followedRead({ read: () => tool.call(null), followsNow: () => follows }),
+    );
+    await channel.ready();
+    await channel.changed(change("task"));
+    follows = false;
+    await tool.last().answer("first");
+    expect(read.answered()).toBe("first");
+    expect(tool.calls).toHaveLength(1);
+    // Followed again, the view asks for its read itself, and nothing is owed after it.
+    follows = true;
+    void read.read();
+    await tool.last().answer("as it is back");
+    expect(tool.calls).toHaveLength(2);
   });
 
   test("reads again only on the changes the view says move it", async () => {
@@ -736,13 +861,13 @@ describe("a paged view's followed read", () => {
   });
 
   test("drops a read overtaken between two pages, and asks no page more for it", async () => {
-    const { channel, tool, read } = await paged();
+    const { tool, read } = await paged();
     void read.readEarlier();
     await tool.last().answer(page(["c"], "after-c"));
     void read.read();
     await tool.last().answer(page(["a", "b"], "after-b"));
     const secondPage = tool.last();
-    await channel.changed(change("task"));
+    void read.read();
     const afresh = tool.last();
     await secondPage.answer(page(["c-before"], "after-c"));
     expect(read.answered()).toEqual(["a", "b", "c"]);
@@ -750,6 +875,25 @@ describe("a paged view's followed read", () => {
     await afresh.answer(page(["a", "b"], "after-b"));
     await tool.last().answer(page(["c-after"], "after-c"));
     expect(read.answered()).toEqual(["a", "b", "c-after"]);
+  });
+
+  test("a change that comes between two pages of a read afresh is read after it, as many pages", async () => {
+    const { channel, tool, read } = await paged();
+    void read.readEarlier();
+    await tool.last().answer(page(["c"], "after-c"));
+    await channel.changed(change("task"));
+    await tool.last().answer(page(["a", "b"], "after-b"));
+    await channel.changed(change("task"));
+    expect(tool.last().cursor).toBe("after-b");
+    await tool.last().answer(page(["c-between"], "after-c"));
+    expect(read.answered()).toEqual(["a", "b", "c-between"]);
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["new", "a"], "after-a"));
+    expect(tool.last().cursor).toBe("after-a");
+    await tool.last().answer(page(["b"], "after-b"));
+    expect(tool.calls).toHaveLength(6);
+    expect(read.answered()).toEqual(["new", "a", "b"]);
+    expect(read.more()).toBe(true);
   });
 
   test("a read overtaken between two pages says nothing of its later page's failure", async () => {
@@ -779,20 +923,52 @@ describe("a paged view's followed read", () => {
     expect(read.more()).toBe(false);
   });
 
-  test("an earlier page still out when a change comes is read with the read afresh", async () => {
+  test("an earlier page still out when a change comes is shown, then read afresh with the pages before it", async () => {
     const { channel, tool, read } = await paged();
     void read.readEarlier();
     await channel.changed(change("task"));
+    expect(tool.calls).toHaveLength(2);
+    await tool.last().answer(page(["c"], null));
+    expect(read.answered()).toEqual(["a", "b", "c"]);
+    expect(tool.last().cursor).toBeNull();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    expect(tool.last().cursor).toBe("after-b");
+    await tool.last().answer(page(["c2"], null));
+    expect(read.answered()).toEqual(["a2", "b2", "c2"]);
+    expect(tool.calls).toHaveLength(4);
+    void read.read();
+    await tool.last().answer(page(["a2", "b2"], "after-b"));
+    await tool.last().answer(page(["c2"], null));
+    expect(tool.calls).toHaveLength(6);
+  });
+
+  test("an earlier page still out when the view reads afresh is read with it", async () => {
+    const { tool, read } = await paged();
+    void read.readEarlier();
+    void read.read();
     await tool.last(1).answer(page(["dropped"], null));
     expect(tool.last().cursor).toBeNull();
     await tool.last().answer(page(["a2", "b2"], "after-b"));
     expect(tool.last().cursor).toBe("after-b");
     await tool.last().answer(page(["c"], null));
     expect(read.answered()).toEqual(["a2", "b2", "c"]);
-    void read.read();
+    expect(tool.calls).toHaveLength(4);
+  });
+
+  test("an earlier page asked again once a change came is shown, and the change read after it", async () => {
+    const { channel, tool, read } = await paged();
+    void read.readEarlier();
+    await channel.changed(change("task"));
+    const first = tool.last();
+    // Asked again, as the Trash reads on until it finds an item: an earlier page holds no change.
+    void read.readEarlier();
+    await first.answer(page(["dropped"], null));
+    await tool.last().answer(page(["c"], "after-c"));
+    expect(read.answered()).toEqual(["a", "b", "c"]);
+    expect(tool.last().cursor).toBeNull();
     await tool.last().answer(page(["a2", "b2"], "after-b"));
-    await tool.last().answer(page(["c"], null));
-    expect(tool.calls).toHaveLength(6);
+    await tool.last().answer(page(["c2"], "after-c"));
+    expect(read.answered()).toEqual(["a2", "b2", "c2"]);
   });
 
   test("an earlier page asked after a read afresh failed reads afresh, and one page more", async () => {
@@ -937,9 +1113,11 @@ describe("a paged view's followed read", () => {
     expect(anew.cursor).toBeNull();
     await earlier.answer({ items: ["c"], next_cursor: null });
     expect(read.answered()).toEqual(["a", "b"]);
-    // A change meanwhile reads the first page alone too: nothing shown was read for what is asked.
+    // A change meanwhile is read once that page is shown, of what is asked now.
     await channel.changed(change("task"));
-    await anew.answer({ items: ["dropped"], next_cursor: null, about: "dropped" });
+    await anew.answer({ items: ["o"], next_cursor: "after-o", about: "after" });
+    expect(read.answered()).toEqual(["o"]);
+    expect(read.about()).toBe("after");
     await tool.last().answer({ items: ["p"], next_cursor: "after-p", about: "after" });
     expect(tool.calls).toHaveLength(4);
     expect(read.answered()).toEqual(["p"]);

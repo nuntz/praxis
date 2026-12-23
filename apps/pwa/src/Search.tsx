@@ -197,7 +197,7 @@ export function createSearch(props: {
     unansweredSaid: SEARCH_NOT_DONE,
     onShown() {
       settled();
-      // Show more's page is in the list now shown, read alone or with a change's read: whether its
+      // Show more's page is in the list now shown, read alone or with the list afresh: whether its
       // button held the focus, and the hits drawn before, are taken before the list is drawn.
       const pressed = moreAsked;
       moreAsked = null;
@@ -400,7 +400,8 @@ export function createSearch(props: {
    * The next page, joined to its kinds' groups. Whether the button stays for a page after it or the
    * last one takes it away, the focus it held as the page came goes to the first hit it brought, in
    * the list's order, and the next Tab goes on from there, never from a button the page pushed below
-   * the view. A change read meanwhile reads it with the list, which hands the focus on as it comes;
+   * the view. Asked while a change's read is out, it is read with the list, which hands the focus on
+   * as it comes; a change that comes while it is out is read after it, the focus on that hit still;
    * a search asked meanwhile drops it: the list it would join is gone.
    */
   let moreAsked: { button: HTMLElement; pressed: boolean } | null = null;

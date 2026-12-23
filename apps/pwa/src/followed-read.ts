@@ -191,8 +191,14 @@ export type Paged<T, C = string, W = never> = ViewOptions<T[]> & {
  * - The last read wins (`latestRead()`), and a read that never reached the tool says so, unless
  *   the view has something to show offline.
  * - It reads once `live.ready` settles, so a change made meanwhile is either read or brought, again
- *   on each change the view says moves it, and afresh when the live channel says to; a
+ *   on the changes the view says move it, and afresh when the live channel says to; a
  *   Deployment's view, which no Context's channel moves, reads at once (`followsLive`).
+ * - The live channel never waits for a read. A change that comes while one is out drops nothing:
+ *   that read is shown as it lands, though it may be from before the change, and one more is sent
+ *   once it has ended, shown or failed, for all the changes that came meanwhile. Shown so, it is
+ *   replaced whole by the read owed, so a steady run of changes never keeps the view from showing
+ *   one. The view's own read (`read`) is sent at once and drops any still out, the channel's
+ *   included: sent after every change heard, it leaves nothing owed.
  * - A read's failure is kept apart from a write's refusal, and each is counted. A read that never
  *   reached the tool is said in the view's words (`unreachedSaid`), and a failure the tool answered
  *   where the view says (`failureSaidBy`); the view is told of each, and how it failed
@@ -202,9 +208,11 @@ export type Paged<T, C = string, W = never> = ViewOptions<T[]> & {
  *   before met (`readAnother`).
  *
  * A paged view is read afresh as many pages as are shown, and the next page of earlier ones when
- * asked, each page dropped once a later read overtakes it. A read afresh and an earlier page
- * asked of each other's way are read as one, afresh with one page more, so neither the change
- * nor the page asked for is lost. What is shown offline has no pages: once the network is back, it
+ * asked, each page dropped once a later read overtakes it. An earlier page asked while a read
+ * afresh is out, or the view's own read afresh sent while an earlier page is, reads both as one,
+ * afresh with one page more, so neither what changed nor the page asked for is lost. An earlier
+ * page out when a change comes is shown first, then read afresh with those before it as any read
+ * out is. What is shown offline has no pages: once the network is back, it
  * is read afresh from the first. A view that asks its tool something else reads anew from its
  * first page, nothing shown meanwhile, or what was shown kept until it comes, as Search keeps the
  * hits of the words before (`readAnew`). A page is the view's to make, its cursor too, as Changes
@@ -428,7 +436,15 @@ function follow<V>(
     });
   }
 
+  // The last read sent, while it is out, and whether the live channel brought a change since a read
+  // afresh was sent, so one more is owed once that last one ends.
+  let lastSent: Promise<void> | null = null;
+  let owed = false;
+
   const latest = latestRead(async (current, earlier: boolean) => {
+    // Sent after every change heard so far, a read afresh holds them all. An earlier page alone
+    // holds none, so what is owed stays owed.
+    if (!earlier) owed = false;
     try {
       await readWith(
         current,
@@ -450,23 +466,50 @@ function follow<V>(
       show(held, true);
     }
   });
-  const read = () => latest.read(false);
+  /** Send a read, dropping any still out, and once it has ended, shown or failed, the one owed. */
+  async function send(earlier: boolean): Promise<void> {
+    const mine = latest.read(earlier);
+    lastSent = mine;
+    try {
+      await mine;
+    } finally {
+      if (lastSent === mine) {
+        lastSent = null;
+        if (owed && follows()) readUnwaited();
+        owed = false;
+      }
+    }
+  }
+  /**
+   * Read afresh for the live channel, which never waits for it: a fault it throws, which is no
+   * failure to say and which no one is waiting for, ends here.
+   */
+  function readUnwaited() {
+    void send(false).catch(() => {});
+  }
+  const read = () => send(false);
 
   onMount(async () => {
     if (live) await live.ready;
     await read();
   });
   if (live) {
-    onCleanup(
-      live.listen({
-        async changed(change) {
-          if (follows() && (options.readAgainOn?.(change) ?? true)) await read();
-        },
-        async readAfresh() {
-          if (follows()) await read();
-        },
-      }),
-    );
+    const unlisten = live.listen({
+      changed(change) {
+        if (!follows() || !(options.readAgainOn?.(change) ?? true)) return;
+        // With a read out, one more is owed, however many changes come: sent for each, a burst was
+        // read one change at a time, and the read out would never be shown.
+        if (lastSent !== null) owed = true;
+        else readUnwaited();
+      },
+      readAfresh() {
+        if (follows()) readUnwaited();
+      },
+    });
+    onCleanup(() => {
+      unlisten();
+      owed = false;
+    });
   }
 
   return {
@@ -486,7 +529,7 @@ function follow<V>(
       setReadFault(null);
       return read();
     },
-    readEarlier: () => latest.read(true),
+    readEarlier: () => send(true),
     // Nothing shown, until the next read is.
     forget: () => setAnswered(null),
   };

@@ -504,7 +504,7 @@ test("Show more found that brings nothing to show leaves the focus on the last h
   await expect(hits).toHaveCount(50);
 });
 
-test("Show more found whose page a change's read brings, its own page in first, still hands the focus to the first hit it brought", async ({
+test("Show more found pressed while a change's read is out, that read in first, brings its page with the list read afresh and still hands the focus to the first hit it brought", async ({
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
@@ -524,20 +524,21 @@ test("Show more found whose page a change's read brings, its own page in first, 
   await expect(hits).toHaveCount(50);
   const before = await found.getByTestId("search-excerpt").allTextContents();
 
-  // Show more's page is held; a change made elsewhere meanwhile is read with it, and that read is
-  // held too, so Show more's own page comes in first, overtaken, and the change's read after.
+  // The read of a change made elsewhere is held, and Show more, pressed meanwhile, reads the list
+  // afresh and its page with it. That read is held too, so the change's comes in first, overtaken.
   const address = /\/tools\/search$/;
-  const morePage = await holdNext(page, address);
-  const more = found.getByRole("button", { name: "Show more found" });
-  await more.click();
-  await morePage.asked();
   const changeRead = await holdNext(page, address);
   const [first] = chores.tasks as { id: string }[];
   await call("set_task_dates", { id: first?.id, due_date: "2099-01-05" });
   await changeRead.asked();
-  await morePage.release();
-  await expect(more).toBeFocused();
+  const moreRead = await holdNext(page, address);
+  const more = found.getByRole("button", { name: "Show more found" });
+  await more.click();
+  await moreRead.asked();
   await changeRead.release();
+  await expect(hits).toHaveCount(50);
+  await expect(more).toBeFocused();
+  await moreRead.release();
 
   await expect(hits).toHaveCount(51);
   await expect(more).toHaveCount(0);
