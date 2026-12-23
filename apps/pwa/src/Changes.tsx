@@ -96,9 +96,9 @@ export function Changes(props: { timeZone: string }) {
    * Both lists read a page of each at a time, the newest first, or the earlier of each that has
    * more, as one read, so the last asked wins and a narrowing meanwhile drops what a read still out
    * answers. A change has no id to place it by, so the newest are read afresh on those the
-   * narrowing shows, after any read still out: the answer then holds each, once. What the last read met is said
-   * under the lists, which stay as last read; narrowed, they stay until the new ones are read, and
-   * go if those could not be, so no caller's changes show under another's name.
+   * narrowing shows, after any read still out: the answer then holds each, once. What the last read
+   * met is said under the lists, which stay as last read; narrowed, they stay until the new ones are
+   * read, and go if those could not be, so no caller's changes show under another's name.
    */
   const listed = followedRead({
     async page(from: From | null): Promise<ToolResult<PageFrom<Line, From, Asked>>> {

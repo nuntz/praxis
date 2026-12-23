@@ -211,9 +211,9 @@ export type Paged<T, C = string, W = never> = ViewOptions<T[]> & {
  * asked, each page dropped once a later read overtakes it. An earlier page asked while a read
  * afresh is out, or the view's own read afresh sent while an earlier page is, reads both as one,
  * afresh with one page more, so neither what changed nor the page asked for is lost. An earlier
- * page out when a change comes is shown first, then read afresh with those before it as any read
- * out is. What is shown offline has no pages: once the network is back, it
- * is read afresh from the first. A view that asks its tool something else reads anew from its
+ * page out when a change comes is shown first, then read afresh with those before it, as any read
+ * out is. What is shown offline has no pages: once the network is back, it is read afresh from the
+ * first. A view that asks its tool something else reads anew from its
  * first page, nothing shown meanwhile, or what was shown kept until it comes, as Search keeps the
  * hits of the words before (`readAnew`). A page is the view's to make, its cursor too, as Changes
  * reads one from two tools, and what its first page says of the whole list (`about`).
