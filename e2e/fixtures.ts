@@ -1387,7 +1387,7 @@ export async function routeOnce(
  * journey changes the state a guard on the screen names while the call it races is out, as
  * `e2e/offline-copy.spec.ts` switches the Offline Copy off while its fetch waits (CODING_STANDARDS.md,
  * Reads and changes). Only that call is held: a later one at the address, such as the read again
- * a change makes the screen send while the first is out (`e2e/changes.spec.ts`), is answered as
+ * a change makes the screen send once the first has landed (`e2e/changes.spec.ts`), is answered as
  * ever, as is every call elsewhere. `holdAnswers()` holds a tool's answers in every Context.
  */
 export async function holdNext(page: Page, address: RegExp) {
@@ -1559,8 +1559,9 @@ export function holdCleared(page: Page) {
 
 /**
  * Hold the changes the live channel brings, from `hold()` until released, so the read a change
- * makes the screen send goes out after a read the screen sends of its own, and overtakes it, even
- * where the change would have come first.
+ * makes the screen send goes out after a read the screen sends of its own, even where the change
+ * would have come first. In the Journal it overtakes that read; in a view read through
+ * `followedRead()`, as Attention is, it is sent once that read has ended.
  */
 export async function holdLiveChanges(page: Page) {
   let holding = false;

@@ -197,8 +197,8 @@ export type Paged<T, C = string, W = never> = ViewOptions<T[]> & {
  *   that read is shown as it lands, though it may be from before the change, and one more is sent
  *   once it has ended, shown or failed, for all the changes that came meanwhile. Shown so, it is
  *   replaced whole by the read owed, so a steady run of changes never keeps the view from showing
- *   one. The view's own read (`read`) is sent at once and drops any still out, the channel's
- *   included: sent after every change heard, it leaves nothing owed.
+ *   one. The view's own read (`read`), and one afresh as the channel says to, is sent at once and
+ *   drops any still out: sent after every change heard, it leaves nothing owed.
  * - A read's failure is kept apart from a write's refusal, and each is counted. A read that never
  *   reached the tool is said in the view's words (`unreachedSaid`), and a failure the tool answered
  *   where the view says (`failureSaidBy`); the view is told of each, and how it failed
@@ -439,12 +439,12 @@ function follow<V>(
   // The last read sent, while it is out, and whether the live channel brought a change since a read
   // afresh was sent, so one more is owed once that last one ends.
   let lastSent: Promise<void> | null = null;
-  let owed = false;
+  let oneMoreOwed = false;
 
   const latest = latestRead(async (current, earlier: boolean) => {
     // Sent after every change heard so far, a read afresh holds them all. An earlier page alone
     // holds none, so what is owed stays owed.
-    if (!earlier) owed = false;
+    if (!earlier) oneMoreOwed = false;
     try {
       await readWith(
         current,
@@ -475,8 +475,8 @@ function follow<V>(
     } finally {
       if (lastSent === mine) {
         lastSent = null;
-        if (owed && follows()) readUnwaited();
-        owed = false;
+        if (oneMoreOwed && follows()) readUnwaited();
+        oneMoreOwed = false;
       }
     }
   }
@@ -497,9 +497,9 @@ function follow<V>(
     const unlisten = live.listen({
       changed(change) {
         if (!follows() || !(options.readAgainOn?.(change) ?? true)) return;
-        // With a read out, one more is owed, however many changes come: sent for each, a burst was
-        // read one change at a time, and the read out would never be shown.
-        if (lastSent !== null) owed = true;
+        // With a read out, one more is owed, however many changes come. Sent at once instead, each
+        // change's read would drop the one before it, and a steady run of them would show none.
+        if (lastSent !== null) oneMoreOwed = true;
         else readUnwaited();
       },
       readAfresh() {
@@ -508,7 +508,7 @@ function follow<V>(
     });
     onCleanup(() => {
       unlisten();
-      owed = false;
+      oneMoreOwed = false;
     });
   }
 
