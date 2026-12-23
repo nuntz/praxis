@@ -86,6 +86,11 @@ test("an Entry recorded with no network sits Unsent in the Journal, can be edite
   // A dashed hairline round it, with an Entry's own corner.
   await expect(unsent).toHaveCSS("border-top-style", "dashed");
   await expect(unsent).toHaveCSS("border-top-left-radius", "14px");
+  // The box is always drawn, so it keeps to the composer's edges, with nothing reaching past them.
+  if (!onPhone(testInfo)) {
+    const [box, below] = [await boxOf(unsent), await boxOf(journal.getByTestId("composer"))];
+    expect([box.x, box.width]).toEqual([below.x, below.width]);
+  }
   await expect(composer).toHaveValue("");
   await expect(unsentCount).toBeVisible();
   // Its Inline Task is part of its words, and not yet a Task.

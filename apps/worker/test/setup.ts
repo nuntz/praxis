@@ -7,6 +7,7 @@ import { captureConsole, forget } from "./markers.ts";
 import {
   forgetMeanings,
   holdEmbedding,
+  holdRemoval,
   setMeaningFailing,
   setMeaningPresent,
   setRemovalBatch,
@@ -38,6 +39,7 @@ beforeEach(() => {
   setRemovalBatch(MEANING_REMOVAL_BATCH);
   forgetMeanings();
   holdEmbedding()();
+  holdRemoval().release();
   clearUpgradeFaults();
   clearSpendFaults();
   clearAnswerFaults();

@@ -69,7 +69,11 @@
     },
     {
       "includes": ["e2e/**"],
-      "plugins": ["./lint/exact-label.grit", "./lint/read-not-stood-in.grit"]
+      "plugins": [
+        "./lint/exact-label.grit",
+        "./lint/read-not-stood-in.grit",
+        "./lint/route-once.grit"
+      ]
     },
     {
       "includes": ["apps/worker/test/**"],

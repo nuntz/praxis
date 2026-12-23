@@ -8,6 +8,7 @@ import {
   holdCall,
   makeContext,
   openJournal,
+  routeOnce,
   switchTo,
   test,
 } from "./fixtures.ts";
@@ -71,16 +72,12 @@ test("an Entry refused comes back to the composer with its links, ahead of what 
   const refused = new Promise<void>((resolve) => {
     refuse = resolve;
   });
-  await page.route(
-    /\/tools\/record_entry$/,
-    async (route) => {
-      await refused;
-      await route.fulfill({
-        json: { ok: false, error: { code: "invalid_input", message: "Praxis refused it." } },
-      });
-    },
-    { times: 1 },
-  );
+  await routeOnce(page, /\/tools\/record_entry$/, async (route) => {
+    await refused;
+    await route.fulfill({
+      json: { ok: false, error: { code: "invalid_input", message: "Praxis refused it." } },
+    });
+  });
   await page.goto("/");
   const { journal, composer } = await openJournal(page, testInfo);
   const persons = journal.getByRole("listbox", { name: "Persons" });
@@ -122,16 +119,12 @@ test("an Entry refused once the person has switched Context comes back to its ow
   const refused = new Promise<void>((resolve) => {
     refuse = resolve;
   });
-  await page.route(
-    /\/tools\/record_entry$/,
-    async (route) => {
-      await refused;
-      await route.fulfill({
-        json: { ok: false, error: { code: "invalid_input", message: "Praxis refused it." } },
-      });
-    },
-    { times: 1 },
-  );
+  await routeOnce(page, /\/tools\/record_entry$/, async (route) => {
+    await refused;
+    await route.fulfill({
+      json: { ok: false, error: { code: "invalid_input", message: "Praxis refused it." } },
+    });
+  });
   await page.goto("/");
   let { journal, composer } = await openJournal(page, testInfo);
   const earlierShown = journal.locator(`[id="entry-${earlier.id}"]`);
@@ -187,7 +180,8 @@ test("two Entries sent in quick succession and refused once the person has switc
     refuse = resolve;
   });
   const asked: string[] = [];
-  await page.route(
+  await routeOnce(
+    page,
     /\/tools\/record_entry$/,
     async (route) => {
       asked.push(route.request().postDataJSON().words);
@@ -196,7 +190,7 @@ test("two Entries sent in quick succession and refused once the person has switc
         json: { ok: false, error: { code: "invalid_input", message: "Praxis refused it." } },
       });
     },
-    { times: 2 },
+    2,
   );
   await page.goto("/");
   let { journal, composer } = await openJournal(page, testInfo);

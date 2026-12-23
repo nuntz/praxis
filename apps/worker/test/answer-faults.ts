@@ -2,12 +2,33 @@
 // the test Worker's adapter for what it asks (test/worker.ts) reads: the plugin runs it in the
 // tests' own isolate. The object does what it was asked and its answer is lost on the way back,
 // as when the call between the two objects fails, so the Deployment object hears nothing and is
-// asked again.
+// asked again. Or the question waits on its way there until the test lets it go, so the test can do
+// something in the Context once a Deployment write has begun.
 
 import type { Asked } from "../src/context-reach.ts";
+import { newHold } from "./hold.ts";
 
 /** For each call, how many of the next lose their answer. */
 const lost = new Map<Asked, number>();
+
+/** For each call, the holds the next of them wait at, in order. */
+const held = new Map<Asked, (() => Promise<void>)[]>();
+
+/**
+ * Hold the next call of this kind before it reaches the Context's object, until `release`; `reached`
+ * settles once it is held. What the Context asks of the Deployment object from then on waits for
+ * the write that makes the call, as it does whenever a write is going.
+ */
+export function holdNextAsk(call: Asked): { reached: Promise<void>; release: () => void } {
+  const { hold, wait } = newHold();
+  held.set(call, [...(held.get(call) ?? []), wait]);
+  return hold;
+}
+
+/** Wait while the test holds this call, if it does. */
+export async function askHeld(call: Asked): Promise<void> {
+  await held.get(call)?.shift()?.();
+}
 
 /** Each object's id that answered nothing, and what it was asked from then on, in order. */
 const unheard = new Map<string, Asked[]>();
@@ -38,5 +59,6 @@ export function askedOfUnheard(): Map<string, Asked[]> {
 /** Nothing goes wrong from here on, for the next test. */
 export function clearAnswerFaults(): void {
   lost.clear();
+  held.clear();
   unheard.clear();
 }

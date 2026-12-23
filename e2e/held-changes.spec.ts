@@ -2,6 +2,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import {
   boxOf,
   callContextTool,
+  contextOfOwn,
   expect,
   holdCall,
   lastShown,
@@ -174,6 +175,39 @@ test("an Entry's Held Change mark is a 44px target on a touch screen and 40px wi
     time: before.time,
     words: before.words,
   });
+});
+
+test("an Entry's Held Change mark, wrapped to two lines, keeps the space over and under it, its target grown round both", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "The width is set on the desktop's Device.");
+  const { id } = await contextOfOwn(page, testInfo, "Wrapped mark");
+  const words = "Paid the plumber for the sink";
+  const { record: entry } = await callContextTool(page, id, "record_entry", { words });
+  await callContextTool(page, id, "send_message", {
+    words: `Edit ${entry.id} at ${entry.version}: Paid the plumber for the new sink`,
+  });
+  // Where the toolbar's room leaves the mark less than its words are wide.
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const shown = journal.locator(`[id="entry-${entry.id}"]`);
+  const mark = shown.getByRole("link", { name: "Held Change for your tap", exact: true });
+  await expect(mark).toBeVisible();
+  const said = await mark.evaluate((link) => {
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    const { top, bottom } = range.getBoundingClientRect();
+    return { top, bottom, lines: range.getClientRects().length };
+  });
+  expect(said.lines, "the mark's lines").toBe(2);
+  const time = await boxOf(shown.locator("time"));
+  const body = await boxOf(shown.getByTestId("words"));
+  expect(said.top - (time.y + time.height), "clear of the time").toBeGreaterThanOrEqual(4);
+  expect(body.y - said.bottom, "clear of the words").toBeGreaterThanOrEqual(8);
+  const target = await boxOf(mark);
+  expect(target.y, "its target, over its first line").toBeLessThan(said.top);
+  expect(target.y + target.height, "and under its second").toBeGreaterThan(said.bottom);
 });
 
 test("a Held Change whose Entry changes while it is shown lapses, said in its place", async ({

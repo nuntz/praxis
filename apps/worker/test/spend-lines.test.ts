@@ -281,6 +281,24 @@ describe("a Call's line", () => {
 
     expect(linesOf("call")).toEqual([callLine(first)]);
   });
+
+  test("one going as its Context is deleted leaves one, equal to what the month counts", async () => {
+    const { deployment, context, id } = await contextWithItsDeployment();
+    await contextIn(deployment, "Home");
+    await started(context);
+    deployment.advance(20_000);
+    // The object's clock runs from the last call to reach it.
+    value(await context.call(hand, "list_entries", {}));
+    value(await deployment.call(hand, "retire_context", { id }));
+
+    value(await deployment.call(hand, "delete_context", { id, name: "Work" }));
+
+    const { spent } = value(await deployment.call(hand, "get_spend", {}));
+    expect(spent).toBeGreaterThanOrEqual(0.05 / 3);
+    expect(linesOf("call")).toEqual([
+      { call: "ended", how: "context_deleted", seconds: expect.any(Number), cost: spent },
+    ]);
+  });
 });
 
 describe("an embedding's line", () => {

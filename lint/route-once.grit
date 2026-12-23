@@ -1,0 +1,10 @@
+language js
+
+// A journey routes a few calls with routeOnce() in e2e/fixtures.ts, never with Playwright's
+// `times`: its route goes once its calls are taken, and with no route left Playwright turns its
+// interception off, so another call held is answered and the next one sent can be answered but
+// never told of, as e2e/settings-queued.spec.ts waited for good in #624.
+`$routed.route($address, $handler, $options)` as $call where {
+  $options <: contains `times`,
+  register_diagnostic(span=$call, message="Route a few calls with routeOnce(page, address, take, calls) from e2e/fixtures.ts, which passes every later one on: with times, the route goes once its calls are taken, Playwright turns its interception off, and a call held or the next one sent is answered behind the journey's back.")
+}

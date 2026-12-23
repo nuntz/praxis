@@ -43,10 +43,16 @@ export function logRun(run: RunRow & { ended: RunEnd }): void {
   console.log(JSON.stringify(line));
 }
 
-/** What a Call's line says: how it ended, its seconds and its cost, or a difference in them. */
-export type CallLine = { how: CallEnd; seconds: number; cost: number };
+/**
+ * What a Call's line says: how it ended, its seconds and its cost, or a difference in them. One
+ * going as its Context is deleted has no record to say how, since that went with the Context.
+ */
+export type CallLine = { how: CallEnd | "context_deleted"; seconds: number; cost: number };
 
-/** One line as a Call's row ends: how, how many seconds it was counted and what it cost. */
+/**
+ * One line as a Call's row ends, or goes with its Context: how, how many seconds it was counted and
+ * what it cost.
+ */
 export function logCallEnded(call: CallLine): void {
   console.log(JSON.stringify({ call: "ended", ...call }));
 }

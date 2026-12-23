@@ -1,6 +1,15 @@
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import type { AgentMessage, LiveMessage, MessagesPage } from "@praxis/domain";
-import { accepted, boxOf, contextWith, expect, onPhone, showTab, test } from "./fixtures.ts";
+import {
+  accepted,
+  agentTab,
+  boxOf,
+  contextWith,
+  expect,
+  holdAnswers,
+  showTab,
+  test,
+} from "./fixtures.ts";
 import { holdTheCall } from "./one-call.ts";
 import { fakeVoice } from "./voice-fake.ts";
 
@@ -89,10 +98,29 @@ test("a Brief says so once Tasks it names have been finished since, and a Task f
   }
 });
 
-test("on a phone the Agent tab carries the unread dot and the Call's mark at once, each at its own shoulder, and is named with both", async ({
+/** What a tab stands on, `surface`, and `inset` while it is the current one, in light and in dark. */
+const TONES = {
+  light: { surface: "rgb(255, 255, 255)", inset: "rgb(244, 245, 248)" },
+  dark: { surface: "rgb(27, 30, 36)", inset: "rgb(37, 41, 49)" },
+};
+
+/** Each of the Agent tab's two marks is on a ring of this tone, in light and in dark. */
+async function ringed(page: Page, agent: Locator, tone: "surface" | "inset") {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const ring = TONES[colorScheme][tone];
+    const at = `on ${tone}, in ${colorScheme}`;
+    const dot = agent.locator(".unread-mark");
+    await expect(dot, `the dot's ring ${at}`).toHaveCSS("border-top-color", ring);
+    const mark = agent.locator(".call-mark");
+    await expect(mark, `the Call's mark's ring ${at}`).toHaveCSS("background-color", ring);
+  }
+  await page.emulateMedia({ colorScheme: null });
+}
+
+test("the Agent tab carries the unread dot and the Call's mark at once, each at its own shoulder on a ring of the tab's tone, and is named with both", async ({
   page,
 }, testInfo) => {
-  test.skip(!onPhone(testInfo), "Only a phone has the tabs.");
   const release = await holdTheCall(testInfo);
   try {
     await fakeVoice(page);
@@ -104,6 +132,8 @@ test("on a phone the Agent tab carries the unread dot and the Call's mark at onc
       toScreen = (message) => socket.send(JSON.stringify(message));
     });
     await contextWith(page, testInfo, [`Water the plants ${tag}`]);
+    // A Brief shown is soon read: that is held, so it stays unread on the current tab.
+    await holdAnswers(page, "note_shown");
     await page.goto("/");
     await showTab(page, testInfo, "Agent");
     const conversation = page.getByRole("region", { name: "Conversation" });
@@ -115,9 +145,7 @@ test("on a phone the Agent tab carries the unread dot and the Call's mark at onc
     // Behind its tab the Conversation leaves the Brief unread.
     await showTab(page, testInfo, "Attention");
     toScreen?.({ kind: "message", message: brief(tag, false, 0) });
-    const agent = page
-      .getByRole("navigation", { name: "Tabs" })
-      .getByRole("button", { name: /^Agent/ });
+    const agent = agentTab(page);
     await expect(agent).toHaveAccessibleName("Agent Brief unread, on a Call");
 
     // The dot at the icon's one shoulder, the Call's mark at its other, and neither over the other.
@@ -133,6 +161,12 @@ test("on a phone the Agent tab carries the unread dot and the Call's mark at onc
       dot.y >= mark.y + mark.height ||
       mark.y >= dot.y + dot.height;
     expect(apart).toBe(true);
+
+    await ringed(page, agent, "surface");
+    await agent.click();
+    await expect(agent).toHaveAttribute("aria-current", "true");
+    await expect(agent).toHaveAccessibleName("Agent Brief unread, on a Call");
+    await ringed(page, agent, "inset");
   } finally {
     release();
   }

@@ -3,14 +3,14 @@ import type { Answer, Asked, Asking } from "../src/context-reach.ts";
 import { deploymentObject } from "../src/deployment-object.ts";
 import type { SpendReport } from "../src/spend-rows.ts";
 import { CONTEXT_LADDER, DEPLOYMENT_LADDER } from "../src/steps/index.ts";
-import { answerLost } from "./answer-faults.ts";
+import { answerLost, askHeld } from "./answer-faults.ts";
 import { refusableBucket } from "./bucket.ts";
 import { harnessFault } from "./harness-faults.ts";
 import { testMeaning } from "./meaning-fake.ts";
 import { testModel } from "./model-fake.ts";
 import { nextMoveFault } from "./move-faults.ts";
 import { fakePush } from "./push-fake.ts";
-import { befallCorrection } from "./spend-faults.ts";
+import { befallCorrection, befallRunCheck, befallSpendReport } from "./spend-faults.ts";
 import { ladderOf, testRelease } from "./upgrade-faults.ts";
 import { testVoice } from "./voice-fake.ts";
 
@@ -19,8 +19,9 @@ import { testVoice } from "./voice-fake.ts";
 // index on the fake (test/meaning-fake.ts), its Notifications sent to the fake push service
 // (test/push-fake.ts), its Calls set up at the fake voice provider (test/voice-fake.ts), its Backups kept in a bucket a test can make refuse them
 // (test/bucket.ts), a move into a Context made to fail as a test says (test/move-faults.ts), a
-// correction of a month's spend refused or held as a test says (test/spend-faults.ts), the answer
-// to what the Deployment object asks of a Context lost on its way back, by an adapter at the one
+// correction of a month's spend, or the check before a Run, refused or held as a test says, and any
+// other spend report held (test/spend-faults.ts), the answer
+// to what the Deployment object asks of a Context lost on its way back, or the question held, by an adapter at the one
 // module that asks it (src/context-reach.ts), as a test says (test/answer-faults.ts), and
 // each object waking under the release a test names, with steps a test gives it
 // (test/upgrade-faults.ts). The plugin runs it in the tests' own isolate, which is how a test
@@ -34,8 +35,8 @@ function underRelease(env: Env): Env {
 }
 
 /**
- * What the Deployment object asks of a Context's object, through an adapter that loses the answer
- * as a test says: a move into a Context fails before it is asked, so the Context never takes the
+ * What the Deployment object asks of a Context's object, through an adapter that holds the question
+ * or loses the answer as a test says: a move into a Context fails before it is asked, so the Context never takes the
  * unit, or after; any other call is asked, so the Context's object has done and written what was
  * asked, and its answer is dropped. A new call to a Context's object is covered with no more.
  */
@@ -45,6 +46,7 @@ const losingAnswers: Asking = async <M extends Asked>(
 ): Promise<Answer<M>> => {
   const fault = asked === "takeMove" ? nextMoveFault(object) : null;
   if (fault === "before") throw new Error("The move did not reach this Context");
+  await askHeld(asked);
   const answer = await ask();
   const lost = answerLost(asked, object);
   if (fault === "after" || lost) {
@@ -53,19 +55,30 @@ const losingAnswers: Asking = async <M extends Asked>(
   return answer;
 };
 
-export class DeploymentObject extends deploymentObject(
+const DeploymentObjectBase = deploymentObject(
   () => fakePush,
   (id) => ladderOf(DEPLOYMENT_LADDER, id),
   losingAnswers,
-) {
+);
+
+export class DeploymentObject extends DeploymentObjectBase {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, { ...underRelease(env), BACKUPS: refusableBucket(env.BACKUPS) });
   }
 
-  /** A report that corrects a month is refused or held, when the test says so. */
+  /** A report that corrects a month is refused or held, and any other held, when the test says so. */
   override async takeSpendReport(report: SpendReport): Promise<void> {
     if (report.corrects === true) await befallCorrection();
+    else await befallSpendReport();
     return super.takeSpendReport(report);
+  }
+
+  /** The check before a Run is refused or held, when the test says so. */
+  override async beforeRun(
+    ...asked: Parameters<InstanceType<typeof DeploymentObjectBase>["beforeRun"]>
+  ) {
+    await befallRunCheck();
+    return super.beforeRun(...asked);
   }
 }
 

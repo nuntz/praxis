@@ -187,6 +187,24 @@ const fixtures: Record<string, string> = {
     'export const read = await time.getAttribute("datetime");',
     'export const label = read ?? "unread";',
   ].join("\n"),
+  // A journey routes a few calls with routeOnce(), never with Playwright's times, written any way;
+  // a route with other options, routeOnce() given a count, and times elsewhere are no such route.
+  "e2e/routed.spec.ts": [
+    "type Routes = { route(address: RegExp, take: () => void, options?: { times?: number; abort?: boolean }): Promise<void> };",
+    "declare const page: Routes;",
+    "declare const context: Routes;",
+    "declare function routeOnce(page: Routes, address: RegExp, take: () => void, calls?: number): Promise<void>;",
+    "declare function fetchSome(address: RegExp, take: () => void, options: { times: number }): void;",
+    "await page.route(/finish/, () => {}, { times: 1 });",
+    "await page.route(/finish/, () => {}, {",
+    "  times: 2,",
+    "});",
+    "await context.route(/finish/, () => {}, { abort: true, times: 1 });",
+    "await page.route(/finish/, () => {});",
+    "await page.route(/finish/, () => {}, { abort: true });",
+    "await routeOnce(page, /finish/, () => {}, 2);",
+    "fetchSome(/finish/, () => {}, { times: 1 });",
+  ].join("\n"),
   "e2e/unthrown.spec.ts": [
     'import { expect } from "@playwright/test";',
     "export const shown = expect(Promise.resolve()).resolves.not.toThrow();",
@@ -366,6 +384,7 @@ const numberedRead = "plugin";
 const reachedAround = "plugin";
 const derivedOnScreen = "plugin";
 const moveDropped = "plugin";
+const routedTimes = "plugin";
 
 describe("the lint guards", () => {
   test("the domain package cannot import Cloudflare or Bun", () => {
@@ -493,6 +512,10 @@ describe("the lint guards", () => {
 
   test("a journey cannot stand a value in for one it could not read off the page", () => {
     expect(rulesAt("e2e/stood-in.spec.ts")).toEqual([stoodIn, stoodIn, stoodIn, stoodIn]);
+  });
+
+  test("a journey cannot route a few calls with Playwright's times, only with routeOnce()", () => {
+    expect(rulesAt("e2e/routed.spec.ts")).toEqual([routedTimes, routedTimes, routedTimes]);
   });
 
   test("a test cannot rest on a call not throwing, in a seam or domain test or a journey", () => {

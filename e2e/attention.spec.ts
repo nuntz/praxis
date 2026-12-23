@@ -21,6 +21,7 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  routeOnce,
   settled,
   showTab,
   test,
@@ -1179,7 +1180,7 @@ test("a Task finished from its row is said with Reopen, which has the focus, and
   await expect(loose.getByRole("button", { name: opensPage("Fix the gate") })).toBeFocused();
 });
 
-test("a row finished with Attention scrolled leaves it where it was, the line at its top in view with Reopen focused, and Reopen is said there, the list still where it was when Reopen's own read is overtaken", async ({
+test("a row finished with Attention scrolled leaves it where it was, the line at its top in view with Reopen focused, and Reopen is said there, the list still where it was when Reopen's own read fails and the change's brings the row back", async ({
   page,
 }, testInfo) => {
   const titles = Array.from({ length: 30 }, (_, at) => `Errand ${String(at + 1).padStart(2, "0")}`);
@@ -1203,6 +1204,7 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   expect(scrolled).toBeGreaterThan(0);
   const aboveAt = (await boxOf(above)).y;
 
+  changes.hold();
   await accepted(page, "finish_task", () => errand.check());
   await expect(said).toHaveText("Finished “Errand 20”. Reopen");
   const reopen = said.getByRole("button", { name: "Reopen" });
@@ -1214,21 +1216,22 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   expect(line.y).toBeCloseTo((await boxOf(scroller)).y, 0);
   await endsItsLine(reopen, testInfo, "Reopen");
 
-  // Reopen's own read is overtaken by the one the live channel's change makes, and its answer
-  // dropped: the row comes back with the later read, the list holding the focus until then. Held
-  // so on every run; where Reopen's own read draws the row, as the journey above has it, the row
-  // takes the focus at once.
-  changes.hold();
-  const reads = await holdAnswers(page, "view_attention");
-  const ownRead = page.waitForRequest(/\/tools\/view_attention$/);
+  // Reopen's own read fails, so the row comes back with the read of the live channel's change, the
+  // list holding the focus until then. The changes are held so on every run; where Reopen's own
+  // read draws the row, as the journey above has it, the row takes the focus at once.
+  await expect(errand).toHaveCount(0);
+  await routeOnce(page, /\/tools\/view_attention$/, (route) =>
+    route.fulfill({ status: 500, body: "" }),
+  );
   await accepted(page, "reopen_task", () => page.keyboard.press("Enter"));
-  await ownRead;
-  const liveRead = page.waitForRequest(/\/tools\/view_attention$/);
-  changes.release();
-  await liveRead;
-  await reads.stop();
   await expect(said).toHaveText("Reopened “Errand 20”.");
+  const failed = attention.getByRole("alert");
+  await expect(failed).toHaveText("Attention could not be read. Try again");
+  await expect(attention.locator(".attention-list")).toBeFocused();
+  await expect(errand).toHaveCount(0);
+  changes.release();
   await expect(loose.getByRole("button", { name: opensPage("Errand 20") })).toBeFocused();
+  await expect(failed).toHaveCount(0);
   expect((await boxOf(above)).y).toBe(aboveAt);
 });
 
@@ -1333,16 +1336,16 @@ function callsTo(page: Page, tool: string) {
   return () => sent;
 }
 
-test("a Task dropped from its page with Attention scrolled, its row under where the line shows, leaves the list where it was as the page shuts, with Reopen focused, when the page's own read is overtaken", async ({
+test("a Task dropped from its page with Attention scrolled, its row under where the line shows, leaves the list where it was as the page shuts, with Reopen focused, when the change comes while the page's own read is out", async ({
   page,
 }, testInfo) => {
   const { attention, errand, seen, seenAt, changes } = await scrolledToErrand(page, testInfo);
   await errand.click();
   const opened = attention.getByRole("dialog", { name: "Errand 20" });
 
-  // The page's own read is overtaken by the one the live channel's change makes, and its answer
-  // dropped: the row goes with the later read. Held so on every run; the Delete journey below
-  // has the page's own read draw it.
+  // The change comes over the live channel while the page's own read is out: the row goes with the
+  // page's read, and the change's, sent after it, moves nothing. Held so on every run; in the
+  // Delete journey below the change comes once the row has gone.
   changes.hold();
   const reads = await holdAnswers(page, "view_attention");
   const sent = callsTo(page, "view_attention");
@@ -1350,20 +1353,23 @@ test("a Task dropped from its page with Attention scrolled, its row under where 
   await expect(opened).toHaveCount(0);
   const said = attention.getByRole("status").first();
   await expect(said).toHaveText("Dropped “Errand 20”. Reopen");
-  // The change's read and the page's, which drops the first, are out. Shut before the row has
+  // The write's own read and the shut page's, which drops the first, are out. Shut before the row has
   // gone, the page gives the row the focus, and the list stays where it was, the row under the
   // line.
   await expect.poll(sent).toBe(2);
   await expect(errand).toBeFocused();
   expect((await boxOf(seen)).y).toBe(seenAt);
 
-  const liveRead = page.waitForRequest(/\/tools\/view_attention$/);
   changes.release();
-  await liveRead;
-  await reads.stop();
+  await reads.release();
   await expect(errand).toHaveCount(0);
   // The row that was under the line is gone, and the one before it takes its place there, out of
   // sight: what the person sees stays where it was.
+  await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
+  expect((await boxOf(seen)).y).toBe(seenAt);
+
+  await expect.poll(sent).toBe(3);
+  await reads.stop();
   await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
   expect((await boxOf(seen)).y).toBe(seenAt);
 });

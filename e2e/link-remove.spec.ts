@@ -12,6 +12,7 @@ import {
   keepCopyHere,
   onPhone,
   openJournal,
+  routeOnce,
   test,
 } from "./fixtures.ts";
 
@@ -518,7 +519,7 @@ test.describe("with its answers stood in for", () => {
     );
     // Only this Context's newest page, never the copy's fetch of every journey's Contexts.
     const newestHere = new RegExp(`/contexts/${context.id}/tools/list_entries$`);
-    await page.route(newestHere, (route) => route.abort("internetdisconnected"), { times: 1 });
+    await routeOnce(page, newestHere, (route) => route.abort("internetdisconnected"));
     expect(sockets, "the live channel, routed").toHaveLength(1);
     await sockets[0]?.close();
     await expect(page.getByText(/^Shown from the Offline Copy, as fetched /)).toBeVisible();
@@ -703,9 +704,7 @@ test.describe("with its answers stood in for", () => {
       version: entry.version,
     });
     const reread = page.waitForRequest(/\/tools\/get_entry$/);
-    await page.route(/\/tools\/get_entry$/, (route) => route.abort("internetdisconnected"), {
-      times: 1,
-    });
+    await routeOnce(page, /\/tools\/get_entry$/, (route) => route.abort("internetdisconnected"));
 
     await line.getByRole("button", { name: "Put back", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -814,14 +813,10 @@ test.describe("with its answers stood in for", () => {
      * from a control disabled while it has it: Chromium keeps it there, WebKit does not.
      */
     const refuseNext = (tool: string, message: string) =>
-      page.route(
-        new RegExp(`/tools/${tool}$`),
-        async (route) => {
-          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-          await route.fulfill({ json: { ok: false, error: { code: "refused", message } } });
-        },
-        { times: 1 },
-      );
+      routeOnce(page, new RegExp(`/tools/${tool}$`), async (route) => {
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await route.fulfill({ json: { ok: false, error: { code: "refused", message } } });
+      });
 
     await refuseNext("remove_link", "Not removed, for this journey.");
     await remove(`@${gil}`).focus();

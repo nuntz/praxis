@@ -32,6 +32,8 @@ import { fakeVoice } from "./voice-fake.ts";
 
 /** What sits inside a panel, and the current tab. */
 const INSET = "rgb(244, 245, 248)";
+/** A panel, and the pill its tabs stand in. */
+const SURFACE = "rgb(255, 255, 255)";
 /** Words. */
 const INK = "rgb(26, 29, 35)";
 
@@ -489,8 +491,77 @@ test("the Agent tab carries the unread dot for a Brief come while Attention is s
     },
   });
   const agentTab = sideTab(page, "Agent");
-  await expect(agentTab).toHaveAccessibleName("Agent, unread");
-  await expect(agentTab.locator(".unread-mark")).toBeVisible();
+  await expect(agentTab).toHaveAccessibleName("Agent Brief unread");
+  // The dot's ring is the tone of the tab it is on: the pill's, then, shown, the current tab's.
+  const dot = agentTab.locator(".unread-mark");
+  await expect(dot).toBeVisible();
+  await expect(dot).toHaveCSS("border-top-color", SURFACE);
+  // Pressed and read in one step, since a Brief shown is soon read, and the dot goes.
+  const ring = await agentTab.evaluate((tab: HTMLButtonElement) => {
+    tab.click();
+    const shown = document.querySelector("#conversation .side-tabs .unread-mark");
+    return shown && getComputedStyle(shown).borderTopColor;
+  });
+  expect(ring).toBe(INSET);
+  await expect(agentTab).toHaveAttribute("aria-current", "true");
+});
+
+test("choosing the other tab moves nothing in the side panel's pill: each name keeps the width it has when current", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Still tabs");
+  await overdueTasks(page, id, ["Pay the rent", "Pay the gas", "Pay the water", "Pay the tax"]);
+  await page.goto("/");
+  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("4");
+  /** Where each tab, its icon, its words and the count start across the pill, and the pill's width. */
+  const placed = () =>
+    sideTabs(page).evaluate((pill) => {
+      const from = pill.getBoundingClientRect();
+      const words: number[] = [];
+      const texts = document.createTreeWalker(pill, NodeFilter.SHOW_TEXT);
+      for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+        if (!["Attention", "Agent"].includes(text.textContent?.trim() ?? "")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        words.push(range.getBoundingClientRect().left);
+      }
+      const parts = [...pill.querySelectorAll("button, svg, .badge")].map(
+        (part) => part.getBoundingClientRect().left,
+      );
+      return { width: from.width, starts: [...words, ...parts].map((left) => left - from.left) };
+    });
+  for (const width of [768, 1024, 1510]) {
+    await page.setViewportSize({ width, height: 900 });
+    await sideTab(page, "Attention").click();
+    const before = await placed();
+    expect(before.starts, "both names, both tabs, their icons and the count").toHaveLength(7);
+    await sideTab(page, "Agent").click();
+    await expect(sideTab(page, "Agent")).toHaveCSS("font-weight", "700");
+    expect(await placed(), `at ${width}px`).toEqual(before);
+  }
+});
+
+test("from 1024px to 1799px the side panel's tabs are spaced as one at every width, so none shifts as the window grows", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "One spacing");
+  await overdueTasks(page, id, ["Pay the rent"]);
+  await page.goto("/");
+  await expect(sideTab(page, "Attention").locator(".badge")).toContainText("1");
+  const placed = async () => {
+    const [pill, agent] = [await boxOf(sideTabs(page)), await boxOf(sideTab(page, "Agent"))];
+    return { width: pill.width, agent: agent.x - pill.x };
+  };
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const narrow = await placed();
+  await expect(sideTab(page, "Agent")).toHaveCSS("padding-left", "8px");
+  await expect(sideTab(page, "Agent")).toHaveCSS("padding-right", "8px");
+  for (const width of [1439, 1440, 1510, 1799]) {
+    await page.setViewportSize({ width, height: 900 });
+    const wide = await placed();
+    expect(wide.width, `the pill at ${width}px`).toBeCloseTo(narrow.width, 1);
+    expect(wide.agent, `the Agent tab's place in it at ${width}px`).toBeCloseTo(narrow.agent, 1);
+  }
 });
 
 /** A Context of this journey's own with a Call going on in it, its Conversation shown. */
@@ -550,9 +621,7 @@ test("from 720px to 1023px the tabs fill the side panel's line, half each, and t
     const attention = await boxOf(sideTab(page, "Attention"));
     const agent = await boxOf(sideTab(page, "Agent"));
     expect(attention.width, `two equal tabs ${at}`).toBeCloseTo(agent.width, 0);
-    expect(call.y, `the Call button under the tabs ${at}`).toBeGreaterThanOrEqual(
-      tabs.y + tabs.height,
-    );
+    expect(call.y - (tabs.y + tabs.height), `the Call button, 12px under the tabs ${at}`).toBe(12);
     expect(call.x + call.width, `the Call button's end ${at}`).toBeCloseTo(tabs.x + tabs.width, 0);
   }
 });
@@ -748,8 +817,8 @@ test("while Attention is shown a Call goes on, the Agent tab says so and the swi
       const tabs = await boxOf(sideTabs(page));
       const callBar = page.locator("#conversation .call-bar");
       const shownBar = await boxOf(callBar);
-      expect(shownBar.y, `the bar under the tabs at ${width}px`).toBeGreaterThanOrEqual(
-        tabs.y + tabs.height,
+      expect(shownBar.y - (tabs.y + tabs.height), `the bar, 8px under the tabs at ${width}px`).toBe(
+        8,
       );
       expect(shownBar.x, `the bar's start at ${width}px`).toBeCloseTo(panel.x + inset, 0);
       expect(shownBar.x + shownBar.width, `the bar's end at ${width}px`).toBeCloseTo(
@@ -772,6 +841,43 @@ test("while Attention is shown a Call goes on, the Agent tab says so and the swi
     await page.keyboard.press("Escape");
     await agentTab.click();
     await expect(page.getByRole("button", { name: "End Call" })).toBeVisible();
+  } finally {
+    release();
+  }
+});
+
+test("the Call's mark on the Agent tab sits on the tone of the tab it is on, shown or not", async ({
+  page,
+}, testInfo) => {
+  const release = await holdTheCall(testInfo);
+  try {
+    await onACall(page, testInfo);
+    const mark = sideTab(page, "Agent").locator(".call-mark");
+    await expect(mark).toHaveCSS("background-color", INSET);
+    await sideTab(page, "Attention").click();
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveCSS("background-color", SURFACE);
+  } finally {
+    release();
+  }
+});
+
+test("from 1800px, while a Call goes on, the edge under the Call's bar is on the line of the other two columns' heads", async ({
+  page,
+}, testInfo) => {
+  const release = await holdTheCall(testInfo);
+  try {
+    await onACall(page, testInfo);
+    const edge = async (name: string) => (await boxOf(column(page, name).locator(".peer-body"))).y;
+    for (const width of [1800, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      const journal = await edge("Journal");
+      expect(await edge("Attention"), `Attention's at ${width}px`).toBe(journal);
+      // The bar leaves the side panel's head for the header's place once the width is known.
+      await expect
+        .poll(() => edge("Conversation"), `the Conversation's at ${width}px`)
+        .toBe(journal);
+    }
   } finally {
     release();
   }

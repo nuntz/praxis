@@ -8,6 +8,7 @@ import type {
   MessagesPage,
   PersonMessage,
   RunFailure,
+  RunNotice,
   ToolError,
 } from "@praxis/domain";
 import { followEdit, runTranscriptName } from "@praxis/domain";
@@ -61,7 +62,7 @@ const moneyFormat = new Intl.NumberFormat(undefined, {
 
 /**
  * The kinds of the Briefs and Reviews the current Context's Conversation shows that are not yet
- * read, at most one of each: the Agent tab carries a mark for them on a phone (section 8.5).
+ * read, at most one of each: the Agent tab carries its dot for them, and names them (section 8.5).
  */
 const [unread, setUnread] = createSignal<ClockFold["kind"][]>([]);
 
@@ -76,8 +77,8 @@ const [composerShown, setComposerShown] = createSignal(false);
 export { composerShown as conversationComposerShown };
 
 /**
- * Whether a Call goes on on this Device in the current Context: the Agent tab carries its mark on a
- * phone, Settings' top bar says so, and the Context switcher says switching ends it (section 8.5).
+ * Whether a Call goes on on this Device in the current Context: the Agent tab carries its mark,
+ * Settings' top bar says so, and the Context switcher says switching ends it (section 8.5).
  */
 const [callGoing, setCallGoing] = createSignal(false);
 
@@ -155,10 +156,12 @@ export function Conversation(props: {
   /** Bring a record a Run changed into view, wherever it is shown. */
   onShowRecord: (shown: RecordShown) => void;
   /**
-   * An answer, or a failed Run's Notice, has come, which the side panel's Agent tab marks while
-   * it is not shown (section 8.5).
+   * An answer, or a failed Run's Notice, has come, which the Agent tab marks while it is not
+   * shown (section 8.5).
    */
   onArrived: () => void;
+  /** The Conversation was cleared, so nothing that came before is left to see. */
+  onCleared: () => void;
   /** The side panel's tabs, at the header's start from 720px to 1799px (section 8.1). */
   tabs?: JSX.Element;
 }) {
@@ -244,6 +247,23 @@ export function Conversation(props: {
   }
 
   /**
+   * Whether a newest page read again holds an answer, or a failed Run's Notice, not yet shown: come
+   * while the live channel was down, as on a phone asleep, it is not brought again. What the page
+   * holds from before the first Message shown is only older, as where one has gone since.
+   */
+  function bringsUnheard(page: Message[]): boolean {
+    const shownAs = (message: Message) => messages.find((shown) => shown.id === message.id);
+    const from = page.findIndex((message) => shownAs(message) !== undefined);
+    return page.slice(Math.max(from, 0)).some((message) => {
+      const before = shownAs(message);
+      if (message.from === "person") return newNotice(message, before) !== null;
+      return message.clock === null && before === undefined;
+    });
+  }
+
+  // The first page read is the Conversation as it opens: nothing in it has come since.
+  let opened = false;
+  /**
    * The newest page, read afresh, the last read's answer winning: a burst of changes to Tasks
    * while a Brief is shown reads it several times (CODING_STANDARDS.md, Reads and changes).
    */
@@ -254,6 +274,14 @@ export function Conversation(props: {
     if (page === null) return;
     const read = (message: Message) => page.messages.some((each) => each.id === message.id);
     const wasShown = (message: Message) => shownBefore.has(message.id);
+    const unheard = opened && bringsUnheard(page.messages);
+    opened = true;
+    // Holding none of the Messages shown, the page may be of a Conversation cleared while the
+    // channel was down: only what it brings is left to see.
+    if (messages.length > 0 && messages.every((message) => wasShown(message) && !read(message))) {
+      props.onCleared();
+    }
+    if (unheard) props.onArrived();
     // Holding none of the Messages shown as it was sent, as one read once more than a page was
     // said elsewhere does, the page is newer than all of them: it replaces them, as a Conversation
     // cleared is read afresh, and the earlier pages read from its cursor bring them back in order,
@@ -367,14 +395,10 @@ export function Conversation(props: {
     const at = messages.findIndex((shown) => shown.id === message.id);
     // A failed Run's Notice is said as it comes, once: never as the newest page is read again, and
     // not in a Call, where the voice says it. It has come all the same.
-    const before = messages[at];
-    if (
-      message.from === "person" &&
-      message.notice !== null &&
-      (before?.from !== "person" || before.notice?.run !== message.notice.run)
-    ) {
+    const notice = newNotice(message, messages[at]);
+    if (notice !== null) {
       props.onArrived();
-      if (!call()) say(FAILED[message.notice.failure]);
+      if (!call()) say(FAILED[notice.failure]);
     }
     if (at !== -1) return setMessages(at, reconcile(message, { key: "id" }));
     // An answer has come, in a Call too; a Brief or a Review is unread until the server says not.
@@ -777,6 +801,7 @@ export function Conversation(props: {
         setEarlierCursor(null);
         setWriting(null);
         setToolsSoFar(null);
+        props.onCleared();
         await newest.read();
       },
       // A Brief or Review says how many of the Tasks it names have been finished since: a change to
@@ -1224,6 +1249,13 @@ function readSpendAndNoticesIfRefusedAtCap(error: ToolError): boolean {
   void readSpend();
   void readNotices();
   return true;
+}
+
+/** The Notice of a failed Run a Message brings that it did not hold as last shown, or null. */
+function newNotice(message: Message, before: Message | undefined): RunNotice | null {
+  if (message.from !== "person" || message.notice === null) return null;
+  const known = before?.from === "person" && before.notice?.run === message.notice.run;
+  return known ? null : message.notice;
 }
 
 /** Why a Run failed, as the Notice under the person's Message says it. */

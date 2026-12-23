@@ -138,7 +138,10 @@ export type AgentHost = {
   sql: SqlStorage;
   /** Carry something down every live channel open on the Context. */
   send(message: LiveMessage): void;
-  /** Keep the object's alarm armed for what the runtime says it needs next. */
+  /**
+   * Keep the object's alarm armed for what the Agent needs next: `active` while a Run is starting
+   * or going, or the runtime is at work, and `at` when the runtime sleeps before a retry.
+   */
   arm(wake: Wake): Promise<void>;
   /**
    * Tell the Deployment object what this Context's Runs have spent in the calendar month `at`
@@ -151,13 +154,18 @@ export type AgentHost = {
    * 5.6).
    */
   reportKey(report: KeyReport): Promise<void>;
-  /** A Brief's or Review's Run has ended and its record says how: the clock takes it from there. */
+  /**
+   * A Brief's or Review's Run has ended and its record says how: the clock takes it from there,
+   * writing its schedule before it awaits anything (`#clockEnded`).
+   */
   clockEnded(run: RunRow): Promise<void>;
   /**
    * The Agent has left a Brief or a Review with something to raise: the Deployment object sends
    * its Notification to the Devices, when the Context's switch is on (section 8.7).
    */
   notify(kind: ClockKind): Promise<void>;
+  /** Whether the Context is still there, once any deletion of it for good is decided. */
+  stillHere(): Promise<boolean>;
 };
 
 /**
@@ -443,6 +451,8 @@ export class ContextAgent {
   readonly #host: AgentHost;
   readonly #model: AgentModel;
   #opened: Promise<{ harness: Harness; root: Conversation }> | null = null;
+  /** How many starts are under way (`#whileStarting`), which the runtime may not know of yet. */
+  #starting = 0;
   /**
    * The answer of the Run going now, as carried down the live channel: what earlier rounds said,
    * what this one is saying so far, and all of it as carried so far.
@@ -503,6 +513,11 @@ export class ContextAgent {
   /** Set once the runtime has failed to open its tables, so that is logged once. */
   #unopened = false;
 
+  /** Whether the runtime was tried and could not open its tables. */
+  get unopened(): boolean {
+    return this.#unopened;
+  }
+
   /**
    * The person's words in the Message a Run answers, read from the runtime's record of it, or null
    * once it is not there, as after the Conversation is cleared. Never kept beyond the record.
@@ -529,6 +544,8 @@ export class ContextAgent {
           // The limit of model rounds and the tools offered are the Run's: the clock's are its own.
           hook(GenerationTask, {
             beforeRequest: (request, api, within) => this.#fitRequest(request, api, within),
+            // The last of what a round says is not always seen as it is written.
+            afterResponse: (message, api, within) => this.#carryRound(message, api, within),
           }),
         ],
       }),
@@ -539,7 +556,7 @@ export class ContextAgent {
         models: this.#model.models,
         registry,
         // The host arms the object's alarm, and calls `resume` when it fires.
-        onWake: (wake) => void this.#host.arm(wake),
+        onWake: (wake) => void this.#arm(wake),
         settings: {
           // A Run's calls run in the order the model made them.
           toolExecution: "sequential",
@@ -590,10 +607,36 @@ export class ContextAgent {
       },
       context,
     );
-    await this.#host.arm(harness.wake());
-    harness.resume();
-    for (const run of runsNotEnded(this.#host.sql)) this.#follow(harness, root, run);
+    await this.#whileStarting(harness, () => {
+      harness.resume();
+      for (const run of runsNotEnded(this.#host.sql)) this.#follow(harness, root, run);
+    });
     return { harness, root };
+  }
+
+  /**
+   * Have the host's alarm armed for what the runtime says it needs next, for each start under way
+   * and for each Run not yet wound up.
+   */
+  #arm(wake: Wake): Promise<void> {
+    const active = wake.active || this.#starting > 0 || this.#settling.size > 0;
+    return this.#host.arm({ ...wake, active });
+  }
+
+  /**
+   * Start a Run, or have the runtime take up what is due, with the heartbeat armed before anything
+   * can start and until each Run started is followed, so an object evicted meanwhile is woken to
+   * finish it: the runtime may say it is idle until it has taken a Run in.
+   */
+  async #whileStarting<T>(harness: Harness, start: () => T | Promise<T>): Promise<T> {
+    this.#starting += 1;
+    try {
+      await this.#arm(harness.wake());
+      return await start();
+    } finally {
+      this.#starting -= 1;
+      await this.#arm(harness.wake());
+    }
   }
 
   /**
@@ -636,31 +679,31 @@ export class ContextAgent {
   ): Promise<void> {
     const { harness, root } = await this.open(storage);
     const data: ClockData = { id: crypto.randomUUID(), kind, at };
-    await this.#host.arm({ ...harness.wake(), active: true });
-    const submission = await root.submit(
-      {
-        type: "input",
-        content: clockPresented(kind, bearings),
-        entry: { kind: CLOCK_KIND, data },
-        requestId: data.id,
-      },
-      context,
-    );
-    const run = startRun(this.#host.sql, {
-      startedBy: kind,
-      message: data.id,
-      submission: submission.id,
-      at,
-      model: this.#model.id,
+    await this.#whileStarting(harness, async () => {
+      const submission = await root.submit(
+        {
+          type: "input",
+          content: clockPresented(kind, bearings),
+          entry: { kind: CLOCK_KIND, data },
+          requestId: data.id,
+        },
+        context,
+      );
+      const run = startRun(this.#host.sql, {
+        startedBy: kind,
+        message: data.id,
+        submission: submission.id,
+        at,
+        model: this.#model.id,
+      });
+      this.#follow(harness, root, run);
     });
-    this.#follow(harness, root, run);
   }
 
   /** The runtime fired the alarm: run what is due, and what a lost instance left. */
   async wake(storage: DurableObjectStorage): Promise<void> {
     const { harness } = await this.open(storage);
-    await this.#host.arm({ ...harness.wake(), active: true });
-    harness.resume();
+    await this.#whileStarting(harness, () => harness.resume());
   }
 
   /**
@@ -674,29 +717,29 @@ export class ContextAgent {
   ): Promise<PersonMessage> {
     const { harness, root } = await this.open(storage);
     const data: MessageData = { id: crypto.randomUUID(), ...message };
-    // Armed before anything can start, so an object evicted mid-Run is woken to finish it.
-    await this.#host.arm({ ...harness.wake(), active: true });
-    const submission = await root.submit(
-      {
-        type: "input",
-        content: presented(message.words, bearings, message.spoken),
-        entry: { kind: MESSAGE_KIND, data },
-        requestId: data.id,
-      },
-      context,
-    );
-    const run = startRun(this.#host.sql, {
-      startedBy: "message",
-      message: data.id,
-      submission: submission.id,
-      at: message.at,
-      model: this.#model.id,
-      toldThrough: bearings.digest.through,
+    return this.#whileStarting(harness, async () => {
+      const submission = await root.submit(
+        {
+          type: "input",
+          content: presented(message.words, bearings, message.spoken),
+          entry: { kind: MESSAGE_KIND, data },
+          requestId: data.id,
+        },
+        context,
+      );
+      const run = startRun(this.#host.sql, {
+        startedBy: "message",
+        message: data.id,
+        submission: submission.id,
+        at: message.at,
+        model: this.#model.id,
+        toldThrough: bearings.digest.through,
+      });
+      this.#follow(harness, root, run);
+      const sent = personMessage(data);
+      this.#host.send({ kind: "message", message: sent });
+      return sent;
     });
-    this.#follow(harness, root, run);
-    const sent = personMessage(data);
-    this.#host.send({ kind: "message", message: sent });
-    return sent;
   }
 
   /**
@@ -715,26 +758,30 @@ export class ContextAgent {
     );
     if (newest?.id !== failed.message) return null;
     const last = (await root.entries({ order: "descending" }, 1, undefined, context)).items[0];
-    await this.#host.arm({ ...harness.wake(), active: true });
-    let submission: Submission;
-    try {
-      submission = await root.submit({ type: "continue", requestId: crypto.randomUUID() }, context);
-    } catch {
-      // A Run is going, which a continue never waits behind.
-      return null;
-    }
-    const run = startRun(this.#host.sql, {
-      startedBy: "message",
-      message: newest.id,
-      submission: submission.id,
-      at,
-      model: this.#model.id,
-      fromRecord: last === undefined ? 1 : (last.id as number) + 1,
+    return this.#whileStarting(harness, async () => {
+      let submission: Submission;
+      try {
+        submission = await root.submit(
+          { type: "continue", requestId: crypto.randomUUID() },
+          context,
+        );
+      } catch {
+        // A Run is going, which a continue never waits behind.
+        return null;
+      }
+      const run = startRun(this.#host.sql, {
+        startedBy: "message",
+        message: newest.id,
+        submission: submission.id,
+        at,
+        model: this.#model.id,
+        fromRecord: last === undefined ? 1 : (last.id as number) + 1,
+      });
+      this.#follow(harness, root, run);
+      const retried: PersonMessage = { ...newest, notice: null };
+      this.#host.send({ kind: "message", message: retried });
+      return retried;
     });
-    this.#follow(harness, root, run);
-    const retried: PersonMessage = { ...newest, notice: null };
-    this.#host.send({ kind: "message", message: retried });
-    return retried;
   }
 
   /**
@@ -772,9 +819,10 @@ export class ContextAgent {
   }
 
   #follow(harness: Harness, root: Conversation, run: RunRow): void {
-    const settling = this.#settle(harness, root, run).finally(() =>
-      this.#settling.delete(settling),
-    );
+    const settling = this.#settle(harness, root, run).finally(() => {
+      this.#settling.delete(settling);
+      return this.#arm(harness.wake());
+    });
     this.#settling.add(settling);
   }
 
@@ -791,8 +839,8 @@ export class ContextAgent {
         { how: "failed", failure: "model_unavailable" },
         NOTHING_SPENT,
       );
-      await this.#reportSpend(run.at);
       await this.#clockEnded(run);
+      await this.#reportSpend(run.at);
       return;
     }
     const settled = await submission.wait(context);
@@ -840,6 +888,8 @@ export class ContextAgent {
       );
       // Each one replaced leaves every screen open on the Context, its Message named by its Run.
       for (const gone of replaced) this.#host.send({ kind: "gone", message: gone });
+      // Before what follows, which may take long or be lost.
+      await this.#clockEnded(run);
       // One with nothing to raise sends nothing, whether it leaves a Message or not (ADR 0013).
       const notifies = raised && shown !== NOTHING_TO_RAISE;
       if (notifies) await this.#host.notify(kind);
@@ -850,6 +900,8 @@ export class ContextAgent {
       await this.#reportKey({ key: "refused", at: run.at, provider: "model" });
     else if (reachedModel(records))
       await this.#reportKey({ key: "taken", at: run.at, provider: "model" });
+    // The Context may have been deleted meanwhile, its Conversation with it: nothing is left to carry.
+    if (!(await this.#host.stillHere())) return;
     // A Message sent meanwhile may already be newer than this Run's.
     const recent = (await this.page(root, undefined, RECENT_MESSAGES)).items;
     const answer = recent.find((message) => message.from === "agent" && message.run.id === run.id);
@@ -861,10 +913,13 @@ export class ContextAgent {
       (message) => message.from === "person" && message.notice?.run === run.id,
     );
     if (noticed) this.#host.send({ kind: "message", message: noticed });
-    await this.#clockEnded(run);
   }
 
-  /** Hand a Brief's or Review's Run, now ended, back to the clock, as its record now says. */
+  /**
+   * Hand a Brief's or Review's Run, now ended, back to the clock, as its record now says. Called
+   * with nothing awaited since `endRun`: an alarm that finds the Run ended by its record, and the
+   * clock's schedule not yet told, starts that Brief or Review again.
+   */
   async #clockEnded(run: RunRow): Promise<void> {
     if (!byClock(run)) return;
     const ended = runById(this.#host.sql, run.id);
@@ -945,25 +1000,67 @@ export class ContextAgent {
   }
 
   /**
-   * Carry the answer being written down the live channel as it grows: only what was added to it,
-   * so what travels and what the screen draws grow with the answer and not with its square. A Run
-   * may answer over several rounds of the model, between its calls: what an earlier round said
-   * is kept before what this one is saying.
+   * Carry the answer being written down the live channel as it grows. A Run may answer over several
+   * rounds of the model, between its calls: what an earlier round said is kept before what this
+   * one is saying.
    */
   #carryAnswer(live: Readonly<LiveState>): void {
-    // A Run is the one answering a Message: its task is handed on from round to round.
-    const run = live.run?.inputs[0];
-    // A Brief or a Review arrives whole, once it is known to have something to raise.
-    if (byClock(runAnswering(this.#host.sql, run))) return;
-    if (run !== this.#answer.run) this.#answer = noAnswer(run);
+    const answer = this.#answerOf(live);
+    if (!answer) return;
     const message = live.generation?.message as AssistantMessage | undefined;
     const words = message ? textOf(message) : "";
-    const { said, saying, carried } = this.#answer;
-    // A round that ended, or a new one that does not go on from it.
+    const { said, saying } = answer;
+    // A response that failed and is asked again, or a round `#carryRound` could not keep.
     if (saying !== "" && !words.startsWith(saying)) said.push(saying);
-    this.#answer.saying = words;
-    if (words === "" || words === saying) return;
+    answer.saying = words;
+    if (words !== "" && words !== saying) this.#carryWords(words);
+  }
+
+  /**
+   * Carry all that a round said once it has ended in tool calls, from its finished message, and
+   * keep it before what the next rounds say: the runtime drops the last piece of a round it had
+   * not yet shown. Never throws: a hook that throws is skipped (docs/pi-durable.md), and the round
+   * is then kept as far as it was seen.
+   */
+  async #carryRound(message: AssistantMessage, api: HookApi, within: Context): Promise<void> {
+    // Neither a response that failed, nor the last round, whose words come whole in the Message.
+    if (message.stopReason !== "toolUse") return;
+    if (!message.content.some((block) => block.type === "toolCall")) return;
+    try {
+      const live = await api.snapshot(LiveDoc, api.conversationId, within);
+      const answer = live && this.#answerOf(live);
+      if (!answer) return;
+      answer.saying = "";
+      const words = textOf(message);
+      if (words === "") return;
+      this.#carryWords(words);
+      answer.said.push(words);
+    } catch {
+      console.error(JSON.stringify({ agent: "round_not_carried" }));
+    }
+  }
+
+  /**
+   * What is carried of the answer of the Run going now, begun afresh as each Run starts. Null for a
+   * Brief or a Review, which arrives whole, once it is known to have something to raise.
+   */
+  #answerOf(live: Readonly<LiveState>): ReturnType<typeof noAnswer> | null {
+    // A Run is the one answering a Message: its task is handed on from round to round.
+    const run = live.run?.inputs[0];
+    if (byClock(runAnswering(this.#host.sql, run))) return null;
+    if (run !== this.#answer.run) this.#answer = noAnswer(run);
+    return this.#answer;
+  }
+
+  /**
+   * Carry the answer with this round's `words` so far after what earlier rounds said: only what was
+   * added to it, so what travels and what the screen draws grow with the answer and not with its
+   * square.
+   */
+  #carryWords(words: string): void {
+    const { said, carried } = this.#answer;
     const whole = [...said, words].join("\n\n");
+    if (whole === carried) return;
     this.#answer.carried = whole;
     // Each piece goes on from the last, but should one not, the answer is carried whole again.
     const from = whole.startsWith(carried) ? carried.length : 0;

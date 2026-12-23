@@ -9,7 +9,10 @@ import type {
 
 /** What hears what the live channel brings, to patch what it shows from it. */
 export type LiveListener = {
-  /** A change in the Context, as `list_changes` gives it. Waited on before the next. */
+  /**
+   * A change in the Context, as `list_changes` gives it. A promise it returns is waited on before
+   * the next, as the Journal's is; a view read through `followedRead()` returns none for a change.
+   */
   changed?(change: Change): Promise<void> | void;
   /** Some changes are gone from the log while the channel was down: read what is shown afresh. */
   readAfresh?(): Promise<void> | void;

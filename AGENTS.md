@@ -4,6 +4,10 @@
 - `DESIGN.md`: binding for all UI code.
 - `PRODUCT.md`: the product truth design work starts from. Its terminology follows `GLOSSARY.md`.
 
+## The person's values
+
+A width, a breakpoint, a count or another value the person set, which the build shows cannot hold, goes back to them before it changes: what breaks, measured, and the value proposed. `SPEC.md`, `DESIGN.md` and the journeys keep their value until they answer.
+
 ## Agent skills
 
 ### Issue tracker
@@ -30,7 +34,7 @@ A journey that keeps coming back flaky, or fails on its retry in CI: `docs/flaky
 
 ### Real phone
 
-A bug only an iPhone shows, or a change to the screen's styles before merge: `docs/phone-pages.md`.
+A bug only an iPhone shows, or a change to the screen's styles before merge: `docs/phone-pages.md`. Such a change's pull request lists its device checks under the heading `## On a real device`.
 
 ### Production
 

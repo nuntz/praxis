@@ -17,8 +17,11 @@ import {
   type ToolResult,
   tools,
 } from "@praxis/domain";
+import { RUNTIME_TABLES } from "../src/agent.ts";
 import { reachContext } from "../src/routing.ts";
-import { throughDeploymentOracle, throughOracle, wakeThroughOracle } from "./oracle.ts";
+import { clearBeforeChecks } from "./after-test.ts";
+import { newHold } from "./hold.ts";
+import { leftBehind, throughDeploymentOracle, throughOracle, wakeThroughOracle } from "./oracle.ts";
 import { addSteps, failingStep } from "./upgrade-faults.ts";
 
 export const hand: Caller = { kind: "hand" };
@@ -120,6 +123,15 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
       >;
     },
     /**
+     * Call a Context's tool past the oracle, for one on its way in as its Context is deleted: what
+     * went meanwhile is not what the call changed.
+     */
+    callUnjudgedIn(id: string, caller: Caller, tool: string, input: unknown) {
+      return contextOf(id).call({ caller, tool, input, arrivedAt: time.now }) as Promise<
+        ToolResult<unknown>
+      >;
+    },
+    /**
      * Have a Context's object take a unit out for a move as `move_record` asks it to, with the
      * Deployment object never hearing it was done, as when the answer is lost on the way back.
      */
@@ -132,6 +144,10 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
         { caller: hand, at: time.now },
       );
     },
+    /** Tell a Context's object a unit it holds on its way out arrived, as `move_record` does last. */
+    moveArrivedAt(from: string, move: string) {
+      return contextOf(from).moveArrived(move);
+    },
     /**
      * Fire a Context's alarm at the time the test has set, retired or not, as the platform fires
      * every object's: a retired Context is reached by no request.
@@ -140,11 +156,124 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
       return wakeThroughOracle(contextOf(id), time.now);
     },
     /**
+     * Run the alarm the platform has scheduled for a Context, retired or not, as the platform
+     * would, by the real clock. False when none is scheduled.
+     */
+    runScheduledAlarmOf(id: string) {
+      return runDurableObjectAlarm(contextOf(id));
+    },
+    /** What a Context deleted still holds: its tables, its alarm, its part of the meaning index. */
+    leftBehindOf(id: string) {
+      return leftBehind(contextOf(id));
+    },
+    /** Wait until a Context's meaning index has taken in its queue, retired or not, as far as it goes. */
+    meaningSettledOf(id: string) {
+      return contextOf(id).meaningSettled();
+    },
+    /**
      * Wake a Context's object again, as when it is evicted and the next thing reaches it, under the
      * release the test names: it climbs its ladder as it wakes (section 11).
      */
     wakeAgain(id: string) {
       return wakeAgain(contextOf(id));
+    },
+    /** When the platform fires a Context's alarm, by the real clock, or null with none set. */
+    alarmOf(id: string): Promise<number | null> {
+      return runInDurableObject(contextOf(id), (_, state) => state.storage.getAlarm());
+    },
+    /**
+     * Hold the answer to the next `count` reads its object makes of a Context's alarm, each as it
+     * stood when read, until `release`; `reached` settles once one is held.
+     */
+    async holdAlarmReads(id: string, count = Number.POSITIVE_INFINITY) {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let left = count;
+      let held = () => {};
+      const reached = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      clearBeforeChecks(() => release());
+      await runInDurableObject(contextOf(id), (_, { storage }) => {
+        const getAlarm = storage.getAlarm.bind(storage);
+        storage.getAlarm = async () => {
+          const at = await getAlarm();
+          if (left > 0) {
+            left -= 1;
+            held();
+            await released;
+          }
+          return at;
+        };
+      });
+      return { reached, release: () => release() };
+    },
+    /**
+     * Hold the next commit a Context's Agent's runtime begins until `release`, as one slow to land;
+     * `reached` settles once it is held.
+     */
+    async holdNextCommit(id: string) {
+      const { hold, wait } = newHold();
+      clearBeforeChecks(hold.release);
+      await runInDurableObject(contextOf(id), (_, { storage }) => {
+        const transaction = storage.transaction.bind(storage);
+        storage.transaction = async (closure) => {
+          storage.transaction = transaction;
+          await wait();
+          return transaction(closure);
+        };
+      });
+      return hold;
+    },
+    /**
+     * The alarm of a Context as it stood when its Agent's runtime next began a commit, which is what
+     * wakes an object evicted right after: `alarm` settles once it has begun one.
+     */
+    async alarmAtNextCommit(id: string): Promise<{ alarm: Promise<number | null> }> {
+      let began = (_: number | null) => {};
+      const alarm = new Promise<number | null>((resolve) => {
+        began = resolve;
+      });
+      await runInDurableObject(contextOf(id), (_, { storage }) => {
+        const transaction = storage.transaction.bind(storage);
+        storage.transaction = async (closure) => {
+          storage.transaction = transaction;
+          began(await storage.getAlarm());
+          return transaction(closure);
+        };
+      });
+      return { alarm };
+    },
+    /** Leave a Context with a Conversation its runtime cannot open, once its object wakes again. */
+    leaveRuntimeUnopenable(id: string) {
+      return leaveRuntimeUnopenable(contextOf(id));
+    },
+    /**
+     * Leave a Context with a Run its runtime opens on and cannot take up, once its object wakes
+     * again: the live state of its Conversation as a later release would have kept it.
+     */
+    async leaveLiveStateNewer(id: string) {
+      await runInDurableObject(contextOf(id), (_, state) => {
+        const changed = state.storage.sql.exec(
+          `UPDATE "${RUNTIME_TABLES}document_revisions" SET version = 99
+           WHERE document_id IN (SELECT id FROM "${RUNTIME_TABLES}documents" WHERE kind = 'pi.live')`,
+        ).rowsWritten;
+        if (changed === 0) throw new Error("The runtime keeps no live state of the Conversation");
+      });
+    },
+    /**
+     * Leave a Context with every Run going as one whose submission the runtime no longer has, once
+     * its object wakes again.
+     */
+    async loseSubmissions(id: string) {
+      await runInDurableObject(contextOf(id), (_, state) => {
+        const changed = state.storage.sql.exec(
+          `UPDATE runs SET submission = submission + 1000000 WHERE ended IS NULL`,
+        ).rowsWritten;
+        if (changed === 0) throw new Error("No Run is going in the Context");
+      });
     },
     /** Wake this Deployment's own object again, as `wakeAgain` does a Context's. */
     wakeItselfAgain() {
@@ -182,6 +311,24 @@ export async function underChangedDeclaration(
   } finally {
     declared.description = before;
   }
+}
+
+/**
+ * Leave a Context's object with runtime tables its runtime will not open, as a release whose
+ * runtime does not know their version would: it keeps the version its own tables are at.
+ */
+export async function leaveRuntimeUnopenable(stub: DurableObjectStub): Promise<void> {
+  await runInDurableObject(stub, (_, state) => {
+    const sql = state.storage.sql;
+    const [versions] = sql
+      .exec<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? AND name LIKE '%schema%'`,
+        `${RUNTIME_TABLES}%`,
+      )
+      .toArray();
+    if (versions === undefined) throw new Error("The runtime keeps no version of its tables");
+    sql.exec(`UPDATE "${versions.name}" SET version = 99`);
+  });
 }
 
 /**

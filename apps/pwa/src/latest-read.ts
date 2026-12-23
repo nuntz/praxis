@@ -45,8 +45,8 @@ export function latestRead<A extends unknown[] = []>(
 /** Reads of one record at a time, and what tells them a record changed. */
 export type LatestReadEach = ((id: string) => Promise<void>) & {
   /**
-   * The record changed, by a write of the screen's own: a read of it still out answers from
-   * before, so it is sent again, as `changed()` has it for one read.
+   * The record changed, by a write of the screen's own or one the live channel brought: a read of
+   * it still out answers from before, so it is sent again, as `changed()` has it for one read.
    */
   changed: (id: string) => void;
 };

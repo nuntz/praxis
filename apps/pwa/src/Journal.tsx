@@ -1,4 +1,5 @@
 import {
+  type Change,
   dayIn,
   type Effect,
   type Entry,
@@ -168,14 +169,14 @@ export function Journal(props: {
   }
 
   /**
-   * The page being read, while it is. Its answer is from before what the screen showed meanwhile,
-   * so each of those steps is shown again over it once it lands.
+   * The page being read, while it is. Its answer is from before what the screen showed or took
+   * off meanwhile, so each of those steps is done again over it once it lands.
    */
   let pageOut: PageOut | null = null;
 
   /**
-   * A page read lands, or ends with none: what showed while it was out is shown again over what
-   * the Journal shows now, in order. One a later read overtook has nothing to show.
+   * A page read lands, or ends with none: what showed or went while it was out is done again over
+   * what the Journal shows now, in order. One a later read overtook has nothing to do.
    */
   function pageLanded(out: PageOut) {
     if (pageOut !== out) return;
@@ -186,8 +187,8 @@ export function Journal(props: {
   /**
    * Read the newest page, or with a cursor the one before the earliest shown: one read, so the last
    * asked wins. A change heard while it is out does not have it read again, as a burst of them
-   * would keep it from ever showing: its records are placed by id, and what the changes' own reads
-   * showed meanwhile, which is newer, is shown again over them (CODING_STANDARDS.md, Reads and
+   * would keep it from ever showing: its records are placed by id, and what the changes showed
+   * or took off meanwhile, which is newer, is done again over them (CODING_STANDARDS.md, Reads and
    * changes).
    */
   const pages = latestRead(async (current, cursor?: string) => {
@@ -206,6 +207,8 @@ export function Journal(props: {
           return [...page.toReversed(), ...shown];
         });
         setEarlierCursor(result.value.next_cursor);
+        // Here as the page was read; what went since is taken off again as it lands.
+        notDropped(result.value.items.flatMap(({ id, tasks }) => [id, ...tasks.map((t) => t.id)]));
         pageLanded(out);
       };
       if (cursor === undefined) {
@@ -237,7 +240,7 @@ export function Journal(props: {
       setFromCopy(true);
       readingCopy(contextId, true);
     } finally {
-      // Not read, what showed meanwhile is shown over what the Journal shows now.
+      // Not read, what the changes did meanwhile is done over what the Journal shows now.
       pageLanded(out);
     }
   });
@@ -300,8 +303,15 @@ export function Journal(props: {
   onCleanup(
     live.listen({
       // Awaited, as the channel holds what comes after a change until the Journal shows it.
-      changed: (change) => patch(change.effects),
-      readAfresh,
+      changed: async (change) => {
+        await patch(change.effects, isBeforeRestore(change));
+        if (change.tool === "restore") restoreHeard(change.effects);
+      },
+      // What the log no longer holds, the channel never brings.
+      readAfresh: () => {
+        restoresUnheard.clear();
+        return readAfresh();
+      },
     }),
   );
   // An Unsent write accepted is shown as the server keeps it, as its Unsent copy leaves.
@@ -333,23 +343,41 @@ export function Journal(props: {
     return [...shown, ...unsentHere.slice(next)];
   });
 
-  /** Show what a change did, by reading each record its Effects name as it now is. */
-  async function patch(effects: Effect[]) {
+  /**
+   * How many restores of an Entry this screen asked for that the live channel has yet to bring: a
+   * delete it brings meanwhile is from before them.
+   */
+  const restoresUnheard = new Map<string, number>();
+
+  /** Whether a change is from before a restore this screen asked for. */
+  const isBeforeRestore = (change: Change) =>
+    change.effects.some(({ id }) => restoresUnheard.has(id));
+
+  /** A restore the live channel brought, or that was refused or got no answer, is waited for no longer. */
+  function restoreHeard(effects: { id: string }[]) {
+    for (const { id } of effects) {
+      const unheard = restoresUnheard.get(id) ?? 0;
+      if (unheard > 1) restoresUnheard.set(id, unheard - 1);
+      else restoresUnheard.delete(id);
+    }
+  }
+
+  /**
+   * Show what a change did. A record it says was deleted is taken off at once, with no read of it,
+   * so many deleted together go together; only an Entry whose page is open is read then, for the
+   * page to say where it went. Any other its Effects name is read as it now is. So is one deleted
+   * by a change from before the person restored it here (`beforeRestore`), heard after: taken off,
+   * its row would come back without the focus it has.
+   */
+  async function patch(effects: Effect[], beforeRestore = false) {
     pageOut?.heard.push(...effects);
+    const goes = (effect: Effect) => effect.what === "deleted" && !beforeRestore;
+    // All of them before anything is read, so none waits on a read another's going asks for.
+    for (const effect of effects) if (goes(effect)) dropRecord(effect);
     for (const effect of effects) {
-      // Back from the Trash, however it came back, an Entry is no longer said to be there.
-      const back = effect.kind === "entry" && effect.what !== "deleted";
-      if (back && told()?.restores === effect.id) setTold(null);
-      // Gone, a record is not shown from a page being read, which answers from before, even while
-      // its own read is still out.
-      if (effect.what === "deleted" && effect.kind === "entry") {
-        pageOut?.meanwhile.push(() => dropEntry(effect.id));
-      }
-      if (effect.what === "deleted" && effect.kind === "task") {
-        pageOut?.meanwhile.push(() => dropTask(effect.id));
-      }
-      if (effect.kind === "entry") await readEntry(effect.id);
-      if (effect.kind === "task") await readTask(effect.id);
+      const toRead = !goes(effect) || entryPage()?.id === effect.id;
+      if (toRead && effect.kind === "entry") await readEntry(effect.id);
+      if (toRead && effect.kind === "task") await readTask(effect.id);
       if (effect.what === "changed") renameLinksTo(effect);
       await readReferring(effect);
     }
@@ -371,9 +399,20 @@ export function Journal(props: {
   // still asked as it places them, so a read overtaken or failed leaves it set, though the Journal
   // may show an Entry read on its own meanwhile.
   const [readingAfresh, setReadingAfresh] = createSignal(false);
-  // The Entries taken away as gone from the Context, whose copy on a page open no longer holds
-  // their words for the screen, until one is shown again.
+  // The Entries and Tasks taken away as gone from the Context, until a read or a write of one shows
+  // it again: an Entry's copy on a page open no longer holds its words for the screen, and a write's answer
+  // from before one went does not bring it back.
   const [dropped, setDropped] = createSignal<ReadonlySet<string>>(new Set());
+
+  /** Whether an Entry a write returned was taken away since, or still holds a Task that was. */
+  const holdsDropped = (entry: Entry) =>
+    [entry, ...entry.tasks].some((record) => dropped().has(record.id));
+
+  /** These records are shown, so are no longer taken away. */
+  function notDropped(ids: string[]) {
+    if (!ids.some((id) => dropped().has(id))) return;
+    setDropped((taken) => new Set([...taken].filter((id) => !ids.includes(id))));
+  }
 
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
   async function readAfresh() {
@@ -448,6 +487,8 @@ export function Journal(props: {
       return;
     }
     showEntry(result.value);
+    // Back from the Trash, however it came back, it is no longer said to be there.
+    if (told()?.restores === id) setTold(null);
     if (entryPage()?.id === id) setEntryPage((page) => page && { ...page, gone: null });
   });
 
@@ -503,9 +544,7 @@ export function Journal(props: {
   function showEntry(entry: Entry) {
     place(entry.id);
     pageOut?.meanwhile.push(() => showEntry(entry));
-    if (dropped().has(entry.id)) {
-      setDropped((taken) => new Set([...taken].filter((id) => id !== entry.id)));
-    }
+    notDropped([entry.id, ...entry.tasks.map((task) => task.id)]);
     if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
@@ -517,6 +556,17 @@ export function Journal(props: {
     if (earlierCursor() !== null && oldest && entry.at < oldest.at) return;
     const after = entries.findIndex((shown) => shown.at > entry.at);
     setEntries((shown) => shown.toSpliced(after === -1 ? shown.length : after, 0, entry));
+  }
+
+  /**
+   * Show an Entry as a write of the screen's own returned it. One gone since, or with a Task gone
+   * since, as the live channel told before the answer came, is read as it now is, so the answer
+   * never brings either back.
+   */
+  function showWritten(entry: Entry) {
+    setProblem(null);
+    if (holdsDropped(entry)) return void readEntry(entry.id).catch(() => undefined);
+    showEntry(entry);
   }
 
   /**
@@ -553,9 +603,30 @@ export function Journal(props: {
   const readTask = latestReadEach(async (current, id) => {
     const result = await callTool("get_task", { id });
     if (!current()) return;
-    if (result.ok) return showTask(result.value);
+    if (result.ok) {
+      setProblem(null);
+      return placeTask(result.value);
+    }
     if (result.error.code === "not_found") dropTask(id);
   });
+
+  /**
+   * A record a change says was deleted is no longer shown. A read still out that holds it, its own
+   * or, of a Task, its Entry's, answers from before the delete and would bring it back: it is sent
+   * again.
+   */
+  function dropRecord({ kind, id }: Effect) {
+    if (kind === "entry") {
+      readEntry.changed(id);
+      dropEntry(id);
+    }
+    if (kind === "task") {
+      readTask.changed(id);
+      const origin = entries.find((entry) => entry.tasks.some((task) => task.id === id));
+      if (origin) readEntry.changed(origin.id);
+      dropTask(id);
+    }
+  }
 
   /** An Entry gone from the Context is no longer shown, now nor over a page being read. */
   function dropEntry(id: string) {
@@ -568,6 +639,7 @@ export function Journal(props: {
   /** A Task gone is taken off the Entry it hung off, now and over a page being read. */
   function dropTask(id: string) {
     pageOut?.meanwhile.push(() => dropTask(id));
+    setDropped((taken) => new Set(taken).add(id));
     const hangsOff = (entry: Entry) => entry.tasks.some((task) => task.id === id);
     const without = (tasks: Task[]) => tasks.filter((task) => task.id !== id);
     setEntries(hangsOff, "tasks", without);
@@ -616,16 +688,22 @@ export function Journal(props: {
 
   /**
    * Show a Task as a write returned it, on the Entry it hangs off: in its place, or after the
-   * others when a rule made it, as a Recurrence makes the next Occurrence on the same Entry.
+   * others when a rule made it, as a Recurrence makes the next Occurrence on the same Entry. One
+   * gone since is read as it now is, as `showWritten` has it.
    */
   function showTask(task: Task) {
+    // A read of it still out, a change's, answers from before the write, and would take back what
+    // it did, as a finish's tick: it is sent again.
+    readTask.changed(task.id);
     setProblem(null);
+    if (dropped().has(task.id)) return void readTask(task.id).catch(() => undefined);
     placeTask(task);
   }
 
   /** A Task on the Entry it hangs off, now and over a page being read, as `showTask` places it. */
   function placeTask(task: Task) {
     pageOut?.meanwhile.push(() => placeTask(task));
+    notDropped([task.id]);
     const onEntry = (entry: Entry) => entry.id === task.origin_entry;
     const shown = entries.find(onEntry)?.tasks.some((each) => each.id === task.id);
     // Patched in place, so what is open on it stays open.
@@ -640,14 +718,27 @@ export function Journal(props: {
 
   /**
    * An Entry deleted from its actions is said with Restore, which takes the focus from the Entry
-   * gone, unless the person has moved on meanwhile.
+   * gone, unless the person has moved on meanwhile. Its row gone before the answer came
+   * (`rowGone`), with the Entry not known to be gone, it was restored elsewhere already, or the
+   * Journal read afresh: it is read, and one the read shows is not said to be in the Trash. Nor is
+   * one said over what the line told of meanwhile, whose Restore may have the focus.
    */
-  function deleted(entry: Entry, effects: Effect[]) {
+  async function deleted(entry: Entry, effects: Effect[], rowGone: boolean) {
     setProblem(null);
+    if (rowGone && !dropped().has(entry.id)) {
+      const [toldBefore, placedBefore] = [told(), placed(entry.id)];
+      await readEntry(entry.id).catch(() => undefined);
+      if (placed(entry.id) !== placedBefore && !dropped().has(entry.id)) return;
+      if (told() !== null && told() !== toldBefore) {
+        return void patch(effects).catch(() => undefined);
+      }
+    }
     const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
     if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
-    void patch(effects);
+    // A read of what refers to it that fails, as with the network just lost, leaves that as shown:
+    // the live channel brings the same change, and it is read again then.
+    void patch(effects).catch(() => undefined);
   }
 
   /**
@@ -721,7 +812,7 @@ export function Journal(props: {
         return null;
       }
       if (problem() === problemBefore) setProblem(null);
-      if (placed(entry) !== placedBefore) {
+      if (placed(entry) !== placedBefore || holdsDropped(result.value.record)) {
         // Shown or dropped since the write began, as the live channel heard a change: the answer
         // may be from before it, so the Entry is read again rather than put back as it was. The
         // read is awaited inside the write, so no other link write on the Entry starts while it is
@@ -793,9 +884,13 @@ export function Journal(props: {
   async function restoreEntry(id: string): Promise<Restored> {
     if (restoring()) return { back: false };
     setRestoring(true);
+    // Counted before it is sent, as the live channel may bring it before its answer.
+    restoresUnheard.set(id, (restoresUnheard.get(id) ?? 0) + 1);
+    let restored = false;
     try {
       const result = await callTool("restore", { id });
       if (!result.ok) return { back: false, problem: result.error.message };
+      restored = true;
       // Back, from the status line or from its page, an earlier problem is no longer the news.
       setProblem(null);
       await patch(result.value.effects);
@@ -803,6 +898,7 @@ export function Journal(props: {
     } catch (error) {
       return { back: false, problem: unreachableMessage(error) };
     } finally {
+      if (!restored) restoreHeard([{ id }]);
       setRestoring(false);
     }
   }
@@ -958,10 +1054,7 @@ export function Journal(props: {
                           formatTime={(at) => timeOfDay.format(new Date(at))}
                           formatWhen={pageWhen}
                           timeZone={props.timeZone}
-                          onEntry={(changed) => {
-                            setProblem(null);
-                            showEntry(changed);
-                          }}
+                          onEntry={showWritten}
                           onOpenPage={(start, opener) =>
                             setEntryPage({ id: entry.id, start, opener, gone: null })
                           }
@@ -979,7 +1072,7 @@ export function Journal(props: {
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
                           onShowHeldChange={props.onShowHeldChange}
-                          onDeleted={(effects) => deleted(entry, effects)}
+                          onDeleted={(effects, rowGone) => void deleted(entry, effects, rowGone)}
                           onMoved={(said) => moved(entry, said)}
                           writingLinks={writingLinks().has(entry.id)}
                           onWriteLinks={(write) => writeLinks(entry.id, write)}
@@ -1008,10 +1101,7 @@ export function Journal(props: {
                 when={pageWhen(entry().at)}
                 start={entryPage()?.start ?? "words"}
                 column={body.closest<HTMLElement>(".peer") ?? document.body}
-                onSaved={(changed) => {
-                  setProblem(null);
-                  showEntry(changed);
-                }}
+                onSaved={showWritten}
                 onTask={showTask}
                 onRestore={() => restoreEntry(entry().id)}
                 restoring={restoring()}
@@ -1090,10 +1180,9 @@ export function Journal(props: {
             column.toNewest();
           }}
           onRecorded={(entry) => {
-            setProblem(null);
             if (told()?.text === LINKS_LEFT_OFF) setTold(null);
             setHeard({ text: `Recorded in ${props.contextName ?? "this Context"}.` });
-            showEntry(entry);
+            showWritten(entry);
             column.toNewest();
             if (entry.follow_up_to) void readEntry(entry.follow_up_to.id);
           }}
@@ -1128,8 +1217,8 @@ type PutBack = { entry: string; link: Link; words: string };
 
 /**
  * A page of Entries being read: whether it is the newest; each step that showed something
- * while it was out, to show again over it once it lands, in order; and the Effects of the changes
- * heard meanwhile, to read again what the page brings that refers to their records.
+ * or took it off while it was out, to do again over it once it lands, in order; and the Effects of
+ * the changes heard meanwhile, to read again what the page brings that refers to their records.
  */
 type PageOut = { newest: boolean; meanwhile: (() => void)[]; heard: Effect[] };
 
@@ -1202,8 +1291,11 @@ function EntryItem(props: {
   onOpenTask: (id: string) => void;
   /** Bring a Held Change on it into view in Attention. */
   onShowHeldChange: (anchor: string) => void;
-  /** The Entry went to the Trash, with what went with it: what the delete changed. */
-  onDeleted: (effects: Effect[]) => void;
+  /**
+   * The Entry went to the Trash, with what went with it: what the delete changed, and whether this
+   * row had gone before the answer came.
+   */
+  onDeleted: (effects: Effect[], rowGone: boolean) => void;
   /** The Entry moved to another Context, with its unit, as said. */
   onMoved: (said: string) => void;
   /** A write to its links is on its way, so its removes are disabled. */
@@ -1287,7 +1379,7 @@ function EntryItem(props: {
     try {
       const result = await callTool("delete_entry", { id: props.entry.id });
       if (!result.ok) return props.onProblem(result.error.message);
-      props.onDeleted(result.value.effects);
+      props.onDeleted(result.value.effects, !row.isConnected);
     } catch (error) {
       props.onProblem(unreachableMessage(error));
     } finally {

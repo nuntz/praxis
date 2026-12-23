@@ -16,6 +16,7 @@ import {
   markDay,
   onPhone,
   opensPage,
+  routeOnce,
   settled,
   sidePanelShown,
   test,
@@ -349,11 +350,8 @@ test.describe(() => {
     const drop = shown.getByRole("button", { name: /^Drop/ });
     const refused = "Not dropped, for this journey.";
     const refuse = (tool: string) =>
-      page.route(
-        new RegExp(`/tools/${tool}$`),
-        (route) =>
-          route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-        { times: 1 },
+      routeOnce(page, new RegExp(`/tools/${tool}$`), (route) =>
+        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
       );
     // Every read of a Task fails while it is routed, since the Journal may read it too.
     const failedRead = "Not read, for this journey.";
@@ -502,11 +500,8 @@ test.describe(() => {
       .getByRole("region", { name: "Loose", exact: true })
       .getByRole("checkbox", { name: shelf, exact: true });
     const refused = "Not finished, for this journey.";
-    await page.route(
-      /\/tools\/finish_task$/,
-      (route) =>
-        route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
-      { times: 1 },
+    await routeOnce(page, /\/tools\/finish_task$/, (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: refused } } }),
     );
     await round.focus();
     await page.keyboard.press("x");

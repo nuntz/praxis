@@ -20,7 +20,7 @@ export type Asked =
   | "make"
   | "makeFromExport"
   | "rename"
-  | "spendCorrections"
+  | "spendDue"
   | "deleteForGood"
   | "beginMove"
   | "canTakeMove"
@@ -93,7 +93,7 @@ function reached(stubOf: () => ContextStub, id: string, asking: Asking): Reached
     make: reach("make"),
     makeFromExport: reach("makeFromExport"),
     rename: reach("rename"),
-    spendCorrections: reach("spendCorrections"),
+    spendDue: reach("spendDue"),
     deleteForGood: reach("deleteForGood"),
     beginMove: reach("beginMove"),
     canTakeMove: reach("canTakeMove"),

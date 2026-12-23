@@ -1,5 +1,6 @@
 import { MEANING_DIMENSIONS, MEANING_REMOVAL_BATCH, type MeaningIndex } from "../src/meaning.ts";
 import { harnessFault } from "./harness-faults.ts";
+import { newHold } from "./hold.ts";
 
 // The meaning index is one of the faked things (section 13): Workers AI's embeddings and the
 // Vectorize index they are kept in. The fake runs in the tests' own isolate, as the scripted model
@@ -27,6 +28,8 @@ let answersLeft: number | null = null;
 let held: Promise<void> | null = null;
 /** Who waits for the next held embedding to begin. */
 let begun: (() => void)[] = [];
+/** While held, what is taken out waits here until the test lets it go. */
+let heldRemoval: (() => Promise<void>) | null = null;
 
 /**
  * Say these words mean alike: an embedding of any of them carries one meaning. A word keeps the
@@ -114,6 +117,7 @@ export const fakeMeaning: MeaningIndex = {
         `The fake takes out ${removalBatch} at once, and was given ${entries.length}`,
       );
     }
+    await heldRemoval?.();
     check();
     const part = partOf(context);
     for (const entry of entries) part.delete(entry);
@@ -178,6 +182,23 @@ export function holdEmbedding(): () => void {
     };
   });
   return release;
+}
+
+/**
+ * Hold whatever is taken out of the index from now until `release`, so a test can do something
+ * while a Context is being deleted; `reached` settles once a call is held. Made to fail meanwhile
+ * (`setMeaningFailing`), the call held fails once let go.
+ */
+export function holdRemoval(): { reached: Promise<void>; release: () => void } {
+  const { hold, wait } = newHold();
+  heldRemoval = wait;
+  return {
+    reached: hold.reached,
+    release: () => {
+      heldRemoval = null;
+      hold.release();
+    },
+  };
 }
 
 /** Settles once an embedding held by `holdEmbedding()` begins: whatever asked for it is waiting. */

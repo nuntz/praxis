@@ -191,20 +191,20 @@ export const deploymentHandlers: Omit<
       "The Context did not answer, so it may not be deleted yet: delete it again to finish.",
       inTheWay,
     );
-    // What it corrected of its spend and could not tell before, taken before it is asked to go:
-    // its storage holds them alone, so were they taken only from its answer, an answer lost would
-    // lose them, and asked again it has none to give (CODING_STANDARDS.md).
-    const due = await object.spendCorrections();
+    // What it has yet to tell of its spend, taken before it is asked to go: its storage holds it
+    // alone, so were it taken only from its answer, an answer lost could lose it, since asked again
+    // it may have none to give (CODING_STANDARDS.md).
+    const due = await object.spendDue();
     if (due === LOST) return unanswered;
     if (!due.ok) return due;
-    for (const correction of due.value) takeSpendReport(sql, correction);
+    for (const report of due.value) takeSpendReport(sql, report);
     // Its object goes first, so the list never leaves out a Context whose storage is still there:
     // one refused or failed is still listed, retired, and can be deleted again.
     const deleted = await object.deleteForGood();
     if (deleted === LOST) return unanswered;
     if (!deleted.ok) return deleted;
-    // Any kept since, taken with its deletion.
-    for (const correction of deleted.value) takeSpendReport(sql, correction);
+    // Any that came since, as from embedding it waited for, taken with its deletion.
+    for (const report of deleted.value) takeSpendReport(sql, report);
     const connections = connectionsByRule(
       sql.exec<ConnectionByRule>(
         `DELETE FROM connections WHERE context_id = ? RETURNING seq, id, name`,

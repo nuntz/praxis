@@ -167,7 +167,17 @@ export function deploymentObject(
      */
     async takeSpendReport(report: SpendReport): Promise<void> {
       this.serving();
-      takeSpendReport(this.ctx.storage.sql, report);
+      this.count(report);
+    }
+
+    /**
+     * Count a report, but one from a Context not listed, which its deletion overtook: deleted by
+     * `delete_context`, it handed over the month as it stood after, so a correction here would lower
+     * it; made by a restore that failed, it leaves nothing, or no restore could be tried again.
+     */
+    private count(report: SpendReport): void {
+      const sql = this.ctx.storage.sql;
+      if (isListed(sql, report.context)) takeSpendReport(sql, report);
     }
 
     /**
@@ -177,9 +187,8 @@ export function deploymentObject(
      */
     async beforeCall(report: SpendReport, at: number): Promise<Spend> {
       this.serving();
-      const sql = this.ctx.storage.sql;
-      takeSpendReport(sql, report);
-      return readSpend(sql, at);
+      this.count(report);
+      return readSpend(this.ctx.storage.sql, at);
     }
 
     /**
@@ -212,9 +221,8 @@ export function deploymentObject(
      */
     async beforeEmbedding(report: SpendReport, at: number): Promise<Spend> {
       this.serving();
-      const sql = this.ctx.storage.sql;
-      takeSpendReport(sql, report);
-      return readSpend(sql, at);
+      this.count(report);
+      return readSpend(this.ctx.storage.sql, at);
     }
 
     /**

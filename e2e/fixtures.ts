@@ -8,6 +8,7 @@ import {
   type Page,
   type Route,
   type TestInfo,
+  type WebSocketRoute,
 } from "@playwright/test";
 import type { Accent, ContextListing, LiveMessage, Spend } from "@praxis/domain";
 
@@ -792,6 +793,15 @@ export async function showTab(
   if ((await button.getAttribute("aria-current")) !== "true") await button.click();
 }
 
+/**
+ * The Agent tab at the window's width now: the side panel's, of the column shown, from 720px to
+ * 1799px; the phone's below. Its name begins with "Agent", and goes on with its marks.
+ */
+export function agentTab(page: Page): Locator {
+  const tabs = page.getByRole("navigation", { name: sidePanelShown(page) ? "Side panel" : "Tabs" });
+  return tabs.getByRole("button", { name: /^Agent/ });
+}
+
 /** Whether the window is as wide as the side panel's, from 720px to 1799px (ADR 0029). */
 export function sidePanelShown(page: Page): boolean {
   const width = page.viewportSize()?.width;
@@ -1347,11 +1357,37 @@ export async function holdAnswers(page: Page, tool: string) {
 }
 
 /**
+ * Route the next call at one address, or the next `calls` of them, and pass every later one on:
+ * the one way a journey routes so few, since `times` (`lint/route-once.grit`) takes its route away
+ * once its calls are taken. With no route left Playwright turns its interception off as the last
+ * of them ends: another call
+ * still held is then answered for its journey, as where `e2e/journal-reads.spec.ts` holds a Task's
+ * read and a finish at once, and under load the call the screen sends on hearing the end is
+ * answered but never told of, so a journey waiting for its response waits for good, as
+ * `e2e/settings-queued.spec.ts` did. Where the page reads more than one Context, as the Offline
+ * Copy reads each Context's newest page, the address names the journey's own
+ * (`/api/contexts/<id>/tools/<tool>`), or the call routed may be another Context's.
+ */
+export async function routeOnce(
+  page: Page,
+  address: RegExp,
+  take: (route: Route) => Promise<void> | void,
+  calls = 1,
+) {
+  let taken = 0;
+  await page.route(address, async (route) => {
+    if (taken === calls) return route.fallback();
+    taken += 1;
+    await take(route);
+  });
+}
+
+/**
  * Hold the answer to the next call at one address, such as one Context's `list_tasks`, so a
  * journey changes the state a guard on the screen names while the call it races is out, as
  * `e2e/offline-copy.spec.ts` switches the Offline Copy off while its fetch waits (CODING_STANDARDS.md,
  * Reads and changes). Only that call is held: a later one at the address, such as the read again
- * a change makes the screen send while the first is out (`e2e/changes.spec.ts`), is answered as
+ * a change makes the screen send once the first has landed (`e2e/changes.spec.ts`), is answered as
  * ever, as is every call elsewhere. `holdAnswers()` holds a tool's answers in every Context.
  */
 export async function holdNext(page: Page, address: RegExp) {
@@ -1363,26 +1399,26 @@ export async function holdNext(page: Page, address: RegExp) {
   const wasAsked = new Promise<void>((resolve) => {
     asked = resolve;
   });
+  let served!: () => void;
+  const wasServed = new Promise<void>((resolve) => {
+    served = resolve;
+  });
   let answered!: () => void;
   const wasAnswered = new Promise<void>((resolve) => {
     answered = resolve;
   });
-  // The route takes its one call itself, and passes every later one on, in place of `times: 1`:
-  // a route spent by its count while its call is held has that call answered for it as soon as
-  // another spent route's call is, so two held at once, as `e2e/journal-reads.spec.ts` holds a
-  // Task's read and a finish, broke whichever was let through second.
-  let taken = false;
-  await page.route(address, async (route) => {
-    if (taken) return route.fallback();
-    taken = true;
+  await routeOnce(page, address, async (route) => {
     asked();
     const answer = await route.fetch();
+    served();
     await released;
     await route.fulfill({ response: answer });
     answered();
   });
   return {
     asked: () => wasAsked,
+    /** The server has answered, so the held answer is from before any write made from here on. */
+    served: () => wasServed,
     /** Let the held answer through, and wait until the screen has it. */
     async release() {
       release();
@@ -1411,15 +1447,11 @@ export async function holdCall(
   const wasAsked = new Promise<void>((resolve) => {
     asked = resolve;
   });
-  await page.route(
-    address,
-    async (route) => {
-      asked();
-      await goes;
-      await ends(route);
-    },
-    { times: 1 },
-  );
+  await routeOnce(page, address, async (route) => {
+    asked();
+    await goes;
+    await ends(route);
+  });
   return {
     asked: () => wasAsked,
     /** Let the held call go on, to the server or to how it ends. */
@@ -1494,8 +1526,10 @@ export async function installedApp(page: Page) {
 async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
   const holding: string[] = [];
   let toScreen: ((message: string) => void) | undefined;
+  let channel: WebSocketRoute | undefined;
   await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
     const server = socket.connectToServer();
+    channel = socket;
     toScreen = (message) => socket.send(message);
     server.onMessage((message) => {
       if (!held(JSON.parse(String(message)))) return socket.send(message);
@@ -1512,13 +1546,29 @@ async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
     release: (count = holding.length) => {
       for (const message of holding.splice(0, count)) toScreen?.(message);
     },
+    /**
+     * Drop the channel with what is held lost, as on a phone that slept while it came: the screen
+     * joins again, and reads the newest Messages, which hold it. Returns once that read is answered.
+     */
+    lose: async () => {
+      holding.length = 0;
+      const readAfresh = page.waitForResponse(/\/tools\/list_messages$/);
+      await channel?.close();
+      await readAfresh;
+    },
   };
+}
+
+/** Hold the word that the Conversation was cleared on the live channel until released. */
+export function holdCleared(page: Page) {
+  return holdLive(page, (heard) => heard.kind === "cleared");
 }
 
 /**
  * Hold the changes the live channel brings, from `hold()` until released, so the read a change
- * makes the screen send goes out after a read the screen sends of its own, and overtakes it, even
- * where the change would have come first.
+ * makes the screen send goes out after a read the screen sends of its own, even where the change
+ * would have come first. In the Journal it overtakes that read; in a view read through
+ * `followedRead()`, as Attention is, it is sent once that read has ended.
  */
 export async function holdLiveChanges(page: Page) {
   let holding = false;
