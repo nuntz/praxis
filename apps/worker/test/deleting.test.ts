@@ -1,7 +1,7 @@
-import type { Caller, RunRecord } from "@praxis/domain";
+import type { Caller, RunRecord, ToolResult } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { embeddingCost } from "../src/meaning.ts";
-import { holdNextAsk } from "./answer-faults.ts";
+import { holdNextAsk, loseNextAnswer } from "./answer-faults.ts";
 import { deviceSwitchedOn } from "./devices.ts";
 import { marked } from "./markers.ts";
 import {
@@ -184,7 +184,11 @@ describe("delete_context as a Brief starts", () => {
 
 describe("delete_context once a Run has been handed to the Agent's runtime", () => {
   /** Delete the Context while the runtime is taking the Run in, before its record is written. */
-  async function deletedUnder(made: Made, start: () => Promise<unknown>) {
+  async function deletedUnder(
+    made: Made,
+    start: () => Promise<unknown>,
+    ask: (made: Made) => Promise<ToolResult<unknown>> = deleting,
+  ) {
     // Opened first, so the next commit is the Run being taken in.
     value(await made.context.callAny(hand, "list_messages", {}));
     await onItsWay();
@@ -193,7 +197,7 @@ describe("delete_context once a Run has been handed to the Agent's runtime", () 
     await commit.reached;
     await retire(made);
     let answered = false;
-    const deleted = deleting(made).finally(() => {
+    const deleted = ask(made).finally(() => {
       answered = true;
     });
     await onItsWay();
@@ -204,20 +208,27 @@ describe("delete_context once a Run has been handed to the Agent's runtime", () 
     return result;
   }
 
-  test("is refused for a Brief whose record is not written yet, which goes on", async () => {
-    const { script, answer } = heldAnswer("One is due.");
-    scriptModel(script);
-    const made = await contextBeforeBrief();
-    made.deployment.advance(MINUTE);
+  test.each<[string, (made: Made) => Promise<ToolResult<unknown>>]>([
+    ["asked as delete_context asks", deleting],
+    // The Run may be handed over once the Context has told of its spend, which waits for one too.
+    ["asked of the object alone", ({ deployment, id }) => deployment.deleteObjectUnheard(id)],
+  ])(
+    "%s, is refused for a Brief whose record is not written yet, which goes on",
+    async (_, ask) => {
+      const { script, answer } = heldAnswer("One is due.");
+      scriptModel(script);
+      const made = await contextBeforeBrief();
+      made.deployment.advance(MINUTE);
 
-    const result = await deletedUnder(made, () => made.deployment.fireAlarmOf(made.id));
+      const result = await deletedUnder(made, () => made.deployment.fireAlarmOf(made.id), ask);
 
-    expect(result).toMatchObject({ ok: false, error: { code: "refused" } });
-    answer();
-    await bringBack(made);
-    await made.context.runsEnded();
-    expect(await runs(made)).toMatchObject([{ started_by: "brief", ended: "answered" }]);
-  });
+      expect(result).toMatchObject({ ok: false, error: { code: "refused" } });
+      answer();
+      await bringBack(made);
+      await made.context.runsEnded();
+      expect(await runs(made)).toMatchObject([{ started_by: "brief", ended: "answered" }]);
+    },
+  );
 
   test("is refused for a Message sent just before the Context was retired", async () => {
     const { script, answer } = heldAnswer();
@@ -327,7 +338,8 @@ describe("delete_context while a call sent before the Context was retired is und
     letGo();
 
     value(await deleted);
-    expect(await searching).toMatchObject(NOT_REACHED);
+    // It had its answer before anything was deleted.
+    expect(await searching).toMatchObject({ ok: true });
     expect(await spent(made)).toBeCloseTo(embeddingCost([words]) + embeddingCost(["garden"]), 12);
   });
 
@@ -556,6 +568,27 @@ describe("delete_context while a Context's words are being embedded", () => {
     value(await deleted);
     await made.deployment.meaningSettledOf(made.id);
     expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
+    expect(await spent(made)).toBeCloseTo(embeddingCost([words]), 12);
+  });
+
+  test("counts what embedding cost while the deletion waited, its answer lost and the object evicted", async () => {
+    const made = await contextBeforeBrief();
+    const words = marked("Weeded the garden");
+    const letGo = holdEmbedding();
+    await embeddingWords(made.context, words);
+    await retire(made);
+    loseNextAnswer("deleteForGood");
+
+    const unanswered = made.deployment.callUnjudged(hand, "delete_context", {
+      id: made.id,
+      name: "Work",
+    });
+    await onItsWay();
+    letGo();
+
+    expect(await unanswered).toMatchObject({ ok: false, error: { code: "refused" } });
+    await made.deployment.wakeAgain(made.id);
+    value(await deleting(made));
     expect(await spent(made)).toBeCloseTo(embeddingCost([words]), 12);
   });
 

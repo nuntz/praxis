@@ -709,13 +709,25 @@ export function contextObject(
      * What the Deployment object is still to count of this Context's spend (section 5.7), which it
      * takes on `delete_context` before it asks it to delete itself: each is a month's whole total,
      * so one taken here and again later counts once, and should the answer to the deletion be lost
-     * none is lost with it. None once it is deleted; refused while it is stuck on its upgrade, as
-     * the deletion would be.
+     * none is lost with it. It waits for what the deletion would, so the cost of words being embedded
+     * is among them. None once it is deleted; refused while it is stuck on its upgrade, as the
+     * deletion would be.
      */
     async spendDue(): Promise<ToolResult<SpendReport[]>> {
       if (this.#deleted) return success([]);
       if (this.#stuck !== null) return stuckRefusal(this.#stuck);
-      return success(this.reportsDue());
+      await this.deletionCanGoOn();
+      return (await this.stillHere()) ? success(this.reportsDue()) : success([]);
+    }
+
+    /**
+     * Wait for what a deletion waits for (`beforeDeletion`), unless a Run is going, which refuses it
+     * already. False while one is.
+     */
+    private async deletionCanGoOn(): Promise<boolean> {
+      const runGoing = () => runsNotEnded(this.ctx.storage.sql).length > 0;
+      if (!runGoing()) await Promise.allSettled(this.#deletionWaitsFor);
+      return !runGoing();
     }
 
     /**
@@ -787,10 +799,7 @@ export function contextObject(
     /** The deletion itself, or why it is refused. */
     private async deleteUnlessRefused(): Promise<ToolResult<SpendReport[]>> {
       const sql = this.ctx.storage.sql;
-      const runGoing = () => runsNotEnded(sql).length > 0;
-      // One going already refuses it, with nothing to wait for.
-      if (!runGoing()) await Promise.allSettled(this.#deletionWaitsFor);
-      if (runGoing()) {
+      if (!(await this.deletionCanGoOn())) {
         return refusal(
           "A Run is going in this Context, so nothing was deleted: try again once it has ended.",
           [],
