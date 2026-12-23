@@ -15,10 +15,11 @@ import { praxis } from "../src/worker.ts";
 import { fakeAccess, TEST_APPLICATION, THROUGH_OAUTH } from "./access-fake.ts";
 import { type Dump, dumpObject, layDump, shapeOf } from "./dump.ts";
 import { type FixtureIds, fixtureName } from "./fixture-scenario.ts";
-import pending from "./fixtures/pi-1.5.2-pending/pending.json";
+import pendingUnder152 from "./fixtures/pi-1.5.2-pending/pending.json";
+import pendingUnder1100 from "./fixtures/pi-1.10.0-pending/pending.json";
 import { adoptMarkers, marked } from "./markers.ts";
 import { holdMeanings } from "./meaning-fake.ts";
-import { calling, scriptModel } from "./model-fake.ts";
+import { answering, calling, scriptModel, textOf } from "./model-fake.ts";
 import { asRestored, restore, restoredIds } from "./restoring.ts";
 import {
   contextIn,
@@ -582,6 +583,23 @@ describe("a Deployment object stuck on its upgrade", () => {
   });
 });
 
+/**
+ * Lay a Conversation left pending under an earlier runtime in its objects, by the ids they had, and
+ * wake them under this one. Script the model first: the Run left going asks it once opened.
+ */
+async function wakePending(left: typeof pendingUnder152 | typeof pendingUnder1100) {
+  adoptMarkers(JSON.stringify(left.context));
+  holdMeanings(left.contextId, left.context.rows.entries);
+  const object = () => env.CONTEXT.get(env.CONTEXT.idFromString(left.contextId));
+  await layDump(
+    env.DEPLOYMENT.get(env.DEPLOYMENT.idFromString(left.deploymentId)),
+    left.deployment as Dump,
+  );
+  await layDump(object(), left.context as Dump);
+  const deployment = newDeployment(left.at, left.deploymentId);
+  return { deployment, context: deployment.context(left.contextId), object };
+}
+
 // fixtures/pi-1.5.2-pending/pending.json was captured on master ec80ef0 with the runtime's three
 // packages at 1.5.2, under the fixture Worker test configuration, by `dumpObject` on workerd's
 // Durable Object SQLite. A scripted model called record_entry and its second answer was held with
@@ -595,8 +613,9 @@ describe("a Deployment object stuck on its upgrade", () => {
 // (docs/pi-durable.md, Upgrading).
 describe("Pi 1.5.2's persisted pending generation", () => {
   test("resumes its Run and tool results after upgrade, keeping each write once", async () => {
-    adoptMarkers(JSON.stringify(pending.context));
-    const tasks = (pending.context.rows.pi_tasks ?? []).map(({ record }) => JSON.parse(record));
+    const tasks = (pendingUnder152.context.rows.pi_tasks ?? []).map(({ record }) =>
+      JSON.parse(record),
+    );
     expect(tasks).toContainEqual(
       expect.objectContaining({
         kind: "pi.generation",
@@ -607,11 +626,13 @@ describe("Pi 1.5.2's persisted pending generation", () => {
         }),
       }),
     );
-    expect(pending.context.rows.pi_submissions[0]?.status).toBe("placed");
+    expect(pendingUnder152.context.rows.pi_submissions[0]?.status).toBe("placed");
     // 1.5.2 stored a document's kind as JSON text; the runtime's schema 3 step unquotes it.
-    const heldLive = pending.context.rows.pi_documents?.find(({ kind }) => kind === '"pi.live"');
+    const heldLive = pendingUnder152.context.rows.pi_documents?.find(
+      ({ kind }) => kind === '"pi.live"',
+    );
     expect(heldLive).toBeDefined();
-    expect(pending.context.rows.pi_document_revisions).toContainEqual(
+    expect(pendingUnder152.context.rows.pi_document_revisions).toContainEqual(
       expect.objectContaining({ document_id: heldLive?.id, version: 3 }),
     );
     const words = marked("After the upgrade");
@@ -623,20 +644,12 @@ describe("Pi 1.5.2's persisted pending generation", () => {
         () => ["record_entry", { words }],
       ]),
     );
-    const object = () => env.CONTEXT.get(env.CONTEXT.idFromString(pending.contextId));
-    holdMeanings(pending.contextId, pending.context.rows.entries);
-    await layDump(
-      env.DEPLOYMENT.get(env.DEPLOYMENT.idFromString(pending.deploymentId)),
-      pending.deployment as Dump,
-    );
-    await layDump(object(), pending.context as Dump);
-    const deployment = newDeployment(pending.at, pending.deploymentId);
-    const context = deployment.context(pending.contextId);
+    const { deployment, context, object } = await wakePending(pendingUnder152);
     await context.callAny(hand, "list_messages", {});
     await context.runsEnded();
     const entries = value(await context.call(hand, "list_entries", {})).items;
     expect(entries.map(({ words }) => words).sort()).toEqual(
-      [pending.context.rows.entries[0]?.words, words].sort(),
+      [pendingUnder152.context.rows.entries[0]?.words, words].sort(),
     );
     const runs = value(await context.call(hand, "list_runs", {})).items;
     expect(runs).toHaveLength(1);
@@ -664,8 +677,73 @@ describe("Pi 1.5.2's persisted pending generation", () => {
         state: expect.objectContaining({ status: "terminal" }),
       }),
     );
-    await deployment.wakeAgain(pending.contextId);
+    await deployment.wakeAgain(pendingUnder152.contextId);
     expect(value(await context.call(hand, "list_entries", {})).items).toEqual(entries);
     expect(value(await context.call(hand, "list_runs", {})).items).toEqual(runs);
+  });
+});
+
+// fixtures/pi-1.10.0-pending/pending.json was captured on master 09e9aaa with the runtime's three
+// packages at 1.10.0, as the one above was, and is made up too. Its Conversation holds what 1.10.0
+// kept of a Run that ended: an attempt that failed and was asked again, four reads of a long Entry
+// with their results, a compaction that ended with Praxis's summary, and the answer. A second
+// Message's Run then called record_entry and its answer was held as the dump was taken, so
+// submission 33 is placed, generation 38 runs in phase request and `pi.live` holds its Run.
+describe("a Conversation written under Pi 1.10.0", () => {
+  test("opens, ends the Run it left going, goes on, and can be cleared", async () => {
+    const runtimeTasks = pendingUnder1100.context.rows.pi_tasks.map(({ record }) =>
+      JSON.parse(record),
+    );
+    const versions = (kind: string) => [
+      ...new Set(runtimeTasks.filter((task) => task.kind === kind).map(({ version }) => version)),
+    ];
+    expect(["pi.generation", "pi.tool", "pi.compaction"].map(versions)).toEqual([[3], [5], [1]]);
+    expect(runtimeTasks.at(-1)).toMatchObject({
+      kind: "pi.generation",
+      state: { status: "running", checkpoint: { phase: "request" } },
+    });
+    expect(pendingUnder1100.context.rows.pi_submissions.at(-1)?.status).toBe("placed");
+    const seen: string[] = [];
+    scriptModel((request, ...rest) => {
+      seen.push(request.messages.map(textOf).join("\n"));
+      return answering("Done.")(request, ...rest);
+    });
+    const { context } = await wakePending(pendingUnder1100);
+    const messages = async () =>
+      (value(await context.callAny(hand, "list_messages", {})) as MessagesPage).items;
+
+    // It opens, and the Run left going answers from the tool result it had.
+    await messages();
+    await context.runsEnded();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain(pendingUnder1100.context.rows.entries[1]?.id);
+    expect((await messages()).map(({ from }) => from)).toEqual([
+      "agent",
+      "person",
+      "agent",
+      "person",
+    ]);
+    const runs = value(await context.call(hand, "list_runs", {})).items;
+    expect(runs.map(({ ended }) => ended)).toEqual(["answered", "answered"]);
+    expect(runs[0]?.changes).toHaveLength(1);
+    const entries = value(await context.call(hand, "list_entries", {})).items;
+    expect(entries).toHaveLength(pendingUnder1100.context.rows.entries.length);
+
+    // It goes on: the model is shown the summary 1.10.0 kept, and what came after it.
+    const more = marked("After the upgrade");
+    value(await context.callAny(hand, "send_message", { words: more }));
+    await context.runsEnded();
+    expect(await messages()).toHaveLength(6);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("The person was sorting out the boiler.");
+    expect(seen[1]).toContain(more);
+
+    // It can be cleared, and starts afresh.
+    value(await context.call(hand, "clear_conversation", { up_to: pendingUnder1100.at }));
+    expect(await messages()).toEqual([]);
+    value(await context.callAny(hand, "send_message", { words: marked("Afresh") }));
+    await context.runsEnded();
+    expect(await messages()).toHaveLength(2);
+    expect(value(await context.call(hand, "list_entries", {})).items).toEqual(entries);
   });
 });

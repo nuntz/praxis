@@ -1,4 +1,8 @@
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import {
+  fauxAssistantMessage,
+  fauxToolCall,
+  isRetryableAssistantError,
+} from "@earendil-works/pi-ai";
 // pi-ai imports its Anthropic client the first time a model is asked. Imported here, it loads before
 // the tests, not inside the 5s of the first to ask, which it ran past in a full run under load.
 import "@earendil-works/pi-ai/api/anthropic-messages";
@@ -17,6 +21,7 @@ import {
   DECLINED_WITHOUT_EXPLANATION,
   KEY_REFUSED,
   lastWords,
+  NEVER_MATCHED,
   REQUEST_REFUSED,
   scriptModel,
   testModel,
@@ -51,6 +56,35 @@ function ask(model: AgentModel, text: string, tools: (typeof RECORD)[] = [], id?
     messages: [{ role: "user", content: text, timestamp: 0 }],
     tools,
   });
+}
+
+/** Anthropic's streamed answer that says nothing and ends for this stop reason. */
+function endingWith(stopReason: string): Response {
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "claude-sonnet-5-6",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 10, output_tokens: 0 },
+      },
+    },
+    {
+      type: "message_delta",
+      delta: { stop_reason: stopReason, stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
 }
 
 /**
@@ -220,12 +254,18 @@ describe("the deploy's check of the configured model", () => {
 });
 
 describe("Sonnet 5.6 in the Anthropic provider", () => {
-  test("the deployed default sends an adaptive request with the Agent's tools", async () => {
+  /** The Agent's model as a Deployment that names none runs it, and Pi's own entry for it. */
+  function deployedDefault() {
     const agent = anthropicModel({ AGENT_API_KEY: "test-key" });
     if (typeof agent === "string") throw new Error(agent);
-    expect(agent.id).toBe("claude-sonnet-5-6");
     const model = agent.models.getModel(agent.provider, agent.id);
-    if (!model) throw new Error("Sonnet 5.6 is not registered");
+    if (!model) throw new Error(`Pi has no entry for ${agent.id}`);
+    return { agent, model };
+  }
+
+  test("the deployed default sends an adaptive request with the Agent's tools", async () => {
+    const { agent, model } = deployedDefault();
+    expect(agent.id).toBe("claude-sonnet-5-6");
     expect(model.contextWindow).toBe(1_000_000);
     expect(agent.compaction).toEqual({ reserveTokens: 920_000, keepRecentTokens: 20_000 });
 
@@ -267,13 +307,23 @@ describe("Sonnet 5.6 in the Anthropic provider", () => {
     ).toBeCloseTo(0.0056);
   });
 
-  test("an answer that never matched a tool's schema is one that asking again can mend", () => {
-    // pi-ai 1.10 does not know the stop reason, and fails the answer in these words.
-    const failure = runFailure(
-      "model_error",
-      "Unhandled stop reason: schema_enforcement_failed",
-      "schema_enforcement_failed",
+  test("an answer that never matched a tool's schema is one the runtime asks for again", async () => {
+    const { agent, model } = deployedDefault();
+
+    const answer = await agent.models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Record buy milk.", timestamp: 0 }], tools: [RECORD] },
+      { maxRetries: 0, fetch: async () => endingWith("schema_enforcement_failed") },
     );
+
+    expect(answer).toMatchObject({
+      stopReason: "error",
+      rawStopReason: "schema_enforcement_failed",
+      errorMessage: NEVER_MATCHED,
+    });
+    expect(isRetryableAssistantError(answer)).toBe(true);
+    const failure = runFailure("model_error", answer.errorMessage, answer.rawStopReason);
+    expect(failure).toBe("model_unavailable");
     expect(mendedByWaiting(failure)).toBe(true);
   });
 });
