@@ -27,7 +27,13 @@ import { FoldChevron } from "./design/Fold.tsx";
 import { PeerBody } from "./design/Peer.tsx";
 import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
-import { EntryPage, type Gone, type PageStart, type Restored } from "./EntryPage.tsx";
+import {
+  EntryPage,
+  type Gone,
+  type LinkFollowed,
+  type PageStart,
+  type Restored,
+} from "./EntryPage.tsx";
 import { stepAlongEntries } from "./entry-steps.ts";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
@@ -282,17 +288,20 @@ export function Journal(props: {
   // The Entry's page open as the screen reloaded into a Release is open again (section 8.8), its
   // Entry read first, so one gone meanwhile is skipped and says nothing. With no network, it opens
   // on the Entry as the Journal shows it from the Offline Copy, if it does; a read that fails any
-  // other way, as with an answer no tool gave, skips it too.
+  // other way, as with an answer no tool gave, skips it too. So does a link followed into the Journal
+  // meanwhile, which the page would cover.
+  let linkFollowed = false;
   const pageBack = latestRead(async (current, id: string) => {
     if (firstRead) await firstRead;
     try {
       const read = await callTool("get_entry", { id });
       // Opened meanwhile by the person, the page they opened stays.
-      if (!current() || !read.ok || entryPage()) return;
+      if (!current() || !read.ok || entryPage() || linkFollowed) return;
       setPageEntryCopy(read.value);
     } catch (error) {
       if (!(error instanceof Unreachable)) return;
-      if (!current() || entryPage() || !entries.some((shown) => shown.id === id)) return;
+      if (!current() || entryPage() || linkFollowed) return;
+      if (!entries.some((shown) => shown.id === id)) return;
     }
     setEntryPage({ id, start: "words", opener: null, gone: null });
   });
@@ -507,24 +516,46 @@ export function Journal(props: {
    * Shut the Entry's page. The focus goes back to the button that opened it: the action in the
    * toolbar, or the one button of a touch screen's menu, else, that button drawn afresh, to its
    * Entry. Its row gone, as its Entry went elsewhere, it goes to the Entry now in its place, else
-   * the one before it, else the composer.
+   * the one before it, else the composer. Closed for a link, the page goes on to it once the column
+   * under it is in reach, and what the link leads to takes the focus.
    */
-  function closePage() {
+  function closePage(link: LinkFollowed | null) {
     const page = entryPage();
     if (!page) return;
     const at = pageEntry()?.at;
     setEntryPage(null);
-    queueMicrotask(() => {
-      if (page.opener?.isConnected) return page.opener.focus();
+    const focusBack = (options?: FocusOptions) => {
+      if (page.opener?.isConnected) return page.opener.focus(options);
       const item = document.getElementById(recordAnchor("entry", page.id));
-      if (item) return item.focus();
+      if (item) return item.focus(options);
       const after = at === undefined ? -1 : entries.findIndex((shown) => shown.at > at);
       const inPlace = after === -1 ? entries.at(-1) : entries[after];
       (inPlace
         ? document.getElementById(recordAnchor("entry", inPlace.id))
         : document.getElementById(JOURNAL_COMPOSER)
-      )?.focus();
+      )?.focus(options);
+    };
+    queueMicrotask(() => {
+      if (!link) return focusBack();
+      // A focus the page took with it is kept in the Journal, should the link lead to nothing now,
+      // as to an Entry deleted since.
+      if (focusInOrLost(null)) focusBack({ preventScroll: true });
+      link();
     });
+  }
+
+  // The way to close the page open for a link, handed over by each page as it opens.
+  let closePageFor: ((link: LinkFollowed) => void) | undefined;
+
+  /**
+   * Go on to what a link followed from elsewhere on the screen leads to: at once, or, with an
+   * Entry's page open over the column, once it closes, which it may ask about first (section 8.4).
+   * Each way in from elsewhere goes through here, so none leads under the page.
+   */
+  function followIntoJournal(link: LinkFollowed) {
+    linkFollowed = true;
+    if (entryPage() && closePageFor) closePageFor(link);
+    else link();
   }
 
   /**
@@ -931,12 +962,14 @@ export function Journal(props: {
   const searching = search.shown;
   // An Entry opened from elsewhere on the screen is shown as a hit opened is, earlier Entries read
   // until it is shown, but the search ends, a suspended one too: there is nothing to come back to.
-  props.giveToEntry((entry, anchor) => {
-    if (searching() || search.suspended()) search.end();
-    void bringIntoView(entry, anchor);
-  });
+  props.giveToEntry((entry, anchor) =>
+    followIntoJournal(() => {
+      if (searching() || search.suspended()) search.end();
+      void bringIntoView(entry, anchor);
+    }),
+  );
   // A Person is shown as their hit found leads: the search narrowed to them alone.
-  props.giveToPerson((person) => search.narrowToPerson(person));
+  props.giveToPerson((person) => followIntoJournal(() => search.narrowToPerson(person)));
   let body!: HTMLDivElement;
   // The Entries open at their newest, beside the composer; what was found keeps its own order.
   const column = followNewest({
@@ -1105,6 +1138,9 @@ export function Journal(props: {
                 onTask={showTask}
                 onRestore={() => restoreEntry(entry().id)}
                 restoring={restoring()}
+                giveCloseFor={(closeFor) => {
+                  closePageFor = closeFor;
+                }}
                 onClose={closePage}
               />
             )}

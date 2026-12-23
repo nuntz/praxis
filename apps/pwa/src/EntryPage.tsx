@@ -49,7 +49,13 @@ export function EntryPage(props: {
   onRestore: () => Promise<Restored>;
   /** Whether an Entry is on its way back from the Trash, which Restore waits for. */
   restoring: boolean;
-  onClose: () => void;
+  /**
+   * Hands over the way to close the page for a link into the Journal followed from elsewhere, which
+   * would lead under it: as Back does, asking first about what is at stake, then on to the link.
+   */
+  giveCloseFor: (closeFor: (link: LinkFollowed) => void) => void;
+  /** The page closes, for the link given if one closes it, which is then to be gone on to. */
+  onClose: (link: LinkFollowed | null) => void;
 }) {
   const callTool = useCallTool();
   // As the page opened on it, or as it last saved it: what the next change is made against.
@@ -67,6 +73,8 @@ export function EntryPage(props: {
   // The Entry changed elsewhere since the Version the words were changed from: Save would be
   // refused, and stays off.
   const [stale, setStale] = createSignal(false);
+  // The link the question waits on, which closing the page goes on to: the last one followed.
+  let link: LinkFollowed | null = null;
   const changed = () => words() !== opened().words;
   const typed = () => title().trim() !== "";
   // What leaving would lose, as the question before it names it: nothing, once the words are saved
@@ -155,10 +163,13 @@ export function EntryPage(props: {
   );
 
   // A Task added while the question is asked, the one thing at stake, leaves nothing to ask about:
-  // the question goes, and the focus it held goes back to the field that added it.
+  // the page closes for a link that waited on it, and else the question goes, and the focus it held
+  // goes back to the field that added it. Words saved are the save's own to close the page after.
   createEffect(
     on(atStake, (stake) => {
-      if (stake === null && asking()) handFocus(ask, () => setAsking(false), taskField);
+      if (stake !== null || !asking() || saving()) return;
+      if (link) close();
+      else handFocus(ask, stopAsking, taskField);
     }),
   );
 
@@ -187,7 +198,7 @@ export function EntryPage(props: {
       setOpened({ words: sent, version: result.value.record.version });
       // Saved, the page closes, asking first about a Task typed and not added (section 8.4),
       // whether or not the question was already asked of the words.
-      if (words() === sent) return typed() ? askFirst() : props.onClose();
+      if (words() === sent) return typed() ? askFirst() : close();
       // Words typed while it was out are not dropped: the page stays, with them still to save.
       setSaid("Saved. What you typed since is not saved yet.");
     } catch (error) {
@@ -238,8 +249,21 @@ export function EntryPage(props: {
    */
   function leave() {
     if (atStake() !== null && !asking()) return askFirst();
-    props.onClose();
+    close();
   }
+
+  /** Close the page, for the link that waited on it if one did. */
+  function close() {
+    props.onClose(link);
+  }
+
+  // A link followed while the question is up, by Back or by another link, is asked about too, in
+  // the first one's place: only an answer, never a second link, discards what is at stake.
+  props.giveCloseFor((followed) => {
+    link = followed;
+    if (atStake() === null) close();
+    else askFirst();
+  });
 
   /** Ask before leaving, about what is at stake, the focus on Keep editing. */
   function askFirst() {
@@ -247,9 +271,15 @@ export function EntryPage(props: {
     queueMicrotask(() => keep?.focus());
   }
 
+  /** The question goes with the page kept, and with it the link that waited on its answer. */
+  function stopAsking() {
+    link = null;
+    setAsking(false);
+  }
+
   /** Back to the field that holds what is at stake: the words first. */
   function keepEditing() {
-    setAsking(false);
+    stopAsking();
     if (changed() || !typed()) field.focus();
     else taskField.focus();
   }
@@ -318,7 +348,7 @@ export function EntryPage(props: {
               <button ref={keep} type="button" class="quiet" onClick={keepEditing}>
                 Keep editing
               </button>
-              <button type="button" class="entry-page-discard" onClick={() => props.onClose()}>
+              <button type="button" class="entry-page-discard" onClick={close}>
                 Discard them
               </button>
             </div>
@@ -373,7 +403,7 @@ export function EntryPage(props: {
             value={words()}
             onInput={(event) => {
               setWords(event.currentTarget.value);
-              setAsking(false);
+              stopAsking();
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -405,7 +435,7 @@ export function EntryPage(props: {
                 value={title()}
                 onInput={(event) => {
                   setTitle(event.currentTarget.value);
-                  setAsking(false);
+                  stopAsking();
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -433,6 +463,9 @@ export function EntryPage(props: {
     </Portal>
   );
 }
+
+/** A link into the Journal followed from elsewhere on the screen: goes on to what it leads to. */
+export type LinkFollowed = () => void;
 
 /** Where an Entry's page puts the caret on opening: in its words, or in the field that adds a Task. */
 export type PageStart = "words" | "task";

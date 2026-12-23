@@ -3,11 +3,14 @@ import type { Effect, MessagesPage, RunCall } from "@praxis/domain";
 import {
   callContextTool,
   closeSettings,
+  contextOfOwn,
+  entryAction,
   expect,
   heard,
   lastShown,
   makeContext,
   onPhone,
+  openJournal,
   showTab,
   test,
   tripleClickSelects,
@@ -196,6 +199,62 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
   await expect(
     journal.getByRole("searchbox", { name: "Search this Context", exact: true }),
   ).toBeFocused();
+});
+
+test("with an Entry's page open over the Journal, a Run's fold's link to a Person closes it and shows the search narrowed to them, the focus in its field", async ({
+  page,
+}, testInfo) => {
+  const context = await contextOfOwn(page, testInfo, "Fold over a page");
+  const { record } = await callContextTool(page, context.id, "record_entry", {
+    words: "Oil the hinges",
+  });
+  const later = await callContextTool(page, context.id, "record_entry", {
+    words: "Paint the gate",
+  });
+  const ana = `Ana ${crypto.randomUUID().slice(0, 8)}`;
+  const person = await callContextTool(page, context.id, "create_person", { name: ana });
+  await answeredWith(page, [
+    { tool: "record_entry", result: "ok", effects: later.effects as Effect[] },
+    { tool: "create_person", result: "ok", effects: person.effects as Effect[] },
+  ]);
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  const words = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
+  await expect(words).toBeFocused();
+  const field = journal.getByRole("searchbox", { name: "Search this Context", exact: true });
+  const chip = journal
+    .getByRole("group", { name: "Narrow the search" })
+    .getByRole("button", { name: `Person: ${ana}, remove` });
+
+  // With words not saved it asks first, as a link to an Entry does, whose place it takes when that
+  // one's question is still up.
+  await words.press("End");
+  await words.pressSequentially(" soon");
+  const keep = opened.getByRole("button", { name: "Keep editing", exact: true });
+  const answer = await openFold(page, testInfo, "2 tools used");
+  await answer.getByRole("link", { name: "Paint the gate", exact: true }).click();
+  await expect(keep).toBeFocused();
+  await openFold(page, testInfo, "2 tools used");
+  await answer.getByRole("link", { name: ana, exact: true }).click();
+  await expect(keep).toBeFocused();
+  await opened.getByRole("button", { name: "Discard them", exact: true }).click();
+  await expect(opened).toHaveCount(0);
+  await expect(chip).toBeVisible();
+  await expect(field).toBeFocused();
+
+  // With nothing at stake it goes on at once.
+  await chip.click();
+  await field.press("Escape");
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  await expect(words).toBeFocused();
+  await openFold(page, testInfo, "2 tools used");
+  await answer.getByRole("link", { name: ana, exact: true }).click();
+  await expect(opened).toHaveCount(0);
+  await expect(chip).toBeVisible();
+  await expect(field).toBeFocused();
 });
 
 test("a Run's fold's words are not text to select, and it still opens and closes by a click, a tap, Return and Space", async ({
