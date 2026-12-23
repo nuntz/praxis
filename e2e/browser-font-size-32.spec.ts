@@ -2,12 +2,14 @@ import type { Page } from "@playwright/test";
 import {
   aContextInUse,
   browserFontSize,
-  drawnWrong,
+  drawnWrongThroughout,
   eachPage,
+  outOfReach,
   RENT,
   textInStep,
 } from "./browser-font-size.ts";
 import {
+  agentTab,
   boxOf,
   CONTEXTS_SECTIONS,
   DEPLOYMENTS_SECTIONS,
@@ -33,9 +35,13 @@ test.use(browserFontSize(32));
 
 textInStep(32);
 
-/** The narrowest phone, and a width of each layout with a mouse. */
+/**
+ * The narrowest phone, a phone its tabs' names still share one line on, and a width of each layout
+ * with a mouse.
+ */
 const SIZES = [
   { width: 320, height: 640 },
+  { width: 390, height: 844 },
   { width: 768, height: 860 },
   { width: 1280, height: 860 },
   { width: 1800, height: 860 },
@@ -43,7 +49,13 @@ const SIZES = [
 
 /** Reports what is drawn wrong now, and goes on, so one run names every place. */
 async function wellDrawn(page: Page, shown: string) {
-  expect.soft(await drawnWrong(page), shown).toEqual([]);
+  expect.soft(await drawnWrongThroughout(page), shown).toEqual([]);
+}
+
+/** As `wellDrawn()`, and every control shown can be pressed, where no picker is open over others. */
+async function wellDrawnAndReached(page: Page, shown: string) {
+  await wellDrawn(page, shown);
+  expect.soft(await outOfReach(page), `${shown}, each control in reach`).toEqual([]);
 }
 
 for (const size of SIZES) {
@@ -57,7 +69,7 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     const { entry } = await aContextInUse(page, testInfo, "Large pages");
     await page.goto("/");
-    await eachPage(page, testInfo, entry, (shown) => wellDrawn(page, shown));
+    await eachPage(page, testInfo, entry, (shown) => wellDrawnAndReached(page, shown));
   });
 
   test(`${at}, no text is cut, over other text or past its panel, with search open and with a Call in progress`, async ({
@@ -70,10 +82,10 @@ for (const size of SIZES) {
     await page.goto("/");
     const { journal } = await openJournal(page, testInfo);
     const field = await enterSearch(page);
-    await wellDrawn(page, "search, nothing typed");
+    await wellDrawnAndReached(page, "search, nothing typed");
     await field.fill("kitchen");
     await expect(journal.getByText(/^Found \d/)).toBeVisible();
-    await wellDrawn(page, "search, with what it found");
+    await wellDrawnAndReached(page, "search, with what it found");
     await journal
       .getByRole("group", { name: "Narrow the search" })
       .getByRole("button", { name: "Any time" })
@@ -93,9 +105,17 @@ for (const size of SIZES) {
       const end = controls.getByRole("button", { name: /^End/ });
       await expect(end).toBeVisible();
       await expect(end).toBeInViewport({ ratio: 1 });
-      await wellDrawn(page, "a Call in progress");
+      await wellDrawnAndReached(page, "a Call in progress");
+      if (size.width < 720) {
+        // The Call's mark stays at the Agent icon's shoulder, its middle at the icon's top.
+        const agent = agentTab(page);
+        const mark = await boxOf(agent.locator(".call-mark"));
+        const icon = await boxOf(agent.locator(":scope > svg"));
+        expect.soft(mark.y + mark.height / 2, "the Call's mark").toBeGreaterThan(icon.y - 5);
+        expect.soft(mark.y + mark.height / 2, "the Call's mark").toBeLessThan(icon.y + 5);
+      }
       await showTab(page, testInfo, "Attention");
-      await wellDrawn(page, "a Call in progress, Attention shown");
+      await wellDrawnAndReached(page, "a Call in progress, Attention shown");
       await showTab(page, testInfo, "Agent");
       await end.click();
       await expect(controls).toHaveCount(0);
@@ -114,7 +134,7 @@ for (const size of SIZES) {
     for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
       const shown = await openSettings(page, section);
       await expect(shown.getByRole("heading").first()).toBeVisible();
-      await wellDrawn(page, section);
+      await wellDrawnAndReached(page, section);
       await page.goto("/");
     }
   });

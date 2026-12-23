@@ -254,6 +254,10 @@ button.quiet {
 
 :root {
   --act-target: 40px;
+  /* A side panel's tab: an act's target, or its line where larger text makes that more. */
+  --tab-height: max(var(--act-target), var(--line-button));
+  /* The search field: 44px, or its line and its border where larger text makes that more. */
+  --search-field-height: max(44px, var(--line-body-phone) + 3px);
 }
 
 /*
@@ -1842,7 +1846,7 @@ button.jump-to-latest {
    */
   .side-tabs[data-stacked] {
     flex-direction: column;
-    border-radius: calc(max(var(--act-target), var(--line-button)) / 2 + 4px);
+    border-radius: calc(var(--tab-height) / 2 + 4px);
   }
 
   .side-tabs[data-stacked] button {
@@ -1935,13 +1939,13 @@ button.jump-to-latest {
    * larger text makes that more.
    */
   .peer.attention .inspector {
-    top: calc(var(--panel-inset) + max(var(--act-target), var(--line-button)));
+    top: calc(var(--panel-inset) + var(--tab-height));
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
 
   .peer.attention:has(.side-tabs[data-stacked]) .inspector {
-    top: calc(var(--panel-inset) + 2 * max(var(--act-target), var(--line-button)) + var(--space-1));
+    top: calc(var(--panel-inset) + 2 * var(--tab-height) + var(--space-1));
   }
 
   .peer.attention .inspector-head {
@@ -2634,8 +2638,7 @@ button.task-dates-toggle[aria-expanded="true"] {
   flex-basis: 100%;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
-  /* From where the title starts, or nearer the row's edge where larger text's field needs it. */
-  padding-left: clamp(0px, 100% - 10.5rem, 32px);
+  padding-left: 32px;
 }
 
 /* Its field goes under its name where the row has no room for both on one line. */
@@ -4107,10 +4110,10 @@ button.call-control {
 
   .journal-search .search-row {
     position: absolute;
-    /* Its 44px, or its line and its border, centred on the title's 40px line, or its own. */
+    /* Its field centred on the title's 40px line, or its own where larger text makes that more. */
     top: calc(
       var(--panel-inset) +
-      (max(40px, var(--line-column-title)) - max(44px, var(--line-body-phone) + 3px)) /
+      (max(40px, var(--line-column-title)) - var(--search-field-height)) /
       2
     );
     right: var(--panel-inset);
@@ -4219,8 +4222,7 @@ button.call-control {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  /* 44px, or its line and its border where larger text makes that more. */
-  height: max(44px, var(--line-body-phone) + 3px);
+  height: var(--search-field-height);
   padding: 0 6px 0 14px;
   border: 1.5px solid transparent;
   border-radius: var(--radius-pill);
@@ -4530,6 +4532,8 @@ button.chip.set .chip-end {
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);
+  /* Its placeholder, longer than the field at a large text size, is cut with an ellipsis. */
+  text-overflow: ellipsis;
 }
 
 /*
@@ -4617,6 +4621,7 @@ button.chip.set .chip-end {
 
 .zone-picker input {
   width: 100%;
+  text-overflow: ellipsis;
 }
 
 .zone-name {
@@ -7082,6 +7087,8 @@ a.entry-mark.held-mark {
    */
   .tabs button {
     --taller: max(0px, var(--line-caption) - 16px);
+    /* How far down that room puts the icon, 9px in at the usual size, and its marks with it. */
+    --icon-down: max(0px, var(--taller) - 9px);
     position: relative;
     flex: 1 1 0;
     flex-direction: column;
@@ -7129,7 +7136,7 @@ a.entry-mark.held-mark {
   /* The Call's phone at the Agent icon's other shoulder, so it is never taken for the unread dot. */
   .tabs .call-mark {
     position: absolute;
-    top: 1px;
+    top: calc(1px + var(--icon-down));
     right: calc(50% + 9px);
     display: flex;
     padding: 2px;
@@ -7140,7 +7147,7 @@ a.entry-mark.held-mark {
 
   .tabs .unread-mark {
     position: absolute;
-    top: 6px;
+    top: calc(6px + var(--icon-down));
     left: calc(50% + 6px);
     width: 10px;
     height: 10px;
@@ -7229,7 +7236,7 @@ a.entry-mark.held-mark {
   /*
    * An Entry's page sits on the ground, as a Task's page does here, its parts on surface: the
    * words, its Tasks and the question asked before leaving. Its padding is a phone's gutter, and
-   * its fields are at the Words' 17px.
+   * its fields are at the Words' size.
    */
   .entry-page {
     background: var(--ground);

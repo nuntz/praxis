@@ -1,16 +1,18 @@
 import type { Page, PlaywrightWorkerOptions, TestInfo } from "@playwright/test";
 import { typography } from "../apps/pwa/src/design/tokens.ts";
 import {
+  CONTEXTS_SECTIONS,
   callContextTool,
   contextOfOwn,
+  DEPLOYMENTS_SECTIONS,
   dayAfter,
   drawn,
   entryAction,
   expect,
   openJournal,
-  openSettings,
   opensPage,
   settled,
+  showSection,
   showTab,
   test,
   todayOf,
@@ -45,7 +47,7 @@ export function browserFontSize(px: number) {
   };
 }
 
-/** A Task's, a Project's and an Entry's words every one of these journeys finds. */
+/** The Task and the Project whose pages these journeys open, by title and name. */
 export const RENT = "Pay the rent";
 export const KITCHEN = "Renovate the kitchen";
 
@@ -103,10 +105,15 @@ export async function eachPage(
     const opened = attention.getByRole("dialog", { name: title });
     await settled(opened);
     await look(shown);
-    await opened.locator(".inspector-page").evaluate((body) => {
-      body.scrollTop = body.scrollHeight;
-    });
-    await look(`${shown}, at its end`);
+    if (title === RENT) {
+      await opened.getByRole("button", { name: /^Waits on Nothing/ }).click();
+      await expect(
+        opened.getByRole("combobox", { name: "Find a Task or Project to wait on" }),
+      ).toBeVisible();
+      await settled(opened);
+      await look("what the Task can wait on");
+      await opened.getByRole("button", { name: `Back to ${RENT}`, exact: true }).click();
+    }
     await opened.getByRole("button", { name: "Back to Attention", exact: true }).click();
     await expect(opened).toHaveCount(0);
   }
@@ -132,7 +139,7 @@ export async function eachPage(
 
 /**
  * The text drawn at another size, or on another line, than a type style's grown in step with the
- * browser's font size, each as "words, size/line". A field a finger types in is never under 16px.
+ * browser's font size, each as "words, size/line".
  */
 export async function offItsStyle(page: Page, px: number): Promise<string[]> {
   await drawn(page);
@@ -257,6 +264,27 @@ export async function drawnWrong(page: Page): Promise<string[]> {
         if (across > 2 && down > 5) found.add(`"${one.words}" over "${other.words}"`);
       }
     });
+    // A field's own words are in no text node: what it holds, or its placeholder. Focused, Chrome
+    // cuts them with no ellipsis whatever its style, so the style is what is told.
+    const pen = document.createElement("canvas").getContext("2d");
+    if (!pen) throw new Error("The browser measures text on a canvas");
+    for (const field of document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+      "input:not([type=checkbox], [type=radio], [type=file], [type=date], [type=time]), select",
+    )) {
+      if (!shown(field) || field.getBoundingClientRect().width <= 1) continue;
+      const style = getComputedStyle(field);
+      const words =
+        field instanceof HTMLSelectElement
+          ? field.selectedOptions[0]?.text
+          : field.value || field.placeholder;
+      if (!words || style.textOverflow === "ellipsis") continue;
+      pen.font = style.font;
+      const room =
+        field.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      if (pen.measureText(words).width > room + 1) found.add(`cut in its field: "${words}"`);
+    }
     for (const control of document.querySelectorAll("button, a, input, textarea, select")) {
       if (!shown(control) || control.closest(sideways)) continue;
       const box = control.getBoundingClientRect();
@@ -270,6 +298,67 @@ export async function drawnWrong(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * What `drawnWrong()` finds as each part that scrolls is read from its top to its end, a step short
+ * of what it shows at a time, each put back where it was.
+ */
+export async function drawnWrongThroughout(page: Page): Promise<string[]> {
+  const found = new Set(await drawnWrong(page));
+  const scrollers = await page.locator("body *").evaluateAll((all) =>
+    all.flatMap((element, at) => {
+      const { overflowY } = getComputedStyle(element);
+      const scrolls =
+        (overflowY === "auto" || overflowY === "scroll") &&
+        element.scrollHeight > element.clientHeight + 1 &&
+        element.clientHeight > 0 &&
+        element.checkVisibility({ visibilityProperty: true }) &&
+        !element.matches("textarea") &&
+        !element.closest("[inert]");
+      return scrolls ? [{ at, was: element.scrollTop }] : [];
+    }),
+  );
+  for (const { at, was } of scrollers) {
+    const scroller = await page.locator("body *").nth(at).elementHandle();
+    if (!scroller) throw new Error("A part that scrolls stays while it is read");
+    for (let step = 0, more = true; more; step++) {
+      more = await scroller.evaluate((element, step) => {
+        element.scrollTop = step * element.clientHeight * 0.8;
+        return element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+      }, step);
+      for (const wrong of await drawnWrong(page)) found.add(wrong);
+    }
+    await scroller.evaluate((element, was) => {
+      element.scrollTop = was;
+    }, was);
+  }
+  return [...found];
+}
+
+/**
+ * The controls a press cannot reach: each brought into view as a person scrolls to it, then what is
+ * drawn at its middle is something else. One in a column a page covers is not the person's to press.
+ */
+export async function outOfReach(page: Page): Promise<string[]> {
+  await drawn(page);
+  return page.evaluate(() => {
+    const found: string[] = [];
+    for (const control of document.querySelectorAll("button, a, input, textarea, select")) {
+      if (!control.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (control.closest("[inert], .skip-links")) continue;
+      if (control.getBoundingClientRect().width <= 1) continue;
+      control.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      // A link that wraps is pressed on its first line: its box's middle may be between its lines.
+      const box = control.getClientRects()[0] ?? control.getBoundingClientRect();
+      const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      if (at && (control.contains(at) || at.closest("label")?.contains(control))) continue;
+      const over = at ? `${at.tagName.toLowerCase()}.${at.getAttribute("class")}` : "nothing";
+      const named = `${control.id} "${control.getAttribute("aria-label")}" ${control.textContent}`;
+      found.push(`${control.tagName.toLowerCase()} ${named} is under ${over}`);
+    }
+    return found;
+  });
+}
+
 /** The journey that every text and its line grow in step, for a spec at one browser font size. */
 export function textInStep(px: number) {
   test(`with the browser's font size at ${px}px, every text and its line are ${px}/16 of their size at 16px, on the main screen, a Task's, a Project's and an Entry's page and in Settings`, async ({
@@ -280,7 +369,11 @@ export function textInStep(px: number) {
     await eachPage(page, testInfo, entry, async (shown) => {
       expect.soft(await offItsStyle(page, px), shown).toEqual([]);
     });
-    await openSettings(page, "General");
-    expect.soft(await offItsStyle(page, px), "Settings").toEqual([]);
+    await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
+    for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
+      const shown = await showSection(page, section);
+      await expect(shown.getByRole("heading").first()).toBeVisible();
+      expect.soft(await offItsStyle(page, px), section).toEqual([]);
+    }
   });
 }

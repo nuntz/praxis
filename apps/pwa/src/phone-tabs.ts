@@ -1,9 +1,9 @@
 import { onCleanup, onMount } from "solid-js";
 
 /**
- * Lays out the phone's tabs by the text's size and the bar's width (section 8.1): one tab on each
- * of three lines where the text is too large for their names on one line of the bar, their `nav`
- * marked `data-stacked`, which the stylesheet lays them out by, as `placeTabs()` does the side
+ * Lays out the phone's tabs by the text's size and the bar's width (DESIGN.md, Phone tabs): one tab
+ * on each of three lines where the text is too large for their names on one line of the bar, their
+ * `nav` marked `data-stacked`, which the stylesheet lays them out by, as `placeTabs()` does the side
  * panel's. Given the `nav`'s hidden measure, drawn as wide as the bar is with the three names on one
  * line, so a count that changes and a tab chosen move nothing. Called as the `nav` is made.
  */

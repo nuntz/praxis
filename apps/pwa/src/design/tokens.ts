@@ -96,7 +96,8 @@ export const families = {
  * are drawn tighter.
  *
  * `size` and `line` are in px at a browser's usual font size, 16px, and written out in `rem`
- * (`rem()`), so text follows the size the person set in the browser. Every other token stays in px.
+ * (`rem()`), so text follows the size the person set in the browser. Every space and corner stays
+ * in px.
  */
 type TypeStyle = {
   family: keyof typeof families;
