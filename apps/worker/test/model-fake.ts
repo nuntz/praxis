@@ -331,6 +331,13 @@ export function refusedRequest(
 /** A refused request, in the provider's shape. */
 export const REQUEST_REFUSED = refusedRequest();
 
+/**
+ * How pi-ai words an answer that never matched a tool's schema (stop reason
+ * `schema_enforcement_failed`): test/model.test.ts holds these words to its own.
+ */
+export const NEVER_MATCHED =
+  "Claude's output did not match a strict schema (schema_enforcement_failed); the request can be sent again";
+
 /** A script whose every answer is the provider's error, in these words. */
 export function failing(error: string): Script {
   return () => fauxAssistantMessage([], { stopReason: "error", errorMessage: error });

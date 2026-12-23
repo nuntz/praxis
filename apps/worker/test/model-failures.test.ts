@@ -8,6 +8,7 @@ import {
   failing,
   KEY_REFUSED,
   lastWords,
+  NEVER_MATCHED,
   REQUEST_REFUSED,
   refusedRequest,
   SCRIPTED_RETRY,
@@ -61,6 +62,29 @@ describe("send_message when the model cannot be reached", () => {
     expect(faux.state.callCount).toBe(1 + SCRIPTED_RETRY.maxRetries);
     expect(await messages(context)).toEqual([
       { ...sent, notice: { run: expect.any(String), failure: "model_unavailable" } },
+    ]);
+  });
+
+  test("an answer that never matched a tool's schema is asked for again, and the Run answers", async () => {
+    let asked = 0;
+    const faux = scriptModel(failingWhile(() => ++asked === 1, NEVER_MATCHED));
+    const context = newContext();
+
+    await sendAndSettle(context, marked("Are you there?"));
+
+    expect(faux.state.callCount).toBe(2);
+    expect((await messages(context)).map(({ from }) => from)).toEqual(["agent", "person"]);
+  });
+
+  test("a Run whose every answer never matched a tool's schema fails as the model not reached", async () => {
+    const faux = scriptModel(failing(NEVER_MATCHED));
+    const context = newContext();
+
+    await sendAndSettle(context, marked("Are you there?"));
+
+    expect(faux.state.callCount).toBe(1 + SCRIPTED_RETRY.maxRetries);
+    expect(await messages(context)).toMatchObject([
+      { from: "person", notice: { failure: "model_unavailable" } },
     ]);
   });
 

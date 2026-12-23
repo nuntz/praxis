@@ -16,9 +16,10 @@ import { fakeAccess, TEST_APPLICATION, THROUGH_OAUTH } from "./access-fake.ts";
 import { type Dump, dumpObject, layDump, shapeOf } from "./dump.ts";
 import { type FixtureIds, fixtureName } from "./fixture-scenario.ts";
 import pending from "./fixtures/pi-1.5.2-pending/pending.json";
+import pending110 from "./fixtures/pi-1.10.0-pending/pending.json";
 import { adoptMarkers, marked } from "./markers.ts";
 import { holdMeanings } from "./meaning-fake.ts";
-import { calling, scriptModel } from "./model-fake.ts";
+import { answering, calling, scriptModel, textOf } from "./model-fake.ts";
 import { asRestored, restore, restoredIds } from "./restoring.ts";
 import {
   contextIn,
@@ -667,5 +668,77 @@ describe("Pi 1.5.2's persisted pending generation", () => {
     await deployment.wakeAgain(pending.contextId);
     expect(value(await context.call(hand, "list_entries", {})).items).toEqual(entries);
     expect(value(await context.call(hand, "list_runs", {})).items).toEqual(runs);
+  });
+});
+
+// fixtures/pi-1.10.0-pending/pending.json was captured on master 09e9aaa with the runtime's three
+// packages at 1.10.0, as the one above was, and is made up too. Its Conversation holds what 1.10.0
+// kept of a Run that ended: an attempt that failed and was asked again, four reads of a long Entry
+// with their results, a compaction that ended with Praxis's summary, and the answer. A second
+// Message's Run then called record_entry and its answer was held as the dump was taken, so
+// submission 33 is placed, generation 38 runs in phase request and `pi.live` holds its Run.
+describe("a Conversation written under Pi 1.10.0", () => {
+  test("opens, ends the Run it left going, goes on, and can be cleared", async () => {
+    adoptMarkers(JSON.stringify(pending110.context));
+    const tasks = pending110.context.rows.pi_tasks.map(({ record }) => JSON.parse(record));
+    const versions = (kind: string) => [
+      ...new Set(tasks.filter((task) => task.kind === kind).map(({ version }) => version)),
+    ];
+    expect(["pi.generation", "pi.tool", "pi.compaction"].map(versions)).toEqual([[3], [5], [1]]);
+    expect(tasks.at(-1)).toMatchObject({
+      kind: "pi.generation",
+      state: { status: "running", checkpoint: { phase: "request" } },
+    });
+    expect(pending110.context.rows.pi_submissions.at(-1)?.status).toBe("placed");
+    const seen: string[] = [];
+    scriptModel((request, ...rest) => {
+      seen.push(request.messages.map(textOf).join("\n"));
+      return answering("Done.")(request, ...rest);
+    });
+    holdMeanings(pending110.contextId, pending110.context.rows.entries);
+    await layDump(
+      env.DEPLOYMENT.get(env.DEPLOYMENT.idFromString(pending110.deploymentId)),
+      pending110.deployment as Dump,
+    );
+    await layDump(
+      env.CONTEXT.get(env.CONTEXT.idFromString(pending110.contextId)),
+      pending110.context as Dump,
+    );
+    const deployment = newDeployment(pending110.at, pending110.deploymentId);
+    const context = deployment.context(pending110.contextId);
+    const messages = async () =>
+      (value(await context.callAny(hand, "list_messages", {})) as MessagesPage).items;
+
+    // It opens, and the Run left going answers from the tool result it had.
+    await messages();
+    await context.runsEnded();
+    expect((await messages()).map(({ from }) => from)).toEqual([
+      "agent",
+      "person",
+      "agent",
+      "person",
+    ]);
+    const runs = value(await context.call(hand, "list_runs", {})).items;
+    expect(runs.map(({ ended }) => ended)).toEqual(["answered", "answered"]);
+    expect(runs[0]?.changes).toHaveLength(1);
+    const entries = value(await context.call(hand, "list_entries", {})).items;
+    expect(entries).toHaveLength(pending110.context.rows.entries.length);
+
+    // It goes on: the model is shown the summary 1.10.0 kept, and what came after it.
+    const more = marked("After the upgrade");
+    value(await context.callAny(hand, "send_message", { words: more }));
+    await context.runsEnded();
+    expect(await messages()).toHaveLength(6);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("The person was sorting out the boiler.");
+    expect(seen[1]).toContain(more);
+
+    // It can be cleared, and starts afresh.
+    value(await context.call(hand, "clear_conversation", { up_to: pending110.at }));
+    expect(await messages()).toEqual([]);
+    value(await context.callAny(hand, "send_message", { words: marked("Afresh") }));
+    await context.runsEnded();
+    expect(await messages()).toHaveLength(2);
+    expect(value(await context.call(hand, "list_entries", {})).items).toEqual(entries);
   });
 });

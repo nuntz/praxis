@@ -37,15 +37,13 @@ export const RUN_RETRY: RunRetry = { maxRetries: 3, baseDelayMs: 1000, maxAgentD
 /** What a model costs, in US dollars per million tokens. */
 export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
 
-const SONNET_56_PRICE: Price = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 };
-
 /**
  * The models the code ships a price for, so every Run can be counted against the cap (ADR 0017).
  * Another model is a release.
  */
 export const PRICES: Readonly<Record<string, Price>> = {
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  "claude-sonnet-5-6": SONNET_56_PRICE,
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
 };
 
 /** The model a Deployment runs on when its configuration names none. */
@@ -98,7 +96,7 @@ export function anthropicModel(env: ModelConfiguration): AgentModel | NoAgent {
       fileExists: async () => false,
     },
   });
-  models.setProvider(praxisAnthropicProvider());
+  models.setProvider(anthropicProvider());
   // The runtime compacts above the window less `reserveTokens`, so this sets the size outright.
   const window = models.getModel("anthropic", id)?.contextWindow ?? 0;
   const compaction = {
@@ -106,27 +104,6 @@ export function anthropicModel(env: ModelConfiguration): AgentModel | NoAgent {
     keepRecentTokens: KEEP_RECENT_TOKENS,
   };
   return { models, provider: "anthropic", id, retry: RUN_RETRY, compaction };
-}
-
-/**
- * Pi 1.10 predates Sonnet 5.6. Use its own catalog entry once it ships one. Until then,
- * 5.6 shares 5.5's window, output limit, prices, and adaptive-thinking wire shape.
- * In particular, off: null keeps Pi from sending disabled thinking, and managed effort
- * enables prefix-mismatch handling when Praxis compacts or reshapes a Conversation.
- */
-function praxisAnthropicProvider() {
-  const provider = anthropicProvider();
-  const known = provider.getModels();
-  const id = "claude-sonnet-5-6";
-  if (known.some((model) => model.id === id)) return provider;
-  const previous = known.find((model) => model.id === "claude-sonnet-5-5");
-  if (!previous) throw new Error("Pi's Anthropic catalog has neither Sonnet 5.5 nor Sonnet 5.6");
-  const model = { ...previous, id, name: "Claude Sonnet 5.6", cost: SONNET_56_PRICE };
-  return {
-    ...provider,
-    getModels: () => [...known, model],
-    getAllModels: () => [...(provider.getAllModels?.() ?? known), model],
-  };
 }
 
 /**
