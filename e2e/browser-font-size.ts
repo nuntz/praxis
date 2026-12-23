@@ -1,8 +1,9 @@
-import type { Page, PlaywrightWorkerOptions, TestInfo } from "@playwright/test";
+import type { Locator, Page, PlaywrightWorkerOptions, TestInfo } from "@playwright/test";
 import { typography } from "../apps/pwa/src/design/tokens.ts";
 import {
   CONTEXTS_SECTIONS,
   callContextTool,
+  callDeploymentTool,
   contextOfOwn,
   DEPLOYMENTS_SECTIONS,
   dayAfter,
@@ -51,11 +52,63 @@ export function browserFontSize(px: number) {
 export const RENT = "Pay the rent";
 export const KITCHEN = "Renovate the kitchen";
 
+const STANDING = "Kept in mind";
+const DELETED = "Thrown away";
+
+type Section = (typeof CONTEXTS_SECTIONS | typeof DEPLOYMENTS_SECTIONS)[number];
+
+/**
+ * Each section of Settings: what it shows once what it reads has come, in a Context of `named`
+ * made by `aContextInUse()`, and how many fields a finger types in it has then.
+ */
+const SECTIONS: Record<Section, { once: (named: string) => string | RegExp; fields: number }> = {
+  General: { once: () => "Where this Device is now", fields: 1 },
+  "Brief and Review": { once: () => "Weekly Review", fields: 3 },
+  "Standing Entries": { once: () => STANDING, fields: 0 },
+  Changes: { once: () => "Task dates set", fields: 1 },
+  Trash: { once: () => DELETED, fields: 0 },
+  "Conversation and search": { once: () => "The index", fields: 0 },
+  Contexts: { once: (named) => named, fields: 0 },
+  Connections: { once: (named) => `Agent of ${named}`, fields: 0 },
+  Devices: { once: () => "Notifications on this Device", fields: 0 },
+  Spend: { once: () => /\$\d+\.\d\d of \$\d/, fields: 1 },
+  "Backups and Export": { once: () => "Last Backup", fields: 0 },
+};
+
+/**
+ * Settings opened, and each of its sections shown in turn, `look` given each once what it reads has
+ * come: before that a section is drawn with its heading alone, and nothing in it could be wrong.
+ */
+export async function eachSection(
+  page: Page,
+  named: string,
+  look: (section: Section, shown: Locator, fields: number) => Promise<void>,
+) {
+  await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
+  for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
+    const shown = await showSection(page, section);
+    const { once, fields } = SECTIONS[section];
+    await expect(shown, section).toContainText(once(named));
+    await expect(shown, section).not.toContainText("Reading…");
+    await look(section, shown, fields);
+  }
+}
+
 /** A Context of the journey's own, with something in each column and on each page. */
 export async function aContextInUse(page: Page, testInfo: TestInfo, named: string) {
   const context = await contextOfOwn(page, testInfo, named);
   const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
   const today = await todayOf(page, context.id);
+  // A row for each section of Settings that lists something.
+  const { record: standing } = await call("record_entry", { words: STANDING });
+  await call("mark_standing", { id: standing.id });
+  const { record: deleted } = await call("record_entry", { words: DELETED });
+  await call("delete_entry", { id: deleted.id });
+  await callDeploymentTool(page, "create_connection", {
+    name: `Agent of ${context.name}`,
+    context_id: context.id,
+    reading_only: false,
+  });
   const { record: person } = await call("create_person", { name: "Priya Raman" });
   const { record: project } = await call("create_project", { name: KITCHEN });
   const { record: entry } = await call("record_entry", {
@@ -304,28 +357,36 @@ export async function drawnWrong(page: Page): Promise<string[]> {
  */
 export async function drawnWrongThroughout(page: Page): Promise<string[]> {
   const found = new Set(await drawnWrong(page));
-  const scrollers = await page.locator("body *").evaluateAll((all) =>
-    all.flatMap((element, at) => {
+  // Held as elements, not by their place in the page, which moves as a late read lands.
+  const scrollers = await page.evaluateHandle(() =>
+    [...document.body.querySelectorAll("*")].filter((element) => {
       const { overflowY } = getComputedStyle(element);
-      const scrolls =
+      return (
         (overflowY === "auto" || overflowY === "scroll") &&
         element.scrollHeight > element.clientHeight + 1 &&
         element.clientHeight > 0 &&
         element.checkVisibility({ visibilityProperty: true }) &&
         !element.matches("textarea") &&
-        !element.closest("[inert]");
-      return scrolls ? [{ at, was: element.scrollTop }] : [];
+        !element.closest("[inert]")
+      );
     }),
   );
-  for (const { at, was } of scrollers) {
-    const scroller = await page.locator("body *").nth(at).elementHandle();
-    if (!scroller) throw new Error("A part that scrolls stays while it is read");
-    for (let step = 0, more = true; more; step++) {
-      more = await scroller.evaluate((element, step) => {
-        element.scrollTop = step * element.clientHeight * 0.8;
-        return element.scrollTop + element.clientHeight < element.scrollHeight - 1;
-      }, step);
+  for (const held of (await scrollers.getProperties()).values()) {
+    const scroller = held.asElement();
+    if (!scroller) continue;
+    const was = await scroller.evaluate((element) => {
+      const { scrollTop } = element;
+      element.scrollTop = 0;
+      return scrollTop;
+    });
+    for (let further = true; further; ) {
       for (const wrong of await drawnWrong(page)) found.add(wrong);
+      // At its end, or gone from the page, it goes no further.
+      further = await scroller.evaluate((element) => {
+        const { scrollTop } = element;
+        element.scrollTop += element.clientHeight * 0.8;
+        return element.scrollTop > scrollTop;
+      });
     }
     await scroller.evaluate((element, was) => {
       element.scrollTop = was;
@@ -336,7 +397,8 @@ export async function drawnWrongThroughout(page: Page): Promise<string[]> {
 
 /**
  * The controls a press cannot reach: each brought into view as a person scrolls to it, then what is
- * drawn at its middle is something else. One in a column a page covers is not the person's to press.
+ * drawn at its middle is something else, or it was brought there by moving a box that hides what runs
+ * past it, which a person cannot scroll. One in a column a page covers is not the person's to press.
  */
 export async function outOfReach(page: Page): Promise<string[]> {
   await drawn(page);
@@ -346,13 +408,32 @@ export async function outOfReach(page: Page): Promise<string[]> {
       if (!control.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       if (control.closest("[inert], .skip-links")) continue;
       if (control.getBoundingClientRect().width <= 1) continue;
+      const hiding: { up: Element; left: number; top: number }[] = [];
+      for (let up = control.parentElement; up; up = up.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(up);
+        if (overflowX === "hidden" || overflowY === "hidden") {
+          hiding.push({ up, left: up.scrollLeft, top: up.scrollTop });
+        }
+      }
       control.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const named = `${control.id} "${control.getAttribute("aria-label")}" ${control.textContent}`;
+      const moved = hiding.find(({ up, left, top }) => {
+        const { overflowX, overflowY } = getComputedStyle(up);
+        return (
+          (overflowX === "hidden" && up.scrollLeft !== left) ||
+          (overflowY === "hidden" && up.scrollTop !== top)
+        );
+      });
+      if (moved) {
+        moved.up.scrollTo({ left: moved.left, top: moved.top, behavior: "instant" });
+        found.push(`${control.tagName.toLowerCase()} ${named} is cut by ${moved.up.className}`);
+        continue;
+      }
       // A link that wraps is pressed on its first line: its box's middle may be between its lines.
       const box = control.getClientRects()[0] ?? control.getBoundingClientRect();
       const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
       if (at && (control.contains(at) || at.closest("label")?.contains(control))) continue;
       const over = at ? `${at.tagName.toLowerCase()}.${at.getAttribute("class")}` : "nothing";
-      const named = `${control.id} "${control.getAttribute("aria-label")}" ${control.textContent}`;
       found.push(`${control.tagName.toLowerCase()} ${named} is under ${over}`);
     }
     return found;
@@ -364,16 +445,13 @@ export function textInStep(px: number) {
   test(`with the browser's font size at ${px}px, every text and its line are ${px}/16 of their size at 16px, on the main screen, a Task's, a Project's and an Entry's page and in Settings`, async ({
     page,
   }, testInfo) => {
-    const { entry } = await aContextInUse(page, testInfo, `In step ${px}`);
+    const { entry, name } = await aContextInUse(page, testInfo, `In step ${px}`);
     await page.goto("/");
     await eachPage(page, testInfo, entry, async (shown) => {
       expect.soft(await offItsStyle(page, px), shown).toEqual([]);
     });
-    await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
-    for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
-      const shown = await showSection(page, section);
-      await expect(shown.getByRole("heading").first()).toBeVisible();
+    await eachSection(page, name, async (section) => {
       expect.soft(await offItsStyle(page, px), section).toEqual([]);
-    }
+    });
   });
 }

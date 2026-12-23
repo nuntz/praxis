@@ -1,8 +1,6 @@
 import type { Locator } from "@playwright/test";
-import { aContextInUse, browserFontSize, KITCHEN, RENT } from "./browser-font-size.ts";
+import { aContextInUse, browserFontSize, eachSection, KITCHEN, RENT } from "./browser-font-size.ts";
 import {
-  CONTEXTS_SECTIONS,
-  DEPLOYMENTS_SECTIONS,
   enterSearch,
   entryAction,
   expect,
@@ -10,7 +8,6 @@ import {
   openJournal,
   opensPage,
   settled,
-  showSection,
   showTab,
   test,
   typeOf,
@@ -30,7 +27,7 @@ for (const [turned, size] of [
     page,
   }, testInfo) => {
     test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
-    const { entry } = await aContextInUse(page, testInfo, "Small text");
+    const { entry, name } = await aContextInUse(page, testInfo, "Small text");
     const attention = page.getByRole("region", { name: "Attention", exact: true });
     await page.setViewportSize(size);
     const at = `${size.width}px wide`;
@@ -123,12 +120,9 @@ for (const [turned, size] of [
       .click();
     expect(await held(journal.getByRole("dialog", { name: "Time" }), "the search's days")).toBe(2);
 
-    let inSettings = 0;
     await page.goto("/");
-    await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
-    for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
-      inSettings += await held(await showSection(page, section), section);
-    }
-    expect(inSettings, at).toBeGreaterThan(3);
+    await eachSection(page, name, async (section, shown, fields) => {
+      expect(await held(shown, section), `${section}'s fields`).toBe(fields);
+    });
   });
 }

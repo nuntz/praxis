@@ -4,6 +4,7 @@ import {
   browserFontSize,
   drawnWrongThroughout,
   eachPage,
+  eachSection,
   outOfReach,
   RENT,
   textInStep,
@@ -11,8 +12,6 @@ import {
 import {
   agentTab,
   boxOf,
-  CONTEXTS_SECTIONS,
-  DEPLOYMENTS_SECTIONS,
   drawn,
   enterSearch,
   expect,
@@ -20,7 +19,6 @@ import {
   openJournal,
   opensPage,
   settled,
-  showSection,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -129,14 +127,9 @@ for (const size of SIZES) {
   }, testInfo) => {
     test.skip(onPhone(testInfo) !== size.width < 720, elsewhere);
     await page.setViewportSize(size);
-    await aContextInUse(page, testInfo, "Large Settings");
+    const { name } = await aContextInUse(page, testInfo, "Large Settings");
     await page.goto("/");
-    await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
-    for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
-      const shown = await showSection(page, section);
-      await expect(shown.getByRole("heading").first()).toBeVisible();
-      await wellDrawnAndReached(page, section);
-    }
+    await eachSection(page, name, (section) => wellDrawnAndReached(page, section));
   });
 }
 
