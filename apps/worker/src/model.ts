@@ -175,14 +175,14 @@ const REQUEST_REFUSED_TYPES = new Set([
  * by its status, its error's type, or its sentences for low credit, since it answers that as a
  * 400. Then the provider refusing the request itself: it answered with a 4xx, other than a rate
  * limit (429) or a timeout (408), which waiting mends, or, with no status, with the type of such
- * a refusal. Everything else, an answer of 5xx or none at all, is the model not being reached. The
- * shapes `detail` comes in are in `docs/pi-durable.md`.
+ * a refusal. Everything else, an answer of 5xx or none at all, is the model not being reached, and
+ * so is an answer that never matched a tool's schema (`schema_enforcement_failed`), since asking
+ * again can mend it. The shapes `detail` comes in are in `docs/pi-durable.md`.
  */
 export function runFailure(reason: string, detail: unknown, rawStopReason?: string): RunFailure {
   if (reason !== "model_error") return "model_unavailable";
   if (rawStopReason === DECLINED_STOP_REASON || detail === DECLINED_WITHOUT_EXPLANATION)
     return "model_declined";
-  if (rawStopReason === "schema_enforcement_failed") return "request_refused";
   if (typeof detail !== "string") return "model_unavailable";
   const { status, type } = providerAnswer(detail);
   if (status === undefined && type === undefined) {

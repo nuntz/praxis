@@ -2,6 +2,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 // pi-ai imports its Anthropic client the first time a model is asked. Imported here, it loads before
 // the tests, not inside the 5s of the first to ask, which it ran past in a full run under load.
 import "@earendil-works/pi-ai/api/anthropic-messages";
+import { mendedByWaiting } from "@praxis/domain";
 import { describe, expect, inject, test } from "vitest";
 import {
   type AgentModel,
@@ -266,9 +267,13 @@ describe("Sonnet 5.6 in the Anthropic provider", () => {
     ).toBeCloseTo(0.0056);
   });
 
-  test("a schema enforcement failure is not mistaken for an outage or a safety refusal", () => {
-    expect(runFailure("model_error", undefined, "schema_enforcement_failed")).toBe(
-      "request_refused",
+  test("an answer that never matched a tool's schema is one that asking again can mend", () => {
+    // pi-ai 1.10 does not know the stop reason, and fails the answer in these words.
+    const failure = runFailure(
+      "model_error",
+      "Unhandled stop reason: schema_enforcement_failed",
+      "schema_enforcement_failed",
     );
+    expect(mendedByWaiting(failure)).toBe(true);
   });
 });
