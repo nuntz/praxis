@@ -51,7 +51,9 @@ import {
 import { arrivalTime, startTimer } from "./arrival.ts";
 import {
   callById,
+  callCost,
   callRecord,
+  callSeconds,
   callsGoing,
   endCall,
   endCallUnheard,
@@ -88,7 +90,7 @@ import { contextFile } from "./context-file.ts";
 import { heldWaiting } from "./held-change-rows.ts";
 import { forgetOldKeys, holdsKeys, rememberKey, repeatedKey } from "./keys.ts";
 import { climb, releaseOf, type StuckUpgrade, stuckWords } from "./ladder.ts";
-import { logCall, logCallCorrected } from "./log.ts";
+import { logCall, logCallCorrected, logCallEnded } from "./log.ts";
 import { LIKE_ENOUGH, type MeaningIndex, NEAREST } from "./meaning.ts";
 import {
   anythingQueued,
@@ -735,8 +737,7 @@ export function contextObject(
      * them: a Run or a pass over the meaning index's queue may have spent what it has yet to report,
      * in the month it started, and once the Context is deleted it no longer can.
      */
-    private reportsDue(): SpendReport[] {
-      const now = arrivalTime() + this.#clockSkew;
+    private reportsDue(now = arrivalTime() + this.#clockSkew): SpendReport[] {
       const lastMonth = boundsOfMonth(monthOf(now)).start - 1;
       return [
         ...this.correctionsDue().map(({ report }) => report),
@@ -844,12 +845,17 @@ export function contextObject(
       }
       // Its spend outlives it (section 5.7), and what is still to be counted of it is held only here:
       // the Deployment object took it before asking, and takes what came since from this answer.
-      const reports = this.reportsDue();
+      const now = arrivalTime() + this.#clockSkew;
+      const reports = this.reportsDue(now);
       const calls = callsGoing(sql);
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.#deleted = true;
-      for (const { session } of calls) void this.endSessionOfDeleted(session);
+      for (const { at, session } of calls) {
+        const seconds = callSeconds(at, now);
+        logCallEnded({ how: "context_deleted", seconds, cost: callCost(seconds) });
+        void this.endSessionOfDeleted(session);
+      }
       return success(reports);
     }
 
@@ -1520,7 +1526,8 @@ export function contextObject(
      * starting may be one of them, waiting on the Deployment object.
      */
     async endReplaced(id: string, at: number): Promise<void> {
-      if (this.#stuck !== null) return;
+      // Deleted since, the deletion has ended it.
+      if (this.#stuck !== null || this.#deleted) return;
       await this.endAtProvider(id, { at, ended: "replaced" });
     }
 

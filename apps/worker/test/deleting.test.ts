@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { embeddingCost } from "../src/meaning.ts";
 import { holdNextAsk, loseNextAnswer } from "./answer-faults.ts";
 import { deviceSwitchedOn } from "./devices.ts";
-import { marked } from "./markers.ts";
+import { logs, marked } from "./markers.ts";
 import {
   embeddingHeld,
   failMeaningAfter,
@@ -34,6 +34,9 @@ import { holdEnd, holdSetUp, setEndFailing, setEndReason, voiceSessions } from "
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
+
+/** What a Device offers to start a Call. */
+const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=device\r\n";
 
 type Made = Awaited<ReturnType<typeof contextWithItsDeployment>>;
 
@@ -269,8 +272,6 @@ describe("delete_context as a Message sent before the Context was retired waits 
 });
 
 describe("delete_context while a call sent before the Context was retired is under way", () => {
-  const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=device\r\n";
-
   const calling = ({ deployment, id }: Made, tool: string, input: object, by: Caller = hand) =>
     deployment.callUnjudgedIn(id, by, tool, input);
 
@@ -455,7 +456,7 @@ describe("delete_context while a Call is going", () => {
   /** A retired Context with a Call going there for 20 seconds, its session the first set up. */
   async function retiredInCall(): Promise<Made> {
     const made = await contextBeforeBrief();
-    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    value(await made.context.callAny(hand, "start_call", { offer: OFFER }));
     made.deployment.advance(20 * 1000);
     // The object's clock runs from the last call to reach it.
     value(await made.context.call(hand, "list_entries", {}));
@@ -480,7 +481,7 @@ describe("delete_context while a Call is going", () => {
     const { context: garden } = await contextIn(made.deployment, "Garden");
     value(await deleting(made));
 
-    value(await garden.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    value(await garden.callAny(hand, "start_call", { offer: OFFER }));
 
     expect(voiceSessions()).toMatchObject([{ timesEnded: 1 }, { timesEnded: 0 }]);
   });
@@ -516,7 +517,7 @@ describe("delete_context while a Call is going", () => {
     atOnce(await made.context.call(hand, "record_entry", { words: marked("Weeded the beds") }));
     await made.context.meaningSettled();
     value(await made.context.call(hand, "set_brief_time", { time: null }));
-    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    value(await made.context.callAny(hand, "start_call", { offer: OFFER }));
     await retire(made);
     setMeaningFailing(true);
 
@@ -535,7 +536,7 @@ describe("delete_context while the Context's alarm is at work", () => {
   test("a Call it is ending at the provider ends there, and nothing is kept of it", async () => {
     const made = await contextBeforeBrief();
     value(await made.context.call(hand, "set_brief_time", { time: null }));
-    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    value(await made.context.callAny(hand, "start_call", { offer: OFFER }));
     await retire(made);
     made.deployment.advance(MINUTE);
     const letGo = holdEnd();
@@ -552,11 +553,11 @@ describe("delete_context while the Context's alarm is at work", () => {
   test("two Calls gone silent, it looks for the second in no table, and the deletion ends it", async () => {
     const made = await contextBeforeBrief();
     value(await made.context.call(hand, "set_brief_time", { time: null }));
-    value(await made.context.callAny(hand, "start_call", { offer: "v=0\r\n" }));
+    value(await made.context.callAny(hand, "start_call", { offer: OFFER }));
     // The second is going, and the first is yet to hear that it took its place.
     const replaced = holdNextAsk("endReplaced");
     const second = made.deployment.callUnjudgedIn(made.id, hand, "start_call", {
-      offer: "v=0\r\n",
+      offer: OFFER,
     });
     await replaced.reached;
     await retire(made);
@@ -573,6 +574,8 @@ describe("delete_context while the Context's alarm is at work", () => {
     replaced.release();
     expect(await second).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(voiceSessions()).toMatchObject([{ timesEnded: 1 }, { timesEnded: 1 }]);
+    // Asked to end the first once deleted, the object answers: it has no Call left to end.
+    expect(logs().filter((line) => line.includes("unended"))).toEqual([]);
     expect(await made.deployment.leftBehindOf(made.id)).toEqual([]);
   });
 
