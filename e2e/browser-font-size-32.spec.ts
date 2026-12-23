@@ -18,9 +18,9 @@ import {
   expect,
   onPhone,
   openJournal,
-  openSettings,
   opensPage,
   settled,
+  showSection,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -131,11 +131,11 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await aContextInUse(page, testInfo, "Large Settings");
     await page.goto("/");
+    await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
     for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
-      const shown = await openSettings(page, section);
+      const shown = await showSection(page, section);
       await expect(shown.getByRole("heading").first()).toBeVisible();
       await wellDrawnAndReached(page, section);
-      await page.goto("/");
     }
   });
 }

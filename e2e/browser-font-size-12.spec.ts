@@ -8,9 +8,9 @@ import {
   expect,
   onPhone,
   openJournal,
-  openSettings,
   opensPage,
   settled,
+  showSection,
   showTab,
   test,
   typeOf,
@@ -22,17 +22,16 @@ import {
 
 test.use(browserFontSize(12));
 
-test("with the browser's font size at 12px, every field a finger types in is 16px at least, on a phone upright and held sideways", async ({
-  page,
-}, testInfo) => {
-  test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
-  const { entry } = await aContextInUse(page, testInfo, "Small text");
-  const attention = page.getByRole("region", { name: "Attention", exact: true });
-
-  for (const size of [
-    { width: 412, height: 839 },
-    { width: 844, height: 390 },
-  ]) {
+for (const [turned, size] of [
+  ["upright", { width: 412, height: 839 }],
+  ["held sideways", { width: 844, height: 390 }],
+] as const) {
+  test(`with the browser's font size at 12px, every field a finger types in is 16px at least, on a phone ${turned}`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(!onPhone(testInfo), "Only the phone's Device has a touch screen.");
+    const { entry } = await aContextInUse(page, testInfo, "Small text");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
     await page.setViewportSize(size);
     const at = `${size.width}px wide`;
     /** Each field shown in `scope`, at 16px at least, and how many there are. */
@@ -125,10 +124,11 @@ test("with the browser's font size at 12px, every field a finger types in is 16p
     expect(await held(journal.getByRole("dialog", { name: "Time" }), "the search's days")).toBe(2);
 
     let inSettings = 0;
+    await page.goto("/");
+    await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
     for (const section of [...CONTEXTS_SECTIONS, ...DEPLOYMENTS_SECTIONS]) {
-      await page.goto("/");
-      inSettings += await held(await openSettings(page, section), section);
+      inSettings += await held(await showSection(page, section), section);
     }
     expect(inSettings, at).toBeGreaterThan(3);
-  }
-});
+  });
+}
