@@ -479,7 +479,7 @@ The one motion is a page going one level deeper, beside a press fading back as i
 - **Do** wrap anything drawn in a Context's colours in `.accent-<name>` and use `--accent` and `--accent-tint`, never a named accent.
 - **Do** put an icon beside its label on the tabs, the sections of Settings, Attention's section headings (Loose's is `list`, not the circle a Task's control is drawn as), the groups of what a search finds and the primary buttons. Interface icons are Lucide, stroked with round caps, at the text colour.
 - **Do** say every state in words, beside any colour it takes.
-- **Do** keep text fields at 16px or larger at any width and at any font size of the browser's wherever a finger can reach them, a touch screen beside a trackpad too, so the page does not zoom when one is tapped. A field takes the larger of 16px and the browser's own size, and one drawn in a style of its own, as the Words are drafted and edited and a page's title is, the larger of 16px and that style's.
+- **Do** keep text fields at 16px or larger at any width and at any font size of the browser's wherever a finger can reach them, a touch screen beside a trackpad too, so the page does not zoom when one is tapped. A field takes the larger of 16px and the browser's own size, and one drawn in a style of its own, as the Words are drafted and edited and a page's title is, the larger of 16px and that style's. Where a field's words wrap, its line is never under 1.5 times its text, or 1.25 times in a page's title, so a small font size of the browser's does not run its lines together.
 - **Do** put every `:hover` look behind `(hover: hover) and (pointer: fine)`, so a tap on a touch screen leaves nothing hovered.
 
 ### Don't:

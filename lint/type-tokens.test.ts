@@ -16,7 +16,8 @@ import { root } from "./released.ts";
 // The one typed value is the touch screen's floor, DESIGN.md's Do: a field a finger can reach is
 // 16px or larger at any browser font size, so the page does not zoom. It is the larger of 16px and
 // either the browser's own size, `1rem`, or the size token the field is drawn in, always with the
-// `!important` no field's own rule may go under.
+// `!important` no field's own rule may go under. A field held at that size whose words wrap holds
+// its line too: the larger of its style's line token and some `em` of the field's own text.
 //
 // It reads the stylesheet as written, its comments left out, and only `font-size` and
 // `line-height` declarations: the `font` shorthand takes a token everywhere already.
@@ -29,8 +30,14 @@ const FROM_A_TOKEN = {
   "line-height": /^(var\(--line-[\w-]+\)|inherit|[\d.]+em)$/,
 };
 
-/** The touch screen's floor: the larger of 16px and the browser's own size, or a style's. */
-const FLOOR = /^max\(16px, (1rem|var\(--size-[\w-]+\))\) !important$/;
+/**
+ * The touch screen's floor: the larger of 16px and the browser's own size, or a style's, and for a
+ * line the larger of some `em` and a style's.
+ */
+const FLOOR = {
+  "font-size": /^max\(16px, (1rem|var\(--size-[\w-]+\))\) !important$/,
+  "line-height": /^max\([\d.]+em, var\(--line-[\w-]+\)\) !important$/,
+};
 
 /** Each `font-size` or `line-height` declared other than from a token or relative, as written. */
 function typedSizes(css: string): string[] {
@@ -38,7 +45,7 @@ function typedSizes(css: string): string[] {
   return [...uncommented.matchAll(/(?<![\w-])(font-size|line-height)\s*:\s*([^;}]+)/g)]
     .filter(([, property, value]) => {
       const written = value?.trim().replace(/\s+/g, " ") ?? "";
-      if (property === "font-size" && FLOOR.test(written)) return false;
+      if (FLOOR[property as keyof typeof FLOOR].test(written)) return false;
       const own = FROM_A_TOKEN[property as keyof typeof FROM_A_TOKEN];
       return !own.test(written.replace(/ !important$/, ""));
     })
@@ -58,6 +65,9 @@ test("a size or line height typed in px or rem, or from the other property's tok
     .row { line-height: inherit; }
     :is(input, textarea) { font-size:max(16px,  1rem)  !important; }
     .title-field { font-size: max(16px, var(--size-column-title)) !important; }
+    .title-field { line-height: max(1.25em, var(--line-column-title)) !important; }
+    .line-floored { line-height: max(1.5em, var(--line-words)); }
+    .line-in-px { line-height: max(26px, var(--line-words)) !important; }
     .stuck { font-size: 16px !important; }
     .floored { font-size: max(16px, 1rem); }
     .low { font-size: max(12px, 1rem) !important; }
@@ -71,6 +81,8 @@ test("a size or line height typed in px or rem, or from the other property's tok
     .at-a-size { line-height: var(--size-words); }
   `;
   expect(typedSizes(css)).toEqual([
+    "line-height: max(1.5em, var(--line-words))",
+    "line-height: max(26px, var(--line-words)) !important",
     "font-size: 16px !important",
     "font-size: max(16px, 1rem)",
     "font-size: max(12px, 1rem) !important",

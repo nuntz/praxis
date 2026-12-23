@@ -6049,6 +6049,10 @@ a.entry-mark.held-mark {
  * and that style's size: the Words, drafted in the Journal's composer and edited at their size (the
  * Words Lead Rule), and a page's title. The field that adds a Task is in Body on a phone's size, and
  * on a phone in the Words'.
+ *
+ * Where words wrap, their line is held with them, or at a small font size of the browser's it would
+ * go on shrinking under text that no longer does, until the lines ran into each other. Each share of
+ * the text is under its style's own, so the style's line is the one drawn from 16px up.
  */
 /* biome-ignore-start lint/complexity/noImportantStyles: a floor no field's own rule may go under, however specific it is written. */
 @media (any-pointer: coarse) {
@@ -6062,8 +6066,15 @@ a.entry-mark.held-mark {
     font-size: max(16px, var(--size-words)) !important;
   }
 
+  .composer textarea,
+  .entry-page-words,
+  .entry-editor textarea {
+    line-height: max(1.5em, var(--line-words)) !important;
+  }
+
   .inspector-title {
     font-size: max(16px, var(--size-column-title)) !important;
+    line-height: max(1.25em, var(--line-column-title)) !important;
   }
 
   .task.entry-page-add input {

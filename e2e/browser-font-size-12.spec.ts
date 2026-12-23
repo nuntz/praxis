@@ -14,8 +14,8 @@ import {
 } from "./fixtures.ts";
 
 // The screen with the browser's own font size at 12px, smaller than the usual 16px: the text is
-// smaller, and still no field a finger types in is under 16px, or iOS zooms the page into it
-// (DESIGN.md's Do on text fields).
+// smaller, and still no field a finger types in is under 16px, or iOS zooms the page into it, and
+// one whose words wrap keeps its lines apart (DESIGN.md's Do on text fields).
 
 test.use(browserFontSize(12));
 
@@ -53,8 +53,16 @@ for (const [turned, size] of [
     };
     /** One field by name, so one no longer found is not passed over. */
     const heldAlone = async (field: Locator, named: string) => {
-      const drawnAt = Number.parseFloat((await typeOf(field)).size);
+      const drawn = await typeOf(field);
+      const drawnAt = Number.parseFloat(drawn.size);
       expect.soft(drawnAt, `${named}, ${at}`).toBeGreaterThanOrEqual(16);
+      // Words that wrap keep a line that holds them, where the style's own is smaller by now.
+      if (await field.evaluate((element) => element instanceof HTMLTextAreaElement)) {
+        const line = Number.parseFloat(drawn.line);
+        expect
+          .soft(line / drawnAt, `the line of ${named} to its size, ${at}`)
+          .toBeGreaterThanOrEqual(1.25);
+      }
     };
 
     await page.goto("/");
