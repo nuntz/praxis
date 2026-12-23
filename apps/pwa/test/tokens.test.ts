@@ -6,6 +6,8 @@ import {
   colors,
   moreContrast,
   type Theme,
+  tokensCss,
+  typography,
 } from "../src/design/tokens.ts";
 
 // Every text pairing the design system names, in light and in dark, is at least 4.5:1 (WCAG 2.2
@@ -121,4 +123,20 @@ describe("a hairline, with more contrast asked for", () => {
     const hairline = colors[moreContrast.rule][theme];
     expect(contrast(hairline, colors[ground][theme])).toBeGreaterThanOrEqual(3);
   });
+});
+
+// Text follows the browser's own font size, and nothing else does (DESIGN.md, the Browser's Size
+// Rule): at its usual 16px each rem is the px its style names.
+test("each type style's size and line are written in rem, a sixteenth of its px, and every space and corner in px", () => {
+  const written = new Map(
+    [...tokensCss().matchAll(/--([\w-]+): ([^;]+);/g)].map(([, name, value]) => [name, value]),
+  );
+  for (const [name, { size, line }] of Object.entries(typography)) {
+    expect(written.get(`size-${name}`), name).toBe(`${size / 16}rem`);
+    expect(written.get(`line-${name}`), name).toBe(`${line / 16}rem`);
+    expect(written.get(`type-${name}`), name).toContain(` ${size / 16}rem/${line / 16}rem `);
+  }
+  for (const name of ["space-4", "panel-inset", "radius-md", "radius-pill"]) {
+    expect(written.get(name), name).toMatch(/^\d+px$/);
+  }
 });

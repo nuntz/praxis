@@ -13,8 +13,8 @@ import {
 
 // The side panel's head and Attention's rows with the browser's own minimum font size at 24px, the
 // largest Chrome's settings offer, so every word on the screen is drawn at 24px at least (section
-// 8.1). It is the one text setting of Chrome's that reaches Praxis, whose type is in px: its "Font
-// size" changes rem alone. The desktop's Device sets each width.
+// 8.1). Unlike Chrome's "Font size", which every style follows in step
+// (browser-font-size-32.spec.ts), it changes the smaller styles alone. The desktop's Device sets each width.
 
 test.use({
   launchOptions: async ({ launchOptions }, use) => {

@@ -94,6 +94,10 @@ export const families = {
  * `font` shorthand cannot carry it. Figtree has no tracking of its own for small sizes, as a
  * system face has, so the smallest styles are opened up a little to stay legible, and the titles
  * are drawn tighter.
+ *
+ * `size` and `line` are in px at a browser's usual font size, 16px, and written out in `rem`
+ * (`rem()`), so text follows the size the person set in the browser. Every space and corner stays
+ * in px.
  */
 type TypeStyle = {
   family: keyof typeof families;
@@ -161,6 +165,14 @@ export const easing = {
   "ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
 } as const;
 
+/** The font size a browser starts at, in px, which every size and line here is written for. */
+const USUAL_FONT_SIZE = 16;
+
+/** A length written for the browser's usual font size, as it follows the person's own. */
+function rem(px: number): string {
+  return `${px / USUAL_FONT_SIZE}rem`;
+}
+
 function declarations(entries: [string, string][]): string {
   return entries.map(([name, value]) => `  --${name}: ${value};`).join("\n");
 }
@@ -178,7 +190,7 @@ export function tokensCss(): string {
     ...Object.entries(families).map(([name, value]): [string, string] => [`font-${name}`, value]),
     ...Object.entries(typography).map(([name, style]): [string, string] => [
       `type-${name}`,
-      `${style.weight} ${style.size}px/${style.line}px var(--font-${style.family})`,
+      `${style.weight} ${rem(style.size)}/${rem(style.line)} var(--font-${style.family})`,
     ]),
     ...Object.entries(typography).flatMap(([name, style]): [string, string][] =>
       "tracking" in style ? [[`tracking-${name}`, `${style.tracking}em`]] : [],
@@ -186,12 +198,12 @@ export function tokensCss(): string {
     // Each style's line, for what is as tall as a line of it set elsewhere, as a day's caption is.
     ...Object.entries(typography).map(([name, style]): [string, string] => [
       `line-${name}`,
-      `${style.line}px`,
+      rem(style.line),
     ]),
     // Each style's size, for a field that takes a style's size and keeps its own line and weight.
     ...Object.entries(typography).map(([name, style]): [string, string] => [
       `size-${name}`,
-      `${style.size}px`,
+      rem(style.size),
     ]),
     ...Object.entries({ ...spacing, ...radius }).map(([name, px]): [string, string] => [
       name,
