@@ -246,7 +246,7 @@ export const AWAITING_NOTHING: Awaiting = { kind: "nothing" };
 
 /**
  * Whose read is drawn: Attention's own, sent after a change as the page's or the undo's own or as
- * the live channel's that overtook it, or the weeks ahead's, which the same change sets off and
+ * the live channel's after it, or the weeks ahead's, which the same change sets off and
  * which may be drawn first. A wait is settled by the read of the view that draws its row.
  */
 export type Reader = "attention" | "weeks ahead";
@@ -469,7 +469,7 @@ function afterShut(from: KeyedRow | null, read: Read, now: Now): Move | null {
 
 /**
  * The row an undo brought back, found by its record, drawn by a later read, as the live channel's
- * that overtook the undo's own or the weeks ahead's: it takes the focus, scrolled to, unless the
+ * after the undo's own failed or the weeks ahead's: it takes the focus, scrolled to, unless the
  * person has put the focus somewhere since.
  */
 function comingBack(row: KeyedRow, was: Focus, now: Now): Move | null {

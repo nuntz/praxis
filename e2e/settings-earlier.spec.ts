@@ -140,7 +140,7 @@ test("in Changes, a first line brought that is taller than the section takes the
   expect(moved, "the last line shown before, where it was").toBeLessThanOrEqual(1);
 });
 
-test("in Changes, a page read with a change made while it was out still hands the focus to the first line it brought, not to the change", async ({
+test("in Changes, a page whose list a change made while it was out has read again hands the focus to the first line it brought, not to the change, and leaves it there", async ({
   page,
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Changes overtaken");
@@ -151,16 +151,21 @@ test("in Changes, a page read with a change made while it was out still hands th
   const earlier = changes.getByRole("button", { name: "Show earlier", exact: true });
   await expect(lines).toHaveCount(50);
 
-  // The page is held, and the change's own read, sent after it, reads the list and the page afresh.
+  // The page is held as the change comes, whose own read, sent once the page is shown, reads the
+  // list and that page afresh.
   const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
   const held = await holdNext(page, reading);
   await pressEarlier(page, earlier);
   await held.asked();
   await callContextTool(page, id, "record_entry", { words: "Made meanwhile." });
+  const changeRead = await holdNext(page, reading);
+  await held.release();
+  await changeRead.asked();
+  await expect(lines).toHaveCount(51);
+  await expect(lines.filter({ hasText: "Change 1." })).toBeFocused();
+  await changeRead.release();
   await expect(lines).toHaveCount(52);
   await expect(lines.first()).toContainText("Made meanwhile.");
-  await held.release();
-  await expect(lines).toHaveCount(52);
   await expect(lines.filter({ hasText: "Change 1." })).toBeFocused();
 });
 

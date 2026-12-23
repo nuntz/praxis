@@ -34,7 +34,7 @@ export async function showEarlier(earlier: {
  * Changes' are: to the first row its page brought, or to what `openerOf` finds in it, whether the
  * button stays for a page after it or goes, so the next Tab goes on through what came. The view
  * says when it is pressed, and from its read (`followedRead()`) when a list is shown or a read
- * failed: the page may come with a change's read that overtook it, rows newer than any shown with
+ * failed: the page may come with a list read afresh for a change, rows newer than any shown with
  * it, so the first it brought is the one after the last that stood there before.
  */
 export function earlierFocus(list: {

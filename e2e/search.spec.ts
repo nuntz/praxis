@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { Locator } from "@playwright/test";
 import type { SearchHit } from "@praxis/domain";
 import {
+  accepted,
   boxOf,
   callContextTool,
   callDeploymentTool,
@@ -10,12 +11,14 @@ import {
   entryAction,
   expect,
   heard,
+  holdCall,
   holdLiveChanges,
   holdNext,
   MUTED,
   onPhone,
   openJournal,
   outlineCut,
+  pickTime,
   routeOnce,
   showTab,
   test,
@@ -504,7 +507,7 @@ test("Show more found that brings nothing to show leaves the focus on the last h
   await expect(hits).toHaveCount(50);
 });
 
-test("Show more found whose page a change's read brings, its own page in first, still hands the focus to the first hit it brought", async ({
+test("Show more found pressed while a change's read is out, that read in first, brings its page with the list read afresh and still hands the focus to the first hit it brought", async ({
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
@@ -524,26 +527,122 @@ test("Show more found whose page a change's read brings, its own page in first, 
   await expect(hits).toHaveCount(50);
   const before = await found.getByTestId("search-excerpt").allTextContents();
 
-  // Show more's page is held; a change made elsewhere meanwhile is read with it, and that read is
-  // held too, so Show more's own page comes in first, overtaken, and the change's read after.
+  // The read of a change made elsewhere is held, and Show more, pressed meanwhile, reads the list
+  // afresh and its page with it. That read is held too, so the change's comes in first, overtaken.
   const address = /\/tools\/search$/;
-  const morePage = await holdNext(page, address);
-  const more = found.getByRole("button", { name: "Show more found" });
-  await more.click();
-  await morePage.asked();
   const changeRead = await holdNext(page, address);
   const [first] = chores.tasks as { id: string }[];
   await call("set_task_dates", { id: first?.id, due_date: "2099-01-05" });
   await changeRead.asked();
-  await morePage.release();
-  await expect(more).toBeFocused();
+  const moreRead = await holdNext(page, address);
+  const more = found.getByRole("button", { name: "Show more found" });
+  await more.click();
+  await moreRead.asked();
   await changeRead.release();
+  await expect(hits).toHaveCount(50);
+  await expect(more).toBeFocused();
+  await moreRead.release();
 
   await expect(hits).toHaveCount(51);
   await expect(more).toHaveCount(0);
   const after = await found.getByTestId("search-excerpt").allTextContents();
-  const brought = hits.nth(after.findIndex((excerpt) => !before.includes(excerpt)));
-  await expect(brought.getByRole("link")).toBeFocused();
+  const broughtWords = after.find((excerpt) => !before.includes(excerpt));
+  if (!broughtWords) throw new Error("The page brought one Task");
+  const brought = hits.filter({ hasText: broughtWords }).getByRole("link");
+  await expect(brought).toBeFocused();
+
+  // Read again for another change, the list leaves the focus there.
+  const other = (chores.tasks as { id: string; title: string }[]).find(
+    (task) => task.title !== broughtWords,
+  );
+  await call("rename_task", { id: other?.id, title: `Renamed ${tag}` });
+  await expect(hits.filter({ hasText: `Renamed ${tag}` })).toHaveCount(1);
+  await expect(brought).toBeFocused();
+});
+
+test("a Task finished from its round control stays finished as a list the server read before the finish comes in after it", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Read before finished");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  const chore = `Oil the hinge ${tag}`;
+  const { record } = await call("record_entry", {
+    words: "Chores",
+    tasks: [{ title: chore }, { title: `Sweep the porch ${tag}` }],
+  });
+  const [, other] = record.tasks as { id: string }[];
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  await expect(found.getByTestId("search-hit")).toHaveCount(2);
+
+  // Pressed, the finish is held short of the server while a change made elsewhere has the list
+  // read, and that answer, the Task open in it, is held until the finish is answered.
+  const finishing = await holdCall(page, /\/tools\/finish_task$/);
+  await found.getByRole("button", { name: `Finish “${chore}”`, exact: true }).click();
+  await finishing.asked();
+  const address = /\/tools\/search$/;
+  const before = await holdNext(page, address);
+  await call("set_task_dates", { id: other?.id, due_date: "2099-01-05" });
+  await before.served();
+  const after = await holdNext(page, address);
+  await accepted(page, "finish_task", async () => finishing.letGo());
+  const reopen = found.getByRole("button", { name: `Reopen “${chore}”`, exact: true });
+  await expect(reopen).toBeVisible();
+
+  // The finish's own change is read after it, and held, so nothing mends what that answer shows.
+  await before.release();
+  await after.asked();
+  await expect(reopen).toBeVisible();
+  await after.release();
+  await expect(reopen).toBeVisible();
+});
+
+test("a Task finished from its round control and reopened elsewhere before the finish is answered shows open, a new search out as that answer comes", async ({
+  page,
+}, testInfo) => {
+  const tag = `${testInfo.project.name}${crypto.randomUUID().replaceAll("-", "")}`;
+  const context = await contextOfOwn(page, testInfo, "Reopened before answered");
+  const call = (tool: string, input: unknown) => callContextTool(page, context.id, tool, input);
+  const chore = `Oil the hinge ${tag}`;
+  const { record } = await call("record_entry", { words: "Chores", tasks: [{ title: chore }] });
+  const [task] = record.tasks as { id: string }[];
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await (await enterSearch(page)).fill(tag);
+  const found = journal.getByRole("region", { name: "Found" });
+  await expect(found.getByTestId("search-hit")).toHaveCount(1);
+
+  // The finish is in and its answer held; the list read for its change is held too, so nothing
+  // newer is shown as that answer comes.
+  const searches = /\/tools\/search$/;
+  const finishing = await holdNext(page, /\/tools\/finish_task$/);
+  const changeRead = await holdNext(page, searches);
+  const finish = found.getByRole("button", { name: `Finish “${chore}”`, exact: true });
+  await finish.click();
+  await finishing.served();
+  await changeRead.asked();
+  // Reopened elsewhere, and heard by the screen, whose Journal reads the Task for it.
+  const heardReopen = page.waitForResponse(
+    async (response) =>
+      /\/tools\/get_task$/.test(response.url()) &&
+      (await response.json()).value?.state?.is === "open",
+  );
+  await call("reopen_task", { id: task?.id });
+  await heardReopen;
+
+  // The search asked anew finds the Task open, and the finish's answer comes while it is out.
+  const newSearch = await holdNext(page, searches);
+  await pickTime(page, "Last 7 days");
+  await newSearch.served();
+  await finishing.release();
+  await newSearch.release();
+  await expect(finish).toBeVisible();
+  await expect(finish).toBeEnabled();
+  await changeRead.release();
+  await expect(finish).toBeVisible();
 });
 
 test("a Task reopened from its round control while Show more's page is out stays open as that page joins the list", async ({

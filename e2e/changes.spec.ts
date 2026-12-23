@@ -90,17 +90,17 @@ test("the person sees what changed and who changed it, with a Connection's reads
   await expect(list.getByTestId("change").first()).toContainText(later);
   await expect(list.getByTestId("change")).toHaveCount(2);
 
-  // A change that lands while the list is being read is shown once the read is in, and once: the
-  // answer from before it is dropped, and the list read again.
+  // A change that lands while the list is being read is shown once: the list is read again after
+  // that read, whose answer is from before the change or holds it already.
   const reading = new RegExp(`/api/contexts/${id}/tools/list_changes$`);
   const held = await holdNext(page, reading);
   await madeBy.selectOption({ label: "Anyone" });
   await held.asked();
-  const readAgain = page.waitForRequest(reading);
   const during = `Meanwhile from elsewhere ${tag}`;
   await agent.callTool({ name: "record_entry", arguments: { words: during } });
-  await readAgain;
+  const readAgain = page.waitForRequest(reading);
   await held.release();
+  await readAgain;
   await expect(list.getByTestId("change").filter({ hasText: during })).toHaveCount(1);
   await expect(list.getByTestId("change")).toHaveCount(5);
 });

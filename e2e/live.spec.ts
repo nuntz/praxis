@@ -1,4 +1,15 @@
-import { expect, lastShown, makeContext, openJournal, test } from "./fixtures.ts";
+import {
+  callContextTool,
+  conversationOfOwn,
+  expect,
+  holdAnswers,
+  lastShown,
+  makeContext,
+  openJournal,
+  opensPage,
+  showTab,
+  test,
+} from "./fixtures.ts";
 
 test("what changes in one tab shows in another at once, with no reload", async ({
   page,
@@ -36,4 +47,29 @@ test("what changes in one tab shows in another at once, with no reload", async (
   );
 
   await watcher.close();
+});
+
+test("the Agent's answer shows while every read of Attention for a Task renamed elsewhere is still out", async ({
+  page,
+}, testInfo) => {
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Not kept waiting");
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words: `Errands ${tag}`,
+    tasks: [{ title: `Oil the hinge ${tag}` }],
+  });
+  const [task] = record.tasks as { id: string }[];
+  const { conversation, composer } = await open();
+  await expect(composer).toBeVisible();
+
+  const reads = await holdAnswers(page, "view_attention");
+  const renamed = `Oil the lock ${tag}`;
+  await callContextTool(page, id, "rename_task", { id: task?.id, title: renamed });
+  await reads.sent({});
+  await callContextTool(page, id, "send_message", { words: `Say: The lock it is ${tag}.` });
+  await expect(conversation.getByText(`The lock it is ${tag}.`, { exact: true })).toBeVisible();
+
+  await reads.stop();
+  await showTab(page, testInfo, "Attention");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await expect(attention.getByRole("button", { name: opensPage(renamed) })).toBeVisible();
 });

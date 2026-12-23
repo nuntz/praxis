@@ -197,7 +197,9 @@ export function createSearch(props: {
     unansweredSaid: SEARCH_NOT_DONE,
     onShown() {
       settled();
-      // Show more's page is in the list now shown, read alone or with a change's read: whether its
+      // A list shown since is no answer to Show more's page that failed, whose button asks it anew.
+      moreFailed = null;
+      // Show more's page is in the list now shown, read alone or with the list afresh: whether its
       // button held the focus, and the hits drawn before, are taken before the list is drawn.
       const pressed = moreAsked;
       moreAsked = null;
@@ -209,8 +211,9 @@ export function createSearch(props: {
       }
     },
     onFailed(failure) {
-      // Show more's page failed with it is asked again with the search that failed.
-      moreFailed = moreAsked;
+      // Show more's page failed with it is asked again with the search that failed, and stays so
+      // while the list, read again for a change that came meanwhile, fails too.
+      moreFailed = moreAsked ?? moreFailed;
       moreAsked = null;
       // Failed for want of the network, it is asked again once the network is back; Praxis
       // answering with no tool's answer, its Try again asks it; refused, nothing asks it again.
@@ -400,7 +403,8 @@ export function createSearch(props: {
    * The next page, joined to its kinds' groups. Whether the button stays for a page after it or the
    * last one takes it away, the focus it held as the page came goes to the first hit it brought, in
    * the list's order, and the next Tab goes on from there, never from a button the page pushed below
-   * the view. A change read meanwhile reads it with the list, which hands the focus on as it comes;
+   * the view. Asked while a change's read is out, it is read with the list, which hands the focus on
+   * as it comes; a change that comes while it is out is read after it, the focus on that hit still;
    * a search asked meanwhile drops it: the list it would join is gone.
    */
   let moreAsked: { button: HTMLElement; pressed: boolean } | null = null;
@@ -541,6 +545,10 @@ export function createSearch(props: {
         if ((listed.about()?.nth ?? Infinity) > readsAtPress) return;
         placed.set(task.id, { task, readsAtPress });
         patchTask(task);
+        // A list read since the press and not shown yet may be from before the write, as one read
+        // for a change made elsewhere: shown, it would take back what the write did, so it is read
+        // again (CODING_STANDARDS.md, Reads and changes).
+        if (reading !== null && readsSent > readsAtPress) void listed.read();
       };
     },
     // Said once a change from a hit is made, accepted or kept Unsent: the person's next change from

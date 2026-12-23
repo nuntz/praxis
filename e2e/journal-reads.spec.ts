@@ -764,6 +764,47 @@ test("Entries deleted elsewhere, one with a Task, all leave the Journal while ev
   await expectShown(journal, [kept.id]);
 });
 
+test("Entries with a Task each deleted elsewhere all leave the Journal while Attention's read of the first is still out, and Attention is read once more for the rest", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Cleared in a burst");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const record = async (words: string) =>
+    (
+      await callContextTool(page, id, "record_entry", {
+        words: `${words} ${tag}`,
+        tasks: [{ title: `See to the ${words} ${tag}` }],
+      })
+    ).record as { id: string };
+  const gone: { id: string }[] = [];
+  for (const words of ["lease", "gutters", "rent", "fence"]) gone.push(await record(words));
+  const kept = await record("gate");
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expectShown(
+    journal,
+    [...gone, kept].map((entry) => entry.id),
+  );
+
+  const reads = await holdAnswers(page, "view_attention");
+  const sent = sentTo(page, "view_attention");
+  for (const entry of gone) await callContextTool(page, id, "delete_entry", { id: entry.id });
+  await expectShown(journal, [kept.id]);
+  await reads.sent({});
+  expect(sent).toHaveLength(1);
+
+  await reads.release();
+  await expect.poll(() => sent.length).toBe(2);
+  await reads.stop();
+  await showTab(page, testInfo, "Attention");
+  const loose = page
+    .getByRole("region", { name: "Attention", exact: true })
+    .getByRole("region", { name: "Loose", exact: true });
+  await expect(loose.getByRole("listitem")).toHaveCount(1);
+  await expect(loose).toContainText(`See to the gate ${tag}`);
+  expect(sent).toHaveLength(2);
+});
+
 test("an Entry the person deletes leaves the Journal while every read of an Entry or a Task is still out, said with Restore, which has the focus", async ({
   page,
 }, testInfo) => {
