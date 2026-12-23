@@ -187,8 +187,8 @@ export function Journal(props: {
   /**
    * Read the newest page, or with a cursor the one before the earliest shown: one read, so the last
    * asked wins. A change heard while it is out does not have it read again, as a burst of them
-   * would keep it from ever showing: its records are placed by id, and what the changes' own reads
-   * showed meanwhile, which is newer, is shown again over them (CODING_STANDARDS.md, Reads and
+   * would keep it from ever showing: its records are placed by id, and what the changes showed
+   * or took off meanwhile, which is newer, is done again over them (CODING_STANDARDS.md, Reads and
    * changes).
    */
   const pages = latestRead(async (current, cursor?: string) => {
