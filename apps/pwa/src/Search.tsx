@@ -127,14 +127,12 @@ export function createSearch(props: {
   // Whether Close in meaning was unfolded, for these words: new words fold it again.
   const [meaningUnfolded, setMeaningUnfolded] = createSignal(false);
   // Counts each list read from its first page, so a list shown says whether it was read after a
-  // Task's round control was pressed, or its write answered (`About`'s `nth`).
+  // Task's round control was pressed (`About`'s `nth`).
   let readsSent = 0;
-  // What a round control's write answered, placed over each list shown that was read before that
-  // answer, as an earlier page joins the list read before, or one read for a change made elsewhere
-  // comes in after it, until a list read since shows the Task as it now is. One read between the
-  // press and the answer may be from before the write, and a change it holds that is newer is read
-  // again after it, as every change is.
-  const placed = new Map<string, { task: Task; readsAtAnswer: number }>();
+  // What a round control's write answered, placed over each list shown that was read before it was
+  // pressed, as an earlier page joins the list read before, until a list read since shows the Task
+  // as it now is.
+  const placed = new Map<string, { task: Task; readsAtPress: number }>();
   // Where the caret was in the field as the focus last left it, by Down or any other way, so Up from
   // the first hit puts it back there.
   let caretLeft: Caret | null = null;
@@ -237,7 +235,7 @@ export function createSearch(props: {
         const asked = about?.asked ?? null;
         setHits(read === null || asked === null ? null : read);
         for (const [id, answer] of placed) {
-          if ((about?.nth ?? Infinity) > answer.readsAtAnswer) placed.delete(id);
+          if ((about?.nth ?? Infinity) > answer.readsAtPress) placed.delete(id);
           else patchTask(answer.task);
         }
         if (asked !== null && asked !== shownAsked) hitList.toFirst();
@@ -545,8 +543,12 @@ export function createSearch(props: {
       const readsAtPress = readsSent;
       return (task) => {
         if ((listed.about()?.nth ?? Infinity) > readsAtPress) return;
-        placed.set(task.id, { task, readsAtAnswer: readsSent });
+        placed.set(task.id, { task, readsAtPress });
         patchTask(task);
+        // A list read since the press and not shown yet may be from before the write, as one read
+        // for a change made elsewhere: shown, it would take back what the write did, so it is read
+        // again (CODING_STANDARDS.md, Reads and changes).
+        if (reading !== null && readsSent > readsAtPress) void listed.read();
       };
     },
     // Said once a change from a hit is made, accepted or kept Unsent: the person's next change from

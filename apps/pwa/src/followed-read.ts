@@ -193,7 +193,7 @@ export type Paged<T, C = string, W = never> = ViewOptions<T[]> & {
  * - It reads once `live.ready` settles, so a change made meanwhile is either read or brought, again
  *   on the changes the view says move it, and afresh when the live channel says to; a
  *   Deployment's view, which no Context's channel moves, reads at once (`followsLive`).
- * - The live channel never waits for a read. A change that comes while one is out drops nothing:
+ * - The live channel never waits for the read of a change. A change that comes while one is out drops nothing:
  *   that read is shown as it lands, though it may be from before the change, and one more is sent
  *   once it has ended, shown or failed, for all the changes that came meanwhile. Shown so, it is
  *   replaced whole by the read owed, so a steady run of changes never keeps the view from showing
@@ -481,7 +481,7 @@ function follow<V>(
     }
   }
   /**
-   * Read afresh for the live channel, which never waits for it: a fault it throws, which is no
+   * Read the view for a change the live channel brought, which never waits for it: a fault it throws, which is no
    * failure to say and which no one is waiting for, ends here.
    */
   function readUnwaited() {
@@ -502,8 +502,10 @@ function follow<V>(
         if (lastSent !== null) oneMoreOwed = true;
         else readUnwaited();
       },
-      readAfresh() {
-        if (follows()) readUnwaited();
+      // Waited on, as each listener's read afresh is: they go one after another, so what the last
+      // says of the Offline Copy is what the screen says.
+      async readAfresh() {
+        if (follows()) await read();
       },
     });
     onCleanup(() => {

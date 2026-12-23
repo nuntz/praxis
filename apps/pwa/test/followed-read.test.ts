@@ -152,17 +152,20 @@ describe("a view's followed read", () => {
     expect(read.answered()).toBe("later");
   });
 
-  test("keeps the live channel waiting on no read, of a change or afresh", async () => {
+  test("keeps the live channel waiting on no read of a change, only on one afresh", async () => {
     const { channel, tool } = await shown();
-    let handedOn = 0;
-    for (const listener of channel.listeners) {
-      void Promise.resolve(listener.changed?.(change("task"))).then(() => (handedOn += 1));
-      void Promise.resolve(listener.readAfresh?.()).then(() => (handedOn += 1));
-    }
+    const handedOn: string[] = [];
+    const [listener] = channel.listeners;
+    void Promise.resolve(listener?.changed?.(change("task"))).then(() => handedOn.push("change"));
     await settle();
-    // Both reads are still out.
+    expect(tool.calls).toHaveLength(2);
+    expect(handedOn).toEqual(["change"]);
+    void Promise.resolve(listener?.readAfresh?.()).then(() => handedOn.push("afresh"));
+    await settle();
     expect(tool.calls).toHaveLength(3);
-    expect(handedOn).toBe(2);
+    expect(handedOn).toEqual(["change"]);
+    await tool.last().answer("afresh");
+    expect(handedOn).toEqual(["change", "afresh"]);
   });
 
   test("changes that come while a read is out are read once, after it is shown", async () => {
