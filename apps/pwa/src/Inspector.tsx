@@ -961,30 +961,27 @@ function ChoiceLine(props: {
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      class="inspector-line inspector-opens"
-      data-page={props.page}
-      onClick={props.onClick}
-    >
+    <button type="button" class="inspector-line" data-page={props.page} onClick={props.onClick}>
       <Dynamic component={props.icon} size={18} aria-hidden="true" />
-      <span class="inspector-line-label">{props.label}</span>
-      {/* Heard apart from what follows it by the marks' comma, which is not drawn. */}
-      <span class="inspector-line-value" classList={{ told: !!props.clauses?.length }}>
-        {props.value}
+      <span class="inspector-line-words">
+        <span class="inspector-line-label">{props.label}</span>
+        {/* Heard apart from what follows it by the marks' comma, which is not drawn. */}
+        <span class="inspector-line-value" classList={{ told: !!props.clauses?.length }}>
+          {props.value}
+        </span>
+        <Show when={props.clauses?.length}>
+          <span class="inspector-line-sub">
+            <For each={props.clauses}>
+              {(clause) => (
+                <>
+                  <span class="inspector-line-clause">{clause}</span>{" "}
+                </>
+              )}
+            </For>
+          </span>
+        </Show>
       </span>
       <ChevronRight size={16} aria-hidden="true" />
-      <Show when={props.clauses?.length}>
-        <span class="inspector-line-sub">
-          <For each={props.clauses}>
-            {(clause) => (
-              <>
-                <span class="inspector-line-clause">{clause}</span>{" "}
-              </>
-            )}
-          </For>
-        </span>
-      </Show>
     </button>
   );
 }

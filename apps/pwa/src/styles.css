@@ -130,6 +130,11 @@ button {
   cursor: pointer;
 }
 
+/* A button short of room, as at a large text size, cuts or wraps its words, never its icon. */
+button > svg {
+  flex-shrink: 0;
+}
+
 /*
  * A control that cannot be pressed is at half strength by a filter, not by its opacity, which is
  * the press's alone: the press's fade back takes the opacity, so a control that can be pressed again
@@ -373,8 +378,9 @@ p:not(.composer-follow-up) > button.text-act {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 26px;
-  height: 26px;
+  /* As high as its line at a large text size, and never narrower than it is high. */
+  min-width: max(26px, var(--line-label));
+  min-height: 26px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--accent);
@@ -465,7 +471,7 @@ p:not(.composer-follow-up) > button.text-act {
   align-items: center;
   gap: var(--space-1);
   max-width: 100%;
-  height: 40px;
+  min-height: 40px;
   padding: 0 var(--space-3) 0 var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--accent);
@@ -588,6 +594,10 @@ p:not(.composer-follow-up) > button.text-act {
 .settings .column-heading {
   font: var(--type-column-title);
   letter-spacing: var(--tracking-column-title);
+  /* At a large text size a word wider than a phone's column, as Conversation is, breaks in it. */
+  hyphens: auto;
+  hyphenate-limit-chars: 11;
+  overflow-wrap: anywhere;
 }
 
 /*
@@ -741,6 +751,7 @@ button.settings-done {
 }
 
 .settings-accent-dot {
+  flex-shrink: 0;
   width: 10px;
   height: 10px;
   border-radius: var(--radius-pill);
@@ -826,7 +837,8 @@ button.settings-done {
   width: 100%;
   max-width: 720px;
   gap: var(--space-4);
-  padding: calc(var(--panel-inset) + (40px - 26px) / 2) 0 var(--panel-inset);
+  padding: calc(var(--panel-inset) + max(0px, (40px - var(--line-column-title)) / 2)) 0
+    var(--panel-inset);
   border-radius: 0;
   background: none;
 }
@@ -907,6 +919,8 @@ button.settings-done {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
+  /* A field in it wider than the row, as one is at a large text size, is held to the row. */
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -934,6 +948,7 @@ button.settings-done {
 
 .settings-amount {
   width: 9rem;
+  max-width: 100%;
 }
 
 /* What a row titled by a name holds now, on its right, as "Spent this month" holds its spend. */
@@ -1477,7 +1492,7 @@ button.accent-swatch[aria-pressed="true"] {
 }
 
 .first-context ::file-selector-button {
-  height: 30px;
+  height: max(30px, var(--line-button));
   margin: 0 var(--space-3) 0 0;
   padding: 0 var(--space-4);
   border: 1px solid var(--rule);
@@ -1713,6 +1728,24 @@ button.jump-to-latest {
 }
 
 /*
+ * A tab's name, the side panel's and the phone's, takes the width it has at 700 whichever tab is
+ * current, by a copy of it at that weight, drawn nothing and said by nothing, so the count and the
+ * other tabs stay as one is chosen.
+ */
+.tab-name {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.tab-name::after {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 700;
+  content: attr(data-name) / "";
+}
+
+/*
  * Text drawn nothing and said by nothing, whose width follows the size the text beside it is drawn
  * at, however the person set it, and its font: watched where a layout must be made again as the
  * text grows and no box of its own changes width.
@@ -1803,30 +1836,13 @@ button.jump-to-latest {
   }
 
   /*
-   * A tab's name takes the width it has at 700 whichever tab is current, by a copy of it at that
-   * weight, drawn nothing and said by nothing, so the count and the other tab stay as one is chosen.
-   */
-  .side-tab-name {
-    display: inline-grid;
-    justify-items: start;
-  }
-
-  .side-tab-name::after {
-    height: 0;
-    overflow: hidden;
-    visibility: hidden;
-    font-weight: 700;
-    content: attr(data-name) / "";
-  }
-
-  /*
    * Where the text is too large for both tabs on one line of the panel, each takes a line of its
    * own, whole, their icons in line, and the pill's ends keep the round of a tab's. Decided from
    * the text's size and the panel's width, never from the count (`placeTabs` in side-tabs.ts).
    */
   .side-tabs[data-stacked] {
     flex-direction: column;
-    border-radius: calc(var(--act-target) / 2 + 4px);
+    border-radius: calc(max(var(--act-target), var(--line-button)) / 2 + 4px);
   }
 
   .side-tabs[data-stacked] button {
@@ -1915,16 +1931,17 @@ button.jump-to-latest {
 
   /*
    * A Task's or Project's page covers the side panel below its tabs, which stay live: 40px, and on
-   * a touch screen 44px (the 44px Rule), as the act's target is.
+   * a touch screen 44px (the 44px Rule), as the act's target is, or as high as their line where
+   * larger text makes that more.
    */
   .peer.attention .inspector {
-    top: calc(var(--panel-inset) + var(--act-target));
+    top: calc(var(--panel-inset) + max(var(--act-target), var(--line-button)));
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
 
   .peer.attention:has(.side-tabs[data-stacked]) .inspector {
-    top: calc(var(--panel-inset) + 2 * var(--act-target) + var(--space-1));
+    top: calc(var(--panel-inset) + 2 * max(var(--act-target), var(--line-button)) + var(--space-1));
   }
 
   .peer.attention .inspector-head {
@@ -2004,6 +2021,17 @@ button.jump-to-latest {
 
   .peer.conversation button.call-button[aria-busy="true"] > svg {
     display: none;
+  }
+}
+
+/*
+ * Where the Conversation's title is drawn, on a phone and from 1800px, the Call button goes to a
+ * line of its own under it, at its end, where larger text leaves no room for both on one.
+ */
+@media (width < 720px), (width >= 1800px) {
+  .peer.conversation .peer-header {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
   }
 }
 
@@ -2606,11 +2634,20 @@ button.task-dates-toggle[aria-expanded="true"] {
   flex-basis: 100%;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
-  padding-left: 32px;
+  /* From where the title starts, or nearer the row's edge where larger text's field needs it. */
+  padding-left: clamp(0px, 100% - 10.5rem, 32px);
+}
+
+/* Its field goes under its name where the row has no room for both on one line. */
+.task .task-date {
+  flex-wrap: wrap;
+  gap: var(--space-1) 18px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .task-date input {
-  margin-left: 6px;
+  max-width: 100%;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
@@ -3052,7 +3089,8 @@ button.inspector-back > span {
  */
 .inspector-control {
   --circle: 22px;
-  --circle-down: 6px;
+  /* 6px at the usual text size: the circle's middle on the title's first line, inside its target. */
+  --circle-down: min(22px, 6px + (var(--line-column-title) - 26px) / 2);
   display: flex;
   flex-shrink: 0;
   padding-top: var(--circle-down);
@@ -3180,16 +3218,25 @@ button.inspector-line {
 }
 
 /*
- * A line that opens a choice: its name takes the room it needs first, and what is chosen, at the
- * line's end, the rest, cut short with an ellipsis, down to none before the name wraps.
+ * A line that opens a choice, between its icon and its chevron: its name takes the room it needs
+ * first, and what is chosen, at the line's end, the rest, cut short with an ellipsis. Where the name
+ * leaves it less than 5em, as at a large text size on a phone, it goes under the name, at the
+ * line's end, rather than shrink to a letter.
  */
-button.inspector-line.inspector-opens {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-  row-gap: 0;
+.inspector-line-words {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  min-width: 0;
 }
 
+/* Wrapping, it takes 5em or its own width, the less; beside its name or under it, it grows to that. */
 .inspector-line-value {
+  flex: 1 1 5em;
+  min-width: 0;
+  max-width: max-content;
+  margin-inline-start: auto;
   overflow: hidden;
   color: var(--muted);
   text-align: end;
@@ -3201,25 +3248,14 @@ button.inspector-line.inspector-opens {
  * What follows from what is chosen, under it and ending where it ends, whole: it wraps, where the
  * value is cut, a clause moving to the next line entire before it wraps within itself.
  */
-.inspector-opens > .inspector-line-sub {
-  grid-row: 2;
-  grid-column: 2 / 4;
+.inspector-line-words > .inspector-line-sub {
+  flex-basis: 100%;
   text-align: end;
   overflow-wrap: anywhere;
 }
 
 .inspector-line-clause {
   display: inline-block;
-}
-
-/* Its icon and its chevron are centred over both, as the icon of a line with a sub is. */
-.inspector-opens:where(:has(> .inspector-line-sub)) > svg {
-  grid-row: 1 / 3;
-  grid-column: 1;
-}
-
-.inspector-opens:where(:has(> .inspector-line-sub)) > svg ~ svg {
-  grid-column: 4;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -3476,7 +3512,7 @@ button.inspector-choice > .inspector-choice-check {
   flex: none;
   align-self: stretch;
   min-width: 0;
-  height: 52px;
+  height: 2lh;
   padding: 0;
   border: 0;
   background: transparent;
@@ -3524,7 +3560,7 @@ button.inspector-choice > .inspector-choice-check {
 
 .composer:where([data-folded]) textarea {
   grid-area: 1 / 1;
-  height: 40px;
+  height: max(40px, 1lh);
 }
 
 /* The two sends: Record a pill with its check and its word, Send a round button with its arrow. */
@@ -3608,12 +3644,12 @@ button.release-button[aria-busy="true"] {
   }
 }
 
-/* The dot leads its words: centred on the title's first 22px line, however many lines follow. */
+/* The dot leads its words: centred on the title's first line, however many lines follow. */
 .call-dot {
   flex-shrink: 0;
   width: 10px;
   height: 10px;
-  margin-top: 6px;
+  margin-top: calc((var(--line-button) - 10px) / 2);
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 4px var(--surface);
@@ -4009,10 +4045,10 @@ button.call-control {
   color: var(--ink);
 }
 
-/* Set on the title's first line, nudged down to its middle: 18px against a line of 22px or 23px. */
+/* Set on the title's first line, nudged down to its middle: 2px for its 18px at the usual size. */
 .standing-notice-icon {
   flex-shrink: 0;
-  margin-top: 2px;
+  margin-top: max(0px, (var(--line-body) - 18px) / 2);
 }
 
 .standing-notice-text {
@@ -4071,8 +4107,12 @@ button.call-control {
 
   .journal-search .search-row {
     position: absolute;
-    /* Its 44px centred on the title's 40px line. */
-    top: calc(var(--panel-inset) - 2px);
+    /* Its 44px, or its line and its border, centred on the title's 40px line, or its own. */
+    top: calc(
+      var(--panel-inset) +
+      (max(40px, var(--line-column-title)) - max(44px, var(--line-body-phone) + 3px)) /
+      2
+    );
     right: var(--panel-inset);
     /*
      * Wide enough that "Search within this Project" is whole in Body on a phone beside the Esc key
@@ -4179,7 +4219,8 @@ button.call-control {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  height: 44px;
+  /* 44px, or its line and its border where larger text makes that more. */
+  height: max(44px, var(--line-body-phone) + 3px);
   padding: 0 6px 0 14px;
   border: 1.5px solid transparent;
   border-radius: var(--radius-pill);
@@ -4313,8 +4354,7 @@ button.search-clear {
 button.chip {
   gap: 6px;
   max-width: 100%;
-  height: 32px;
-  min-height: 0;
+  min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--rule);
   background: var(--surface);
@@ -4891,7 +4931,8 @@ button.chip.set .chip-end {
 button.search-tick {
   flex-shrink: 0;
   width: 32px;
-  min-height: 22px;
+  /* Its title's line, so its circle is on the first of them. */
+  min-height: var(--line-row-title);
   padding: 0;
   background: none;
 }
@@ -5991,32 +6032,42 @@ a.entry-mark.held-mark {
  * here, last in the file, so each takes the place of the rule it changes, wherever that one is.
  */
 /*
- * A field a finger types in is 16px at least at any width, on any Device with a touch screen, an
- * iPad with a trackpad too, or iOS zooms the page into it as it takes the caret and leaves it zoomed
- * (section 8.11): a phone held sideways is wider than 720px. One rule for every field, so one added
- * later is held too. It is a floor, never a ceiling, but no CSS takes the larger of 16px and the
- * size a field's own rule gives it, so each field drawn larger is named here and left at its size:
- * the Words, drafted in the Journal's composer and edited at their 17px (the Words Lead Rule), and
- * a page's title, at the column title's 20px. The field that adds a Task is 17px on a phone and
- * 15px wider: it takes its 16px here, as its own, and the phone's 17px, later in the file, takes
- * the place of that.
+ * A field a finger types in is 16px at least at any width and any font size of the browser's, on
+ * any Device with a touch screen, an iPad with a trackpad too, or iOS zooms the page into it as it
+ * takes the caret and leaves it zoomed (section 8.11): a phone held sideways is wider than 720px.
+ * The first rule is every field's, so one added later is held too: 16px, or the browser's own font
+ * size where the person set it larger. Each field drawn in a larger style takes the larger of 16px
+ * and that style's size: the Words, drafted in the Journal's composer and edited at their size (the
+ * Words Lead Rule), and a page's title. The field that adds a Task is in Body on a phone's size, and
+ * on a phone in the Words'.
  */
+/* biome-ignore-start lint/complexity/noImportantStyles: a floor no field's own rule may go under, however specific it is written. */
 @media (any-pointer: coarse) {
-  :is(input, textarea, select):not(
-    .entry-draft,
-    .entry-page-words,
-    .entry-editor textarea,
-    .inspector-title,
-    .task.entry-page-add input
-  ) {
-    /* biome-ignore lint/complexity/noImportantStyles: a floor no field's own rule may go under, however specific it is written. */
-    font-size: 16px !important;
+  :is(input, textarea, select) {
+    font-size: max(16px, 1rem) !important;
+  }
+
+  .entry-draft,
+  .entry-page-words,
+  .entry-editor textarea {
+    font-size: max(16px, var(--size-words)) !important;
+  }
+
+  .inspector-title {
+    font-size: max(16px, var(--size-column-title)) !important;
   }
 
   .task.entry-page-add input {
-    font-size: var(--size-body-phone);
+    font-size: max(16px, var(--size-body-phone)) !important;
   }
 }
+
+@media (width < 720px) and (any-pointer: coarse) {
+  .task.entry-page-add input {
+    font-size: max(16px, var(--size-words)) !important;
+  }
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: the floor ends. */
 
 /*
  * The 44px Rule follows the finger: on a touch screen every touch target is at least 44px at any
@@ -6062,7 +6113,7 @@ a.entry-mark.held-mark {
    * file wherever it is pressed.
    */
   .first-context ::file-selector-button {
-    height: 34px;
+    height: max(34px, var(--line-button));
   }
 
   /* A Context in the list: one line is the 44px, its wrapped lines keeping that room round them. */
@@ -6159,7 +6210,7 @@ a.entry-mark.held-mark {
   }
 
   .composer:where([data-folded]) textarea {
-    height: 44px;
+    height: max(44px, 1lh);
   }
 
   .link-picker [role="option"] {
@@ -6168,7 +6219,7 @@ a.entry-mark.held-mark {
 
   /* A chip, as its tick is. */
   button.chip {
-    height: 44px;
+    min-height: 44px;
     padding: 0 var(--space-3);
   }
 
@@ -6185,7 +6236,8 @@ a.entry-mark.held-mark {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    margin: calc(var(--space-1) - 10.5px) 0 -10.5px;
+    --taken-back: min(0px, (var(--line-body-phone) - 44px) / 2);
+    margin: calc(var(--space-1) + var(--taken-back)) 0 var(--taken-back);
   }
 
   /*
@@ -6198,7 +6250,7 @@ a.entry-mark.held-mark {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    margin-block: calc((1lh - 44px) / 2);
+    margin-block: min(0px, (1lh - 44px) / 2);
   }
 
   /* "From its Entry", grown round its 18px line the same way. */
@@ -6206,7 +6258,7 @@ a.entry-mark.held-mark {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    margin: -13px 0;
+    margin: min(0px, (1lh - 44px) / 2) 0;
   }
 
   /* Attention's rows, touch targets of 48px. */
@@ -6418,7 +6470,7 @@ a.entry-mark.held-mark {
   button.search-tick {
     width: 36px;
     min-height: 36px;
-    margin: -7px -2px;
+    margin: calc((var(--line-row-title) - 36px) / 2) -2px;
     border-radius: 0;
   }
 
@@ -6442,11 +6494,11 @@ a.entry-mark.held-mark {
     display: inline-flex;
     align-items: center;
     min-height: 40px;
-    margin-block: calc((1lh - 40px) / 2);
+    margin-block: min(0px, (1lh - 40px) / 2);
   }
 
   .standing-notice .settings-link {
-    margin-top: calc(var(--space-1) + (1lh - 40px) / 2);
+    margin-top: calc(var(--space-1) + min(0px, (1lh - 40px) / 2));
   }
 
   /*
@@ -6465,7 +6517,7 @@ a.entry-mark.held-mark {
    * the space-1 under the heading, and the Entry ends where its last line's words do.
    */
   .follow-ups ul {
-    margin-block: calc(var(--space-1) + (1lh - 40px) / 2) calc((1lh - 40px) / 2);
+    margin-block: calc(var(--space-1) + min(0px, (1lh - 40px) / 2)) min(0px, (1lh - 40px) / 2);
   }
 
   .follow-ups li > a {
@@ -6495,15 +6547,15 @@ a.entry-mark.held-mark {
   }
 
   .run-call ul:has(> li:first-child > a) {
-    margin-top: calc((1lh - 40px) / 2);
+    margin-top: min(0px, (1lh - 40px) / 2);
   }
 
   .run-call ul:has(> li:last-child > a) {
-    margin-bottom: calc((1lh - 40px) / 2);
+    margin-bottom: min(0px, (1lh - 40px) / 2);
   }
 
   .run-call:has(> ul > li:last-child > a) + .run-call > ul:has(> li:first-child > a) {
-    margin-top: max((1lh - 40px) / 2, (40px - 3lh) / 2);
+    margin-top: max(min(0px, (1lh - 40px) / 2), (40px - 3lh) / 2);
   }
 }
 
@@ -6585,11 +6637,12 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * Under the field: the gap to the send's row, the send at its tallest, a touch target's 44px,
+   * Under the field: the gap to the send's row, the send at its tallest, a touch target's 44px or its
+   * line where that is more,
    * the composer's padding and border, and the padding of the column's foot round it.
    */
   .screen[data-scrolls-as-page] .composer textarea {
-    --send-height: 44px;
+    --send-height: max(44px, var(--line-button));
     scroll-margin-bottom: calc(
       var(--space-2) +
       var(--send-height) +
@@ -7010,9 +7063,9 @@ a.entry-mark.held-mark {
   }
 
   .tabs {
-    display: grid;
+    position: relative;
+    display: flex;
     flex-shrink: 0;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-1);
     /* Its 12px under it is counted from the screen's edge, so above a home indicator it adds none. */
     margin: 0 var(--space-4) max(0px, var(--space-3) - env(safe-area-inset-bottom, 0px));
@@ -7021,13 +7074,21 @@ a.entry-mark.held-mark {
     background: var(--surface);
   }
 
-  /* Each tab its icon over its name, the count or the unread mark at the icon's shoulder. */
+  /*
+   * Each tab its icon over its name, the count or the unread mark at the icon's shoulder: a third of
+   * the bar, or more where larger text makes its name need it. Larger text makes the count taller
+   * too: the room it takes is over the icon, and half of it under the name, so the count stays off
+   * the name and the name inside the pill's round ends.
+   */
   .tabs button {
+    --taller: max(0px, var(--line-caption) - 16px);
     position: relative;
+    flex: 1 1 0;
     flex-direction: column;
     gap: 2px;
+    min-width: min-content;
     min-height: 56px;
-    padding: 0 var(--space-2);
+    padding: var(--taller) var(--space-2) calc(var(--taller) / 2);
     background: none;
     color: var(--muted);
     font: var(--type-caption);
@@ -7056,8 +7117,8 @@ a.entry-mark.held-mark {
 
   .tabs .badge {
     flex-shrink: 0;
-    min-width: 18px;
-    height: 18px;
+    min-width: max(18px, var(--line-caption));
+    min-height: 18px;
     padding: 0 5px;
     font: var(--type-caption);
     /* Set again after the shorthand, which resets them: a count's digits one width. */
@@ -7089,6 +7150,46 @@ a.entry-mark.held-mark {
     box-sizing: content-box;
   }
 
+  /*
+   * Where the text is too large for the three names on one line of the bar, each tab takes a line
+   * of its own, its icon before its name and its count after it, as the side panel's do. Decided
+   * from the text's size and the bar's width, never from the count (`placePhoneTabs` in
+   * phone-tabs.ts).
+   */
+  .tabs[data-stacked] {
+    flex-direction: column;
+    border-radius: calc(max(44px, var(--line-caption)) / 2 + 6px);
+  }
+
+  .tabs[data-stacked] button {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: 0 var(--space-5);
+  }
+
+  .tabs[data-stacked] .tab-badge {
+    position: static;
+  }
+
+  .tabs[data-stacked] .tab-badge::before {
+    content: none;
+  }
+
+  /* The marks at the same two shoulders of the icon, which is 20px across and space-5 in. */
+  .tabs[data-stacked] .unread-mark {
+    top: calc(50% - 13px);
+    left: calc(var(--space-5) + 16px);
+  }
+
+  .tabs[data-stacked] .call-mark {
+    top: calc(50% - 18px);
+    right: auto;
+    left: calc(var(--space-5) - 15px);
+  }
+
   /* Each mark's ring is the tone of the tab it is on. */
   .tabs button[aria-current="true"] .unread-mark {
     border-color: var(--inset);
@@ -7102,6 +7203,27 @@ a.entry-mark.held-mark {
     background: var(--inset);
     color: var(--ink);
     font-weight: 700;
+  }
+
+  .tabs .tab-name {
+    justify-items: center;
+  }
+
+  /*
+   * What that is decided by, drawn nothing: as wide as the bar is with the three names on one line,
+   * its padding all in the bar that does not grow with the text: each tab's, the gaps between them
+   * and the bar's own. It runs out at its start, where nothing scrolls to it.
+   */
+  .tabs-room {
+    right: 0;
+    padding-inline-start: calc(6 * var(--space-2) + 2 * var(--space-1) + 12px);
+    font: var(--type-caption);
+    font-weight: 700;
+    letter-spacing: var(--tracking-caption);
+  }
+
+  .tabs-room::before {
+    content: "AttentionJournalAgent";
   }
 
   /*

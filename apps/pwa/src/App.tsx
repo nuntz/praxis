@@ -55,6 +55,7 @@ import { contextCopy, fetchIfMissing, keepCopyFresh, offlineCopy } from "./offli
 import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
 import { closeOpenedAt } from "./opened-form.ts";
+import { placePhoneTabs } from "./phone-tabs.ts";
 import { followAddress, keepInStep, leaveSettings, openSettings, place } from "./place.ts";
 import { followRelease, ReleaseButton } from "./Release.tsx";
 import type { RecordShown } from "./RunFold.tsx";
@@ -766,7 +767,7 @@ export function App() {
         onClick={() => showSide("attention")}
       >
         <Inbox size={18} aria-hidden="true" />
-        <span class="side-tab-name" data-name="Attention">
+        <span class="tab-name" data-name="Attention">
           Attention
         </span>
         <AttentionCount count={count()} />
@@ -782,7 +783,7 @@ export function App() {
           <MessageCircle size={18} aria-hidden="true" />
           <AgentMarks unseen={unseen()} />
         </span>
-        <span class="side-tab-name" data-name="Agent">
+        <span class="tab-name" data-name="Agent">
           <AgentName unseen={unseen()} />
         </span>
       </button>
@@ -995,23 +996,35 @@ export function App() {
                           tabs={sideTabs()}
                         />
                       </main>
-                      <nav class="tabs" aria-label="Tabs" hidden={inSettings()}>
+                      <nav
+                        class="tabs"
+                        aria-label="Tabs"
+                        hidden={inSettings()}
+                        ref={placePhoneTabs}
+                      >
                         <TabButton tab="attention" shown={tab()} onShow={showTab}>
                           <Inbox size={20} aria-hidden="true" />
-                          Attention
+                          <span class="tab-name" data-name="Attention">
+                            Attention
+                          </span>
                           <span class="tab-badge">
                             <AttentionCount count={count()} />
                           </span>
                         </TabButton>
                         <TabButton tab="journal" shown={tab()} onShow={showTab}>
                           <BookOpen size={20} aria-hidden="true" />
-                          Journal
+                          <span class="tab-name" data-name="Journal">
+                            Journal
+                          </span>
                         </TabButton>
                         <TabButton tab="conversation" shown={tab()} onShow={showTab}>
                           <MessageCircle size={20} aria-hidden="true" />
-                          <AgentName unseen={unseen()} />
+                          <span class="tab-name" data-name="Agent">
+                            <AgentName unseen={unseen()} />
+                          </span>
                           <AgentMarks unseen={unseen()} />
                         </TabButton>
+                        <span class="text-measure tabs-room" aria-hidden="true" />
                       </nav>
                     </CurrentMoveTargets.Provider>
                   </CurrentHeldChanges.Provider>
