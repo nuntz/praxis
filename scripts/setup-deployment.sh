@@ -314,7 +314,7 @@ step "Set a monthly spend limit there (Settings → Limits). Praxis keeps a cap 
 step "20 US dollars a month, but the provider's limit is the backstop behind it."
 ask_secret AGENT_API_KEY "Anthropic API key (blank for no Agent):" || true
 write_env AGENT_API_KEY "${AGENT_API_KEY:-}"
-ask AGENT_MODEL "Model (blank for claude-sonnet-5-5):" || true
+ask AGENT_MODEL "Model (blank for claude-sonnet-5-6):" || true
 # A model with no price shipped with Praxis fails the deploy: say so now rather than then.
 if ! AGENT_MODEL="${AGENT_MODEL:-}" bun apps/worker/scripts/check-model.ts; then
   warn "Re-run and name a model Praxis ships a price for."; exit 1

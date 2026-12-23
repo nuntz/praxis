@@ -1,8 +1,13 @@
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+// pi-ai imports its Anthropic client the first time a model is asked. Imported here, it loads before
+// the tests, not inside the 5s of the first to ask, which it ran past in a full run under load.
+import "@earendil-works/pi-ai/api/anthropic-messages";
+import { mendedByWaiting } from "@praxis/domain";
 import { describe, expect, inject, test } from "vitest";
 import {
   type AgentModel,
   anthropicModel,
+  costOf,
   PRICES,
   runFailure,
   unpricedModel,
@@ -203,12 +208,72 @@ describe("why a Run failed, from the provider's answer", () => {
 describe("the deploy's check of the configured model", () => {
   test("a model the code ships no price for fails it, naming the model and the ones priced", () => {
     expect(unpricedModel({ AGENT_MODEL: "claude-haiku-4-5" })).toBe(
-      'The configured model "claude-haiku-4-5" has no price shipped with Praxis, so its Runs could not be counted against the spend cap. Name one of: claude-sonnet-5-5.',
+      'The configured model "claude-haiku-4-5" has no price shipped with Praxis, so its Runs could not be counted against the spend cap. Name one of: claude-sonnet-5-5, claude-sonnet-5-6.',
     );
   });
 
   test("the default, or a model priced, passes it", () => {
     expect(unpricedModel({})).toBeNull();
     expect(unpricedModel({ AGENT_MODEL: " claude-sonnet-5-5 " })).toBeNull();
+    expect(unpricedModel({ AGENT_MODEL: " claude-sonnet-5-6 " })).toBeNull();
+  });
+});
+
+describe("Sonnet 5.6 in the Anthropic provider", () => {
+  test("the deployed default sends an adaptive request with the Agent's tools", async () => {
+    const agent = anthropicModel({ AGENT_API_KEY: "test-key" });
+    if (typeof agent === "string") throw new Error(agent);
+    expect(agent.id).toBe("claude-sonnet-5-6");
+    const model = agent.models.getModel(agent.provider, agent.id);
+    if (!model) throw new Error("Sonnet 5.6 is not registered");
+    expect(model.contextWindow).toBe(1_000_000);
+    expect(agent.compaction).toEqual({ reserveTokens: 920_000, keepRecentTokens: 20_000 });
+
+    const requests: { headers: Headers; body: unknown }[] = [];
+    await agent.models.completeSimple(
+      model,
+      {
+        systemPrompt: "Use the tool when asked.",
+        messages: [{ role: "user", content: "Record buy milk.", timestamp: 0 }],
+        tools: [RECORD],
+      },
+      {
+        maxRetries: 0,
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          requests.push({ headers: request.headers, body: await request.json() });
+          return Response.json(
+            { type: "error", error: { type: "invalid_request_error" } },
+            {
+              status: 400,
+            },
+          );
+        },
+      },
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("anthropic-beta")).toContain(
+      "thinking-binding-controls-2026-08-01",
+    );
+    expect(requests[0]?.body).toMatchObject({
+      model: "claude-sonnet-5-6",
+      stream: true,
+      thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
+      tools: expect.arrayContaining([expect.objectContaining({ name: RECORD.name })]),
+    });
+    expect(requests[0]?.body).not.toHaveProperty("fallbacks");
+    expect(
+      costOf(agent.id, { input: 1000, output: 100, cacheRead: 1000, cacheWrite: 1000 }),
+    ).toBeCloseTo(0.0056);
+  });
+
+  test("an answer that never matched a tool's schema is one that asking again can mend", () => {
+    // pi-ai 1.10 does not know the stop reason, and fails the answer in these words.
+    const failure = runFailure(
+      "model_error",
+      "Unhandled stop reason: schema_enforcement_failed",
+      "schema_enforcement_failed",
+    );
+    expect(mendedByWaiting(failure)).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 import type { ContextFile, DeploymentFile, Export, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
+import { DEFAULT_MODEL } from "../src/model.ts";
 import { loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
 import { answering, scriptModel } from "./model-fake.ts";
@@ -354,7 +355,7 @@ describe("make_export", () => {
         id: answer.run.id,
         started_by: "message",
         at: "2026-11-15T09:00:00.000Z",
-        model: "claude-sonnet-5-5",
+        model: DEFAULT_MODEL,
         tokens: {
           input: expect.any(Number),
           output: expect.any(Number),

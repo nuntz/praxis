@@ -37,16 +37,19 @@ export const RUN_RETRY: RunRetry = { maxRetries: 3, baseDelayMs: 1000, maxAgentD
 /** What a model costs, in US dollars per million tokens. */
 export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
 
+const SONNET_56_PRICE: Price = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 };
+
 /**
  * The models the code ships a price for, so every Run can be counted against the cap (ADR 0017).
  * Another model is a release.
  */
 export const PRICES: Readonly<Record<string, Price>> = {
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  "claude-sonnet-5-6": SONNET_56_PRICE,
 };
 
 /** The model a Deployment runs on when its configuration names none. */
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_MODEL = "claude-sonnet-5-6";
 
 /** What the tokens of a Run cost on a model, by the price table shipped with the code. */
 export function costOf(model: string, usage: Pick<Usage, keyof Price>): number {
@@ -95,7 +98,7 @@ export function anthropicModel(env: ModelConfiguration): AgentModel | NoAgent {
       fileExists: async () => false,
     },
   });
-  models.setProvider(anthropicProvider());
+  models.setProvider(praxisAnthropicProvider());
   // The runtime compacts above the window less `reserveTokens`, so this sets the size outright.
   const window = models.getModel("anthropic", id)?.contextWindow ?? 0;
   const compaction = {
@@ -103,6 +106,27 @@ export function anthropicModel(env: ModelConfiguration): AgentModel | NoAgent {
     keepRecentTokens: KEEP_RECENT_TOKENS,
   };
   return { models, provider: "anthropic", id, retry: RUN_RETRY, compaction };
+}
+
+/**
+ * Pi 1.10 predates Sonnet 5.6. Use its own catalog entry once it ships one. Until then,
+ * 5.6 shares 5.5's window, output limit, prices, and adaptive-thinking wire shape.
+ * In particular, off: null keeps Pi from sending disabled thinking, and managed effort
+ * enables prefix-mismatch handling when Praxis compacts or reshapes a Conversation.
+ */
+function praxisAnthropicProvider() {
+  const provider = anthropicProvider();
+  const known = provider.getModels();
+  const id = "claude-sonnet-5-6";
+  if (known.some((model) => model.id === id)) return provider;
+  const previous = known.find((model) => model.id === "claude-sonnet-5-5");
+  if (!previous) throw new Error("Pi's Anthropic catalog has neither Sonnet 5.5 nor Sonnet 5.6");
+  const model = { ...previous, id, name: "Claude Sonnet 5.6", cost: SONNET_56_PRICE };
+  return {
+    ...provider,
+    getModels: () => [...known, model],
+    getAllModels: () => [...(provider.getAllModels?.() ?? known), model],
+  };
 }
 
 /**
@@ -151,8 +175,9 @@ const REQUEST_REFUSED_TYPES = new Set([
  * by its status, its error's type, or its sentences for low credit, since it answers that as a
  * 400. Then the provider refusing the request itself: it answered with a 4xx, other than a rate
  * limit (429) or a timeout (408), which waiting mends, or, with no status, with the type of such
- * a refusal. Everything else, an answer of 5xx or none at all, is the model not being reached. The
- * shapes `detail` comes in are in `docs/pi-durable.md`.
+ * a refusal. Everything else, an answer of 5xx or none at all, is the model not being reached, and
+ * so is an answer that never matched a tool's schema (`schema_enforcement_failed`), since asking
+ * again can mend it. The shapes `detail` comes in are in `docs/pi-durable.md`.
  */
 export function runFailure(reason: string, detail: unknown, rawStopReason?: string): RunFailure {
   if (reason !== "model_error") return "model_unavailable";

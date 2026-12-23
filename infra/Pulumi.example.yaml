@@ -24,8 +24,8 @@
 #        praxis:agentApiKey:
 #          fn::secret: sk-ant-api03-example
 #        # Optional: the Agent's model, one Praxis ships a price for; a deploy with any other fails.
-#        # Without it, claude-sonnet-5-5.
-#        # praxis:agentModel: claude-sonnet-5-5
+#        # Without it, claude-sonnet-5-6.
+#        # praxis:agentModel: claude-sonnet-5-6
 #        # Optional: the voice provider's OpenAI API key (platform.openai.com → API keys), for a
 #        # Call. What is said in a Call, and what the Agent answers, reaches OpenAI and whatever it
 #        # keeps for its own monitoring. Without a key there is no way to start a Call.
