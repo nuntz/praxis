@@ -254,12 +254,18 @@ describe("the deploy's check of the configured model", () => {
 });
 
 describe("Sonnet 5.6 in the Anthropic provider", () => {
-  test("the deployed default sends an adaptive request with the Agent's tools", async () => {
+  /** The Agent's model as a Deployment that names none runs it, and Pi's own entry for it. */
+  function deployedDefault() {
     const agent = anthropicModel({ AGENT_API_KEY: "test-key" });
     if (typeof agent === "string") throw new Error(agent);
-    expect(agent.id).toBe("claude-sonnet-5-6");
     const model = agent.models.getModel(agent.provider, agent.id);
-    if (!model) throw new Error("Sonnet 5.6 is not registered");
+    if (!model) throw new Error(`Pi has no entry for ${agent.id}`);
+    return { agent, model };
+  }
+
+  test("the deployed default sends an adaptive request with the Agent's tools", async () => {
+    const { agent, model } = deployedDefault();
+    expect(agent.id).toBe("claude-sonnet-5-6");
     expect(model.contextWindow).toBe(1_000_000);
     expect(agent.compaction).toEqual({ reserveTokens: 920_000, keepRecentTokens: 20_000 });
 
@@ -302,10 +308,7 @@ describe("Sonnet 5.6 in the Anthropic provider", () => {
   });
 
   test("an answer that never matched a tool's schema is one the runtime asks for again", async () => {
-    const agent = anthropicModel({ AGENT_API_KEY: "test-key" });
-    if (typeof agent === "string") throw new Error(agent);
-    const model = agent.models.getModel(agent.provider, agent.id);
-    if (!model) throw new Error("Sonnet 5.6 is not registered");
+    const { agent, model } = deployedDefault();
 
     const answer = await agent.models.completeSimple(
       model,
