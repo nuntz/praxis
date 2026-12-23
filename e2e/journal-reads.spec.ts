@@ -33,7 +33,7 @@ import {
 // or none.
 //
 // A page of Entries is never dropped for a change, as a burst of them would hold it from showing:
-// what the changes' own reads found while it was out is shown over it once it lands. So each
+// what the changes showed or took off while it was out is done again over it once it lands. So each
 // journey of a page holds every `list_entries` after the first, and every read of an Entry or a
 // Task after the changes': a page read again, or a record read after it, would mend what a page
 // shown as it was answered got wrong.
@@ -841,14 +841,101 @@ test("an Entry deleted and restored in the Journal stays in its place with the f
   await expect(shown).toBeFocused();
   expect(await row?.evaluate((each) => each.isConnected), "the Entry's row, as it was").toBe(true);
   expect(await taskRow?.evaluate((each) => each.isConnected), "its Task's, as it was").toBe(true);
+});
 
-  // Deleted elsewhere since, it is heard as any other delete is: it goes, with no read of it.
+test("an Entry restored in the Journal, once refused, leaves with no read of it as it is deleted elsewhere after", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Deleted since");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { record: hall } = await callContextTool(page, id, "record_entry", {
+    words: `Paint the hall ${tag}`,
+  });
+  const { record: kept } = await callContextTool(page, id, "record_entry", {
+    words: `Kept ${tag}`,
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expectShown(journal, [hall.id, kept.id]);
+  const shown = journal.locator(`[id="entry-${hall.id}"]`);
+  await (await entryAction(shown, "Delete", testInfo)).click();
+  const restore = journal.getByRole("button", { name: "Restore", exact: true });
+  await expect(restore).toBeFocused();
+
+  // Refused once, so the channel never brings that restore; asked again, it is made.
+  await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/restore$`), (route) =>
+    route.fulfill({
+      json: { ok: false, error: { code: "invalid_input", message: "Not restored now." } },
+    }),
+  );
+  await page.keyboard.press("Enter");
+  await expect(journal.getByRole("alert")).toHaveText("Not restored now.");
+  await restore.click();
+  await expect(shown).toBeFocused();
+
+  // An Entry recorded after is shown once the channel has brought the restore.
+  const { record: after } = await callContextTool(page, id, "record_entry", {
+    words: `After ${tag}`,
+  });
+  await expectShown(journal, [hall.id, kept.id, after.id]);
   const entryReads = await holdAnswers(page, "get_entry");
-  const taskReads = await holdAnswers(page, "get_task");
   await callContextTool(page, id, "delete_entry", { id: hall.id });
   await expectShown(journal, [kept.id, after.id]);
-  await taskReads.stop();
   await entryReads.stop();
+});
+
+// Its route stands in for the server's answers, which a service worker claiming the page
+// mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
+test.describe("a restore the live channel never brings", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("an Entry restored in the Journal, the channel's word of it gone from the log, leaves with no read of it as it is deleted elsewhere after", async ({
+    page,
+  }, testInfo) => {
+    // Once lost, the channel's changes never reach the screen, until it opens again.
+    let channel: WebSocketRoute | undefined;
+    let lost = false;
+    await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+      const server = socket.connectToServer();
+      channel = socket;
+      lost = false;
+      server.onMessage((message) => {
+        if (!lost) socket.send(message);
+      });
+    });
+    const { id } = await contextOfOwn(page, testInfo, "Never brought");
+    const tag = crypto.randomUUID().slice(0, 8);
+    const { record: hall } = await callContextTool(page, id, "record_entry", {
+      words: `Paint the hall ${tag}`,
+    });
+    const { record: kept } = await callContextTool(page, id, "record_entry", {
+      words: `Kept ${tag}`,
+    });
+    await page.goto("/");
+    const { journal } = await openJournal(page, testInfo);
+    await expectShown(journal, [hall.id, kept.id]);
+    const shown = journal.locator(`[id="entry-${hall.id}"]`);
+    lost = true;
+    await (await entryAction(shown, "Delete", testInfo)).click();
+    await expect(journal.getByRole("button", { name: "Restore", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(shown).toBeFocused();
+
+    // The channel opens again to changes gone from the log, so the Journal is read afresh.
+    await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/list_changes$`), (route) =>
+      route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
+    );
+    const afresh = page.waitForResponse(`**/api/contexts/${id}/tools/list_entries`);
+    expect(channel, "the live channel, routed").toBeDefined();
+    await channel?.close();
+    await afresh;
+    await expectShown(journal, [hall.id, kept.id]);
+
+    const entryReads = await holdAnswers(page, "get_entry");
+    await callContextTool(page, id, "delete_entry", { id: hall.id });
+    await expectShown(journal, [kept.id]);
+    await entryReads.stop();
+  });
 });
 
 test("an Entry deleted while a read of it sent before is still out does not come back as that read lands", async ({

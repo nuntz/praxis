@@ -169,14 +169,14 @@ export function Journal(props: {
   }
 
   /**
-   * The page being read, while it is. Its answer is from before what the screen showed meanwhile,
-   * so each of those steps is shown again over it once it lands.
+   * The page being read, while it is. Its answer is from before what the screen showed or took
+   * off meanwhile, so each of those steps is done again over it once it lands.
    */
   let pageOut: PageOut | null = null;
 
   /**
-   * A page read lands, or ends with none: what showed while it was out is shown again over what
-   * the Journal shows now, in order. One a later read overtook has nothing to show.
+   * A page read lands, or ends with none: what showed or went while it was out is done again over
+   * what the Journal shows now, in order. One a later read overtook has nothing to do.
    */
   function pageLanded(out: PageOut) {
     if (pageOut !== out) return;
@@ -238,7 +238,7 @@ export function Journal(props: {
       setFromCopy(true);
       readingCopy(contextId, true);
     } finally {
-      // Not read, what showed meanwhile is shown over what the Journal shows now.
+      // Not read, what the changes did meanwhile is done over what the Journal shows now.
       pageLanded(out);
     }
   });
@@ -302,7 +302,7 @@ export function Journal(props: {
     live.listen({
       // Awaited, as the channel holds what comes after a change until the Journal shows it.
       changed: async (change) => {
-        await patch(change.effects, isLate(change));
+        await patch(change.effects, isBeforeRestore(change));
         if (change.tool === "restore") restoreHeard(change.effects);
       },
       // What the log no longer holds, the channel never brings.
@@ -348,9 +348,10 @@ export function Journal(props: {
   const restoresUnheard = new Map<string, number>();
 
   /** Whether a change is from before a restore this screen asked for. */
-  const isLate = (change: Change) => change.effects.some(({ id }) => restoresUnheard.has(id));
+  const isBeforeRestore = (change: Change) =>
+    change.effects.some(({ id }) => restoresUnheard.has(id));
 
-  /** A restore the live channel brought, or that never was, is waited for no longer. */
+  /** A restore the live channel brought, or that was refused or got no answer, is waited for no longer. */
   function restoreHeard(effects: { id: string }[]) {
     for (const { id } of effects) {
       const unheard = restoresUnheard.get(id) ?? 0;
@@ -361,23 +362,23 @@ export function Journal(props: {
 
   /**
    * Show what a change did. A record it says was deleted is taken off at once, with no read of it,
-   * so many deleted together go together; any other its Effects name is read as it now is.
-   * So is one deleted by a change heard `late`, after the person restored it here: taken off, its
-   * row would come back without the focus it has.
+   * so many deleted together go together; only an Entry whose page is open is read then, for the
+   * page to say where it went. Any other its Effects name is read as it now is. So is one deleted
+   * by a change from before the person restored it here (`beforeRestore`), heard after: taken off,
+   * its row would come back without the focus it has.
    */
-  async function patch(effects: Effect[], late = false) {
+  async function patch(effects: Effect[], beforeRestore = false) {
     pageOut?.heard.push(...effects);
-    const goes = (effect: Effect) => effect.what === "deleted" && !late;
+    const goes = (effect: Effect) => effect.what === "deleted" && !beforeRestore;
     // All of them before anything is read, so none waits on a read another's going asks for.
     for (const effect of effects) if (goes(effect)) dropRecord(effect);
     for (const effect of effects) {
       // Back from the Trash, however it came back, an Entry is no longer said to be there.
       const back = effect.kind === "entry" && effect.what !== "deleted";
       if (back && told()?.restores === effect.id) setTold(null);
-      // Gone, an Entry is read only for its page open on it, which says where it went.
-      const read = !goes(effect) || entryPage()?.id === effect.id;
-      if (read && effect.kind === "entry") await readEntry(effect.id);
-      if (read && effect.kind === "task") await readTask(effect.id);
+      const toRead = !goes(effect) || entryPage()?.id === effect.id;
+      if (toRead && effect.kind === "entry") await readEntry(effect.id);
+      if (toRead && effect.kind === "task") await readTask(effect.id);
       if (effect.what === "changed") renameLinksTo(effect);
       await readReferring(effect);
     }
@@ -1187,8 +1188,8 @@ type PutBack = { entry: string; link: Link; words: string };
 
 /**
  * A page of Entries being read: whether it is the newest; each step that showed something
- * while it was out, to show again over it once it lands, in order; and the Effects of the changes
- * heard meanwhile, to read again what the page brings that refers to their records.
+ * or took it off while it was out, to do again over it once it lands, in order; and the Effects of
+ * the changes heard meanwhile, to read again what the page brings that refers to their records.
  */
 type PageOut = { newest: boolean; meanwhile: (() => void)[]; heard: Effect[] };
 
