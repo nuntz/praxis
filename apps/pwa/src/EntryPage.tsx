@@ -164,10 +164,10 @@ export function EntryPage(props: {
 
   // A Task added while the question is asked, the one thing at stake, leaves nothing to ask about:
   // the page closes for a link that waited on it, and else the question goes, and the focus it held
-  // goes back to the field that added it. Words saved are the save's own to close the page after.
+  // goes back to the field that added it.
   createEffect(
     on(atStake, (stake) => {
-      if (stake !== null || !asking() || saving()) return;
+      if (stake !== null || !asking()) return;
       if (link) close();
       else handFocus(ask, stopAsking, taskField);
     }),
