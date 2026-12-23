@@ -1,8 +1,11 @@
 import type { CallRecord, CallStarted, MessagesPage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { CAP_SAID } from "../src/context-object.ts";
+import { embeddingCost } from "../src/meaning.ts";
 import { VOICE_INSTRUCTIONS, VOICE_MODEL } from "../src/voice/gpt-live-1.2.ts";
-import { loseNextAnswer } from "./answer-faults.ts";
+import { holdNextAsk, loseNextAnswer } from "./answer-faults.ts";
+import { marked } from "./markers.ts";
+import { embeddingHeld, holdEmbedding } from "./meaning-fake.ts";
 import { noModel } from "./model-fake.ts";
 import {
   clock,
@@ -477,6 +480,37 @@ describe("end_call", () => {
       value(await deployment.call(hand, "delete_context", { id, name: "Work" }));
 
       expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(0.01, 10);
+    });
+
+    test("on its way as its Context is deleted for good, takes back nothing the deletion counted", async () => {
+      const { deployment, id, context } = await correctedUnheard();
+      await contextIn(deployment, "Home");
+      const words = marked("Weeded the garden");
+      const letGo = holdEmbedding();
+      const embedding = embeddingHeld();
+      // Embedding brings the correction with its own report, so it is refused once more.
+      refuseCorrections(1);
+      value(await context.call(hand, "record_entry", { words }));
+      await embedding;
+      value(await deployment.call(hand, "retire_context", { id }));
+      const begun = holdNextAsk("spendDue");
+      const deleted = deployment.call(hand, "delete_context", { id, name: "Work" });
+      await begun.reached;
+      // Sent before the words are counted, and taken only once the deletion is done.
+      const waking = deployment.fireAlarmOf(id);
+      await scheduler.wait(100);
+      // The deletion waits for the words being embedded, and hands over what they cost.
+      begun.release();
+      await scheduler.wait(100);
+      letGo();
+
+      value(await deleted);
+      await waking;
+
+      expect(value(await deployment.call(hand, "get_spend", {})).spent).toBeCloseTo(
+        0.01 + embeddingCost([words]),
+        12,
+      );
     });
 
     test("keeps each month it changes: a Call moved back into the month before comes out of the new month once taken", async () => {

@@ -20,7 +20,8 @@ import {
 import { RUNTIME_TABLES } from "../src/agent.ts";
 import { reachContext } from "../src/routing.ts";
 import { clearBeforeChecks } from "./after-test.ts";
-import { throughDeploymentOracle, throughOracle, wakeThroughOracle } from "./oracle.ts";
+import { newHold } from "./hold.ts";
+import { leftBehind, throughDeploymentOracle, throughOracle, wakeThroughOracle } from "./oracle.ts";
 import { addSteps, failingStep } from "./upgrade-faults.ts";
 
 export const hand: Caller = { kind: "hand" };
@@ -122,6 +123,15 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
       >;
     },
     /**
+     * Call a Context's tool past the oracle, for one on its way in as its Context is deleted: what
+     * went meanwhile is not what the call changed.
+     */
+    callUnjudgedIn(id: string, caller: Caller, tool: string, input: unknown) {
+      return contextOf(id).call({ caller, tool, input, arrivedAt: time.now }) as Promise<
+        ToolResult<unknown>
+      >;
+    },
+    /**
      * Have a Context's object take a unit out for a move as `move_record` asks it to, with the
      * Deployment object never hearing it was done, as when the answer is lost on the way back.
      */
@@ -134,12 +144,31 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
         { caller: hand, at: time.now },
       );
     },
+    /** Tell a Context's object a unit it holds on its way out arrived, as `move_record` does last. */
+    moveArrivedAt(from: string, move: string) {
+      return contextOf(from).moveArrived(move);
+    },
     /**
      * Fire a Context's alarm at the time the test has set, retired or not, as the platform fires
      * every object's: a retired Context is reached by no request.
      */
     fireAlarmOf(id: string) {
       return wakeThroughOracle(contextOf(id), time.now);
+    },
+    /**
+     * Run the alarm the platform has scheduled for a Context, retired or not, as the platform
+     * would, by the real clock. False when none is scheduled.
+     */
+    runScheduledAlarmOf(id: string) {
+      return runDurableObjectAlarm(contextOf(id));
+    },
+    /** What a Context deleted still holds: its tables, its alarm, its part of the meaning index. */
+    leftBehindOf(id: string) {
+      return leftBehind(contextOf(id));
+    },
+    /** Wait until a Context's meaning index has taken in its queue, retired or not, as far as it goes. */
+    meaningSettledOf(id: string) {
+      return contextOf(id).meaningSettled();
     },
     /**
      * Wake a Context's object again, as when it is evicted and the next thing reaches it, under the
@@ -180,6 +209,23 @@ export function newDeployment(startAt = "2026-11-15T09:00:00.000Z", existing?: s
         };
       });
       return { reached, release: () => release() };
+    },
+    /**
+     * Hold the next commit a Context's Agent's runtime begins until `release`, as one slow to land;
+     * `reached` settles once it is held.
+     */
+    async holdNextCommit(id: string) {
+      const { hold, wait } = newHold();
+      clearBeforeChecks(hold.release);
+      await runInDurableObject(contextOf(id), (_, { storage }) => {
+        const transaction = storage.transaction.bind(storage);
+        storage.transaction = async (closure) => {
+          storage.transaction = transaction;
+          await wait();
+          return transaction(closure);
+        };
+      });
+      return hold;
     },
     /**
      * The alarm of a Context as it stood when its Agent's runtime next began a commit, which is what

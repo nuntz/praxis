@@ -6,6 +6,7 @@ import {
   exportZip,
 } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
+import { askedOfUnheard, holdNextAsk, loseNextAnswer } from "./answer-faults.ts";
 import { marked } from "./markers.ts";
 import { meanAlike } from "./meaning-fake.ts";
 import { answering, declining, failing, REQUEST_REFUSED, scriptModel } from "./model-fake.ts";
@@ -339,6 +340,29 @@ describe("restore_export", () => {
 
       expect(held).toEqual({ Work: [], Home: unit, Garage: [] });
     });
+  });
+
+  test("can be tried again after one that failed as a Context's words were about to be embedded", async () => {
+    const before = newDeployment();
+    const { id: work } = await contextIn(before, "Work");
+    atOnce(
+      await before.context(work).call(hand, "record_entry", { words: marked("Weeded the garden") }),
+    );
+    const made = value(await before.call(hand, "make_export", {}));
+    const after = newDeployment(made.made_at);
+    loseNextAnswer("makeFromExport");
+    const undoing = holdNextAsk("deleteForGood");
+    const failed = restore(after, made);
+    await undoing.reached;
+    // Its alarm asks whether it may embed, which waits for the restore and is taken after it.
+    const [undone] = [...askedOfUnheard().keys()] as [string];
+    await after.runScheduledAlarmOf(undone);
+    await scheduler.wait(100);
+    undoing.release();
+    expect(await failed).toMatchObject({ ok: false, error: { code: "refused" } });
+    await after.meaningSettledOf(undone);
+
+    value(await restore(after, made));
   });
 
   test("reads a file of format 1, bringing it forward as it is read", async () => {

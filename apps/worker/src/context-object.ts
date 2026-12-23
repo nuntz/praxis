@@ -126,7 +126,7 @@ import {
   type ToolRequest,
 } from "./registry.ts";
 import { putBack, type Restoring } from "./restore-rows.ts";
-import { deploymentOf } from "./routing.ts";
+import { deploymentOf, notReachable } from "./routing.ts";
 import {
   forgetConversation,
   lastToldChange,
@@ -374,10 +374,15 @@ export function contextObject(
     #embedding = false;
     /** Whether the last pass stopped at a failure or at the cap, leaving the queue for the alarm. */
     #meaningStopped = false;
-    /** Set while the Context is being deleted for good, and kept once it is: nothing new starts. */
-    #deleting = false;
-    /** Set once its storage is gone, so being asked again, as after an answer lost, succeeds. */
+    /**
+     * The Context's deletion for good, from when it is asked until it is refused, and kept once it
+     * is done, so asked again, as after an answer lost, it answers the same: nothing new starts.
+     */
+    #deletion: Promise<ToolResult<SpendReport[]>> | null = null;
+    /** Set once its storage is gone. */
     #deleted = false;
+    /** What a deletion waits for before it is decided: see `beforeDeletion`. */
+    readonly #deletionWaitsFor = new Set<Promise<unknown>>();
     /**
      * Why it serves nothing, while it is stuck on its upgrade (section 11): until it wakes under
      * another release, nothing reads or writes its tables and its clock stops.
@@ -473,8 +478,8 @@ export function contextObject(
         );
       }
       // Its Entries wait queued for the meaning index, as on waking under a new model: embedding
-      // asks the Deployment object, which waits on this call, and a restore undone deletes this
-      // object, which waits on embedding. The alarm, the first search or the first write starts it.
+      // asks the Deployment object, which waits on this call. The alarm, the first search or the
+      // first write starts it.
       this.#meaningStopped = true;
       await this.keepAlarm();
       return success({ spent: spentInMonth(sql, as.at) });
@@ -633,7 +638,7 @@ export function contextObject(
      * that does not answer is taken to be unable.
      */
     async canTakeMove(): Promise<boolean> {
-      return !this.#deleting && this.#stuck === null;
+      return this.#deletion === null && this.#stuck === null;
     }
 
     /**
@@ -682,6 +687,8 @@ export function contextObject(
           console.error(JSON.stringify({ move: "not_carried" }));
           continue;
         }
+        // Let go meanwhile, by the write that moved it, the unit no longer kept the Context.
+        if (!(await this.stillHere())) return;
         if (carried === "taken") {
           letGo(sql, out.move.id);
           continue;
@@ -699,88 +706,148 @@ export function contextObject(
     }
 
     /**
-     * The corrections of its spend this Context keeps (section 5.7), which the Deployment object
-     * takes on `delete_context` before it asks it to delete itself: a correction sets its month's
-     * figure outright, so one taken here and again later counts once, and should the answer to the
-     * deletion be lost none is lost with it. None once it is deleted; refused while it is stuck on
-     * its upgrade, as the deletion would be.
+     * What the Deployment object is still to count of this Context's spend (section 5.7), which it
+     * takes on `delete_context` before it asks it to delete itself: each is a month's whole total,
+     * so one taken here and again later counts once, and should the answer to the deletion be lost
+     * none is lost with it. It waits for what the deletion would, so the cost of words being embedded
+     * is among them. None once it is deleted; refused while it is stuck on its upgrade, as the
+     * deletion would be.
      */
-    async spendCorrections(): Promise<ToolResult<SpendReport[]>> {
+    async spendDue(): Promise<ToolResult<SpendReport[]>> {
       if (this.#deleted) return success([]);
       if (this.#stuck !== null) return stuckRefusal(this.#stuck);
-      return success(this.correctionsDue().map(({ report }) => report));
+      await this.deletionCanGoOn();
+      return (await this.stillHere()) ? success(this.reportsDue()) : success([]);
+    }
+
+    /**
+     * Wait for what a deletion waits for (`beforeDeletion`), unless a Run is going, which refuses it
+     * already. False while one is.
+     */
+    private async deletionCanGoOn(): Promise<boolean> {
+      const runGoing = () => runsNotEnded(this.ctx.storage.sql).length > 0;
+      if (!runGoing()) await Promise.allSettled(this.#deletionWaitsFor);
+      return !runGoing();
+    }
+
+    /**
+     * Each correction kept, then the totals of last month and this one when anything was spent in
+     * them: a Run or a pass over the meaning index's queue may have spent what it has yet to report,
+     * in the month it started, and once the Context is deleted it no longer can.
+     */
+    private reportsDue(): SpendReport[] {
+      const now = arrivalTime() + this.#clockSkew;
+      const lastMonth = boundsOfMonth(monthOf(now)).start - 1;
+      return [
+        ...this.correctionsDue().map(({ report }) => report),
+        ...[lastMonth, now].map((at) => this.monthTotal(at)).filter(({ spent }) => spent > 0),
+      ];
     }
 
     /**
      * Delete this Context for good, which the Deployment object asks on `delete_context` before it
      * takes the Context off its list (section 10.4): its part of the meaning index is taken out,
      * then its alarm and its whole storage go, Journal, Run records and Conversation alike, and its
-     * live channels close. Nothing new starts meanwhile, and what is going is waited for, so
-     * nothing writes once the storage is gone. Refused, with nothing deleted, while a Run is going
+     * live channels close. Nothing new starts meanwhile. What is waiting for the Deployment object,
+     * which waits on this call, is never waited for: it goes on once the deletion is refused, and
+     * stops once it is done (`stillHere`). Refused, with nothing deleted, while a Run is going
      * or when the meaning index does not answer, or while it is stuck on its upgrade: only waiting
-     * mends any of these.
+     * mends any of these. It answers what the Deployment object is still to count of its spend.
      */
     async deleteForGood(): Promise<ToolResult<SpendReport[]>> {
-      if (this.#deleted) return success([]);
       if (this.#stuck !== null) return stuckRefusal(this.#stuck);
-      this.#deleting = true;
+      // Asked again while one is going, as after an answer lost, it is that one's answer.
+      this.#deletion ??= this.deleteUnlessRefused().finally(async () => {
+        if (this.#deleted) return;
+        this.#deletion = null;
+        // An alarm that fired meanwhile did nothing, and is used up. What was queued to embed
+        // meanwhile, or taken out of the index and queued to go back, started no pass.
+        if (!this.#embedding && meaningOf(this.env) !== null) this.#meaningStopped = true;
+        await this.keepAlarm();
+      });
+      return this.#deletion;
+    }
+
+    /**
+     * Whether the Context is still there, asked after each answer of the Deployment object and
+     * before what follows reads or writes the storage: a deletion does not wait for that answer. One
+     * going is waited for until it is decided, so what asks this is never itself waited for by a
+     * deletion.
+     */
+    private async stillHere(): Promise<boolean> {
+      while (this.#deletion !== null && !this.#deleted) await this.#deletion.catch(() => {});
+      return !this.#deleted;
+    }
+
+    /**
+     * Do `work` if the Context is still there, and have a deletion asked meanwhile wait for it: a
+     * call to the meaning index, or a Run being handed to the Agent's runtime until its record is
+     * written. `work` asks nothing of the Deployment object and never asks `stillHere`, since each
+     * waits on the deletion. Null once the Context is deleted.
+     */
+    private async beforeDeletion<T>(work: () => Promise<T>): Promise<{ done: T } | null> {
+      if (!(await this.stillHere())) return null;
+      const doing = work();
+      this.#deletionWaitsFor.add(doing);
       try {
-        await this.#clocking;
-        await this.meaningSettled();
-        const sql = this.ctx.storage.sql;
-        if (runsNotEnded(sql).length > 0) {
-          return refusal(
-            "A Run is going in this Context, so nothing was deleted: try again once it has ended.",
-            [],
-          );
-        }
-        // A unit on its way out is held only here until the other Context takes it.
-        if (movesOut(sql).length > 0) {
-          return refusal(
-            "Something moved from this Context has not yet reached the Context it was moved to, so nothing was deleted: try again in a while.",
-            [],
-          );
-        }
-        const index = meaningOf(this.env);
-        if (index !== null) {
-          const entries = entriesInIndex(sql);
-          let takenOut = 0;
-          try {
-            while (takenOut < entries.length) {
-              const batch = entries.slice(takenOut, takenOut + index.removalBatch);
-              await index.remove(this.contextId(), batch);
-              takenOut += batch.length;
-            }
-          } catch (error) {
-            meaningFailed("deleting", error);
-            // Those already out are put back in, so the index is whole again should the Context
-            // be brought back, and is stale till then.
-            const out = entries.slice(0, takenOut);
-            if (out.length > 0) this.ctx.storage.transactionSync(() => queueToEmbedAgain(sql, out));
-            return refusal(
-              "The meaning index did not answer, so nothing was deleted: try again in a while.",
-              [],
-            );
-          }
-        }
-        for (const channel of this.ctx.getWebSockets()) {
-          try {
-            channel.close(1000, "The Context was deleted");
-          } catch {
-            // Closing already.
-          }
-        }
-        // A correction of its spend is held only here, and its spend outlives it (section 5.7): the
-        // Deployment object took each before asking, and takes any kept since from this answer.
-        const corrections = this.correctionsDue().map(({ report }) => report);
-        await this.ctx.storage.deleteAlarm();
-        await this.ctx.storage.deleteAll();
-        this.#deleted = true;
-        return success(corrections);
+        return { done: await doing };
       } finally {
-        // Once deleted, it stays so: the object starts nothing again until it is evicted.
-        if (!this.#deleted) this.#deleting = false;
+        this.#deletionWaitsFor.delete(doing);
       }
+    }
+
+    /** The deletion itself, or why it is refused. */
+    private async deleteUnlessRefused(): Promise<ToolResult<SpendReport[]>> {
+      const sql = this.ctx.storage.sql;
+      if (!(await this.deletionCanGoOn())) {
+        return refusal(
+          "A Run is going in this Context, so nothing was deleted: try again once it has ended.",
+          [],
+        );
+      }
+      // A unit on its way out is held only here until the other Context takes it.
+      if (movesOut(sql).length > 0) {
+        return refusal(
+          "Something moved from this Context has not yet reached the Context it was moved to, so nothing was deleted: try again in a while.",
+          [],
+        );
+      }
+      const index = meaningOf(this.env);
+      if (index !== null) {
+        const entries = entriesInIndex(sql);
+        let takenOut = 0;
+        try {
+          while (takenOut < entries.length) {
+            const batch = entries.slice(takenOut, takenOut + index.removalBatch);
+            await index.remove(this.contextId(), batch);
+            takenOut += batch.length;
+          }
+        } catch (error) {
+          meaningFailed("deleting", error);
+          // Those already out are put back in, so the index is whole again should the Context
+          // be brought back, and is stale till then.
+          const out = entries.slice(0, takenOut);
+          if (out.length > 0) this.ctx.storage.transactionSync(() => queueToEmbedAgain(sql, out));
+          return refusal(
+            "The meaning index did not answer, so nothing was deleted: try again in a while.",
+            [],
+          );
+        }
+      }
+      for (const channel of this.ctx.getWebSockets()) {
+        try {
+          channel.close(1000, "The Context was deleted");
+        } catch {
+          // Closing already.
+        }
+      }
+      // Its spend outlives it (section 5.7), and what is still to be counted of it is held only here:
+      // the Deployment object took it before asking, and takes what came since from this answer.
+      const reports = this.reportsDue();
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      this.#deleted = true;
+      return success(reports);
     }
 
     /**
@@ -795,11 +862,11 @@ export function contextObject(
       }
       const result = await this.serve(request);
       // Every call from a Connection is kept, reads included, as none of what it sent or was
-      // given (section 7.3). None reaches a Context being deleted, which is retired first, and
-      // retiring it ended its Connections. A stuck object keeps none, above, since it serves
-      // nothing and its tables may be from before the record.
+      // given (section 7.3). Retiring a Context ends its Connections, so one deleted has none to
+      // keep but a call its deletion overtook, whose record would go with it. A stuck object keeps
+      // none, above, since it serves nothing and its tables may be from before the record.
       const { caller } = request;
-      if (isConnection(caller)) {
+      if (isConnection(caller) && !this.#deleted) {
         const { tool, arrivedAt: at } = request;
         keepConnectionCall(this.ctx.storage.sql, { caller, tool, at, result });
         await this.keepAlarm();
@@ -856,12 +923,9 @@ export function contextObject(
     private async listNotices(request: ToolRequest): Promise<ToolResult<unknown>> {
       const admitted = admit(request);
       if (!admitted.ok) return admitted;
-      return success({
-        items: [
-          ...(await this.deployment().standingNotices(request.arrivedAt)),
-          ...clockNotices(this.ctx.storage.sql),
-        ],
-      });
+      const standing = await this.deployment().standingNotices(request.arrivedAt);
+      if (!(await this.stillHere())) return notReachable();
+      return success({ items: [...standing, ...clockNotices(this.ctx.storage.sql)] });
     }
 
     /**
@@ -887,6 +951,7 @@ export function contextObject(
         return success(found(asked.value, { nearest: [] }));
       }
       const meaning = await this.askMeaning(input.words, request.arrivedAt);
+      if (meaning === null) return notReachable();
       // Read again as the store stands once the meaning index has answered: a Project or Person
       // narrowed by may have gone to the Trash meanwhile.
       const now = askSearch(sql, input);
@@ -897,28 +962,34 @@ export function contextObject(
     /**
      * The Entries the meaning index finds nearest the words, alike enough to be found; or why it
      * was left out: there is none, it is being built, it did not answer, or the month's spend has
-     * reached the cap, where embedding stops (section 5.7).
+     * reached the cap, where embedding stops (section 5.7). Null once the Context is deleted, with
+     * nothing embedded after.
      */
-    private async askMeaning(words: string, at: number): Promise<MeaningAnswer> {
+    private async askMeaning(words: string, at: number): Promise<MeaningAnswer | null> {
       const index = meaningOf(this.env);
       if (index === null) return { words_only: "missing" };
       const sql = this.ctx.storage.sql;
       if (!meaningBuilt(sql)) return { words_only: "stale" };
       try {
         const spend = await this.deployment().beforeEmbedding(await this.spendReport(at), at);
+        if (!(await this.stillHere())) return null;
         if (spend.notice === "cap_reached") return { words_only: "cap_reached" };
-        const [embedding] = await index.embed([words]);
-        recordEmbedding(sql, at, [words]);
-        if (embedding === undefined) throw new Error("No embedding for the words searched");
-        const nearest = await index.nearest(this.contextId(), embedding, NEAREST);
+        const found = await this.beforeDeletion(async () => {
+          const [embedding] = await index.embed([words]);
+          recordEmbedding(sql, at, [words]);
+          if (embedding === undefined) throw new Error("No embedding for the words searched");
+          return index.nearest(this.contextId(), embedding, NEAREST);
+        });
+        // Asked again, since a deletion waiting for the index goes on once it has answered.
+        if (found === null || !(await this.stillHere())) return null;
         return {
-          nearest: nearest
-            .filter((found) => found.likeness >= LIKE_ENOUGH)
+          nearest: found.done
+            .filter(({ likeness }) => likeness >= LIKE_ENOUGH)
             .map(({ entry }) => entry),
         };
       } catch (error) {
         meaningFailed("search", error);
-        return { words_only: "unreachable" };
+        return (await this.stillHere()) ? { words_only: "unreachable" } : null;
       }
     }
 
@@ -946,6 +1017,7 @@ export function contextObject(
         (!this.hasAgent() || (await this.conversation()) === "unavailable");
       // A Brief or a Review the clock is starting is going too, once it has started.
       await this.#clocking;
+      if (!(await this.stillHere())) return notReachable();
       // From here nothing awaits: no Run can start, and no Message come, between what is read and
       // the drop, and the key is read as the drop finds it.
       const keyed = {
@@ -1031,13 +1103,15 @@ export function contextObject(
 
     /**
      * What this Context has spent in the month `at` falls in, in all: the bare total, which only a
-     * correction (`correctionsDue`) carries as it is. Every other report goes through `spendReport`.
+     * correction (`correctionsDue`) and the deletion (`reportsDue`) carry as it is. Every other
+     * report goes through `spendReport`. Nothing once the Context is deleted, which counts nothing,
+     * since a report without a correction never lowers a month: the deletion handed over the rest.
      */
     private monthTotal(at: number): SpendReport {
       return {
         context: this.contextId(),
         month: monthOf(at),
-        spent: spentInMonth(this.ctx.storage.sql, at),
+        spent: this.#deleted ? 0 : spentInMonth(this.ctx.storage.sql, at),
       };
     }
 
@@ -1076,10 +1150,13 @@ export function contextObject(
       for (const { correction, report } of due) {
         try {
           await deployment.takeSpendReport(report);
-          correctionTaken(sql, correction);
         } catch {
           console.error(JSON.stringify({ spend: "uncorrected", month: correction.month }));
+          continue;
         }
+        // The deletion handed over every one of them.
+        if (!(await this.stillHere())) return;
+        correctionTaken(sql, correction);
       }
       await this.keepAlarm();
     }
@@ -1089,7 +1166,7 @@ export function contextObject(
      * pass takes up what was queued while it ran, so nothing waits for the next write.
      */
     private keepMeaning(): void {
-      if (this.#embedding || this.#deleting || meaningOf(this.env) === null) return;
+      if (this.#embedding || this.#deletion !== null || meaningOf(this.env) === null) return;
       if (!anythingQueued(this.ctx.storage.sql)) return;
       this.#embedding = true;
       const embedded = this.keepAlarm().then(() => this.embedQueued());
@@ -1107,6 +1184,8 @@ export function contextObject(
      * empty. Each is taken off the queue only while it is as it was read, so one changed meanwhile
      * is embedded again. Embedding stops at the cap (section 5.7) and at a failure, and the queue
      * waits for the next write, search or alarm. What it cost is reported once the pass is done.
+     * A deletion waits for the index, and never for what the pass asks the Deployment object: once
+     * the Context is deleted the pass stops where it is, its cost handed over by the deletion.
      * True when the queue was emptied.
      */
     private async embedQueued(): Promise<boolean> {
@@ -1118,6 +1197,7 @@ export function contextObject(
       let finished = false;
       try {
         for (;;) {
+          if (!(await this.stillHere())) return false;
           const batch = queued(sql, MEANING_BATCH);
           if (batch.length === 0) {
             finished = true;
@@ -1127,31 +1207,35 @@ export function contextObject(
             .filter((item) => item.what === "remove")
             .slice(0, index.removalBatch);
           if (removed.length > 0) {
-            await index.remove(
-              context,
-              removed.map(({ entry }) => entry),
-            );
-            takeOffQueue(sql, removed);
+            await this.beforeDeletion(async () => {
+              await index.remove(
+                context,
+                removed.map(({ entry }) => entry),
+              );
+              takeOffQueue(sql, removed);
+            });
             continue;
           }
           const embedded = batch.flatMap((item) => (item.what === "embed" ? [item] : []));
           const at = arrivalTime() + this.#clockSkew;
           const spend = await this.deployment().beforeEmbedding(await this.spendReport(at), at);
           if (spend.notice === "cap_reached") break;
-          const texts = embedded.map(({ words }) => words);
-          const embeddings = await index.embed(texts);
-          recordEmbedding(sql, at, texts);
-          spent = true;
-          await index.put(
-            context,
-            embedded.map(({ entry }, place) => ({ entry, embedding: embeddings[place] ?? [] })),
-          );
-          takeOffQueue(sql, embedded);
+          await this.beforeDeletion(async () => {
+            const texts = embedded.map(({ words }) => words);
+            const embeddings = await index.embed(texts);
+            recordEmbedding(sql, at, texts);
+            spent = true;
+            await index.put(
+              context,
+              embedded.map(({ entry }, place) => ({ entry, embedding: embeddings[place] ?? [] })),
+            );
+            takeOffQueue(sql, embedded);
+          });
         }
       } catch (error) {
         meaningFailed("embedding", error);
       }
-      if (spent) {
+      if (spent && (await this.stillHere())) {
         const at = arrivalTime() + this.#clockSkew;
         try {
           await this.deployment().takeSpendReport(await this.spendReport(at));
@@ -1267,12 +1351,14 @@ export function contextObject(
       key: string | undefined,
       run: () => Promise<ToolResult<unknown>>,
     ): Promise<ToolResult<unknown>> {
+      // One of the Call tools may have waited here for the one before it.
+      if (!(await this.stillHere())) return notReachable();
       const sql = this.ctx.storage.sql;
       const keyed = { caller: request.caller, key, tool, at: request.arrivedAt };
       const repeated = repeatedKey(sql, keyed);
       if (repeated) return repeated;
       const result = await run();
-      if (key !== undefined) rememberKey(sql, { ...keyed, key, result });
+      if (key !== undefined && !this.#deleted) rememberKey(sql, { ...keyed, key, result });
       return result;
     }
 
@@ -1308,10 +1394,17 @@ export function contextObject(
       const voice = voiceOf(this.env);
       if (voice === null) return refusal(NO_VOICE, []);
       const spend = await this.deployment().beforeCall(await this.spendReport(at), at);
+      if (!(await this.stillHere())) return notReachable();
       if (spend.notice === "cap_reached") return callCapRefusal(spend.cap);
       const set = await voice.setUp(sessionRequest(input.offer));
       if (set === "key_refused") await this.reportVoiceKey({ key: "refused", at });
       if (typeof set === "string") return refusal(VOICE_REFUSED[set], []);
+      // Set up for a Context deleted meanwhile, which holds no Call: nothing else would end it.
+      const endedAsDeleted = async () => {
+        await voice.end(set.session);
+        return notReachable();
+      };
+      if (!(await this.stillHere())) return endedAsDeleted();
       const id = crypto.randomUUID();
       insertCall(this.ctx.storage.sql, { id, session: set.session, at });
       // Armed first, so a Call the Deployment object never hears of still ends once it is silent.
@@ -1322,6 +1415,7 @@ export function contextObject(
       } catch {
         console.error(JSON.stringify({ call: "untold", told: "starting" }));
       }
+      if (!(await this.stillHere())) return endedAsDeleted();
       return success({ call: { id, answer: set.answer } });
     }
 
@@ -1376,7 +1470,7 @@ export function contextObject(
       else if (endCall(sql, input.call, { ...end, heard: input.provider_end })) {
         await this.reportCallEnded(input.call, end.at);
       }
-      return success({ call: this.callRecordOf(input.call) });
+      return this.callAnswered(input.call);
     }
 
     /**
@@ -1396,11 +1490,11 @@ export function contextObject(
         noteAlive(sql, call.id, at);
         await this.keepAlarm();
         const spend = await this.deployment().beforeCall(await this.spendReport(at), at);
-        if (spend.notice === "cap_reached") {
+        if (spend.notice === "cap_reached" && (await this.stillHere())) {
           await this.endAtProvider(call.id, { at, ended: "cap_reached" }, CAP_SAID);
         }
       }
-      return success({ call: this.callRecordOf(input.call) });
+      return this.callAnswered(input.call);
     }
 
     /**
@@ -1428,7 +1522,9 @@ export function contextObject(
       if (call === null || !endCall(sql, id, { ...end, heard: null })) return;
       await this.reportCallEnded(id, end.at);
       const voice = voiceOf(this.env);
-      if (voice !== null) keepEndHeardByObject(sql, id, await voice.end(call.session, saying));
+      if (voice === null) return;
+      const heard = await voice.end(call.session, saying);
+      if (await this.stillHere()) keepEndHeardByObject(sql, id, heard);
     }
 
     /**
@@ -1447,6 +1543,11 @@ export function contextObject(
       }
     }
 
+    /** What a Call tool answers of a Call this Context has, once whatever it told of it is over. */
+    private async callAnswered(id: string): Promise<ToolResult<{ call: CallRecord }>> {
+      return (await this.stillHere()) ? success({ call: this.callRecordOf(id) }) : notReachable();
+    }
+
     /** The record of a Call this Context has, read as it stands now. */
     private callRecordOf(id: string): CallRecord {
       const now = callById(this.ctx.storage.sql, id);
@@ -1459,7 +1560,10 @@ export function contextObject(
      * provider itself, as at `at` (section 6): nothing rests on the Device.
      */
     private async endCallsUnheard(at: number): Promise<void> {
+      if (!(await this.stillHere())) return;
       for (const call of callsGoing(this.ctx.storage.sql)) {
+        // Ending the one before told the Deployment object so.
+        if (!(await this.stillHere())) return;
         if (call.alive_at + SIGN_OF_LIFE_LAPSE <= at) {
           await this.endAtProvider(call.id, { at, ended: "no_sign_of_life" });
         }
@@ -1517,11 +1621,12 @@ export function contextObject(
       }
       const allowed = await this.mayStartRun(agent, at);
       if (!allowed.ok) return allowed;
-      const message = await agent.retry(this.ctx.storage, failed, at);
-      if (message === null) {
+      const tried = await this.beforeDeletion(() => agent.retry(this.ctx.storage, failed, at));
+      if (tried === null) return notReachable();
+      if (tried.done === null) {
         return refusal("A Run is going in this Conversation: try again once it has ended.", []);
       }
-      return success({ message });
+      return success({ message: tried.done });
     }
 
     /**
@@ -1537,6 +1642,7 @@ export function contextObject(
         this.ctx.id.toString(),
         at,
       );
+      if (!(await this.stillHere())) return notReachable();
       if (spend.notice === "cap_reached") {
         recordRunNotStarted(this.ctx.storage.sql, { at, model: agent.model });
         return capRefusal(spend.cap);
@@ -1557,12 +1663,14 @@ export function contextObject(
     ): Promise<ToolResult<unknown>> {
       const allowed = await this.mayStartRun(agent, at);
       if (!allowed.ok) return allowed;
-      const message = await agent.send(
-        this.ctx.storage,
-        { words: input.words, spoken: input.spoken ?? false, at },
-        this.bearings(at, allowed.value.otherContexts),
+      const sent = await this.beforeDeletion(() =>
+        agent.send(
+          this.ctx.storage,
+          { words: input.words, spoken: input.spoken ?? false, at },
+          this.bearings(at, allowed.value.otherContexts),
+        ),
       );
-      return success({ message });
+      return sent === null ? notReachable() : success({ message: sent.done });
     }
 
     /**
@@ -1597,9 +1705,16 @@ export function contextObject(
       };
     }
 
-    /** The Deployment object this Context was made by, which it asks things of (section 9.2). */
+    /** The id of the Deployment object this Context was made by, once read. */
+    #madeBy: string | null = null;
+
+    /**
+     * The Deployment object this Context was made by, which it asks things of (section 9.2). Read
+     * from the storage once, so what a deletion overtook can still tell it what it has to.
+     */
     private deployment() {
-      const kept = deploymentOfContext(this.ctx.storage.sql);
+      if (!this.#deleted) this.#madeBy ??= deploymentOfContext(this.ctx.storage.sql);
+      const kept = this.#madeBy;
       return kept === null
         ? deploymentOf(this.env)
         : this.env.DEPLOYMENT.get(this.env.DEPLOYMENT.idFromString(kept));
@@ -1616,12 +1731,14 @@ export function contextObject(
 
     /**
      * The Agent of this Context with its Conversation open, or why there is none: the Deployment
-     * has no Agent, or the runtime cannot open this Conversation's tables (section 11).
+     * has no Agent, or the runtime cannot open this Conversation's tables (section 11), as it
+     * cannot once the Context is deleted: opened then, it would make them again.
      */
     private async conversation(): Promise<ContextAgent | NoAgent | "unavailable"> {
       const agent = this.agent();
       if (typeof agent === "string") return agent;
-      return (await agent.opens(this.ctx.storage)) ? agent : "unavailable";
+      const opened = await this.beforeDeletion(() => agent.opens(this.ctx.storage));
+      return opened?.done ? agent : "unavailable";
     }
 
     /** The Agent of this Context, or why the Deployment has none. */
@@ -1647,7 +1764,12 @@ export function contextObject(
           reportKey: (report) => this.deployment().takeKeyReport(report),
           clockEnded: (run) => this.clockEnded(run),
           notify: (kind) => this.notify(kind),
-          reportSpend: async (at) => this.deployment().takeSpendReport(await this.spendReport(at)),
+          stillHere: () => this.stillHere(),
+          // Once the Context is deleted, the deletion has handed it over.
+          reportSpend: async (at) => {
+            if (!(await this.stillHere())) return;
+            await this.deployment().takeSpendReport(await this.spendReport(at));
+          },
         },
         model,
       );
@@ -1804,7 +1926,8 @@ export function contextObject(
     async alarm(): Promise<void> {
       this.#alarmChanges += 1;
       // Stuck, everything on its clock stops, and nothing arms it again until it comes back.
-      if (this.#deleting || this.#stuck !== null) return;
+      // Fired while the Context is being deleted, it is set again if the deletion is refused.
+      if (this.#deletion !== null || this.#stuck !== null) return;
       await this.wake(arrivalTime() + this.#clockSkew);
       this.keepMeaning();
       // A Run a lost instance left going, or one the runtime is waiting to retry, is taken up.
@@ -1838,6 +1961,7 @@ export function contextObject(
       });
       await this.finishMoves(at);
       await this.endCallsUnheard(at);
+      if (!(await this.stillHere())) return;
       await this.tellCorrections();
       await this.startClockRuns(at);
       await this.keepAlarm();
@@ -1852,7 +1976,6 @@ export function contextObject(
     /** Start each Brief and Review due at `at` (section 5.4), once any start going now is over. */
     private startClockRuns(at: number): Promise<void> {
       const started = this.#clocking.then(async () => {
-        if (this.#deleting) return;
         await this.keepAlarm();
         await this.startDue(at);
       });
@@ -1862,13 +1985,14 @@ export function contextObject(
 
     /**
      * At the cap one due waits, and one Run not started is recorded for it. Without the Agent's key
-     * none is ever due.
+     * none is ever due. A deletion never waits for the Deployment object to say one may start, only
+     * for a Run handed to the runtime to have its record: once the Context is deleted none starts.
      */
     private async startDue(at: number): Promise<void> {
       const agent = await this.conversation();
       const sql = this.ctx.storage.sql;
       // A Conversation the runtime cannot open takes no Brief or Review until it can.
-      if (agent === "unavailable") return;
+      if (agent === "unavailable" || !(await this.stillHere())) return;
       if (typeof agent === "string") return noClockWithoutAgent(sql, at);
       startSchedule(sql, at);
       for (const { kind, due } of this.clockRunsToStart(readSettings(sql, at), at)) {
@@ -1876,14 +2000,17 @@ export function contextObject(
           this.ctx.id.toString(),
           at,
         );
-        if (spend.notice === "cap_reached") {
-          if (clockCapped(sql, kind, due, at)) {
-            recordRunNotStarted(sql, { at, model: agent.model, startedBy: kind });
+        const settled = await this.beforeDeletion(async () => {
+          if (spend.notice === "cap_reached") {
+            if (clockCapped(sql, kind, due, at)) {
+              recordRunNotStarted(sql, { at, model: agent.model, startedBy: kind });
+            }
+            return;
           }
-          continue;
-        }
-        clockStarted(sql, kind, due);
-        await agent.startClock(this.ctx.storage, kind, at, this.clockBearings(at, otherContexts));
+          clockStarted(sql, kind, due);
+          await agent.startClock(this.ctx.storage, kind, at, this.clockBearings(at, otherContexts));
+        });
+        if (settled === null) return;
       }
     }
 
@@ -1900,6 +2027,7 @@ export function contextObject(
      * to reach it costs only the Notification.
      */
     private async notify(kind: ClockKind): Promise<void> {
+      if (!(await this.stillHere())) return;
       const at = arrivalTime() + this.#clockSkew;
       if (!readSettings(this.ctx.storage.sql, at).notifications) return;
       try {
@@ -1949,7 +2077,7 @@ export function contextObject(
         read = await storage.getAlarm();
       } while (changes !== this.#alarmChanges);
       const set = read;
-      if (this.#deleting) return;
+      if (this.#deletion !== null) return;
       // The object's time, which a test sets; the platform's alarm is set by the real clock.
       const skew = this.#clockSkew;
       const now = arrivalTime() + skew;
