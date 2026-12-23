@@ -400,10 +400,14 @@ export function Journal(props: {
   // still asked as it places them, so a read overtaken or failed leaves it set, though the Journal
   // may show an Entry read on its own meanwhile.
   const [readingAfresh, setReadingAfresh] = createSignal(false);
-  // The Entries and Tasks taken away as gone from the Context, until one is shown again: an
-  // Entry's copy on a page open no longer holds its words for the screen, and a write's answer
+  // The Entries and Tasks taken away as gone from the Context, until a read or a write of one shows
+  // it again: an Entry's copy on a page open no longer holds its words for the screen, and a write's answer
   // from before one went does not bring it back.
   const [dropped, setDropped] = createSignal<ReadonlySet<string>>(new Set());
+
+  /** Whether an Entry a write returned was taken away since, or still holds a Task that was. */
+  const holdsDropped = (entry: Entry) =>
+    [entry, ...entry.tasks].some((record) => dropped().has(record.id));
 
   /** These records are shown, so are no longer taken away. */
   function notDropped(ids: string[]) {
@@ -554,12 +558,13 @@ export function Journal(props: {
   }
 
   /**
-   * Show an Entry as a write of the screen's own returned it. One gone since, as the live channel
-   * told before the answer came, is read as it now is, so the answer never brings it back.
+   * Show an Entry as a write of the screen's own returned it. One gone since, or with a Task gone
+   * since, as the live channel told before the answer came, is read as it now is, so the answer
+   * never brings either back.
    */
   function showWritten(entry: Entry) {
     setProblem(null);
-    if (dropped().has(entry.id)) return void readEntry(entry.id).catch(() => undefined);
+    if (holdsDropped(entry)) return void readEntry(entry.id).catch(() => undefined);
     showEntry(entry);
   }
 
@@ -712,12 +717,19 @@ export function Journal(props: {
 
   /**
    * An Entry deleted from its actions is said with Restore, which takes the focus from the Entry
-   * gone, unless the person has moved on meanwhile. `rowGone` as the answer came, the live channel
-   * has brought the delete already: shown again since, as restored elsewhere, the Entry stays.
+   * gone, unless the person has moved on meanwhile. Its row gone before the answer came
+   * (`rowGone`), with the Entry not known to be gone, it was restored elsewhere already, or the
+   * Journal read afresh: it is read, and one back is shown and not said to be in the Trash.
    */
-  function deleted(entry: Entry, effects: Effect[], rowGone: boolean) {
+  async function deleted(entry: Entry, effects: Effect[], rowGone: boolean) {
     setProblem(null);
-    if (rowGone && !dropped().has(entry.id)) return;
+    if (rowGone && !dropped().has(entry.id)) {
+      const back = await readEntry(entry.id).then(
+        () => !dropped().has(entry.id),
+        () => false,
+      );
+      if (back) return;
+    }
     const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
     if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
@@ -797,7 +809,7 @@ export function Journal(props: {
         return null;
       }
       if (problem() === problemBefore) setProblem(null);
-      if (placed(entry) !== placedBefore) {
+      if (placed(entry) !== placedBefore || holdsDropped(result.value.record)) {
         // Shown or dropped since the write began, as the live channel heard a change: the answer
         // may be from before it, so the Entry is read again rather than put back as it was. The
         // read is awaited inside the write, so no other link write on the Entry starts while it is
@@ -1057,7 +1069,7 @@ export function Journal(props: {
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
                           onShowHeldChange={props.onShowHeldChange}
-                          onDeleted={(effects, rowGone) => deleted(entry, effects, rowGone)}
+                          onDeleted={(effects, rowGone) => void deleted(entry, effects, rowGone)}
                           onMoved={(said) => moved(entry, said)}
                           writingLinks={writingLinks().has(entry.id)}
                           onWriteLinks={(write) => writeLinks(entry.id, write)}

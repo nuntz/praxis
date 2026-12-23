@@ -843,56 +843,16 @@ test("an Entry deleted and restored in the Journal stays in its place with the f
   expect(await taskRow?.evaluate((each) => each.isConnected), "its Task's, as it was").toBe(true);
 });
 
-test("an Entry restored in the Journal, once refused, leaves with no read of it as it is deleted elsewhere after", async ({
-  page,
-}, testInfo) => {
-  const { id } = await contextOfOwn(page, testInfo, "Deleted since");
-  const tag = crypto.randomUUID().slice(0, 8);
-  const { record: hall } = await callContextTool(page, id, "record_entry", {
-    words: `Paint the hall ${tag}`,
-  });
-  const { record: kept } = await callContextTool(page, id, "record_entry", {
-    words: `Kept ${tag}`,
-  });
-  await page.goto("/");
-  const { journal } = await openJournal(page, testInfo);
-  await expectShown(journal, [hall.id, kept.id]);
-  const shown = journal.locator(`[id="entry-${hall.id}"]`);
-  await (await entryAction(shown, "Delete", testInfo)).click();
-  const restore = journal.getByRole("button", { name: "Restore", exact: true });
-  await expect(restore).toBeFocused();
-
-  // Refused once, so the channel never brings that restore; asked again, it is made.
-  await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/restore$`), (route) =>
-    route.fulfill({
-      json: { ok: false, error: { code: "invalid_input", message: "Not restored now." } },
-    }),
-  );
-  await page.keyboard.press("Enter");
-  await expect(journal.getByRole("alert")).toHaveText("Not restored now.");
-  await restore.click();
-  await expect(shown).toBeFocused();
-
-  // An Entry recorded after is shown once the channel has brought the restore.
-  const { record: after } = await callContextTool(page, id, "record_entry", {
-    words: `After ${tag}`,
-  });
-  await expectShown(journal, [hall.id, kept.id, after.id]);
-  const entryReads = await holdAnswers(page, "get_entry");
-  await callContextTool(page, id, "delete_entry", { id: hall.id });
-  await expectShown(journal, [kept.id, after.id]);
-  await entryReads.stop();
-});
-
-// Its route stands in for the server's answers, which a service worker claiming the page
+// Their routes stand in for the server's answers, which a service worker claiming the page
 // mid-journey would go past (CODING_STANDARDS.md, Browser journeys).
-test.describe("a restore the live channel never brings", () => {
+test.describe("a restore or a delete the live channel never brings", () => {
   test.use({ serviceWorkers: "block" });
 
-  test("an Entry restored in the Journal, the channel's word of it gone from the log, leaves with no read of it as it is deleted elsewhere after", async ({
-    page,
-  }, testInfo) => {
-    // Once lost, the channel's changes never reach the screen, until it opens again.
+  /**
+   * The live channel, whose changes never reach the screen once lost, until it opens again: then
+   * those changes are gone from the log, so the Journal is read afresh.
+   */
+  async function losingChannel(page: Page) {
     let channel: WebSocketRoute | undefined;
     let lost = false;
     await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
@@ -903,6 +863,71 @@ test.describe("a restore the live channel never brings", () => {
         if (!lost) socket.send(message);
       });
     });
+    return {
+      lose: () => {
+        lost = true;
+      },
+      /** Open it again, and wait until the Journal's newest page is read. */
+      async openAgain(context: string) {
+        const tools = `/api/contexts/${context}/tools`;
+        await routeOnce(page, new RegExp(`${tools}/list_changes$`), (route) =>
+          route.fulfill({
+            json: { ok: false, error: { code: "invalid_input", message: "Gone." } },
+          }),
+        );
+        const afresh = page.waitForResponse(`**${tools}/list_entries`);
+        expect(channel, "the live channel, routed").toBeDefined();
+        await channel?.close();
+        await afresh;
+      },
+    };
+  }
+
+  test("an Entry restored in the Journal, once refused, leaves with no read of it as it is deleted elsewhere after", async ({
+    page,
+  }, testInfo) => {
+    const { id } = await contextOfOwn(page, testInfo, "Deleted since");
+    const tag = crypto.randomUUID().slice(0, 8);
+    const { record: hall } = await callContextTool(page, id, "record_entry", {
+      words: `Paint the hall ${tag}`,
+    });
+    const { record: kept } = await callContextTool(page, id, "record_entry", {
+      words: `Kept ${tag}`,
+    });
+    await page.goto("/");
+    const { journal } = await openJournal(page, testInfo);
+    await expectShown(journal, [hall.id, kept.id]);
+    const shown = journal.locator(`[id="entry-${hall.id}"]`);
+    await (await entryAction(shown, "Delete", testInfo)).click();
+    const restore = journal.getByRole("button", { name: "Restore", exact: true });
+    await expect(restore).toBeFocused();
+
+    // Refused once, so the channel never brings that restore; asked again, it is made.
+    await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/restore$`), (route) =>
+      route.fulfill({
+        json: { ok: false, error: { code: "invalid_input", message: "Not restored now." } },
+      }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(journal.getByRole("alert")).toHaveText("Not restored now.");
+    await restore.click();
+    await expect(shown).toBeFocused();
+
+    // An Entry recorded after is shown once the channel has brought the restore.
+    const { record: after } = await callContextTool(page, id, "record_entry", {
+      words: `After ${tag}`,
+    });
+    await expectShown(journal, [hall.id, kept.id, after.id]);
+    const entryReads = await holdAnswers(page, "get_entry");
+    await callContextTool(page, id, "delete_entry", { id: hall.id });
+    await expectShown(journal, [kept.id, after.id]);
+    await entryReads.stop();
+  });
+
+  test("an Entry restored in the Journal, the channel's word of it gone from the log, leaves with no read of it as it is deleted elsewhere after", async ({
+    page,
+  }, testInfo) => {
+    const live = await losingChannel(page);
     const { id } = await contextOfOwn(page, testInfo, "Never brought");
     const tag = crypto.randomUUID().slice(0, 8);
     const { record: hall } = await callContextTool(page, id, "record_entry", {
@@ -915,26 +940,55 @@ test.describe("a restore the live channel never brings", () => {
     const { journal } = await openJournal(page, testInfo);
     await expectShown(journal, [hall.id, kept.id]);
     const shown = journal.locator(`[id="entry-${hall.id}"]`);
-    lost = true;
+    live.lose();
     await (await entryAction(shown, "Delete", testInfo)).click();
     await expect(journal.getByRole("button", { name: "Restore", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(shown).toBeFocused();
 
-    // The channel opens again to changes gone from the log, so the Journal is read afresh.
-    await routeOnce(page, new RegExp(`/api/contexts/${id}/tools/list_changes$`), (route) =>
-      route.fulfill({ json: { ok: false, error: { code: "invalid_input", message: "Gone." } } }),
-    );
-    const afresh = page.waitForResponse(`**/api/contexts/${id}/tools/list_entries`);
-    expect(channel, "the live channel, routed").toBeDefined();
-    await channel?.close();
-    await afresh;
+    await live.openAgain(id);
     await expectShown(journal, [hall.id, kept.id]);
 
     const entryReads = await holdAnswers(page, "get_entry");
     await callContextTool(page, id, "delete_entry", { id: hall.id });
     await expectShown(journal, [kept.id]);
     await entryReads.stop();
+  });
+
+  test("an Entry the person deletes is said with Restore, which has the focus, though the Journal is read afresh before the delete is answered", async ({
+    page,
+  }, testInfo) => {
+    const live = await losingChannel(page);
+    const { id } = await contextOfOwn(page, testInfo, "Afresh under");
+    const tag = crypto.randomUUID().slice(0, 8);
+    const { record: hall } = await callContextTool(page, id, "record_entry", {
+      words: `Paint the hall ${tag}`,
+    });
+    const { record: kept } = await callContextTool(page, id, "record_entry", {
+      words: `Kept ${tag}`,
+    });
+    await page.goto("/");
+    const { journal } = await openJournal(page, testInfo);
+    await expectShown(journal, [hall.id, kept.id]);
+
+    live.lose();
+    const deleting = await holdNext(page, /\/tools\/delete_entry$/);
+    const shown = journal.locator(`[id="entry-${hall.id}"]`);
+    await (await entryAction(shown, "Delete", testInfo)).click();
+    await deleting.asked();
+    // Held once the server has answered, so the page read afresh is from after the delete.
+    await expect
+      .poll(async () => (await callContextTool(page, id, "list_trash", {})).items.length)
+      .toBe(1);
+    await live.openAgain(id);
+    await expectShown(journal, [kept.id]);
+
+    await deleting.release();
+    await expect(journal.getByRole("status")).toHaveText(
+      `“Paint the hall ${tag}” is in the Trash. Restore`,
+    );
+    await expect(journal.getByRole("button", { name: "Restore", exact: true })).toBeFocused();
+    await expectShown(journal, [kept.id]);
   });
 });
 
@@ -1100,7 +1154,7 @@ test("the answer to a write on an Entry or a Task deleted elsewhere since does n
   const title = `Clear the gutters ${tag}`;
   const { record: gutters } = await callContextTool(page, id, "record_entry", {
     words: `Gutters ${tag}`,
-    tasks: [{ title }],
+    tasks: [{ title }, { title: `Rang the roofer ${tag}` }],
   });
   const { record: lease } = await callContextTool(page, id, "record_entry", {
     words: `Old lease ${tag}`,
@@ -1108,21 +1162,42 @@ test("the answer to a write on an Entry or a Task deleted elsewhere since does n
   await page.goto("/");
   const { journal } = await openJournal(page, testInfo);
   await expectShown(journal, [gutters.id, lease.id]);
+  const withTasks = journal.locator(`[id="entry-${gutters.id}"]`);
 
-  // Each write is made, and its answer held until the channel has brought the delete after it.
+  // Each write is made, as the server says before the delete is, and its answer held until the
+  // channel has brought that delete.
+  const standing = async (entry: string) =>
+    (await callContextTool(page, id, "get_entry", { id: entry })).standing;
   const finished = await holdNext(page, /\/tools\/finish_task$/);
-  const box = journal.locator(`[id="entry-${gutters.id}"]`).getByRole("checkbox");
+  const box = withTasks.getByRole("checkbox", { name: title, exact: true });
   await box.click();
   await finished.asked();
+  await expect
+    .poll(async () => {
+      const { state } = await callContextTool(page, id, "get_task", { id: gutters.tasks[0].id });
+      return state.is;
+    })
+    .not.toBe("open");
   await callContextTool(page, id, "delete_task", { id: gutters.tasks[0].id });
   await expect(box).toHaveCount(0);
   await finished.release();
   await expect(box).toHaveCount(0);
 
+  // The answer to a write on their Entry holds a Task as it was then.
+  const holding = await holdNext(page, /\/tools\/mark_standing$/);
+  await (await entryAction(withTasks, "Mark Standing", testInfo)).click();
+  await holding.asked();
+  await expect.poll(() => standing(gutters.id)).toBe(true);
+  await callContextTool(page, id, "delete_task", { id: gutters.tasks[1].id });
+  await expect(withTasks.getByRole("checkbox")).toHaveCount(0);
+  await holding.release();
+  await expect(withTasks.getByRole("checkbox")).toHaveCount(0);
+
   const marked = await holdNext(page, /\/tools\/mark_standing$/);
   const shown = journal.locator(`[id="entry-${lease.id}"]`);
   await (await entryAction(shown, "Mark Standing", testInfo)).click();
   await marked.asked();
+  await expect.poll(() => standing(lease.id)).toBe(true);
   await callContextTool(page, id, "delete_entry", { id: lease.id });
   await expectShown(journal, [gutters.id]);
   await marked.release();
