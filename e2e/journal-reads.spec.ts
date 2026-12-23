@@ -1091,3 +1091,69 @@ test("the network lost as the Journal reads an Entry linking to the one the pers
   await expect(link).toHaveText(`#${title}, deleted`);
   expect(uncaught, "errors thrown uncaught").toEqual([]);
 });
+
+test("the answer to a write on an Entry or a Task deleted elsewhere since does not bring it back", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Answered after");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const title = `Clear the gutters ${tag}`;
+  const { record: gutters } = await callContextTool(page, id, "record_entry", {
+    words: `Gutters ${tag}`,
+    tasks: [{ title }],
+  });
+  const { record: lease } = await callContextTool(page, id, "record_entry", {
+    words: `Old lease ${tag}`,
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expectShown(journal, [gutters.id, lease.id]);
+
+  // Each write is made, and its answer held until the channel has brought the delete after it.
+  const finished = await holdNext(page, /\/tools\/finish_task$/);
+  const box = journal.locator(`[id="entry-${gutters.id}"]`).getByRole("checkbox");
+  await box.click();
+  await finished.asked();
+  await callContextTool(page, id, "delete_task", { id: gutters.tasks[0].id });
+  await expect(box).toHaveCount(0);
+  await finished.release();
+  await expect(box).toHaveCount(0);
+
+  const marked = await holdNext(page, /\/tools\/mark_standing$/);
+  const shown = journal.locator(`[id="entry-${lease.id}"]`);
+  await (await entryAction(shown, "Mark Standing", testInfo)).click();
+  await marked.asked();
+  await callContextTool(page, id, "delete_entry", { id: lease.id });
+  await expectShown(journal, [gutters.id]);
+  await marked.release();
+  await expectShown(journal, [gutters.id]);
+});
+
+test("an Entry the person deletes, restored elsewhere before the delete is answered, stays once it is", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Restored under");
+  const tag = crypto.randomUUID().slice(0, 8);
+  const { record: hall } = await callContextTool(page, id, "record_entry", {
+    words: `Paint the hall ${tag}`,
+  });
+  const { record: kept } = await callContextTool(page, id, "record_entry", {
+    words: `Kept ${tag}`,
+  });
+  await page.goto("/");
+  const { journal } = await openJournal(page, testInfo);
+  await expectShown(journal, [hall.id, kept.id]);
+
+  // The channel brings the delete, then the restore, while the delete's answer is held.
+  const deleting = await holdNext(page, /\/tools\/delete_entry$/);
+  const shown = journal.locator(`[id="entry-${hall.id}"]`);
+  await (await entryAction(shown, "Delete", testInfo)).click();
+  await deleting.asked();
+  await expectShown(journal, [kept.id]);
+  await callContextTool(page, id, "restore", { id: hall.id });
+  await expectShown(journal, [hall.id, kept.id]);
+
+  await deleting.release();
+  await expectShown(journal, [hall.id, kept.id]);
+  await expect(journal.getByRole("status")).toHaveText("");
+});

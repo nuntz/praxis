@@ -400,9 +400,16 @@ export function Journal(props: {
   // still asked as it places them, so a read overtaken or failed leaves it set, though the Journal
   // may show an Entry read on its own meanwhile.
   const [readingAfresh, setReadingAfresh] = createSignal(false);
-  // The Entries taken away as gone from the Context, whose copy on a page open no longer holds
-  // their words for the screen, until one is shown again.
+  // The Entries and Tasks taken away as gone from the Context, until one is shown again: an
+  // Entry's copy on a page open no longer holds its words for the screen, and a write's answer
+  // from before one went does not bring it back.
   const [dropped, setDropped] = createSignal<ReadonlySet<string>>(new Set());
+
+  /** These records are shown, so are no longer taken away. */
+  function notDropped(ids: string[]) {
+    if (!ids.some((id) => dropped().has(id))) return;
+    setDropped((taken) => new Set([...taken].filter((id) => !ids.includes(id))));
+  }
 
   /** Some changes are gone from the log, so the Journal is read again from its newest page. */
   async function readAfresh() {
@@ -532,9 +539,7 @@ export function Journal(props: {
   function showEntry(entry: Entry) {
     place(entry.id);
     pageOut?.meanwhile.push(() => showEntry(entry));
-    if (dropped().has(entry.id)) {
-      setDropped((taken) => new Set([...taken].filter((id) => id !== entry.id)));
-    }
+    notDropped([entry.id, ...entry.tasks.map((task) => task.id)]);
     if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
@@ -546,6 +551,16 @@ export function Journal(props: {
     if (earlierCursor() !== null && oldest && entry.at < oldest.at) return;
     const after = entries.findIndex((shown) => shown.at > entry.at);
     setEntries((shown) => shown.toSpliced(after === -1 ? shown.length : after, 0, entry));
+  }
+
+  /**
+   * Show an Entry as a write of the screen's own returned it. One gone since, as the live channel
+   * told before the answer came, is read as it now is, so the answer never brings it back.
+   */
+  function showWritten(entry: Entry) {
+    setProblem(null);
+    if (dropped().has(entry.id)) return void readEntry(entry.id).catch(() => undefined);
+    showEntry(entry);
   }
 
   /**
@@ -618,6 +633,7 @@ export function Journal(props: {
   /** A Task gone is taken off the Entry it hung off, now and over a page being read. */
   function dropTask(id: string) {
     pageOut?.meanwhile.push(() => dropTask(id));
+    setDropped((taken) => new Set(taken).add(id));
     const hangsOff = (entry: Entry) => entry.tasks.some((task) => task.id === id);
     const without = (tasks: Task[]) => tasks.filter((task) => task.id !== id);
     setEntries(hangsOff, "tasks", without);
@@ -666,19 +682,22 @@ export function Journal(props: {
 
   /**
    * Show a Task as a write returned it, on the Entry it hangs off: in its place, or after the
-   * others when a rule made it, as a Recurrence makes the next Occurrence on the same Entry.
+   * others when a rule made it, as a Recurrence makes the next Occurrence on the same Entry. One
+   * gone since is read as it now is, as `showWritten` has it.
    */
   function showTask(task: Task) {
     // A read of it still out, a change's, answers from before the write, and would take back what
     // it did, as a finish's tick: it is sent again.
     readTask.changed(task.id);
     setProblem(null);
+    if (dropped().has(task.id)) return void readTask(task.id).catch(() => undefined);
     placeTask(task);
   }
 
   /** A Task on the Entry it hangs off, now and over a page being read, as `showTask` places it. */
   function placeTask(task: Task) {
     pageOut?.meanwhile.push(() => placeTask(task));
+    notDropped([task.id]);
     const onEntry = (entry: Entry) => entry.id === task.origin_entry;
     const shown = entries.find(onEntry)?.tasks.some((each) => each.id === task.id);
     // Patched in place, so what is open on it stays open.
@@ -693,10 +712,12 @@ export function Journal(props: {
 
   /**
    * An Entry deleted from its actions is said with Restore, which takes the focus from the Entry
-   * gone, unless the person has moved on meanwhile.
+   * gone, unless the person has moved on meanwhile. `rowGone` as the answer came, the live channel
+   * has brought the delete already: shown again since, as restored elsewhere, the Entry stays.
    */
-  function deleted(entry: Entry, effects: Effect[]) {
+  function deleted(entry: Entry, effects: Effect[], rowGone: boolean) {
     setProblem(null);
+    if (rowGone && !dropped().has(entry.id)) return;
     const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
     setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
     if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
@@ -1018,10 +1039,7 @@ export function Journal(props: {
                           formatTime={(at) => timeOfDay.format(new Date(at))}
                           formatWhen={pageWhen}
                           timeZone={props.timeZone}
-                          onEntry={(changed) => {
-                            setProblem(null);
-                            showEntry(changed);
-                          }}
+                          onEntry={showWritten}
                           onOpenPage={(start, opener) =>
                             setEntryPage({ id: entry.id, start, opener, gone: null })
                           }
@@ -1039,7 +1057,7 @@ export function Journal(props: {
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
                           onShowHeldChange={props.onShowHeldChange}
-                          onDeleted={(effects) => deleted(entry, effects)}
+                          onDeleted={(effects, rowGone) => deleted(entry, effects, rowGone)}
                           onMoved={(said) => moved(entry, said)}
                           writingLinks={writingLinks().has(entry.id)}
                           onWriteLinks={(write) => writeLinks(entry.id, write)}
@@ -1068,10 +1086,7 @@ export function Journal(props: {
                 when={pageWhen(entry().at)}
                 start={entryPage()?.start ?? "words"}
                 column={body.closest<HTMLElement>(".peer") ?? document.body}
-                onSaved={(changed) => {
-                  setProblem(null);
-                  showEntry(changed);
-                }}
+                onSaved={showWritten}
                 onTask={showTask}
                 onRestore={() => restoreEntry(entry().id)}
                 restoring={restoring()}
@@ -1150,10 +1165,9 @@ export function Journal(props: {
             column.toNewest();
           }}
           onRecorded={(entry) => {
-            setProblem(null);
             if (told()?.text === LINKS_LEFT_OFF) setTold(null);
             setHeard({ text: `Recorded in ${props.contextName ?? "this Context"}.` });
-            showEntry(entry);
+            showWritten(entry);
             column.toNewest();
             if (entry.follow_up_to) void readEntry(entry.follow_up_to.id);
           }}
@@ -1262,8 +1276,11 @@ function EntryItem(props: {
   onOpenTask: (id: string) => void;
   /** Bring a Held Change on it into view in Attention. */
   onShowHeldChange: (anchor: string) => void;
-  /** The Entry went to the Trash, with what went with it: what the delete changed. */
-  onDeleted: (effects: Effect[]) => void;
+  /**
+   * The Entry went to the Trash, with what went with it: what the delete changed, and whether this
+   * row had gone before the answer came.
+   */
+  onDeleted: (effects: Effect[], rowGone: boolean) => void;
   /** The Entry moved to another Context, with its unit, as said. */
   onMoved: (said: string) => void;
   /** A write to its links is on its way, so its removes are disabled. */
@@ -1347,7 +1364,7 @@ function EntryItem(props: {
     try {
       const result = await callTool("delete_entry", { id: props.entry.id });
       if (!result.ok) return props.onProblem(result.error.message);
-      props.onDeleted(result.value.effects);
+      props.onDeleted(result.value.effects, !row.isConnected);
     } catch (error) {
       props.onProblem(unreachableMessage(error));
     } finally {
