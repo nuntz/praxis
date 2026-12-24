@@ -430,9 +430,12 @@ test("the page of the Project a Task was turned into takes the place of the Task
   await screen.openFromJournal(LOCK);
   await screen.back(LOCK).click();
   await screen.openFromJournal(LAMP);
+  // The read that would show it is held: what is shown is the answer's own.
+  const reads = await holdAnswers(page, "get_project");
   call.letGo();
   const made = screen.pageOf(LAMP);
   await expect(made.getByRole("list", { name: `Tasks in ${LAMP}` })).toBeVisible();
+  await reads.stop();
   await screen.saysNothing();
   await settled(made);
 });
