@@ -422,9 +422,7 @@ test("on a desktop, over a suspended search, Escape in an Entry's page closes on
 }, testInfo) => {
   test.skip(onPhone(testInfo), "`/` does nothing on a phone.");
   const { entry, search, hit } = await suspendedSearch(page, testInfo, "Slash suspended");
-  const opened = page.getByRole("dialog", { name: /^The Entry of / });
-  await (await entryAction(entry.row, "Edit", testInfo)).click();
-  await expect(opened).toBeVisible();
+  const { opened, back } = await openEntryPage(page, entry.row, testInfo);
   await page.keyboard.press("Escape");
   await expect(opened).toHaveCount(0);
   await drawn(page);
@@ -433,7 +431,7 @@ test("on a desktop, over a suspended search, Escape in an Entry's page closes on
   await expect(search).toHaveValue(entry.words);
 
   await (await entryAction(entry.row, "Edit", testInfo)).click();
-  await opened.getByRole("button", { name: "Back to the Journal" }).focus();
+  await back.focus();
   await page.keyboard.press("/");
   await expect(opened).toHaveCount(0);
   await expect(hit).toBeVisible();
@@ -445,15 +443,41 @@ test("with a search suspended, r closes an Entry's page and gives the composer t
   page,
 }, testInfo) => {
   const { entry, composer, search, hit } = await suspendedSearch(page, testInfo, "Key suspended");
-  const opened = page.getByRole("dialog", { name: /^The Entry of / });
-  await (await entryAction(entry.row, "Edit", testInfo)).click();
-  await opened.getByRole("button", { name: "Back to the Journal" }).focus();
+  const { opened, back } = await openEntryPage(page, entry.row, testInfo);
+  await back.focus();
   await page.keyboard.press("r");
   await expect(opened).toHaveCount(0);
   await expect(composer).toBeFocused();
   await expect(hit).toBeHidden();
   await page.goBack();
   await expect(hit).toBeVisible();
+  await expect(hit).toBeFocused();
+  await expect(search).toHaveValue(entry.words);
+});
+
+test("a caret that waits for the Journal to be shown is dropped by a suspended search the browser's history brings back with it", async ({
+  page,
+}, testInfo) => {
+  const { entry, search, hit } = await suspendedSearch(page, testInfo, "Key and history");
+  const { field, back, save, keep } = await openEntryPage(page, entry.row, testInfo);
+  await field.press("End");
+  await field.pressSequentially(" by the wall");
+  const saving = await holdNext(page, /\/tools\/edit_entry$/);
+  await save.click();
+  await saving.served();
+  await back.focus();
+  await page.keyboard.press("r");
+  await expect(keep).toBeFocused();
+  await openSettings(page, "Trash");
+  await saving.release();
+  await expect(page.locator(".entry-page")).toHaveCount(0);
+
+  // As the browser's own list of entries goes, past Settings and the search's in one move.
+  await page.evaluate(() => history.go(-(history.state.settingsDepth + 1)));
+  await expect(hit).toBeVisible();
+  // Two frames drawn: the column is heard shown again, and a caret still waiting would be given.
+  await drawn(page);
+  await drawn(page);
   await expect(hit).toBeFocused();
   await expect(search).toHaveValue(entry.words);
 });

@@ -557,14 +557,15 @@ export function Journal(props: {
    * another tab or for Settings before the page closed, as while a Save was out, when they come
    * back, since nothing in a hidden column takes the focus or is scrolled to. Come back by another
    * way in, as by the composer's key, they asked for that since, and it drops this one
-   * (`followIntoJournal`).
+   * (`followIntoJournal`). Come back with the focus already in it, as on the hit of a suspended
+   * search the browser's history brought back, they are at something else, and it is dropped too.
    */
   function onceShown(lead: () => void) {
     if (body.checkVisibility()) return lead();
     const observer = new ResizeObserver(() => {
       if (!body.checkVisibility()) return;
       observer.disconnect();
-      lead();
+      if (!focusIn(body.closest(".peer"))) lead();
     });
     observer.observe(body);
     dropWaiting = () => observer.disconnect();
