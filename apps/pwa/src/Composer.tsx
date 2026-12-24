@@ -74,6 +74,11 @@ export function Composer(props: {
   onUnsent: (leftOff: boolean, aimedAt: Aim["project"] | null) => void;
   /** The draft came from another Context, and its links stayed there. */
   onLinksLeftOff: () => void;
+  /**
+   * The composer was opened by the shortcut or the share sheet, and is to have the caret once it is
+   * in reach: `giveCaret` gives it.
+   */
+  onCaretWanted: (giveCaret: () => void) => void;
   onProblem: (message: string) => void;
 }) {
   const callTool = useCallTool();
@@ -156,14 +161,21 @@ export function Composer(props: {
     });
   });
   // Opened by the shortcut or the share sheet, the composer has the caret, after what was shared
-  // (section 8.9). Nothing is recorded until the person sends it.
+  // (section 8.9). What was shared is in the words at once, whether or not the caret can be given,
+  // as with an Entry's page open over the composer. Nothing is recorded until the person sends it.
   createEffect(() => {
     const text = takeShared();
     if (text !== null) untrack(() => changeWords(withShared(words(), text)));
-    if (!takeCaret()) return;
+    // Once this effect is done: what gives way to the composer, as a phone's search does, is drawn
+    // away only then, and until it is the field takes no focus.
+    if (takeCaret()) queueMicrotask(() => props.onCaretWanted(caretAtEnd));
+  });
+
+  /** Give the words the caret, at their end. */
+  function caretAtEnd() {
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
-  });
+  }
 
   /**
    * The words changed by one edit: each pick, and where the Entries put back end, follows it, and

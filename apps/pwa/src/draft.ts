@@ -147,19 +147,25 @@ export function takeRefused(context: string): Refused[] {
 const [caretWanted, setCaretWanted] = createSignal(false);
 const [shared, setShared] = createSignal<string | null>(null);
 
-/** Have the composer take the caret as it next shows, or now if it is shown. */
+/**
+ * Have the composer take the caret as it next shows, or now if it is shown: once an Entry's page
+ * over it has closed, which may ask first, and keep it (section 8.4).
+ */
 export function wantComposer() {
   setCaretWanted(true);
 }
 
-/** Whether the composer is to take the caret, which it then has: asked once, it is given once. */
+/** Whether the composer is to take the caret: asked for once, it is told once, and then goes for it. */
 export function takeCaret(): boolean {
   if (!caretWanted()) return false;
   setCaretWanted(false);
   return true;
 }
 
-/** Add what an app shared to the composer's words as it next shows, giving it the caret. */
+/**
+ * Add what an app shared to the composer's words as it next shows, or now if it is shown, and have
+ * it take the caret, as `wantComposer` does.
+ */
 export function receiveShared(text: string) {
   setShared((waiting) => (waiting === null ? text : `${waiting}\n${text}`));
   wantComposer();

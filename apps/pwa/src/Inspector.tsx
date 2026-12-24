@@ -53,7 +53,7 @@ import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
 import { MoveRecord } from "./Move.tsx";
-import { aimComposer } from "./next-task.ts";
+import type { Aim } from "./next-task.ts";
 import { online } from "./online.ts";
 import { type Opened, openKey } from "./open-key.ts";
 import {
@@ -129,8 +129,8 @@ export function Inspector(props: {
   onSaid: (said: Said) => void;
   /** The panel closed: the focus goes back to the row it was opened from. */
   onClosed: () => void;
-  /** Give the Journal's composer the caret, its column shown first. */
-  toJournalComposer: () => void;
+  /** Aim the Journal's composer at a Project and give it the caret, its column shown first. */
+  toJournalComposer: (aim: Aim) => void;
   /**
    * Hands over the way back to the list, every page closed, for the Attention tab's tap. It does
    * nothing once the pages are closed, and the panel hands over a no-op when it is disposed, so it
@@ -714,8 +714,7 @@ export function Inspector(props: {
                   onWriteNextTask={() => {
                     // The page stays as it is: the next Task is written in the Journal.
                     const { id, name } = shown();
-                    aimComposer({ context: contextId, project: { id, name } });
-                    props.toJournalComposer();
+                    props.toJournalComposer({ context: contextId, project: { id, name } });
                   }}
                   onEnd={(end) => void endProject(end)}
                   onReopen={() => void reopenProject()}

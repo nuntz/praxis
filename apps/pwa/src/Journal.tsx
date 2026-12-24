@@ -38,6 +38,8 @@ import { type Current, latestRead, latestReadEach } from "./latest-read.ts";
 import { copyLink, inTheirPlace, linkName, linkToolInput, sameLink } from "./links.ts";
 import { useLive } from "./live-context.ts";
 import { MoveRecord } from "./Move.tsx";
+import { onPhone } from "./media.ts";
+import { type Aim, aimComposer } from "./next-task.ts";
 import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
@@ -78,6 +80,11 @@ export function Journal(props: {
    * Run's fold leads there (section 8.5).
    */
   giveToPerson: (toPerson: (person: { id: string; name: string }) => void) => void;
+  /**
+   * Hands over the way to the composer from elsewhere on the screen, which gives it the caret,
+   * aimed at a Project for its next Task if one is given.
+   */
+  giveToComposer: (toComposer: (aim: Aim | null) => void) => void;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
@@ -531,11 +538,12 @@ export function Journal(props: {
     };
     queueMicrotask(() => {
       if (!goOn) return focusBack();
+      goOn.asPageCloses?.();
       onceShown(() => {
         // A focus the page took with it is kept in the Journal, should the link lead to nothing
         // now, as to an Entry deleted since.
         if (focusInOrLost(null)) focusBack({ preventScroll: true });
-        goOn();
+        goOn.lead();
       });
     });
   }
@@ -547,16 +555,17 @@ export function Journal(props: {
   /**
    * Go on to what a link leads to once the column is shown: now, or, the person having left it by
    * another tab or for Settings before the page closed, as while a Save was out, when they come
-   * back, since nothing in a hidden column takes the focus or is scrolled to. Come back with the
-   * focus already in it, as by the composer's key, they are at something else, and the link is
-   * dropped.
+   * back, since nothing in a hidden column takes the focus or is scrolled to. Come back by another
+   * way in, as by the composer's key, they asked for that since, and it drops this one
+   * (`followIntoJournal`). So does a suspended search brought back meanwhile, by the browser's
+   * history, whether or not the column is shown yet.
    */
-  function onceShown(goOn: GoOn) {
-    if (body.checkVisibility()) return goOn();
+  function onceShown(lead: () => void) {
+    if (body.checkVisibility()) return lead();
     const observer = new ResizeObserver(() => {
       if (!body.checkVisibility()) return;
       observer.disconnect();
-      if (!focusIn(body.closest(".peer"))) goOn();
+      lead();
     });
     observer.observe(body);
     dropWaiting = () => observer.disconnect();
@@ -568,14 +577,37 @@ export function Journal(props: {
   /**
    * Go on to what a link followed from elsewhere on the screen leads to: at once, or, with an
    * Entry's page open over the column, once it closes, which it may ask about first (section 8.4).
-   * Each way in from elsewhere goes through here, so none leads under the page.
+   * Each way in from elsewhere goes through here, the ways to the composer and `/` too, so none
+   * leads under the page.
    */
   function followIntoJournal(goOn: GoOn) {
     linkFollowed = true;
     // Followed since, this one takes the place of one that waits.
     dropWaiting?.();
-    if (entryPage() && closePageFor) closePageFor(goOn);
-    else goOn();
+    if (entryPage() && closePageFor) return closePageFor(goOn);
+    goOn.asPageCloses?.();
+    goOn.lead();
+  }
+
+  /**
+   * Go to the composer from elsewhere on the screen, by `r`, the skip link, a Project's next Task,
+   * a share or the shortcut: aimed at the Project if one is given, then `giveCaret`. A search on a
+   * phone's own screen, which has no composer, ends as by its back arrow; one suspended, or shown
+   * with the composer below it, stays (section 8.4).
+   */
+  function toComposer(
+    aim: Aim | null,
+    giveCaret = () => document.getElementById(JOURNAL_COMPOSER)?.focus(),
+  ) {
+    followIntoJournal({
+      asPageCloses() {
+        if (aim) aimComposer(aim);
+      },
+      lead() {
+        if (onPhone() && searching()) search.end();
+        giveCaret();
+      },
+    });
   }
 
   /**
@@ -978,18 +1010,23 @@ export function Journal(props: {
     },
     formatTime: dayAndTimeIn(props.timeZone),
     onShowInJournal: (entry, anchor) => void bringIntoView(entry, anchor),
+    followIn: (lead) => followIntoJournal({ lead }),
+    onBroughtBack: () => dropWaiting?.(),
   });
   const searching = search.shown;
   // An Entry opened from elsewhere on the screen is shown as a hit opened is, earlier Entries read
   // until it is shown, but the search ends, a suspended one too: there is nothing to come back to.
   props.giveToEntry((entry, anchor) =>
-    followIntoJournal(() => {
-      if (searching() || search.suspended()) search.end();
-      void bringIntoView(entry, anchor);
+    followIntoJournal({
+      lead() {
+        if (searching() || search.suspended()) search.end();
+        void bringIntoView(entry, anchor);
+      },
     }),
   );
   // A Person is shown as their hit found leads: the search narrowed to them alone.
-  props.giveToPerson((person) => followIntoJournal(() => search.narrowToPerson(person)));
+  props.giveToPerson((person) => followIntoJournal({ lead: () => search.narrowToPerson(person) }));
+  props.giveToComposer((aim) => toComposer(aim));
   let body!: HTMLDivElement;
   // The Entries open at their newest, beside the composer; what was found keeps its own order.
   const column = followNewest({
@@ -1243,6 +1280,7 @@ export function Journal(props: {
             if (entry.follow_up_to) void readEntry(entry.follow_up_to.id);
           }}
           onLinksLeftOff={() => setTold({ text: LINKS_LEFT_OFF })}
+          onCaretWanted={(giveCaret) => toComposer(null, giveCaret)}
           onProblem={setProblem}
         />
       </div>
