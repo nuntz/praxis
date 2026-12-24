@@ -432,8 +432,8 @@ export function Inspector(props: {
   /**
    * The pages over `rest` close with nobody going back. A read or a move of this panel's answered
    * once it has gone closes nothing: a page opened since is another panel's, whose own read tells
-   * what became of its record, and a focus on nothing is no longer this one's. Any other change's
-   * answer closes through the panel then shown (`changes.panel()`).
+   * what became of its record, and a focus on nothing is no longer this one's. The answer
+   * to a Delete, a Drop or a Finish closes through the panel then shown (`changes.panel()`).
    */
   function closeTo(rest: Page[]) {
     if (gone) return;

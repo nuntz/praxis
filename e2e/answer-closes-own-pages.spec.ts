@@ -320,7 +320,7 @@ async function changeOnItsWay(
   return call;
 }
 
-/** The page of the Task `name` is held: it neither goes back nor sends anything, whatever is pressed. */
+/** The page of the Task `name` is held: it neither goes back, opens a choice nor sends anything. */
 async function isHeld(screen: Screen, name: string) {
   const { page, pageOf, back } = screen;
   const held = pageOf(name);
