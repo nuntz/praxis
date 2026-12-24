@@ -7,6 +7,7 @@ import type {
   EffectKind,
   ErrorCode,
   RecordKind,
+  RecordNamed,
   ToolName,
   tools,
 } from "@praxis/domain";
@@ -138,12 +139,12 @@ export function effectWords(tool: string, effect: Effect, among: Effect[]): stri
 }
 
 /**
- * A line of a change's Effects: one Effect, or a rule's Effects of one kind and what folded into
- * one, which opens in place to list each by its summary.
+ * A line of a change's Effects, with what it is of: one Effect, or a rule's Effects of one kind and
+ * what folded into one, which opens in place to list each by its summary.
  */
 export type EffectLine =
-  | { kind: "one"; words: string; summary: string }
-  | { kind: "folded"; words: string; summaries: string[] };
+  | { kind: "one"; words: string; effect: Effect }
+  | { kind: "folded"; words: string; effects: Effect[] };
 
 /**
  * A change's Effects as Changes lists them, in order: each the call made one line of its own, and
@@ -169,15 +170,29 @@ export function effectLines(tool: string, effects: Effect[]): EffectLine[] {
   return runs.map((run, index): EffectLine => {
     const [first] = run as [Effect, ...Effect[]];
     if (run.length === 1) {
-      return { kind: "one", words: effectWords(tool, first, effects), summary: first.summary };
+      return { kind: "one", words: effectWords(tool, first, effects), effect: first };
     }
     const counted = `${run.length} ${KIND[first.kind].several} ${said(tool, first, effects, run.length)}`;
     return {
       kind: "folded",
       words: index === 0 ? counted : `and ${counted}`,
-      summaries: run.map((each) => each.summary),
+      effects: run,
     };
   });
+}
+
+/** Whether what an Effect is on is a record, and not a setting, a Held Change or another thing. */
+export function isRecordKind(kind: Effect["kind"]): kind is RecordKind {
+  return RECORDS.has(kind);
+}
+
+/**
+ * The record an Effect names, where its summary can link to it: null for what is no record, as a
+ * setting or a Held Change, and for a record whose summary was blanked as it was removed for good or
+ * moved, which has no words to link.
+ */
+export function recordNamed({ kind, id, summary }: Effect): RecordNamed | null {
+  return summary !== "" && isRecordKind(kind) ? { kind, id, summary } : null;
 }
 
 /** A caller as Changes names them. */

@@ -1,22 +1,12 @@
 import type { Effect, RunCall } from "@praxis/domain";
 import { createSignal, Index, Show } from "solid-js";
-import { answeredWords, changeHeading, deletion, toolWords } from "./change-words.ts";
+import { answeredWords, changeHeading, deletion, isRecordKind, toolWords } from "./change-words.ts";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { latestRead } from "./latest-read.ts";
 import { sectionAddress } from "./place.ts";
 import { useCallTool } from "./tools.ts";
-
-/**
- * Where a record a Run named is shown: an Entry or a Task in the Journal, a Project on its page in
- * Attention, a Person, who has no place of their own, in the search narrowed to them, and a record
- * deleted in the Trash, where its Restore is (ADR 0005: one way back, by ordinary means).
- */
-export type RecordShown =
-  | { in: "journal"; entry: string | null; anchor: string }
-  | { in: "project"; id: string }
-  | { in: "person"; id: string; name: string }
-  | { in: "trash"; id: string };
+import type { RecordShown } from "./where-now.ts";
 
 /**
  * What a Run's fold is named by: how many tools it used, each counted once however often it was
@@ -154,14 +144,17 @@ function ChangeLine(props: {
   );
 }
 
-/** Where a change leads: a record's place, or for one deleted, the Trash; null for anything else. */
+/**
+ * Where a change leads: an Entry's or a Task's place in the Journal, a Project's page, the search
+ * narrowed to a Person, or for one deleted, the Trash; null for anything else.
+ */
 function recordShown(tool: string, effect: Effect): RecordShown | null {
   const { kind, id } = effect;
-  if (kind !== "entry" && kind !== "task" && kind !== "project" && kind !== "person") return null;
+  if (!isRecordKind(kind)) return null;
   // Removed for good, it has no place left to show it.
   if (effect.what === "deleted")
     return deletion(tool, effect) === "to_trash" ? { in: "trash", id } : null;
-  if (kind === "project") return { in: "project", id };
+  if (kind === "project") return { in: "page", of: { kind, id } };
   if (kind === "person") return { in: "person", id, name: effect.summary };
   return { in: "journal", entry: kind === "entry" ? id : null, anchor: recordAnchor(kind, id) };
 }
@@ -170,5 +163,5 @@ function recordShown(tool: string, effect: Effect): RecordShown | null {
 function addressOf(to: RecordShown): string {
   if (to.in === "trash") return sectionAddress("trash");
   if (to.in === "journal") return `#${to.anchor}`;
-  return to.in === "project" ? "#attention" : "#journal";
+  return to.in === "page" ? "#attention" : "#journal";
 }

@@ -1,26 +1,46 @@
 import {
   type Change,
   type ConnectionCall,
+  type Effect,
   isConnection,
+  type RecordNamed,
   type ToolInput,
   type ToolResult,
 } from "@praxis/domain";
-import { createMemo, createSignal, For, Match, onMount, Show, Switch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
+import { plainKey } from "./arrow-list.ts";
 import {
   callerName,
   changeCaller,
   type EffectLine,
   effectLines,
   readWords,
+  recordNamed,
 } from "./change-words.ts";
 import { Fold } from "./design/Fold.tsx";
+import { Said } from "./design/Said.tsx";
 import { Problem } from "./design/SettingRows.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
+import { focusInOrLost, focusInView } from "./hand-focus.ts";
+import { spendKey } from "./held-key.ts";
 import { keptAsShown } from "./kept-as-shown.ts";
+import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
-import { SettingsSection } from "./SettingsSection.tsx";
+import { followed, settingsVisit } from "./place.ts";
+import { SettingsSection, sectionHeadingId } from "./SettingsSection.tsx";
 import { earlierFocus } from "./show-earlier.ts";
 import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
+import { type RecordShown, type WhereNow, whereNow } from "./where-now.ts";
 
 /** Who the list is narrowed to: every caller, or one, a Connection by its id. */
 type Narrowed = NonNullable<ToolInput<"list_changes">["caller"]> | null;
@@ -38,6 +58,114 @@ type Line = { kind: "change"; change: Change } | { kind: "read"; call: Connectio
 type From = { changes: string | null; reads: string | null };
 
 const atOf = (line: Line) => (line.kind === "change" ? line.change.at : line.call.at);
+
+/** Why a link leads nowhere: its record is in neither the Context nor the Trash, or is not known. */
+type Nowhere = Extract<WhereNow, string>;
+
+/** What a link that leads nowhere says after its record's summary. */
+const NOWHERE: Record<Nowhere, string> = {
+  neither: "no longer in this Context",
+  unknown: "Praxis could not be reached",
+};
+
+/** The same, as it is read out. */
+function nowhereSaid({ summary }: RecordNamed, nowhere: Nowhere): string {
+  return nowhere === "neither"
+    ? `${summary} is ${NOWHERE.neither}.`
+    : `${summary}: ${NOWHERE.unknown}.`;
+}
+
+/** A record's link as it is followed, and how it says that it leads nowhere, or no longer does. */
+type LinkFollowed = {
+  record: RecordNamed;
+  /** What finds it again (`linkKey`). */
+  key: string;
+  saysNowhere: (nowhere: Nowhere | null) => void;
+};
+
+/** Where Changes was left by a link to the Trash, for Back to show it so again (section 8.6). */
+type ChangesPlace = {
+  by: Narrowed;
+  /** The Connections it could be narrowed to. */
+  connections: ConnectionNamed[];
+  /** When the oldest line shown was: how far back its earlier pages reached. Null with none shown. */
+  backTo: string | null;
+  /** The link followed (`linkKey`), or null once the list was narrowed anew since. */
+  link: string | null;
+};
+
+/** A Connection the list can be narrowed to. */
+type ConnectionNamed = { id: string; name: string };
+
+/**
+ * Keeps where Changes was left by a link to the Trash, by the entry of the browser's history it was
+ * left from (`settingsVisit`), for Back to it, however often: left any other way it is forgotten.
+ * Settings makes one as it opens, so leaving Settings, a switch of Context and a reload each forget
+ * them all.
+ */
+export function changesLeft() {
+  const kept = new Map<string, { to: string | null; place: ChangesPlace }>();
+  return {
+    /** Where it was left from this visit, if Back returns to it. */
+    at: (visit: string | null) => (visit === null ? null : (kept.get(visit)?.place ?? null)),
+    /**
+     * It is left from a visit, as `place`, by a link to the Trash or, as Forward goes, to where
+     * that link led before. Left to anywhere else, it is forgotten.
+     */
+    leave(from: string | null, byLink: boolean, place: ChangesPlace) {
+      if (from === null) return;
+      const to = settingsVisit();
+      if (byLink || kept.get(from)?.to === to) kept.set(from, { to, place });
+      else kept.delete(from);
+    },
+  };
+}
+
+/**
+ * What finds a link again in the list read again. A change has no id: it is told by when it came
+ * and its tool, and the link by which of the change's Effects it is of, and its record.
+ */
+function linkKey({ at, tool, effects }: Change, effect: Effect): string {
+  return [at, tool, effects.indexOf(effect), effect.kind, effect.id].join(" ");
+}
+
+/**
+ * How far back the lines read are whole: a list with more to give, by where the next page goes on
+ * from, stops the other at its oldest line, so nothing it has still to give is left out between.
+ * It is "" once both are read to their ends.
+ */
+function horizonOf(read: readonly Line[], from: From | null): string {
+  const oldest = (kind: Line["kind"]) => read.findLast((line) => line.kind === kind);
+  const horizons = [
+    from?.changes == null ? null : oldest("change"),
+    from?.reads == null ? null : oldest("read"),
+  ].flatMap((line) => (line ? [atOf(line)] : []));
+  // ISO instants of one form sort as their times do.
+  return horizons.toSorted().at(-1) ?? "";
+}
+
+/**
+ * Whether the lines read reach as far back as the list did where it was left: past its oldest line,
+ * or to it with the line of the link followed among them, as lines of one instant can be parted by
+ * a page's end.
+ */
+function reaches({ backTo, link }: ChangesPlace, read: readonly Line[], from: From): boolean {
+  if (backTo === null) return true;
+  const horizon = horizonOf(read, from);
+  if (horizon !== backTo || link === null) return horizon <= backTo;
+  return read.some(
+    (line) =>
+      line.kind === "change" &&
+      line.change.effects.some((effect) => linkKey(line.change, effect) === link),
+  );
+}
+
+/** What the lines are given for their records' links. */
+type Links = {
+  follow: (link: LinkFollowed) => void;
+  /** Whether the list is drawn to give the focus to the link of this key. */
+  drawnFor: (key: string) => boolean;
+};
 
 /** Whether a change was made by the caller the list is narrowed to. */
 function madeBy(change: Change, narrowed: Narrowed): boolean {
@@ -69,15 +197,29 @@ function narrowedBy(option: string): Narrowed {
  * last read. Both lists are paged: the list shows only as far back as both have been read, so
  * nothing older shows while something newer is still unread on the other.
  */
-export function Changes(props: { timeZone: string }) {
+export function Changes(props: {
+  timeZone: string;
+  /** Where it was left by a link to the Trash, which Back returns to. */
+  left: ReturnType<typeof changesLeft>;
+  /** Shows a record where it is now, in the Trash or on the main screen. */
+  onShowRecord: (shown: RecordShown) => void;
+}) {
   const callTool = useCallTool();
   const contextId = useContextId();
   const live = useLive();
-  const [asked, setAsked] = createSignal<Asked>({ by: null });
+  const visit = settingsVisit();
+  const left = untrack(() => props.left);
+  const returned = left.at(visit);
+  // Gone back to from the Trash, where it was left, until the list is shown so again.
+  let returning = returned;
+  // The link followed to the Trash last, here or as it was left from here before.
+  let linkToTrash = returned?.link ?? null;
+  let leavesByLink = false;
+  const [asked, setAsked] = createSignal<Asked>({ by: returned?.by ?? null });
   const narrowed = () => asked().by;
   // Whether the list before is gone, as the one narrowed to could not be read: until one is.
   const [dropped, setDropped] = createSignal(false);
-  const [connections, setConnections] = createSignal<{ id: string; name: string }[]>([]);
+  const [connections, setConnections] = createSignal<ConnectionNamed[]>([]);
   const timeFormat = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -103,43 +245,64 @@ export function Changes(props: { timeZone: string }) {
   const listed = followedRead({
     async page(from: From | null): Promise<ToolResult<PageFrom<Line, From, Asked>>> {
       const about = asked();
-      const { by } = about;
-      const asksChanges = from === null || from.changes !== null;
-      const asksReads = showsReads(by) && (from === null || from.reads !== null);
-      const [changed, called] = await Promise.all([
-        asksChanges
-          ? callTool("list_changes", {
-              newest_first: true,
-              ...(from?.changes == null ? {} : { cursor: from.changes }),
-              ...(by === null ? {} : { caller: by }),
-            })
-          : null,
-        asksReads
-          ? callTool("list_connection_calls", readsInput(by, from?.reads ?? undefined))
-          : null,
-      ]);
-      if (changed !== null && !changed.ok) return changed;
-      if (called !== null && !called.ok) return called;
-      const next: From = {
-        changes: changed?.value.more ? changed.value.cursor : null,
-        reads: called?.value.next_cursor ?? null,
-      };
-      return {
-        ok: true,
-        value: {
-          items: [
-            ...(changed?.value.items ?? []).map((change): Line => ({ kind: "change", change })),
-            ...(called?.value.items ?? []).map((call): Line => ({ kind: "read", call })),
-          ],
-          next_cursor: next.changes === null && next.reads === null ? null : next,
-          about,
-        },
-      };
+      const first = await onePage(about, from);
+      // Gone back to from the Trash, the first page reaches as far back as the list did.
+      const to = from === null ? returning : null;
+      if (to === null || !first.ok) return first;
+      let { items, next_cursor } = first.value;
+      // Narrowed or left meanwhile, its answer is dropped, so no more of it is read.
+      const wanted = () => asked() === about && settingsVisit() === visit;
+      while (next_cursor !== null && wanted() && !reaches(to, items, next_cursor)) {
+        const next = await onePage(about, next_cursor);
+        if (!next.ok) return next;
+        items = [...items, ...next.value.items];
+        next_cursor = next.value.next_cursor;
+      }
+      return { ok: true, value: { items, next_cursor, about } };
+
+      async function onePage(
+        about: Asked,
+        from: From | null,
+      ): Promise<ToolResult<PageFrom<Line, From, Asked>>> {
+        const { by } = about;
+        const asksChanges = from === null || from.changes !== null;
+        const asksReads = showsReads(by) && (from === null || from.reads !== null);
+        const [changed, called] = await Promise.all([
+          asksChanges
+            ? callTool("list_changes", {
+                newest_first: true,
+                ...(from?.changes == null ? {} : { cursor: from.changes }),
+                ...(by === null ? {} : { caller: by }),
+              })
+            : null,
+          asksReads
+            ? callTool("list_connection_calls", readsInput(by, from?.reads ?? undefined))
+            : null,
+        ]);
+        if (changed !== null && !changed.ok) return changed;
+        if (called !== null && !called.ok) return called;
+        const next: From = {
+          changes: changed?.value.more ? changed.value.cursor : null,
+          reads: called?.value.next_cursor ?? null,
+        };
+        return {
+          ok: true,
+          value: {
+            items: [
+              ...(changed?.value.items ?? []).map((change): Line => ({ kind: "change", change })),
+              ...(called?.value.items ?? []).map((call): Line => ({ kind: "read", call })),
+            ],
+            next_cursor: next.changes === null && next.reads === null ? null : next,
+            about,
+          },
+        };
+      }
     },
     readAgainOn: (change) => madeBy(change, narrowed()),
     unreachedSaid: "The Changes need the network.",
     onShown() {
       earlier.shown();
+      linkShown();
       setDropped(false);
     },
     onFailed() {
@@ -149,6 +312,30 @@ export function Changes(props: { timeZone: string }) {
   });
   // Show earlier hands the focus to the first line it brought.
   const earlier = earlierFocus({ rows: ".change-line", more: listed.more });
+  // The link that takes the focus once the list is drawn, for the fold it is in to be drawn open.
+  let drawnFor: string | null = null;
+  /**
+   * A list is about to be drawn. Gone back to from the Trash, the focus goes to the link followed,
+   * unless the person has moved on while the list was read. A link that held the focus as its
+   * change was drawn afresh keeps it. Where the link is gone, as with its line, or with its words
+   * once its record is removed for good, the section's heading has the focus.
+   */
+  function linkShown() {
+    const back = returning !== null;
+    const at = document.activeElement;
+    const held = at?.matches(".change-link") ? at : null;
+    drawnFor = returning?.link ?? held?.getAttribute("data-link") ?? null;
+    returning = null;
+    if (drawnFor === null) return;
+    const selector = `[data-link="${CSS.escape(drawnFor)}"]`;
+    queueMicrotask(() => {
+      drawnFor = null;
+      const heading = document.getElementById(sectionHeadingId("changes"));
+      if (!(back ? focusInOrLost(heading) : focusInOrLost(null))) return;
+      const to = document.querySelector<HTMLElement>(selector) ?? heading;
+      if (to) focusInView(to);
+    });
+  }
   const problem = listed.problem;
   /** Whether there is a list to show, as narrowed now or, until that is read, as before. */
   const loaded = () => listed.answered() !== null && !dropped();
@@ -162,7 +349,9 @@ export function Changes(props: { timeZone: string }) {
 
   /** The Connections the list can be narrowed to: this Context's, and any seen in it, ended or not. */
   const connectionOptions = () => {
-    const named = new Map(connections().map(({ id, name }) => [id, name]));
+    const named = new Map(
+      [...(returned?.connections ?? []), ...connections()].map(({ id, name }) => [id, name]),
+    );
     for (const line of answeredLines()) {
       const caller = line.kind === "change" ? line.change.caller : line.call.caller;
       if (isConnection(caller) && !named.has(caller.id)) named.set(caller.id, caller.name);
@@ -182,19 +371,11 @@ export function Changes(props: { timeZone: string }) {
   };
 
   /**
-   * Both lists, newest first, as far back as both have been read: a list with more stops the other
-   * at its oldest line, so nothing it has still to give is left out between.
+   * Both lists, newest first, as far back as both have been read (`horizonOf`).
    */
   const lines = (): Line[] => {
     const shown = answeredLines();
-    const from = listed.earlierFrom();
-    const oldest = (kind: Line["kind"]) => shown.findLast((line) => line.kind === kind);
-    const horizons = [
-      from?.changes == null ? null : oldest("change"),
-      from?.reads == null ? null : oldest("read"),
-    ].flatMap((line) => (line ? [atOf(line)] : []));
-    // ISO instants of one form sort as their times do.
-    const horizon = horizons.toSorted().at(-1) ?? "";
+    const horizon = horizonOf(shown, listed.earlierFrom());
     return shown
       .filter((line) => atOf(line) >= horizon)
       .toSorted((a, b) => (atOf(a) < atOf(b) ? 1 : atOf(a) > atOf(b) ? -1 : 0));
@@ -215,7 +396,51 @@ export function Changes(props: { timeZone: string }) {
       // The Connections seen in the list are offered still.
     }
   });
+
+  // What a link followed says, read out, where it leads nowhere.
+  const [said, setSaid] = createSignal<{ text: string } | null>(null);
+  // The link followed last wins, and none leads once the person asked for something else: Changes
+  // narrowed, or left. Where its record is now is read as it is followed, never as it is drawn.
+  const { read: follow } = latestRead(async (current, link: LinkFollowed | null) => {
+    if (link === null) return;
+    const where = await whereNow(current, callTool, link.record);
+    if (!current()) return;
+    if (typeof where === "string") {
+      link.saysNowhere(where);
+      return setSaid({ text: nowhereSaid(link.record, where) });
+    }
+    link.saysNowhere(null);
+    if (where.in === "trash") {
+      linkToTrash = link.key;
+      leavesByLink = true;
+    }
+    props.onShowRecord(where);
+  });
+  onCleanup(() => {
+    void follow(null);
+    left.leave(visit, leavesByLink, returning ?? placeNow());
+  });
+
+  /** Changes as it is shown now, to be gone back to at the link to the Trash followed last. */
+  function placeNow(): ChangesPlace {
+    const oldest = lines().at(-1);
+    return {
+      by: narrowed(),
+      connections: connectionOptions(),
+      backTo: oldest ? atOf(oldest) : null,
+      link: linkToTrash,
+    };
+  }
+
+  const links: Links = {
+    follow: (link) => void follow(link),
+    drawnFor: (key) => drawnFor === key,
+  };
+
   function narrow(option: string) {
+    void follow(null);
+    returning = null;
+    linkToTrash = null;
     setAsked({ by: narrowedBy(option) });
     void listed.readAnew({ keepShown: true });
   }
@@ -258,7 +483,7 @@ export function Changes(props: { timeZone: string }) {
             <For each={lines()}>
               {(line) =>
                 line.kind === "change" ? (
-                  <ChangeLine change={line.change} time={timeFormat} />
+                  <ChangeLine change={line.change} time={timeFormat} links={links} />
                 ) : (
                   <ReadLine call={line.call} time={timeFormat} />
                 )
@@ -281,6 +506,7 @@ export function Changes(props: { timeZone: string }) {
         </Show>
       </Show>
       <Problem message={problem()} />
+      <Said words={said()} />
     </SettingsSection>
   );
 }
@@ -290,7 +516,7 @@ export function Changes(props: { timeZone: string }) {
  * of its own, and a rule's of one kind and what folded into one. A line of the list is focusable by
  * script alone, as "Show earlier" hands the focus on to it: no Tab stop of its own.
  */
-function ChangeLine(props: { change: Change; time: Intl.DateTimeFormat }) {
+function ChangeLine(props: { change: Change; time: Intl.DateTimeFormat; links: Links }) {
   return (
     <li class="change-line" data-testid="change" tabindex="-1">
       <p class="change-meta">
@@ -299,7 +525,7 @@ function ChangeLine(props: { change: Change; time: Intl.DateTimeFormat }) {
       </p>
       <ul class="change-effects">
         <For each={effectLines(props.change.tool, props.change.effects)}>
-          {(line) => <EffectItem line={line} />}
+          {(line) => <EffectItem change={props.change} line={line} links={props.links} />}
         </For>
       </ul>
     </li>
@@ -308,9 +534,10 @@ function ChangeLine(props: { change: Change; time: Intl.DateTimeFormat }) {
 
 /**
  * One line of a change's Effects. A rule's folded opens in place to list each by its summary,
- * unless none has one, as what was removed for good has not.
+ * unless none has one, as what was removed for good has not. Its own words only open it, and it is
+ * drawn open where a link in it takes the focus.
  */
-function EffectItem(props: { line: EffectLine }) {
+function EffectItem(props: { change: Change; line: EffectLine; links: Links }) {
   const folded = () => (props.line.kind === "folded" ? props.line : null);
   return (
     <li>
@@ -318,22 +545,72 @@ function EffectItem(props: { line: EffectLine }) {
         <Match when={props.line.kind === "one" && props.line}>
           {(line) => (
             <>
-              <span class="change-kind">{line().words}</span> {line().summary}
+              <span class="change-kind">{line().words}</span>{" "}
+              <EffectSummary change={props.change} effect={line().effect} links={props.links} />
             </>
           )}
         </Match>
-        <Match when={folded()?.summaries.every((summary) => summary === "") && folded()}>
+        <Match when={folded()?.effects.every(({ summary }) => summary === "") && folded()}>
           {(line) => <span class="change-kind">{line().words}</span>}
         </Match>
         <Match when={folded()}>
           {(line) => (
-            <Fold words={<span class="change-kind">{line().words}</span>}>
-              <For each={line().summaries}>{(summary) => <li>{summary}</li>}</For>
+            <Fold
+              words={<span class="change-kind">{line().words}</span>}
+              open={line().effects.some((effect) =>
+                props.links.drawnFor(linkKey(props.change, effect)),
+              )}
+            >
+              <For each={line().effects}>
+                {(effect) => (
+                  <li>
+                    <EffectSummary change={props.change} effect={effect} links={props.links} />
+                  </li>
+                )}
+              </For>
             </Fold>
           )}
         </Match>
       </Switch>
     </li>
+  );
+}
+
+/**
+ * What an Effect names, by its summary: a record linked to where it is now (section 8.6), which
+ * says so after it where that is nowhere, or Praxis could not be reached to say; anything else in
+ * words alone.
+ */
+function EffectSummary(props: { change: Change; effect: Effect; links: Links }) {
+  const [nowhere, setNowhere] = createSignal<Nowhere | null>(null);
+  const key = () => linkKey(props.change, props.effect);
+  return (
+    <Show when={recordNamed(props.effect)} fallback={props.effect.summary}>
+      {(record) => {
+        const follow = () =>
+          props.links.follow({ record: record(), key: key(), saysNowhere: setNowhere });
+        return (
+          <>
+            {/* A tab of its own opens on the main screen: where the record is, is not known yet. */}
+            <a
+              href="/"
+              class="change-link"
+              data-link={key()}
+              onClick={(event) => followed(event, follow)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.repeat || !plainKey(event)) return;
+                // Held, it presses nothing where the link leads, as the Trash's Restore.
+                spendKey(event);
+                follow();
+              }}
+            >
+              <span class="change-summary">{record().summary}</span>
+            </a>
+            <Show when={nowhere()}>{(why) => `, ${NOWHERE[why()]}`}</Show>
+          </>
+        );
+      }}
+    </Show>
   );
 }
 

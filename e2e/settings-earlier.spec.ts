@@ -96,11 +96,16 @@ test("in Changes, each Show earlier, whether it stays or goes, puts the focus on
   await expect(line("Change 51.")).toBeFocused();
   expect(await outlineCut(line("Change 51.")), "its ring, a page left").toBe(0);
 
-  // No line is a Tab stop: from it Tab goes past the 49 after it, and Shift+Tab past them all.
+  // No line is a Tab stop, only its record's link: from the line Tab goes to its own, then to the
+  // next line's, and Shift+Tab from its own to the line's before.
+  const linkOf = (words: string) => line(words).getByRole("link");
   await page.keyboard.press("Tab");
-  await expect(earlier).toBeFocused();
+  await expect(linkOf("Change 51.")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(linkOf("Change 50.")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(changes.getByRole("combobox", { name: "Made by" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(linkOf("Change 52.")).toBeFocused();
 
   await pressEarlier(page, earlier);
   await expect(lines).toHaveCount(101);

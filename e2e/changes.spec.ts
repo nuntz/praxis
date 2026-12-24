@@ -153,6 +153,50 @@ test("the person sees what a delete and a restore did in words, with what a rule
   for (const title of titles) await expect(deleted.getByText(title)).toBeHidden();
 });
 
+test("a setting's line, a Held Change's, a Connection's read and a summary that is gone have no link, and a record beside them has one", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes with no link");
+  const agentName = `Claude ${crypto.randomUUID().slice(0, 8)}`;
+  const { record: connection } = await callDeploymentTool(page, "create_connection", {
+    name: agentName,
+    context_id: id,
+    reading_only: true,
+  });
+  await page.goto("/");
+  const agent = await connectTo(new URL(connection.address, page.url()).href);
+  await agent.callTool({ name: "list_entries", arguments: {} });
+  await callContextTool(page, id, "set_brief_time", { time: "07:30" });
+  const words = "Called the landlord";
+  const { record: entry } = await callContextTool(page, id, "record_entry", { words });
+  // The Agent's edit of the person's words waits as a Held Change.
+  await callContextTool(page, id, "send_message", {
+    words: `Edit ${entry.id} at ${entry.version}: Rang the landlord`,
+  });
+  await expect
+    .poll(async () => (await callContextTool(page, id, "list_held_changes", {})).items.length)
+    .toBe(1);
+  const { record: gone } = await callContextTool(page, id, "record_entry", {
+    words: "A secret",
+    tasks: [{ title: "One" }, { title: "Two" }],
+  });
+  await callContextTool(page, id, "delete_entry", { id: gone.id });
+  await callContextTool(page, id, "remove_for_good", { id: gone.id });
+
+  const changes = await openSettings(page, "Changes");
+  const lines = changes.getByTestId("change");
+  await expect(lines.filter({ hasText: "Entry removed for good: its words are gone" })).toHaveCount(
+    1,
+  );
+  await expect(lines.filter({ hasText: "Context Brief's time set" })).toHaveCount(1);
+  await expect(lines.filter({ hasText: "Held Change left" })).toHaveCount(1);
+  await expect(changes.getByTestId("connection-read")).toHaveCount(1);
+  // The one record whose words are kept is the one link.
+  await expect(
+    changes.getByRole("list", { name: "Changes and reads" }).getByRole("link"),
+  ).toHaveText([words]);
+});
+
 test("a Task finished and one renamed are each said so, not only changed", async ({
   page,
 }, testInfo) => {

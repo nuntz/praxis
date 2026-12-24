@@ -13,6 +13,7 @@ import {
   effectLines,
   effectWords,
   readWords,
+  recordNamed,
 } from "../src/change-words.ts";
 
 // How Changes says what happened (section 8.6): each Effect as stored, read with the tool of the
@@ -165,12 +166,24 @@ describe("changeCaller", () => {
   });
 });
 
+/** A change's lines as they are read: each one's words, and the summary of each Effect in it. */
+const linesRead = (tool: string, effects: Effect[]) =>
+  effectLines(tool, effects).map((line) =>
+    line.kind === "one"
+      ? { kind: line.kind, words: line.words, summary: line.effect.summary }
+      : {
+          kind: line.kind,
+          words: line.words,
+          summaries: line.effects.map(({ summary }) => summary),
+        },
+  );
+
 describe("effectLines", () => {
   const task = (id: string, over: Partial<Effect> = {}) =>
     effect({ kind: "task", id, what: "deleted", summary: `Task ${id}`, by: "rule", ...over });
 
   test("a rule's Effects of one kind and what fold into one line, the call's stay one each", () => {
-    const lines = effectLines("delete_entry", [
+    const lines = linesRead("delete_entry", [
       effect({ what: "deleted" }),
       task("t1"),
       task("t2"),
@@ -192,7 +205,7 @@ describe("effectLines", () => {
 
   test("a fold holds only the Effects together, so each item emptied keeps its own", () => {
     const gone = (over: Partial<Effect>) => effect({ what: "deleted", summary: "", ...over });
-    const lines = effectLines("empty_trash", [
+    const lines = linesRead("empty_trash", [
       gone({ id: "e1" }),
       gone({ kind: "task", id: "t1", by: "rule" }),
       gone({ kind: "task", id: "t2", by: "rule" }),
@@ -209,7 +222,7 @@ describe("effectLines", () => {
   });
 
   test("Effects the call made itself never fold", () => {
-    const lines = effectLines("remove_for_good", [
+    const lines = linesRead("remove_for_good", [
       effect({ what: "deleted", summary: "" }),
       effect({ id: "e2", what: "deleted", summary: "" }),
     ]);
@@ -218,7 +231,7 @@ describe("effectLines", () => {
 
   test("a fold that leads the change has no and, and words gone are theirs", () => {
     const gone = (id: string) => task(id, { summary: "" });
-    expect(effectLines("empty_trash", [gone("t1"), gone("t2")])).toEqual([
+    expect(linesRead("empty_trash", [gone("t1"), gone("t2")])).toEqual([
       {
         kind: "folded",
         words: "2 Tasks removed for good by a rule: their words are gone",
@@ -229,7 +242,7 @@ describe("effectLines", () => {
 
   test("a unit moved to another Context left this one, what went with it folded", () => {
     const left = (over: Partial<Effect>) => effect({ what: "deleted", summary: "", ...over });
-    const lines = effectLines("move_record", [
+    const lines = linesRead("move_record", [
       left({}),
       left({ id: "e2", by: "rule" }),
       left({ kind: "task", id: "t1", by: "rule" }),
@@ -252,7 +265,7 @@ describe("effectLines", () => {
   });
 
   test("a unit moved here arrived from another Context, what came with it folded", () => {
-    const lines = effectLines("move_record", [
+    const lines = linesRead("move_record", [
       effect({ kind: "project", id: "p1", summary: "Shed" }),
       effect({ by: "rule" }),
       task("t1", { what: "made" }),
@@ -274,7 +287,7 @@ describe("effectLines", () => {
   });
 
   test("a unit that came back, its Context deleted, was made by a rule, none of it by the call", () => {
-    const lines = effectLines("move_record", [
+    const lines = linesRead("move_record", [
       effect({ by: "rule" }),
       task("t1", { what: "made" }),
       task("t2", { what: "made" }),
@@ -283,6 +296,22 @@ describe("effectLines", () => {
       "Entry made by a rule",
       "and 2 Tasks made by a rule",
     ]);
+  });
+});
+
+describe("recordNamed", () => {
+  test.each(["entry", "task", "project", "person"] as const)("a %s is a record", (kind) => {
+    expect(recordNamed(effect({ kind, id: "r1", summary: "Shed" }))).toEqual({
+      kind,
+      id: "r1",
+      summary: "Shed",
+    });
+  });
+
+  test("a setting, a Held Change and a record whose summary was blanked have nothing to link", () => {
+    expect(recordNamed(effect({ kind: "context", what: "changed", summary: "Home" }))).toBeNull();
+    expect(recordNamed(effect({ kind: "held_change", summary: "Edit" }))).toBeNull();
+    expect(recordNamed(effect({ what: "deleted", summary: "" }))).toBeNull();
   });
 });
 
