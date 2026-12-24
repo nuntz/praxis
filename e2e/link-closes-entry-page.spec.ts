@@ -1,13 +1,16 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
   callContextTool,
+  closeSettings,
   contextOfOwn,
   drawn,
   entryAction,
   expect,
   holdLiveChanges,
   holdNext,
+  onPhone,
   openJournal,
+  openSettings,
   opensPage,
   routeOnce,
   settled,
@@ -243,6 +246,70 @@ test("a link followed while a Save is out goes on once the words are saved", asy
   await saving.release();
   await wentOnTo(page, opened, entry);
   await expect(another.row.getByTestId("words")).toHaveText(`${another.words} by the wall`);
+});
+
+/**
+ * A Save out and a link followed over its page, the Journal then left by `leave` before the words
+ * are saved, so the page closes for the link under a column not shown.
+ */
+async function closedWhileHidden(
+  page: Page,
+  testInfo: TestInfo,
+  named: string,
+  leave: () => Promise<unknown>,
+) {
+  const over = await pageOpenBesideALink(page, testInfo, named);
+  await over.field.press("End");
+  await over.field.pressSequentially(" by the wall");
+  const saving = await holdNext(page, /\/tools\/edit_entry$/);
+  await over.save.click();
+  await saving.served();
+  await over.followLink();
+  await expect(over.keep).toBeFocused();
+  await leave();
+  await expect(over.keep).toBeHidden();
+  await saving.release();
+  await expect(page.locator(".entry-page")).toHaveCount(0);
+  await drawn(page);
+  return over;
+}
+
+test("a page closed for a link while Settings hides the Journal goes on to the Entry once the Journal is shown again", async ({
+  page,
+}, testInfo) => {
+  const { entry, opened } = await closedWhileHidden(page, testInfo, "Link under Settings", () =>
+    openSettings(page, "Trash"),
+  );
+  await closeSettings(page);
+  await wentOnTo(page, opened, entry);
+});
+
+test("on a phone, a page closed for a link under another tab leaves that tab shown, and goes on once the Journal's is", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone hides the Journal behind another tab.");
+  const { entry, opened } = await closedWhileHidden(page, testInfo, "Link under a tab", () =>
+    showTab(page, testInfo, "Agent"),
+  );
+  await expect(page.getByRole("region", { name: "Conversation" })).toBeVisible();
+  await openJournal(page, testInfo);
+  await wentOnTo(page, opened, entry);
+});
+
+test("on a phone, a link that waits for the Journal to be shown never takes the caret from its composer, reached by its key", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone hides the Journal behind another tab.");
+  await closedWhileHidden(page, testInfo, "Link and composer", () =>
+    showTab(page, testInfo, "Agent"),
+  );
+  const composer = page.getByRole("textbox", { name: /^Record an Entry in / });
+  await page.keyboard.press("r");
+  await expect(composer).toBeFocused();
+  // Two frames drawn: the column is heard shown again, and a link gone on to would have the focus.
+  await drawn(page);
+  await drawn(page);
+  await expect(composer).toBeFocused();
 });
 
 test("a Save answered after its page was discarded for a link leaves the page opened since, and its words", async ({

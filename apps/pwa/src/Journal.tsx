@@ -531,11 +531,35 @@ export function Journal(props: {
     };
     queueMicrotask(() => {
       if (!goOn) return focusBack();
-      // A focus the page took with it is kept in the Journal, should the link lead to nothing now,
-      // as to an Entry deleted since.
-      if (focusInOrLost(null)) focusBack({ preventScroll: true });
-      goOn();
+      onceShown(() => {
+        // A focus the page took with it is kept in the Journal, should the link lead to nothing
+        // now, as to an Entry deleted since.
+        if (focusInOrLost(null)) focusBack({ preventScroll: true });
+        goOn();
+      });
     });
+  }
+
+  // Drops the link that waits for the column to be shown, if one does.
+  let dropWaiting: (() => void) | undefined;
+  onCleanup(() => dropWaiting?.());
+
+  /**
+   * Go on to what a link leads to once the column is shown: now, or, the person having left it by
+   * another tab or for Settings before the page closed, as while a Save was out, when they come
+   * back, since nothing in a hidden column takes the focus or is scrolled to. Come back with the
+   * focus already in it, as by the composer's key, they are at something else, and the link is
+   * dropped.
+   */
+  function onceShown(goOn: GoOn) {
+    if (body.checkVisibility()) return goOn();
+    const observer = new ResizeObserver(() => {
+      if (!body.checkVisibility()) return;
+      observer.disconnect();
+      if (!focusIn(body.closest(".peer"))) goOn();
+    });
+    observer.observe(body);
+    dropWaiting = () => observer.disconnect();
   }
 
   // The way to close the page open for a link, handed over by each page as it opens.
@@ -548,6 +572,8 @@ export function Journal(props: {
    */
   function followIntoJournal(goOn: GoOn) {
     linkFollowed = true;
+    // Followed since, this one takes the place of one that waits.
+    dropWaiting?.();
     if (entryPage() && closePageFor) closePageFor(goOn);
     else goOn();
   }
