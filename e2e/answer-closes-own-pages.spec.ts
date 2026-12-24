@@ -10,6 +10,7 @@ import {
   openFold,
   openJournal,
   opensPage,
+  sentTo,
   settled,
   showTab,
   test,
@@ -27,20 +28,21 @@ const LAMP = "Mend the lamp";
 const LIGHTS = "Lights";
 /** The Project's one Task, which the lamp can wait on. */
 const BULB = "Change the bulb";
-/** Two more records, whose pages are opened meanwhile. */
+/** More records, whose pages are opened meanwhile. */
 const LOCK = "Oil the lock";
 const GATE = "Paint the gate";
+const DOOR = "Sand the door";
 const SHED = "Shed";
 const ANA = "Ana Lima";
 
 type Screen = Awaited<ReturnType<typeof overAttention>>;
 
 /**
- * A Context of the journey's own, the screen opened on it: three Loose Tasks, the first due years
+ * A Context of the journey's own, the screen opened on it: four Loose Tasks, the first due years
  * ahead so a Recurrence can be given, a Project with one Task in it and one with none, and a Person.
  */
 async function overAttention(page: Page, testInfo: TestInfo) {
-  const { id, tasks, project } = await contextWith(page, testInfo, [LAMP, BULB, LOCK, GATE], {
+  const { id, tasks, project } = await contextWith(page, testInfo, [LAMP, BULB, LOCK, GATE, DOOR], {
     name: LIGHTS,
     holds: [BULB],
   });
@@ -83,6 +85,12 @@ async function overAttention(page: Page, testInfo: TestInfo) {
     row,
     pageOf,
     back,
+    /** Press the Attention tab, shown already: a page open over it closes, unless it is held. */
+    pressTheTab: () =>
+      page
+        .getByRole("navigation", { name: onPhone(testInfo) ? "Tabs" : "Side panel" })
+        .getByRole("button", { name: /^Attention/ })
+        .click(),
     /** Every page over Attention. */
     pages: attention.getByRole("dialog"),
     /** Call one of the Context's tools from elsewhere, as another tab does. */
@@ -112,11 +120,15 @@ async function overAttention(page: Page, testInfo: TestInfo) {
   };
 }
 
-/** Put the caret in the title or name of the page shown: what it answers with holds it. */
-async function inTitle(shown: Locator) {
-  const title = shown.getByRole("textbox").first();
-  await title.focus();
-  return title;
+/** Type at the end of the title of the page shown, not sent: what says it is there still, as typed. */
+async function typeInTitle(shown: Locator, title: string) {
+  const field = shown.getByRole("textbox").first();
+  await field.press("End");
+  await field.pressSequentially(" well");
+  return async () => {
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(`${title} well`);
+  };
 }
 
 /** Open a choice's page from a Task's, by the line that opens it. */
@@ -259,11 +271,321 @@ for (const change of [...ENDS, ...CHOICES, TURNED]) {
     const screen = await overAttention(page, testInfo);
     const answer = await changeUnanswered(screen, change);
     await screen.openFromJournal(LOCK);
-    const title = await inTitle(screen.pageOf(LOCK));
+    const stillTyping = await typeInTitle(screen.pageOf(LOCK), LOCK);
     await answer.comes();
     if (!change.says) await screen.saysNothing();
-    await expect(title).toBeFocused();
+    await stillTyping();
     await expect(screen.pages).toHaveCount(1);
-    await expect(title).toHaveValue(LOCK);
   });
 }
+
+const [DELETE, DROP, FINISH] = ENDS as [Changed, Changed, Changed];
+const RECURRENCE = CHOICES[0] as (typeof CHOICES)[number];
+
+for (const [what, name] of [
+  ["a Task's page", LOCK],
+  ["a Project's page", SHED],
+] as const) {
+  test(`the answer to a Task's Delete leaves ${what} opened meanwhile from a Run's fold open, its focus in it`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    const answer = await changeUnanswered(screen, DELETE);
+    await screen.openFromFold(name);
+    const stillTyping = await typeInTitle(screen.pageOf(name), name);
+    await answer.comes();
+    await stillTyping();
+    await expect(screen.pages).toHaveCount(1);
+  });
+}
+
+/**
+ * Make a change from its record's page, opened from its row, the call held before it reaches the
+ * server: the record stays as it was, so its page can be opened again, until the call is let go.
+ */
+async function changeOnItsWay(
+  screen: Screen,
+  change: Changed,
+  ends?: Parameters<typeof holdCall>[2],
+) {
+  await screen.open(change.of);
+  const call = await holdCall(screen.page, new RegExp(`/tools/${change.tool}$`), ends);
+  await change.make(screen.pageOf(change.of));
+  await call.asked();
+  return call;
+}
+
+/** The page of `name` is held: it neither goes back nor sends anything, whatever is pressed. */
+async function isHeld(screen: Screen, name: string) {
+  const { page, pageOf, back } = screen;
+  const held = pageOf(name);
+  await expect(back(name)).toBeDisabled();
+  await expect(held.getByRole("button", { name: /^Drop/ })).toBeDisabled();
+  await expect(held.getByRole("button", { name: /^Delete/ })).toBeDisabled();
+  await held.getByRole("textbox").first().press("Escape");
+  await expect(held).toBeVisible();
+  await screen.pressTheTab();
+  await expect(held).toBeVisible();
+  await page.goBack();
+  // The browser goes forward to the page's entry again.
+  await expect.poll(() => page.evaluate(() => history.state?.pages)).toBe(1);
+  await expect(held).toBeVisible();
+}
+
+test("a Task's page opened again from the Journal over another's, while its Delete is on its way, is held, and closes once the answer is in", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await changeOnItsWay(screen, DELETE);
+  await screen.openFromJournal(LOCK);
+  await screen.openFromJournal(LAMP);
+  await isHeld(screen, LAMP);
+  call.letGo();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.says(DELETE.says as string);
+});
+
+test("a Task's page held while its Drop is on its way, and opened again from the Journal once another's was closed, is held still, sends no second Drop, and closes once the answer is in", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const drops = sentTo(page, "drop_task");
+  const call = await changeOnItsWay(screen, DROP);
+  await isHeld(screen, LAMP);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.openFromJournal(LAMP);
+  await isHeld(screen, LAMP);
+  call.letGo();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.says(DROP.says as string);
+  expect(drops).toHaveLength(1);
+});
+
+test("a Project's page opened again from a Run's fold once another's was closed, while its Finish is on its way, closes once the answer is in", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await changeOnItsWay(screen, FINISH);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.openFromFold(LIGHTS);
+  await expect(screen.back(LIGHTS)).toBeDisabled();
+  call.letGo();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.says(FINISH.says as string);
+});
+
+for (const change of CHOICES) {
+  test(`a Task's page opened again from the Journal while ${change.named} is on its way stays open once the answer is in, showing it`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    const call = await changeOnItsWay(screen, change);
+    await screen.openFromJournal(LAMP);
+    await expect(screen.back(LAMP)).toBeDisabled();
+    call.letGo();
+    await expect(screen.pageOf(LAMP).getByRole("button", { name: change.chosen })).toBeVisible();
+    await expect(screen.back(LAMP)).toBeEnabled();
+    if (change.says) await screen.says(change.says);
+    await expect(screen.pages).toHaveCount(1);
+  });
+}
+
+test("a Task's page opened again from the Journal once another's was closed, while a Recurrence chosen for it is on its way, stays open once the answer is in, showing it", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await changeOnItsWay(screen, RECURRENCE);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await screen.openFromJournal(LAMP);
+  await expect(screen.back(LAMP)).toBeDisabled();
+  call.letGo();
+  await expect(screen.pageOf(LAMP).getByRole("button", { name: RECURRENCE.chosen })).toBeVisible();
+  await expect(screen.back(LAMP)).toBeEnabled();
+});
+
+test("the page of the Project a Task was turned into takes the place of the Task's page opened again meanwhile from the Journal, and nothing is said", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await changeOnItsWay(screen, TURNED);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await screen.openFromJournal(LAMP);
+  call.letGo();
+  const made = screen.pageOf(LAMP);
+  await expect(made.getByRole("list", { name: `Tasks in ${LAMP}` })).toBeVisible();
+  await screen.saysNothing();
+  await settled(made);
+});
+
+for (const change of [DELETE, TURNED]) {
+  test(`the answer to ${change.named} once another Task's page was opened and closed opens no page, moves no focus, and is said`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    const { pages, row, back } = screen;
+    const answer = await changeUnanswered(screen, change);
+    await screen.openFromJournal(LOCK);
+    await back(LOCK).click();
+    await expect(pages).toHaveCount(0);
+    // Opened from its own row, it gives that row the focus back.
+    await screen.open(LOCK);
+    await back(LOCK).click();
+    await expect(pages).toHaveCount(0);
+    await expect(row(LOCK)).toBeFocused();
+    await answer.comes();
+    await expect(row(LOCK)).toBeFocused();
+    await expect(pages).toHaveCount(0);
+  });
+}
+
+test("the answer to a Task's Delete once another Task's page was opened and closed leaves a third's open, its focus in it", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const answer = await changeUnanswered(screen, DELETE);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.openFromJournal(GATE);
+  const stillTyping = await typeInTitle(screen.pageOf(GATE), GATE);
+  await answer.comes();
+  await stillTyping();
+  await expect(screen.pages).toHaveCount(1);
+});
+
+test("while a Task's Delete is on its way, another Task's page closes by its Back, Escape, the browser's Back and the Attention tab", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await changeOnItsWay(screen, DELETE);
+  const lock = screen.pageOf(LOCK);
+  for (const close of [
+    () => screen.back(LOCK).click(),
+    () => lock.getByRole("textbox").first().press("Escape"),
+    () => page.goBack(),
+    () => screen.pressTheTab(),
+  ]) {
+    await screen.openFromJournal(LOCK);
+    await close();
+    await expect(screen.pages).toHaveCount(0);
+  }
+  call.letGo();
+  await screen.says(DELETE.says as string);
+});
+
+test("while a Task's Delete is on its way, another Task's page is dropped, deleted and turned into a Project as any is", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const { pageOf, pages, says } = screen;
+  const call = await changeOnItsWay(screen, DELETE);
+  await screen.openFromJournal(LOCK);
+  await DROP.make(pageOf(LOCK));
+  await expect(pages).toHaveCount(0);
+  await says(`Dropped “${LOCK}”. Reopen`);
+  await screen.openFromJournal(GATE);
+  await DELETE.make(pageOf(GATE));
+  await expect(pages).toHaveCount(0);
+  await says(`“${GATE}” is in the Trash. Restore`);
+  await screen.openFromJournal(DOOR);
+  await TURNED.make(pageOf(DOOR));
+  const made = pageOf(DOOR).getByRole("list", { name: `Tasks in ${DOOR}` });
+  await expect(made).toBeVisible();
+  call.letGo();
+  await says(DELETE.says as string);
+  await expect(made).toBeVisible();
+  await settled(pageOf(DOOR));
+});
+
+test("while a Task's Delete is on its way, each choice of another Task's opens, and one chosen is sent and shown", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await changeOnItsWay(screen, DELETE);
+  await screen.openFromJournal(LOCK);
+  const lock = screen.pageOf(LOCK);
+  for (const [line, title] of [
+    [/^Recurrence /, "Recurrence"],
+    [/^Delegated to /, "Delegated to"],
+    [/^Waits on /, "Waits on"],
+    [/^Project /, "Project"],
+  ] as const) {
+    await choice(lock, line);
+    await expect(lock.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await lock.getByRole("button", { name: `Back to ${LOCK}`, exact: true }).click();
+  }
+  await choice(lock, /^Project /);
+  await pick(lock, "Find a Project", SHED);
+  const chosen = lock.getByRole("button", { name: /^Project Shed/ });
+  await expect(chosen).toBeFocused();
+  call.letGo();
+  await screen.says(DELETE.says as string);
+  await expect(chosen).toBeFocused();
+});
+
+for (const first of ["the first", "the second"]) {
+  test(`changes made from two Tasks' pages, ${first} answered first, each close only their own Task's page`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    const { pageOf, pages, back, says } = screen;
+    const deleted = await changeOnItsWay(screen, DELETE);
+    await screen.openFromJournal(LOCK);
+    const dropped = await holdCall(page, /\/tools\/drop_task$/);
+    await DROP.make(pageOf(LOCK));
+    await dropped.asked();
+    const lockSaid = `Dropped “${LOCK}”. Reopen`;
+    if (first === "the first") {
+      deleted.letGo();
+      await says(DELETE.says as string);
+      await expect(back(LOCK)).toBeDisabled();
+      dropped.letGo();
+      await expect(pages).toHaveCount(0);
+      await says(lockSaid);
+    } else {
+      dropped.letGo();
+      await expect(pages).toHaveCount(0);
+      await says(lockSaid);
+      await screen.openFromJournal(LAMP);
+      await expect(back(LAMP)).toBeDisabled();
+      deleted.letGo();
+      await expect(pages).toHaveCount(0);
+      await says(DELETE.says as string);
+    }
+  });
+}
+
+test("while a Task's Delete is on its way, another Task's page whose Task is deleted elsewhere closes and says so, without waiting for the answer", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await changeOnItsWay(screen, DELETE);
+  await screen.openFromJournal(LOCK);
+  await screen.elsewhere("delete_task", { id: screen.idOf(LOCK) });
+  await expect(screen.pages).toHaveCount(0);
+  await screen.says(`“${LOCK}” is in the Trash. Restore`);
+  call.letGo();
+  await screen.says(DELETE.says as string);
+});
+
+test("a Task's Drop refused once its page was opened again from the Journal, another's closed since, is said on that page, which is held no more", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const message = "Not dropped, for this journey.";
+  const call = await changeOnItsWay(screen, DROP, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message } } }),
+  );
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await screen.openFromJournal(LAMP);
+  call.letGo();
+  await expect(screen.pageOf(LAMP).getByRole("alert")).toHaveText(message);
+  await expect(screen.back(LAMP)).toBeEnabled();
+});

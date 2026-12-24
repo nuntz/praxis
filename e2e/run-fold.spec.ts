@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import type { Effect } from "@praxis/domain";
 import {
   answeredWith,
