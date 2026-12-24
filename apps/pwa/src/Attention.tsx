@@ -30,6 +30,7 @@ import { anyStandingNotice, StandingNotices } from "./Notices.tsx";
 import { type Aim, type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
+import { createPageChanges } from "./page-changes.ts";
 import { keepInStep } from "./place.ts";
 import { ReadFailed } from "./ReadFailed.tsx";
 import { holdPlace, takeLanded } from "./reload-place.ts";
@@ -173,6 +174,8 @@ export function Attention(props: {
   }
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
+  // The changes made from them whose answer is out, each holding only its own record's pages.
+  const pageChanges = createPageChanges();
   let list: HTMLDivElement | undefined;
   // The line that says what a change did, over the list.
   let line: HTMLParagraphElement | undefined;
@@ -720,6 +723,7 @@ export function Attention(props: {
           <Inspector
             pages={pages()}
             setPages={setPages}
+            changes={pageChanges}
             timeZone={props.timeZone}
             projectName={(id) =>
               view()?.projects.find((item) => item.project.id === id)?.project.name
