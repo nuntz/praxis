@@ -1,12 +1,7 @@
 import type { Effect, RunCall } from "@praxis/domain";
-import { createSignal, Index, Show } from "solid-js";
-import { answeredWords, changeHeading, deletion, isRecordKind, toolWords } from "./change-words.ts";
-import { inTrash } from "./in-trash.ts";
-import { recordAnchor } from "./Journal.tsx";
-import { latestRead } from "./latest-read.ts";
-import { sectionAddress } from "./place.ts";
-import { useCallTool } from "./tools.ts";
-import type { RecordShown } from "./where-now.ts";
+import { Index, Show } from "solid-js";
+import { answeredWords, changeHeading, deletion, recordNamed, toolWords } from "./change-words.ts";
+import { type LinkFollowed, RecordLink } from "./RecordLink.tsx";
 
 /**
  * What a Run's fold is named by: how many tools it used, each counted once however often it was
@@ -30,17 +25,14 @@ function toolsInWords(count: number): string {
  */
 export function ToolsUsed(props: {
   calls: RunCall[];
-  onShowRecord: (shown: RecordShown) => void;
-  /** Say words through the screen's one region (section 8.11). */
-  onSay: (words: string) => void;
+  /** Follow a change's link to where its record is now. */
+  onFollow: (link: LinkFollowed) => void;
 }) {
   return (
     // biome-ignore lint/a11y/noRedundantRoles: drawn with no bullets, a list is no longer one to Safari and VoiceOver unless it says so.
     <ul role="list" aria-label="Tools used">
       <Index each={inRows(props.calls)}>
-        {(calls) => (
-          <ToolLine calls={calls()} onShowRecord={props.onShowRecord} onSay={props.onSay} />
-        )}
+        {(calls) => <ToolLine calls={calls()} onFollow={props.onFollow} />}
       </Index>
     </ul>
   );
@@ -59,8 +51,7 @@ function inRows(calls: RunCall[]): [RunCall, ...RunCall[]][] {
 
 function ToolLine(props: {
   calls: [RunCall, ...RunCall[]];
-  onShowRecord: (shown: RecordShown) => void;
-  onSay: (words: string) => void;
+  onFollow: (link: LinkFollowed) => void;
 }) {
   const tool = () => props.calls[0].tool;
   const said = () => {
@@ -78,14 +69,7 @@ function ToolLine(props: {
         {/* biome-ignore lint/a11y/noRedundantRoles: drawn with no bullets, a list is no longer one to Safari and VoiceOver unless it says so. */}
         <ul role="list" aria-label="Changes">
           <Index each={effects()}>
-            {(effect) => (
-              <ChangeLine
-                tool={tool()}
-                effect={effect()}
-                onShowRecord={props.onShowRecord}
-                onSay={props.onSay}
-              />
-            )}
+            {(effect) => <ChangeLine tool={tool()} effect={effect()} onFollow={props.onFollow} />}
           </Index>
         </ul>
       </Show>
@@ -95,73 +79,21 @@ function ToolLine(props: {
 
 /**
  * One change a call made, as what happened to the record, "Deleted: Return the drill", linked to
- * where it is shown. A record deleted since removed for good, or restored, has left the Trash: its
- * link followed says so in words, as an Entry's link to a record in the Trash says it is deleted.
+ * where the record is now. One the Run itself removed for good has no link: it is nowhere.
  */
 function ChangeLine(props: {
   tool: string;
   effect: Effect;
-  onShowRecord: (shown: RecordShown) => void;
-  onSay: (words: string) => void;
+  onFollow: (link: LinkFollowed) => void;
 }) {
-  const callTool = useCallTool();
-  const [leftTrash, setLeftTrash] = createSignal(false);
-  const shown = () => recordShown(props.tool, props.effect);
-
-  // The link followed last wins: one followed before it, its Trash still being read, does nothing.
-  const { read: follow } = latestRead(async (current, to: RecordShown) => {
-    if (to.in !== "trash") return props.onShowRecord(to);
-    // Where the Trash cannot be read, it is opened all the same, and says why it cannot show it.
-    const trashed = await inTrash(current, callTool, to.id).catch(() => null);
-    if (!current()) return;
-    if (trashed === false) {
-      // Shown where the focus stays, and said, each time the link is followed.
-      setLeftTrash(true);
-      return props.onSay(`${props.effect.summary} is no longer in the Trash.`);
-    }
-    setLeftTrash(false);
-    props.onShowRecord(to);
-  });
-
+  const linked = () =>
+    deletion(props.tool, props.effect) === "for_good" ? null : recordNamed(props.effect);
   return (
     <li>
       {changeHeading(props.tool, props.effect)}:{" "}
-      <Show when={shown()} fallback={<span>{props.effect.summary}</span>}>
-        {(to) => (
-          <a
-            href={addressOf(to())}
-            onClick={(event) => {
-              event.preventDefault();
-              void follow(to());
-            }}
-          >
-            {props.effect.summary}
-          </a>
-        )}
+      <Show when={linked()} fallback={<span>{props.effect.summary}</span>}>
+        {(record) => <RecordLink record={record()} onFollow={props.onFollow} />}
       </Show>
-      <Show when={leftTrash()}>, no longer in the Trash</Show>
     </li>
   );
-}
-
-/**
- * Where a change leads: an Entry's or a Task's place in the Journal, a Project's page, the search
- * narrowed to a Person, or for one deleted, the Trash; null for anything else.
- */
-function recordShown(tool: string, effect: Effect): RecordShown | null {
-  const { kind, id } = effect;
-  if (!isRecordKind(kind)) return null;
-  // Removed for good, it has no place left to show it.
-  if (effect.what === "deleted")
-    return deletion(tool, effect) === "to_trash" ? { in: "trash", id } : null;
-  if (kind === "project") return { in: "page", of: { kind, id } };
-  if (kind === "person") return { in: "person", id, name: effect.summary };
-  return { in: "journal", entry: kind === "entry" ? id : null, anchor: recordAnchor(kind, id) };
-}
-
-/** A link's own address: the Trash's section, or the column the record is shown in. */
-function addressOf(to: RecordShown): string {
-  if (to.in === "trash") return sectionAddress("trash");
-  if (to.in === "journal") return `#${to.anchor}`;
-  return to.in === "page" ? "#attention" : "#journal";
 }

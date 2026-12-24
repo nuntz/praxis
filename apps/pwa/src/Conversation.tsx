@@ -45,6 +45,7 @@ import { pointerHovers, sidePanel } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterClicks } from "./press.ts";
+import { type LinkFollowed, linkFollower } from "./RecordLink.tsx";
 import { ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
@@ -154,7 +155,9 @@ export function Conversation(props: {
    * own, or before its settings are read, the Offline Copy's or the Device's.
    */
   timeZone: string | undefined;
-  /** Bring a record a Run changed into view, wherever it is shown. */
+  /** Whether it is in view, and not behind another tab or Settings. */
+  shown: boolean;
+  /** Show a record a Run changed where it is now, on the main screen or in the Trash. */
   onShowRecord: (shown: RecordShown) => void;
   /**
    * An answer, or a failed Run's Notice, has come, which the Agent tab marks while it is not
@@ -200,6 +203,28 @@ export function Conversation(props: {
       : null,
   );
   onCleanup(() => setSaid(null));
+  // One link is followed at a time, whichever Run's fold it is in, and none leads anywhere once the
+  // person left the Conversation, for another tab, for Settings or for another Context, come back to
+  // it or not; nor, with it still in view, once they pressed outside it or gave the focus to
+  // anything but a fold, as to a composer, where what they type would go to what the link opened.
+  const follow = linkFollower(callTool, { lead: (where) => props.onShowRecord(where), say });
+  createEffect(() => {
+    if (!props.shown) follow(null);
+  });
+  onMount(() => {
+    const dropOutside = (kept: string) => (event: Event) => {
+      if (event.target instanceof Element && !event.target.closest(kept)) follow(null);
+    };
+    const pressed = dropOutside("#conversation");
+    const focused = dropOutside(".run-calls");
+    document.addEventListener("pointerdown", pressed);
+    document.addEventListener("focusin", focused);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", pressed);
+      document.removeEventListener("focusin", focused);
+    });
+  });
+  onCleanup(() => follow(null));
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own
   // Message, outside a Call.
   const [toAnnounce, setToAnnounce] = createSignal<string | null>(null);
@@ -933,9 +958,8 @@ export function Conversation(props: {
                       message={answer()}
                       announce={toAnnounce() === answer().id}
                       onAnnounce={announce}
-                      onSay={say}
                       timeZone={props.timeZone}
-                      onShowRecord={props.onShowRecord}
+                      onFollow={follow}
                       onShown={shown}
                       onArrived={(element) => {
                         if (arrivedLive.delete(answer().id))
@@ -1445,7 +1469,8 @@ function AgentMessageItem(props: {
   message: AgentMessage;
   /** The zone the Context's times are shown in. */
   timeZone: string | undefined;
-  onShowRecord: (shown: RecordShown) => void;
+  /** Follow a link in its Run's fold to where the record is now. */
+  onFollow: (link: LinkFollowed) => void;
   /** A Brief or Review not yet read has been shown in a focused window. */
   onShown: (message: AgentMessage) => void;
   /** A new answer, to be read out once shown (section 8.11). */
@@ -1455,8 +1480,6 @@ function AgentMessageItem(props: {
   onArrived: (item: HTMLLIElement) => void;
   /** Its fold is about to open or close, which keeps the column where it is. */
   onFold: () => void;
-  /** Say words through the screen's one region, as its fold does of a record gone. */
-  onSay: (words: string) => void;
 }) {
   const run = () => props.message.run;
   const heldChanges = useHeldChanges();
@@ -1509,7 +1532,7 @@ function AgentMessageItem(props: {
             <FoldChevron />
           </summary>
           <Show when={run().calls.length > 0}>
-            <ToolsUsed calls={run().calls} onShowRecord={props.onShowRecord} onSay={props.onSay} />
+            <ToolsUsed calls={run().calls} onFollow={props.onFollow} />
           </Show>
           <Show when={run().cost !== null}>
             <p class="run-cost">Cost {moneyFormat.format(run().cost ?? 0)}</p>

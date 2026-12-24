@@ -38,7 +38,7 @@ import { RestoreExport } from "./Export.tsx";
 import { type FollowedAnswer, followedRead } from "./followed-read.ts";
 import { CurrentHeldChanges, followHeldChanges } from "./HeldChanges.tsx";
 import { handFocusAsItGoes } from "./hand-focus.ts";
-import { Journal, recordAnchor } from "./Journal.tsx";
+import { Journal } from "./Journal.tsx";
 import {
   CONVERSATION_COMPOSER,
   followScreenKeys,
@@ -274,9 +274,9 @@ export function App() {
   let attentionToList: (() => void) | undefined;
   // Attention's ways into its rows' Tab stop.
   let attentionRows: AttentionRowsWay | undefined;
-  // The Journal's way to bring a record into view, once it is read, reading earlier Entries until
-  // an Entry is shown.
-  let journalToEntry: ((entry: string | null, anchor: string) => void) | undefined;
+  // The Journal's way to bring an Entry into view, once it is read, reading earlier Entries until
+  // it is shown.
+  let journalToEntry: ((id: string) => void) | undefined;
   // Attention's way to open a Task's or a Project's page, and the Journal's to search for a Person.
   let attentionToPage: ((record: Opened) => void) | undefined;
   let journalToPerson: ((person: { id: string; name: string }) => void) | undefined;
@@ -290,7 +290,7 @@ export function App() {
    */
   function toJournalEntry(id: string) {
     setTab("journal");
-    journalToEntry?.(id, recordAnchor("entry", id));
+    journalToEntry?.(id);
   }
 
   /**
@@ -487,14 +487,13 @@ export function App() {
 
   /**
    * Show a record a change names, a Run's (section 8.5) or a line of Changes' (section 8.6): an
-   * Entry or a Task brought into view in the Journal, a Task's or a Project's page opened in
-   * Attention, the search narrowed to a Person, and a record deleted in the Trash. On a phone its
-   * column's tab first, and with the side panel Attention shown for a page, the panel left as it is
-   * for the Journal. From Changes, all but the Trash leave Settings, as Done does.
+   * Entry brought into view in the Journal, a Task's or a Project's page opened in Attention, the
+   * search narrowed to a Person, and a record deleted in the Trash. On a phone its column's tab
+   * first, and with the side panel Attention shown for a page, the panel left as it is for the
+   * Journal. From Changes, all but the Trash leave Settings, as Done does.
    */
   function showRecord(shown: RecordShown) {
     if (shown.in === "trash") return showInTrash(shown.id);
-    const fromSettings = inSettings();
     // Before Settings is left, which would show the tab left behind it for an instant: that would
     // count an answer come meanwhile as seen.
     if (shown.in === "page") show("attention");
@@ -502,12 +501,12 @@ export function App() {
     leaveSettings();
     if (shown.in === "page") {
       attentionToPage?.(shown.of);
-      // One opened over another page takes the focus too, which leaving Settings gave to the gear.
-      if (fromSettings) focusAttention();
-      return;
+      // One opened over another page takes the focus too, which the link followed had, or leaving
+      // Settings gave to the gear.
+      return focusAttention();
     }
     if (shown.in === "person") return journalToPerson?.(shown);
-    journalToEntry?.(shown.entry, shown.anchor);
+    journalToEntry?.(shown.entry);
   }
 
   /**
@@ -1020,6 +1019,7 @@ export function App() {
                           contextId={currentId() ?? ""}
                           contextName={current()?.name}
                           timeZone={timeZone()}
+                          shown={conversationShown()}
                           onShowRecord={showRecord}
                           onArrived={markUnseen}
                           onCleared={() => setUnseen(false)}

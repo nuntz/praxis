@@ -1399,47 +1399,52 @@ button.accent-swatch[aria-pressed="true"] {
 }
 
 /*
- * Each record's link is its summary, in its place after what happened to it, its target grown round
- * its line to what the pointer needs (the 44px Rule, `--act-target`). It is one of a list of links,
- * so its line, and a fold's beside it, take the room their targets grow, and two on neighbouring
- * lines only meet. It stays in the flow of its line, where its box is as high as the typeface draws
- * it, 1.2em in Figtree, and not as its line, with a quarter pixel spare on each side, since browsers
- * draw that in whole pixels. What the first line grows over itself and the last under itself is
- * taken back, so a change with one record is drawn as high as its words. Its ring is drawn round
- * its words.
+ * Each record's link, in Changes and in a Run's fold, is its summary, in its place after what
+ * happened to it, its target grown round its line to what the pointer needs (the 44px Rule,
+ * `--act-target`). It is one of a list of links, so its line, and a fold's beside it, take the room
+ * their targets grow, and two on neighbouring lines only meet. It stays in the flow of its line,
+ * where its box is as high as the typeface draws it, 1.2em in Figtree, and not as its line, with a
+ * quarter pixel spare on each side, since browsers draw that in whole pixels: half a pixel in a
+ * Run's fold, whose smaller type they draw shorter. What the first line grows over itself and the
+ * last under itself is taken back, so a change with one record is drawn as high as its words: in a
+ * Run's fold with a mouse alone, from 720px. Its ring is drawn round its words.
  */
-.change-effects {
+:is(.change-effects, .run-call) {
   --link-grown: max(0px, (var(--act-target) - 1lh) / 2 + 0.25px);
 }
 
-.change-link {
-  padding-block: calc((var(--act-target) - 1.2em) / 2 + 0.25px);
+.record-link {
+  padding-block: calc((var(--act-target) - 1.2em) / 2 + var(--link-spare, 0.25px));
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.change-effects :where(li:has(> .change-link)) {
+:is(.change-effects, .run-call) :where(li:has(> .record-link)) {
   padding-block: var(--link-grown);
+}
+
+.run-call {
+  --link-spare: 0.5px;
 }
 
 .change-effects .fold-words {
   margin-block: 0;
 }
 
-.change-effects:has(> li:first-child > :is(.change-link, .fold)) {
+.change-effects:has(> li:first-child > :is(.record-link, .fold)) {
   margin-top: calc(-1 * var(--link-grown));
 }
 
-.change-effects:has(> li:last-child > :is(.change-link, .fold)) {
+.change-effects:has(> li:last-child > :is(.record-link, .fold)) {
   margin-bottom: calc(-1 * var(--link-grown));
 }
 
-.change-link:focus-visible {
+.record-link:focus-visible {
   outline: none;
 }
 
-.change-link:focus-visible > .change-summary {
+.record-link:focus-visible > .record-summary {
   border-radius: var(--radius-xs);
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -4032,12 +4037,6 @@ button.call-control {
   margin: 0;
 }
 
-.run-call a {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .run-cost {
   margin: var(--space-1) 0 0;
   color: var(--muted);
@@ -6237,23 +6236,6 @@ a.entry-mark.held-mark {
     min-height: 44px;
   }
 
-  /*
-   * So is each change's link in a Run's fold: its line is the 44px target's, the words before it
-   * set on the link's own line, so two changes' targets are each whole and never overlap.
-   */
-  .run-calls li:has(> a) {
-    display: flex;
-    align-items: baseline;
-  }
-
-  /* The space after "Deleted:", which a flex line drops, and nothing before a comma after it. */
-  .run-calls li > a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    margin-inline-start: 0.3em;
-  }
-
   /* An act that ends a line of text, its target a finger's. */
   :root {
     --act-target: 44px;
@@ -6594,35 +6576,21 @@ a.entry-mark.held-mark {
   }
 
   /*
-   * So is each change's link in a Run's fold, as on a touch screen: its line is the 40px target's,
-   * the words before it set on the link's own line. A tool's list of changes takes back what its
-   * first link grows over its words and its last under them, so the first's words keep their place
-   * under the tool's line and what follows stands where it did. A tool's line between two links is
-   * too short for both targets to grow into: the gap under it grows, so they only meet.
+   * In a Run's fold a tool's list of changes takes back what its first link grows over its words and
+   * its last under them, so the first's words keep their place under the tool's line and what
+   * follows stands where it did. A tool's line between two links is too short for both targets to
+   * grow into: the gap under it grows, so they only meet.
    */
-  .run-calls li:has(> a) {
-    display: flex;
-    align-items: baseline;
-  }
-
-  /* The space after "Recorded:", which a flex line drops, and nothing before a comma after it. */
-  .run-calls li > a {
-    display: flex;
-    align-items: center;
-    min-height: 40px;
-    margin-inline-start: 0.3em;
-  }
-
   .run-call ul:has(> li:first-child > a) {
-    margin-top: min(0px, (1lh - 40px) / 2);
+    margin-top: calc(-1 * var(--link-grown));
   }
 
   .run-call ul:has(> li:last-child > a) {
-    margin-bottom: min(0px, (1lh - 40px) / 2);
+    margin-bottom: calc(-1 * var(--link-grown));
   }
 
   .run-call:has(> ul > li:last-child > a) + .run-call > ul:has(> li:first-child > a) {
-    margin-top: max(min(0px, (1lh - 40px) / 2), (40px - 3lh) / 2);
+    margin-top: max(-1 * var(--link-grown), var(--link-grown) - 1lh);
   }
 }
 

@@ -1,17 +1,17 @@
 import type { RecordKind, ToolResult } from "@praxis/domain";
 import { inTrash } from "./in-trash.ts";
-import { recordAnchor } from "./Journal.tsx";
 import type { Current } from "./latest-read.ts";
 import type { Opened } from "./open-key.ts";
 import { type CallTool, SignInLapsed, Unreachable } from "./tools.ts";
 
 /**
- * Where on the screen a record named elsewhere is shown: in the Journal, by its anchor there, on
- * its page in Attention, a Person, who has no place of their own, in the search narrowed to them,
- * and one deleted in the Trash, where its Restore is (ADR 0005: one way back, by ordinary means).
+ * Where on the screen a record named elsewhere is shown: an Entry in the Journal, a Task or a
+ * Project on its page in Attention, a Person, who has no place of their own, in the search narrowed
+ * to them, and one deleted in the Trash, where its Restore is (ADR 0005: one way back, by ordinary
+ * means).
  */
 export type RecordShown =
-  | { in: "journal"; entry: string | null; anchor: string }
+  | { in: "journal"; entry: string }
   | { in: "page"; of: Opened }
   | { in: "person"; id: string; name: string }
   | { in: "trash"; id: string };
@@ -63,7 +63,6 @@ async function inContext(
       return shownIf(await callTool("get_entry", { id }), () => ({
         in: "journal",
         entry: id,
-        anchor: recordAnchor("entry", id),
       }));
     case "task":
       return shownIf(await callTool("get_task", { id }), () => ({ in: "page", of: { kind, id } }));

@@ -71,10 +71,10 @@ export function Journal(props: {
   /** Open a Task's page in Attention, from its title under its Entry, the Journal left as it is. */
   onOpenTask: (id: string) => void;
   /**
-   * Hands over the way to bring a record into view by its anchor, for one opened from elsewhere on
-   * the screen: an Entry, by its id, or a Task, whose Entry may not be known.
+   * Hands over the way to bring an Entry into view, by its id, for one opened from elsewhere on the
+   * screen.
    */
-  giveToEntry: (toEntry: (entry: string | null, anchor: string) => void) => void;
+  giveToEntry: (toEntry: (id: string) => void) => void;
   /**
    * Hands over the way to search for a Person, who has no place of their own on the screen, as a
    * Run's fold leads there (section 8.5).
@@ -654,13 +654,12 @@ export function Journal(props: {
 
   /**
    * Bring a record into view: an Entry, or a Task on the Entry it hangs off, once the Journal is
-   * first read, then reading earlier pages until that Entry, when known, is shown. One gone
-   * meanwhile is never shown, and nothing is brought.
+   * first read, then reading earlier pages until that Entry is shown. One gone meanwhile is never
+   * shown, and nothing is brought.
    */
-  async function bringIntoView(entry: string | null, anchor: string) {
+  async function bringIntoView(entry: string, anchor: string) {
     if (firstRead) await firstRead;
-    for (; entry !== null; ) {
-      if (entries.some((shown) => shown.id === entry)) break;
+    while (!entries.some((shown) => shown.id === entry)) {
       const cursor = earlierCursor();
       if (cursor === null) return;
       await pages.read(cursor);
@@ -1016,11 +1015,11 @@ export function Journal(props: {
   const searching = search.shown;
   // An Entry opened from elsewhere on the screen is shown as a hit opened is, earlier Entries read
   // until it is shown, but the search ends, a suspended one too: there is nothing to come back to.
-  props.giveToEntry((entry, anchor) =>
+  props.giveToEntry((id) =>
     followIntoJournal({
       lead() {
         if (searching() || search.suspended()) search.end();
-        void bringIntoView(entry, anchor);
+        void bringIntoView(id, recordAnchor("entry", id));
       },
     }),
   );
