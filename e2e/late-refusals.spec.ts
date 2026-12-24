@@ -1240,3 +1240,42 @@ test("at 320px by 568px, three refusals of a Task with an 80-character title lea
   for (const again of await onPage.all()) expect(await pressable(again)).toBe(true);
   await reachedByTab(onPage);
 });
+
+test("at 320px by 568px, six refusals of two Tasks with long titles take no more than 60% of the column, scrolled inside the line, and leave every Try again and every row to be reached", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "A phone's smallest screen.");
+  await page.setViewportSize({ width: 320, height: 568 });
+  const lamp = "Renew the insurance of the house before the old policy ends and send the papers";
+  const screen = await overAttention(page, testInfo, lamp);
+  const lock = "Send the papers of the car to the office in town and ask them for a receipt too";
+  await screen.elsewhere("rename_task", { id: screen.idOf(LOCK), title: lock });
+  await expect(screen.row(lock)).toBeVisible();
+  const calls = [];
+  for (const of of [lamp, lock]) {
+    await screen.open(of);
+    for (const change of [TITLE, DUE, DEFER]) {
+      calls.push(await changeOnItsWay(screen, { ...change, of }));
+    }
+    await screen.back(of).click();
+    await expect(screen.pages).toHaveCount(0);
+  }
+  for (const [at, call] of calls.entries()) {
+    call.letGo();
+    await expect(screen.late).toHaveCount(at + 1);
+  }
+
+  const column = await boxOf(screen.attention);
+  expect((await boxOf(screen.line)).height).toBeLessThanOrEqual(column.height * 0.6 + 1);
+  const agains = tryAgain(screen.line);
+  await expect(agains).toHaveCount(6);
+  for (const again of await agains.all()) expect(await pressable(again)).toBe(true);
+  await reachedByTab(agains);
+  const rows = screen.attention.locator(".attention-row-open");
+  await rows.last().focus();
+  for (let at = (await rows.count()) - 2; at >= 0; at -= 1) {
+    await page.keyboard.press("ArrowUp");
+    await expect(rows.nth(at)).toBeFocused();
+    expect(await pressable(rows.nth(at)), `row ${at + 1}`).toBe(true);
+  }
+});

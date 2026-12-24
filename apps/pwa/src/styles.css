@@ -2846,6 +2846,11 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 .attention-said {
   position: absolute;
   inset: 0 0 auto;
+  /* Several late refusals scroll in it past this, so rows of the list stay shown under it. A whole
+     pixel, as it scrolls by whole ones: a part of one would cut the last Try again by as much. */
+  max-height: round(down, 0.6 * var(--column-height, 100dvh), 1px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);

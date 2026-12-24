@@ -240,6 +240,9 @@ export function Attention(props: {
     if (!line || !scroller || !list) return;
     // Not drawn, as on a phone while another tab is shown: what it reads is no height of the line.
     if (scroller.getClientRects().length === 0) return;
+    // The line's greatest height is a share of the column's (styles.css), which it is not laid out by.
+    const column = line.closest<HTMLElement>(".peer")?.clientHeight ?? 0;
+    line.style.setProperty("--column-height", `${column}px`);
     const height = line.offsetHeight;
     // Room to scroll by the line's height, however short the list, as tall as the column is now.
     list.style.minHeight = height > 0 ? `${scroller.clientHeight}px` : "";
