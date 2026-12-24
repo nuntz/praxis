@@ -45,7 +45,7 @@ import { pointerHovers, sidePanel } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterClicks } from "./press.ts";
-import { type RecordShown, ToolsUsed, toolsUsed } from "./RunFold.tsx";
+import { ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { CapLink } from "./SettingsLink.tsx";
@@ -53,6 +53,7 @@ import { CapNotice, readSpend, spend } from "./Spend.tsx";
 import { showEarlier } from "./show-earlier.ts";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
 import { spokenWords, Words, WordsBeingWritten } from "./Words.tsx";
+import type { RecordShown } from "./where-now.ts";
 
 const moneyFormat = new Intl.NumberFormat(undefined, {
   style: "currency",

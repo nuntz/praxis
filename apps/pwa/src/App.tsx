@@ -59,7 +59,6 @@ import { closeOpenedAt } from "./opened-form.ts";
 import { placePhoneTabs } from "./phone-tabs.ts";
 import { followAddress, keepInStep, leaveSettings, openSettings, place } from "./place.ts";
 import { followRelease, ReleaseButton } from "./Release.tsx";
-import type { RecordShown } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { contextLanded, forgetLanded, holdPlace, pagesLanded, takeLanded } from "./reload-place.ts";
 import { focusOpenedSettings, SettingsScreen, saysUnread } from "./Settings.tsx";
@@ -82,6 +81,7 @@ import {
 import { ClearingCopy, knowShownContexts, refusedIn, UnsentStatus } from "./Unsent.tsx";
 import { keepSending } from "./unsent.ts";
 import { type ComposerOpening, composerOpened, followLaunches } from "./ways-in.ts";
+import type { RecordShown } from "./where-now.ts";
 
 /**
  * How long the screen waits for the live channel before reading anyway, as behind a proxy that
@@ -486,15 +486,24 @@ export function App() {
   onMount(() => followScreenKeys(keyTargets, () => current() !== null && !inSettings()));
 
   /**
-   * Show a record a Run named, from the change it made (section 8.5): an Entry or a Task brought
-   * into view in the Journal, a Project's page opened in Attention, the search narrowed to a
-   * Person, and a record deleted in the Trash. On a phone its column's tab first, and with the
-   * side panel Attention shown for a Project, the panel left as it is for the Journal.
+   * Show a record a change names, a Run's (section 8.5) or a line of Changes' (section 8.6): an
+   * Entry or a Task brought into view in the Journal, a Task's or a Project's page opened in
+   * Attention, the search narrowed to a Person, and a record deleted in the Trash. On a phone its
+   * column's tab first, and with the side panel Attention shown for a page, the panel left as it is
+   * for the Journal. From Changes, all but the Trash leave Settings, as Done does.
    */
   function showRecord(shown: RecordShown) {
     if (shown.in === "trash") return showInTrash(shown.id);
-    if (shown.in === "project") return toAttentionPage({ kind: "project", id: shown.id });
-    setTab("journal");
+    // Before Settings is left, which would show the tab left behind it for an instant: that would
+    // count an answer come meanwhile as seen.
+    if (shown.in === "page") show("attention");
+    else setTab("journal");
+    leaveSettings();
+    if (shown.in === "page") {
+      attentionToPage?.(shown.of);
+      // One opened over another page takes the focus too, which leaving Settings gave to the gear.
+      return focusAttention();
+    }
     if (shown.in === "person") return journalToPerson?.(shown);
     journalToEntry?.(shown.entry, shown.anchor);
   }
@@ -940,6 +949,7 @@ export function App() {
                           onContextMade={addContext}
                           onContextDeleted={dropContext}
                           onProblem={setProblem}
+                          onShowRecord={showRecord}
                         />
                       </Show>
                       <main class="peers" hidden={inSettings()}>

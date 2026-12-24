@@ -1398,6 +1398,53 @@ button.accent-swatch[aria-pressed="true"] {
   color: var(--muted);
 }
 
+/*
+ * Each record's link is its summary, in its place after what happened to it, its target grown round
+ * its line to what the pointer needs (the 44px Rule, `--act-target`). It is one of a list of links,
+ * so its line, and a fold's beside it, take the room their targets grow, and two on neighbouring
+ * lines only meet. It stays in the flow of its line, where its box is as high as the typeface draws
+ * it, 1.2em in Figtree, and not as its line, with a quarter pixel spare on each side, since browsers
+ * draw that in whole pixels. What the first line grows over itself and the last under itself is
+ * taken back, so a change with one record is drawn as high as its words. Its ring is drawn round
+ * its words.
+ */
+.change-effects {
+  --link-grown: max(0px, (var(--act-target) - 1lh) / 2 + 0.25px);
+}
+
+.change-link {
+  padding-block: calc((var(--act-target) - 1.2em) / 2 + 0.25px);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.change-effects :where(li:has(> .change-link)) {
+  padding-block: var(--link-grown);
+}
+
+.change-effects .fold-words {
+  margin-block: 0;
+}
+
+.change-effects:has(> li:first-child > :is(.change-link, .fold)) {
+  margin-top: calc(-1 * var(--link-grown));
+}
+
+.change-effects:has(> li:last-child > :is(.change-link, .fold)) {
+  margin-bottom: calc(-1 * var(--link-grown));
+}
+
+.change-link:focus-visible {
+  outline: none;
+}
+
+.change-link:focus-visible > .change-summary {
+  border-radius: var(--radius-xs);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 /* The fields side by side where they fit, the button after them. */
 .new-context,
 .new-record-fields {

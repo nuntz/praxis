@@ -15,7 +15,7 @@ import TrashIcon from "lucide-solid/icons/trash";
 import { createEffect, createUniqueId, For, type JSX, on, onCleanup, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { BackupsAndExport, backupsListed } from "./Backups.tsx";
-import { Changes } from "./Changes.tsx";
+import { Changes, changesLeft } from "./Changes.tsx";
 import { Connections, connectionsListed } from "./Connections.tsx";
 import {
   BriefAndReview,
@@ -35,6 +35,7 @@ import { SpendSettings, spendListed } from "./Spend.tsx";
 import { Standing, standingListed } from "./Standing.tsx";
 import { Trash, trashListed } from "./Trash.tsx";
 import { type CallTool, useCallTool } from "./tools.ts";
+import type { RecordShown } from "./where-now.ts";
 
 type SettingsProps = {
   section: Section | null;
@@ -60,10 +61,17 @@ type SettingsProps = {
    * Connections and Conversation and search marked does when it cannot be sent (ADR 0028).
    */
   onProblem: (message: string) => void;
+  /** Shows a record that a line of Changes names, where it is now. */
+  onShowRecord: (shown: RecordShown) => void;
 };
 
 /** What a section is shown from: Settings' own props, and what needs the network saying so. */
-type ShownFrom = { props: SettingsProps; needsNetwork: () => JSX.Element };
+type ShownFrom = {
+  props: SettingsProps;
+  needsNetwork: () => JSX.Element;
+  /** Where Changes was left for the Trash, for as long as Settings is shown. */
+  changesLeft: ReturnType<typeof changesLeft>;
+};
 
 /** Each section of Settings, as the screen lists it and shows it. */
 type SectionShown = {
@@ -161,7 +169,14 @@ const SHOWN: Record<Section, SectionShown> = {
     name: "Changes",
     icon: ChangesIcon,
     ofContext: true,
-    panel: (from) => withSettings(from, (settings) => <Changes timeZone={settings().time_zone} />),
+    panel: (from) =>
+      withSettings(from, (settings) => (
+        <Changes
+          timeZone={settings().time_zone}
+          left={from.changesLeft}
+          onShowRecord={from.props.onShowRecord}
+        />
+      )),
   },
   trash: {
     name: "Trash",
@@ -338,6 +353,7 @@ export function SettingsScreen(props: SettingsProps) {
     needsNetwork: () => (
       <Show when={props.unreadZone}>This Context's settings and its Trash need the network.</Show>
     ),
+    changesLeft: changesLeft(),
   };
 
   return (

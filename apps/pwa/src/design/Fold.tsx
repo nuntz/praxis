@@ -12,11 +12,11 @@ export function FoldChevron() {
 /**
  * Several records said in one line of a section of Settings, closed at first, which opens in place
  * to list each, as what a rule changed in Changes and what went with an item in the Trash. The
- * children are the list's items.
+ * children are the list's items. Drawn `open`, it is as the person left it open.
  */
-export function Fold(props: { words: JSX.Element; children: JSX.Element }) {
+export function Fold(props: { words: JSX.Element; children: JSX.Element; open?: boolean }) {
   return (
-    <details class="fold">
+    <details class="fold" open={props.open}>
       <summary class="fold-words">
         {props.words}
         <FoldChevron />
