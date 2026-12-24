@@ -492,6 +492,27 @@ test("a Project's move answered once the person has gone back to the list and pr
   await onNothing(page);
 });
 
+test("a Project's move answered once the person has gone back and finished a Task from its row leaves the focus on the line, which its Reopen had", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { attention, row, elsewhere, offerMove, backToTheList } = await besideTheJournal(
+    page,
+    testInfo,
+  );
+  await elsewhere("record_entry", STAYS);
+  const { moveIt, movedSaid } = await offerMove(away);
+  const { reads, pageReads, answers } = await moveUnanswered(page, moveIt);
+  await backToTheList();
+  await reads.stop();
+  await expect(row(LIGHTS)).toHaveCount(0);
+  await attention.getByRole("checkbox", { name: LOCK, exact: true }).press("Space");
+  await expect(attention.getByRole("button", { name: "Reopen", exact: true })).toBeFocused();
+  await answers.stop();
+  await pageReads.stop();
+  await expect(movedSaid).toBeFocused();
+});
+
 test("a change made from a page that keeps the focus hands it on as its page closes: a choice to its line, a Task turned into a Project to that Project's page, a Project's move to its row, then to the row in its place", async ({
   page,
 }, testInfo) => {

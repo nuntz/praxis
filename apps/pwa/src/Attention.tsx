@@ -730,7 +730,8 @@ export function Attention(props: {
               void read();
             }}
             onKept={changedHere}
-            onSaid={setSaid}
+            // Said by an answer that comes once the person has gone back, the line may have the focus.
+            onSaid={(shown) => focusKeeper.replaceLine(() => setSaid(shown))}
             onClosed={closed}
             toJournalComposer={props.toJournalComposer}
             giveToList={props.giveToList}
