@@ -205,10 +205,24 @@ export function Conversation(props: {
   onCleanup(() => setSaid(null));
   // One link is followed at a time, whichever Run's fold it is in, and none leads anywhere once the
   // person left the Conversation, for another tab, for Settings or for another Context, come back to
-  // it or not.
+  // it or not; nor, with it still in view, once they pressed outside it or gave the focus to
+  // anything but a fold, as to a composer, where what they type would go to what the link opened.
   const follow = linkFollower(callTool, { lead: (where) => props.onShowRecord(where), say });
   createEffect(() => {
     if (!props.shown) follow(null);
+  });
+  onMount(() => {
+    const dropOutside = (kept: string) => (event: Event) => {
+      if (event.target instanceof Element && !event.target.closest(kept)) follow(null);
+    };
+    const pressed = dropOutside("#conversation");
+    const focused = dropOutside(".run-calls");
+    document.addEventListener("pointerdown", pressed);
+    document.addEventListener("focusin", focused);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", pressed);
+      document.removeEventListener("focusin", focused);
+    });
   });
   onCleanup(() => follow(null));
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own

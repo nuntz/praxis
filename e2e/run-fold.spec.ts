@@ -410,6 +410,63 @@ test("the last link followed in the Conversation wins, and one still out leads n
   await expect(page.getByRole("dialog", { name: first })).toHaveCount(0);
 });
 
+test("a link in a Run's fold still out leads nowhere once the person writes elsewhere, the Conversation still in view", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Fold moved on");
+  const words = "Trim the hedge";
+  const { record } = await callContextTool(page, id, "record_entry", { words });
+  const deletion = await callContextTool(page, id, "delete_entry", { id: record.id });
+  await answeredWith(page, [
+    { tool: "delete_entry", result: "ok", effects: deletion.effects as Effect[] },
+  ]);
+  await page.goto("/");
+  const answer = await openFold(page, testInfo, "1 tool used");
+  const link = answer.getByRole("link", { name: words, exact: true });
+  const message = page.getByRole("textbox", { name: /^Message the Agent in / });
+  const entry = page.getByRole("textbox", { name: /^Record an Entry in / });
+  // A phone shows the Conversation alone.
+  for (const composer of onPhone(testInfo) ? [message] : [message, entry]) {
+    const held = await holdNext(page, new RegExp(`/api/contexts/${id}/tools/get_entry$`));
+    await link.click();
+    await held.asked();
+    await composer.click();
+    await composer.pressSequentially("Call the");
+    await held.release();
+    // The Trash is read after it, were the link followed still.
+    await page.waitForTimeout(500);
+    await expect(composer).toBeFocused();
+    await composer.pressSequentially(" plumber");
+    await expect(composer).toHaveValue("Call the plumber");
+    await expect(page).toHaveURL("/");
+  }
+});
+
+test("a link in a Run's fold to a Task or a Project gives its page the focus where another page is open in Attention", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Fold over another page");
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Garden" });
+  const task = "Mow the lawn";
+  const added = await callContextTool(page, id, "add_task", { entry_id: record.id, title: task });
+  const project = "Garage";
+  const made = await callContextTool(page, id, "create_project", { name: project });
+  await answeredWith(page, [
+    { tool: "add_task", result: "ok", effects: added.effects as Effect[] },
+    { tool: "create_project", result: "ok", effects: made.effects as Effect[] },
+  ]);
+  await page.goto("/");
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  // The first opens over the list, each after it over the page before.
+  for (const named of [task, project, task]) {
+    const answer = await openFold(page, testInfo, "2 tools used");
+    await answer.getByRole("link", { name: named, exact: true }).click();
+    const opened = attention.getByRole("dialog", { name: named });
+    await expect(opened).toBeVisible();
+    await expect(opened.getByRole("button", { name: "Back to Attention" })).toBeFocused();
+  }
+});
+
 test("with an Entry's page open over the Journal, a Run's fold's link to a Person closes it and shows the search narrowed to them, the focus in its field", async ({
   page,
 }, testInfo) => {

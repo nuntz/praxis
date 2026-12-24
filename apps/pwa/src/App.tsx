@@ -494,7 +494,6 @@ export function App() {
    */
   function showRecord(shown: RecordShown) {
     if (shown.in === "trash") return showInTrash(shown.id);
-    const fromSettings = inSettings();
     // Before Settings is left, which would show the tab left behind it for an instant: that would
     // count an answer come meanwhile as seen.
     if (shown.in === "page") show("attention");
@@ -502,9 +501,9 @@ export function App() {
     leaveSettings();
     if (shown.in === "page") {
       attentionToPage?.(shown.of);
-      // One opened over another page takes the focus too, which leaving Settings gave to the gear.
-      if (fromSettings) focusAttention();
-      return;
+      // One opened over another page takes the focus too, which the link followed had, or leaving
+      // Settings gave to the gear.
+      return focusAttention();
     }
     if (shown.in === "person") return journalToPerson?.(shown);
     journalToEntry?.(shown.entry);
