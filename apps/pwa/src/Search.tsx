@@ -106,6 +106,11 @@ export function createSearch(props: {
    * Entry's page open over it, once that has closed.
    */
   followIn: (lead: () => void) => void;
+  /**
+   * A suspended search is brought back, which the person asked for last: what waited to lead into
+   * the Journal is dropped, or it would take the focus from the search, or end it.
+   */
+  onBroughtBack: () => void;
 }) {
   const callTool = useCallTool();
   const live = useLive();
@@ -490,6 +495,7 @@ export function createSearch(props: {
   function bringBack(caret: boolean) {
     const was = unsuspend();
     if (!was) return;
+    props.onBroughtBack();
     setEntered(true);
     const scroller = scrollerOf(foundElement);
     if (scroller) scroller.scrollTop = was.scrolled;

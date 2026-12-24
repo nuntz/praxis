@@ -286,6 +286,40 @@ test("r with words not saved asks first, held too, and Discard them gives the co
   await expect(composer).toHaveValue("");
 });
 
+test("Enter held on the skip link, or on “Write its next Task”, asks about words not saved, and its repeats never answer the question", async ({
+  page,
+}, testInfo) => {
+  const { attention, opened, field, asked, keep, nextTask, type } = await pageOpenBesideAProject(
+    page,
+    testInfo,
+    "Enter held",
+  );
+  const typed = await type();
+  const skip = page.getByRole("link", { name: "Skip to the Journal's composer" });
+  for (const from of [skip, nextTask]) {
+    if (from === nextTask) {
+      await showTab(page, testInfo, "Attention");
+      await attention.getByRole("button", { name: opensPage("Roof") }).click();
+    }
+    await from.focus();
+    await page.keyboard.down("Enter");
+    await expect(keep).toBeFocused();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await drawn(page);
+    await expect(asked).toBeVisible();
+    await expect(keep).toBeFocused();
+    await expect(field).toHaveValue(typed);
+    // Pressed afresh, it answers.
+    await page.keyboard.press("Enter");
+    await expect(asked).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(typed);
+  }
+  await expect(opened).toBeVisible();
+});
+
 test("a share into the window open with an Entry's words not saved is in the composer at once, after the draft there, whichever answer is given: Keep editing and Escape leave the focus on the page, and Discard them gives the caret after it", async ({
   page,
 }, testInfo) => {
@@ -479,6 +513,41 @@ test("a caret that waits for the Journal to be shown is dropped by a suspended s
   await drawn(page);
   await drawn(page);
   await expect(hit).toBeFocused();
+  await expect(search).toHaveValue(entry.words);
+});
+
+test("on a phone, a caret that waits for the Journal's tab is dropped by a suspended search brought back behind another tab", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "Only a phone hides the Journal behind another tab.");
+  const { entry, attention, search, hit, writeNextTask } = await suspendedSearch(
+    page,
+    testInfo,
+    "Aim and history",
+  );
+  const { field, save, keep } = await openEntryPage(page, entry.row, testInfo);
+  await field.press("End");
+  await field.pressSequentially(" by the wall");
+  const saving = await holdNext(page, /\/tools\/edit_entry$/);
+  await save.click();
+  await saving.served();
+  await writeNextTask();
+  await expect(keep).toBeFocused();
+  await showTab(page, testInfo, "Attention");
+  await saving.release();
+  await expect(page.locator(".entry-page")).toHaveCount(0);
+
+  // Back out of the Project's page, then back to the search, its column still hidden.
+  await page.goBack();
+  await expect(attention.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator(".journal-search")).toHaveClass(/shown/);
+  await showTab(page, testInfo, "Journal");
+  await expect(hit).toBeVisible();
+  // Two frames drawn: the column is heard shown again, and a caret still waiting would be given.
+  await drawn(page);
+  await drawn(page);
+  await expect(hit).toBeVisible();
   await expect(search).toHaveValue(entry.words);
 });
 

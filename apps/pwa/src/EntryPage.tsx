@@ -349,6 +349,11 @@ export function EntryPage(props: {
             role="alertdialog"
             aria-label={askedOf()}
             aria-describedby={`entry-page-ask-${props.entry.id}`}
+            // Enter still held from the link or the button that raised the question answers nothing:
+            // its repeats would press Keep editing unseen, then type new lines in the words.
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && event.repeat) event.preventDefault();
+            }}
           >
             <span id={`entry-page-ask-${props.entry.id}`} class="entry-page-ask-said">
               {atStake()}
