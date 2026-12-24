@@ -796,6 +796,51 @@ describe("an undo", () => {
   });
 });
 
+describe("a late refusal gone from the line, its Try again with the focus", () => {
+  const gone = (row: KeyedRow): Happened => ({ kind: "refusal gone", record: row.record });
+
+  test("its record's row takes it, kept still, and is scrolled to once the change is read", () => {
+    const happen = attention();
+    expect(happen(gone(second), { rows: errands, focus: lost })).toEqual(kept(second, false));
+    expect(
+      happen(read(errands, onRow(second), true), { rows: errands, focus: onRow(second) }),
+    ).toEqual({ to: { row: second.key }, scroll: "nearest" });
+  });
+
+  test("its record's row listed elsewhere takes it", () => {
+    const due = project("garden", "due");
+    const happen = attention();
+    expect(happen(gone(project("garden")), { rows: [first, due], focus: lost })).toEqual(
+      kept(due, false),
+    );
+  });
+
+  test("the change read takes that row away, and the line's way back takes it, as a Drop's Reopen", () => {
+    const happen = attention();
+    happen(gone(second), { rows: errands, focus: lost, wayBack: true });
+    expect(
+      happen(read(errands, onRow(second)), { rows: [first, third], focus: lost, wayBack: true }),
+    ).toEqual(toLine);
+  });
+
+  test("the change read brings its row back, which takes it from the list", () => {
+    const happen = attention();
+    expect(happen(gone(second), { rows: [first, third], focus: lost })).toEqual(toList);
+    expect(
+      happen(read([first, third], { on: "list" }), { rows: errands, focus: { on: "list" } }),
+    ).toEqual({ to: { row: second.key }, scroll: "nearest" });
+  });
+
+  test("a page opened meanwhile keeps the row it goes back to", () => {
+    const happen = attention();
+    happen({ kind: "opened", from: first }, { rows: errands, focus: onRow(first) });
+    expect(happen(gone(second), { rows: errands, focus: { on: "elsewhere" } })).toBe(null);
+    expect(happen({ kind: "shut", handsOn: true }, { rows: errands, focus: lost })).toEqual(
+      kept(first, false),
+    );
+  });
+});
+
 describe("the line replaced", () => {
   test("keeps the focus it had, as a recurring Task's finish said while Unsent once it is in", () => {
     const happen = attention();

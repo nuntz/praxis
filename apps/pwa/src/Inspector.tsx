@@ -5,10 +5,8 @@ import type {
   Task,
   TaskDates,
   ToolError,
-  ToolInput,
-  ToolName,
-  ToolOutput,
   ToolResult,
+  WaitedOn,
   WaitTarget,
 } from "@praxis/domain";
 import { waitedOnName } from "@praxis/domain";
@@ -33,6 +31,7 @@ import Undo from "lucide-solid/icons/undo-2";
 import UserRound from "lucide-solid/icons/user-round";
 import X from "lucide-solid/icons/x";
 import {
+  createComputed,
   createEffect,
   createSignal,
   For,
@@ -52,8 +51,12 @@ import { type FollowedAnswer, followedRead } from "./followed-read.ts";
 import { focusIn, focusInOrLost } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
+import { EDITED_FIELD, LateRefusalsSaid } from "./LateRefusals.tsx";
+import type { LateRefusal, LateRefusals } from "./late-refusals.ts";
+import type { ChangeSent, NotMade } from "./late-words.ts";
 import { type Current, latestRead } from "./latest-read.ts";
-import { MoveRecord } from "./Move.tsx";
+import type { Said } from "./line-said.ts";
+import { type ConfirmedMove, MoveRecord, moveInput, sendMove } from "./Move.tsx";
 import type { Aim } from "./next-task.ts";
 import { online } from "./online.ts";
 import { type Opened, openKey } from "./open-key.ts";
@@ -64,7 +67,13 @@ import {
   referencesOffered,
   waitTargetsOffered,
 } from "./Pickers.tsx";
-import type { PageChanges } from "./page-changes.ts";
+import {
+  type Landed,
+  type PageChange,
+  type PageChanges,
+  pageChange,
+  toolChange,
+} from "./page-changes.ts";
 import { followPages } from "./place.ts";
 import {
   nextOccurrenceWords,
@@ -73,8 +82,15 @@ import {
   sameRule,
 } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
-import { createFinishing, Marks, projectMarks, TaskMarks } from "./TaskItem.tsx";
-import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
+import {
+  createFinishing,
+  type FinishRefused,
+  finishAgain,
+  Marks,
+  projectMarks,
+  TaskMarks,
+} from "./TaskItem.tsx";
+import { useCallTool, useContextId } from "./tools.ts";
 import { Words } from "./Words.tsx";
 
 /**
@@ -101,20 +117,6 @@ function recordOf(page: Page): Opened {
 /** The Task and the Project the pages show, each as last read or as a write's answer gave it. */
 type Held = { task: Task | null; project: Project | null };
 
-/** What a change said in Attention's status line, and how to undo it, where it can be. */
-export type Said = {
-  text: string;
-  /**
-   * Undoes the change, or tries again what it could not do: null once that is done, or why it was
-   * refused.
-   */
-  undo?: { label: string; run: (callTool: CallTool) => Promise<string | null> };
-  /** The row an undo brings back, by its `data-open-key`, which the focus then goes to. */
-  returnsTo?: string;
-  /** What the line says once the undo is done: a Reopen is said, until another change. */
-  undone?: string;
-};
-
 const CHOICE_TITLES = {
   recurrence: "Recurrence",
   delegate: "Delegated to",
@@ -128,6 +130,10 @@ export function Inspector(props: {
   setPages: (pages: Page[]) => void;
   /** The changes made from the pages whose answer is out, kept by the column. */
   changes: PageChanges;
+  /** The late refusals of the Context, said on the page shown, under what it says already. */
+  late: LateRefusals;
+  /** Send again a change refused late. */
+  onTryAgain: (refusal: LateRefusal) => void;
   timeZone: string;
   /** An open Project's name, as Attention's view holds it. */
   projectName: (id: string) => string | undefined;
@@ -143,6 +149,8 @@ export function Inspector(props: {
   onSending: () => () => void;
   /** A finish was kept Unsent on this Device: nothing is read, as Attention leaves it out itself. */
   onKept: () => void;
+  /** A change is in: its record is shown, what it did said, and its pages closed where it left. */
+  onLanded: (of: Opened, landed: Landed) => void;
   onSaid: (said: Said) => void;
   /**
    * The panel closed: the focus goes back to the row it was opened from where `handsOn`, the person
@@ -220,6 +228,14 @@ export function Inspector(props: {
     task: props.pages.findLast((page) => page.kind === "task")?.held ?? null,
     project: props.pages.findLast((page) => page.kind === "project")?.held ?? null,
   }));
+  // Each record the pages have shown, by its key, as last named: a day still settling as its page
+  // goes is sent once the page has gone, and names its record all the same.
+  const names = new Map<string, string>();
+  createComputed(() => {
+    const { task, project } = held();
+    if (task) names.set(openKey({ kind: "task", id: task.id }), task.title);
+    if (project) names.set(openKey({ kind: "project", id: project.id }), project.name);
+  });
   /** A read's answer that leaves what the pages show as it is, and says nothing. */
   const asHeld = (): ToolResult<Held> => ({ ok: true, value: untrack(held) });
 
@@ -281,7 +297,7 @@ export function Inspector(props: {
   // What one was refused ends once another page is the one shown, the panel's pages sharing one
   // line: a page opened over it, Back, a page left as its record went elsewhere, or the pages
   // Attention opens. A refusal that comes once its page is gone, as a date sent as Back left its
-  // field, is said on the page then shown, so it is heard (section 8.3).
+  // field, is a late one, which goes with the person instead (section 8.3).
   createEffect(on(top, () => records.endRefusal(), { defer: true }));
 
   /** A Task or a Project shown as a write's answer or its row gave it, a read still out sent again. */
@@ -333,11 +349,10 @@ export function Inspector(props: {
    * Send what was chosen on the choice's page on top: its answer closes that page and no other, one
    * opened since having taken its place, its own Task's opened again too.
    */
-  async function choose(send: () => Promise<Task | null>): Promise<Task | null> {
+  async function choose(change: PageChange) {
     const choice = top();
-    const written = await send();
-    if (written && top() === choice) closeTop(holdsFocus());
-    return written;
+    const landed = await make(change);
+    if (landed && top() === choice) closeTop(holdsFocus());
   }
 
   function closeTop(handsOn: boolean) {
@@ -421,7 +436,17 @@ export function Inspector(props: {
     place: (record) => ("task" in record ? placeTask(record.task) : placeProject(record.project)),
     leave,
     turnInto,
-    refused: records.setProblem,
+  });
+  props.late.shows({
+    saysItsOwn(of, from, why) {
+      const page = top();
+      if (!page) return false;
+      const key = openKey(recordOf(page));
+      const madeHere = (page.kind === "task" || page.kind === "project") && key === openKey(from);
+      if (key !== openKey(of) && !madeHere) return false;
+      records.setProblem(why);
+      return true;
+    },
   });
 
   /**
@@ -477,52 +502,36 @@ export function Inspector(props: {
   }
 
   /**
-   * A write from the panel, for the record `of`: its answer, or null once its problem is shown. One
-   * whose answer moves the page (`holds`) holds that record's pages while it is out, those opened
-   * again meanwhile too, so nothing on them goes back, opens or is sent, and no other page. One
-   * that only changes what the page shows, a title or a date, holds nothing: it is sent as its
-   * field is left, and the press that left it must land as it was meant.
+   * Make a change from the panel: whether it was made, `landed` on the screen, or null once why it
+   * was not is said. One whose answer moves the page (`holds`) holds its record's pages while it is
+   * out, those opened again meanwhile too, so nothing on them goes back, opens or is sent, and no
+   * other page. One that only changes what the page shows, a title or a date, holds nothing: it is
+   * sent as its field is left, and the press that left it must land as it was meant.
    */
-  async function write<N extends ToolName>(
-    of: Opened,
-    tool: N,
-    input: ToolInput<N>,
-    { holds = true } = {},
-  ): Promise<ToolOutput[N] | null> {
-    // Only a write that holds the page waits on another: a title or a date changed meanwhile is
+  async function make(change: PageChange): Promise<Landed | null> {
+    const { of } = change.sent;
+    // Only a change that holds the page waits on another: a title or a date changed meanwhile is
     // sent all the same, never dropped.
-    if (holds && props.changes.holds(of)) return null;
-    const release = holds ? props.changes.hold(of) : undefined;
+    if (change.holds && props.changes.holds(of)) return null;
+    const release = change.holds ? props.changes.hold(of) : undefined;
     const isIn = props.onSending();
+    props.late.sent(change);
     records.endRefusal();
+    let landed: Landed;
     try {
-      // A Context tool's input and output are its own, whatever the caller also reaches.
-      const call = callTool as unknown as (
-        tool: N,
-        input: ToolInput<N>,
-      ) => Promise<ToolResult<ToolOutput[N]>>;
-      const result = await call(tool, input);
-      if (!result.ok) {
-        refused(result.error.message);
+      const answer = await change.send(callTool);
+      if ("notMade" in answer) {
+        props.late.refused(change, of, answer.notMade);
         return null;
       }
       isIn();
-      return result.value;
-    } catch (error) {
-      refused(unreachableMessage(error));
-      return null;
+      landed = answer.landed;
     } finally {
       release?.();
     }
-  }
-
-  /**
-   * What a change was refused, said on the page shown as its answer comes, so it is heard. That may
-   * be another record's by then, or none, and then it is said nowhere: #657 settles where a late
-   * refusal is said and how it names its record.
-   */
-  function refused(message: string) {
-    props.changes.panel()?.refused(message);
+    const { turnedInto } = landed;
+    if (!turnedInto || !props.changes.panel()?.turnInto(of, turnedInto)) props.onLanded(of, landed);
+    return landed;
   }
 
   /** A Task as an answer gave it, shown only while its own page is the one shown. */
@@ -536,27 +545,28 @@ export function Inspector(props: {
     if (of?.kind === "project" && of.id === answered.id) hold({ project: answered });
   }
 
-  async function writeTask<N extends ToolName>(
-    tool: N,
-    input: ToolInput<N> & { id: string },
-    options?: { holds: boolean },
-  ): Promise<Task | null> {
-    const of: Opened = { kind: "task", id: input.id };
-    const answer = (await write(of, tool, input, options)) as { record: Task } | null;
-    if (answer) props.changes.panel()?.place({ task: answer.record });
-    return answer?.record ?? null;
-  }
+  /** The focus to the Back of the page shown. */
+  const focusBack = () =>
+    panel?.querySelector<HTMLElement>(".inspector-back")?.focus({ preventScroll: true });
 
-  async function writeProject<N extends ToolName>(
-    tool: N,
-    input: ToolInput<N> & { id: string },
-    options?: { holds: boolean },
-  ): Promise<Project | null> {
-    const of: Opened = { kind: "project", id: input.id };
-    const answer = (await write(of, tool, input, options)) as { record: Project } | null;
-    if (answer) props.changes.panel()?.place({ project: answer.record });
-    return answer?.record ?? null;
-  }
+  /** The record a change is made to, named as its page shows it. */
+  const recordNamed = (of: Opened, other?: ChangeSent["other"]) => ({
+    of,
+    named: names.get(openKey(of)) ?? "",
+    other,
+  });
+  const taskNamed = (id: string, other?: ChangeSent["other"]) =>
+    recordNamed({ kind: "task", id }, other);
+  const projectNamed = (id: string) => recordNamed({ kind: "project", id });
+
+  /** What a change to a Task that stays in Attention does: its page shows it. */
+  const showsTask = (answer: { record: Task }): Landed => ({ shows: { task: answer.record } });
+  const showsProject = (answer: { record: Project }): Landed => ({
+    shows: { project: answer.record },
+  });
+
+  /** Holds nothing: the page stays, and what is pressed next lands. */
+  const FREE = { holds: false };
 
   // Each Task's actions.
 
@@ -566,53 +576,78 @@ export function Inspector(props: {
     const id = subject()?.id;
     const was = kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (!id || now === "" || now === was) return;
-    if (kind === "task") await writeTask("rename_task", { id, title: now }, { holds: false });
-    else await writeProject("rename_project", { id, name: now }, { holds: false });
+    await make(
+      kind === "task"
+        ? toolChange(taskNamed(id), "rename_task", { id, title: now }, showsTask, FREE)
+        : toolChange(projectNamed(id), "rename_project", { id, name: now }, showsProject, FREE),
+    );
   }
 
   /** A day for the Task whose page it was picked on, which may no longer be the one shown. */
   async function setDate(id: string, field: keyof TaskDates, day: string) {
-    await writeTask("set_task_dates", { id, [field]: day === "" ? null : day }, { holds: false });
+    const dates = { id, [field]: day === "" ? null : day };
+    await make(toolChange(taskNamed(id), "set_task_dates", dates, showsTask, FREE));
   }
 
   async function setRecurrence(rule: NewRecurrence | null) {
-    const shown = shownTask();
-    if (!shown) return;
-    await choose(() =>
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    await choose(
       rule === null
-        ? writeTask("remove_recurrence", { id: shown.id })
-        : writeTask("set_recurrence", { id: shown.id, recurrence: rule }),
+        ? toolChange(taskNamed(id), "remove_recurrence", { id }, showsTask)
+        : toolChange(taskNamed(id), "set_recurrence", { id, recurrence: rule }, showsTask),
     );
   }
 
-  async function delegate(personId: string | null) {
-    const shown = shownTask();
-    if (!shown) return;
-    await choose(() =>
-      personId === null
-        ? writeTask("take_back_task", { id: shown.id })
-        : writeTask("delegate_task", { id: shown.id, person_id: personId }),
+  /** Delegate the Task to a Person, or with none, take it back. */
+  async function delegate(to: { id: string; name: string } | null) {
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    await choose(
+      to === null
+        ? toolChange(taskNamed(id), "take_back_task", { id }, showsTask)
+        : toolChange(
+            taskNamed(id, { kind: "person", name: to.name }),
+            "delegate_task",
+            { id, person_id: to.id },
+            showsTask,
+          ),
     );
   }
 
   async function waitOn(on: WaitTarget, name: string) {
-    const shown = shownTask();
-    if (!shown) return;
-    const written = await choose(() => writeTask("wait_on", { id: shown.id, on }));
-    if (!written) return;
-    // A Task left Waiting and not due leaves Attention until the wait ends (section 8.3).
-    const due = written.due_date !== null && written.due_date <= todayIn(props.timeZone);
-    if (written.state.is === "open" && written.state.waiting && !due) {
-      props.onSaid({
-        text: `“${written.title}” waits on “${name}”, and leaves Attention until that ends.`,
-      });
-    }
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    const { timeZone } = props;
+    await choose(
+      toolChange(
+        taskNamed(id, { kind: on.kind, name }),
+        "wait_on",
+        { id, on },
+        ({ record: written }) => {
+          const shows = { task: written };
+          // A Task left Waiting and not due leaves Attention until the wait ends (section 8.3).
+          const due = written.due_date !== null && written.due_date <= todayIn(timeZone);
+          if (written.state.is !== "open" || !written.state.waiting || due) return { shows };
+          const text = `“${written.title}” waits on “${name}”, and leaves Attention until that ends.`;
+          return { shows, says: { text } };
+        },
+      ),
+    );
   }
 
-  async function stopWaiting(on: WaitTarget) {
-    const shown = shownTask();
-    if (!shown) return;
-    await writeTask("stop_waiting", { id: shown.id, on }, { holds: false });
+  async function stopWaiting(on: WaitedOn) {
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    await make(
+      toolChange(
+        taskNamed(id, { kind: on.kind, name: waitedOnName(on) }),
+        "stop_waiting",
+        { id, on: { kind: on.kind, id: on.id } },
+        showsTask,
+        FREE,
+      ),
+    );
   }
 
   /** The Projects a Task can be put in: never one it waits on, which move_task refuses. */
@@ -630,100 +665,167 @@ export function Inspector(props: {
     return { ...offered, choices };
   }
 
-  async function place(projectId: string | null) {
-    const shown = shownTask();
-    if (!shown) return;
-    await choose(() => writeTask("move_task", { id: shown.id, project_id: projectId }));
+  /** Put the Task in a Project, or with none, take it out of its own. */
+  async function place(into: { id: string; name: string } | null) {
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    await choose(
+      toolChange(
+        taskNamed(id, into ? { kind: "project", name: into.name } : undefined),
+        "move_task",
+        { id, project_id: into?.id ?? null },
+        showsTask,
+      ),
+    );
   }
 
   async function makeProject() {
-    const shown = shownTask();
-    if (!shown) return;
-    const from: Opened = { kind: "task", id: shown.id };
-    const written = await write(from, "make_project_from_task", { id: from.id });
-    if (!written) return;
-    const made = written.record;
-    // Its page opening shows what was made; with none opened, over a page the person opened since or
-    // the list they went back to, the line says it. No tool undoes it, so it offers no way back.
-    if (props.changes.panel()?.turnInto(from, made)) return;
-    props.onSaid({ text: `“${made.name}” is now a Project.` });
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    await make(
+      toolChange(taskNamed(id), "make_project_from_task", { id }, ({ record: made }) => ({
+        // Its page opening shows what was made; with none opened, over a page the person opened
+        // since or the list they went back to, the line says it. No tool undoes it, so it offers no
+        // way back.
+        turnedInto: made,
+        says: { text: `“${made.name}” is now a Project.` },
+      })),
+    );
   }
 
   async function dropTask() {
-    const shown = shownTask();
-    if (!shown) return;
-    const written = await writeTask("drop_task", { id: shown.id });
-    if (!written) return;
-    props.onSaid({
-      text: `Dropped “${written.title}”.`,
-      undone: `Reopened “${written.title}”.`,
-      returnsTo: openKey({ kind: "task", id: written.id }),
-      undo: { label: "Reopen", run: (call) => refusal(call("reopen_task", { id: written.id })) },
-    });
-    props.changes.panel()?.leave({ kind: "task", id: shown.id });
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    await make(
+      toolChange(taskNamed(id), "drop_task", { id }, ({ record: dropped }) => ({
+        shows: { task: dropped },
+        says: {
+          text: `Dropped “${dropped.title}”.`,
+          undone: `Reopened “${dropped.title}”.`,
+          returnsTo: openKey({ kind: "task", id }),
+          undo: { label: "Reopen", run: (call) => refusal(call("reopen_task", { id })) },
+        },
+        leaves: true,
+      })),
+    );
   }
 
   async function deleteTask() {
     const shown = shownTask();
     if (!shown) return;
-    const of: Opened = { kind: "task", id: shown.id };
-    const written = await write(of, "delete_task", { id: of.id });
-    if (!written) return;
-    props.onSaid(goneSaid(of, shown.title, true));
-    props.changes.panel()?.leave(of);
+    const { id, title } = shown;
+    await make(
+      toolChange(taskNamed(id), "delete_task", { id }, () => ({
+        says: goneSaid({ kind: "task", id }, title, true),
+        leaves: true,
+      })),
+    );
   }
 
   /** A finished or dropped Task opened again: it is open, and its page stays. */
   async function reopenTask() {
-    const shown = shownTask();
-    if (!shown) return;
-    await writeTask("reopen_task", { id: shown.id }, { holds: false });
+    const id = shownTask()?.id;
+    if (id === undefined) return;
+    await make(toolChange(taskNamed(id), "reopen_task", { id }, showsTask, FREE));
+  }
+
+  /**
+   * A finish or a Reopen from a round control was refused, on the Task's own page or on a row of
+   * the page of `from`, as its Project's: said there or late, as any change made from a page is.
+   */
+  function finishRefused({ task, finish, why }: FinishRefused, from: Opened) {
+    const { id, title } = task;
+    const of: Opened = { kind: "task", id };
+    const change = pageChange({
+      sent: { of, named: title, tool: finish ? "finish_task" : "reopen_task", input: { id } },
+      holds: false,
+      async send(call) {
+        const answer = await finishAgain(contextId, call, { id, title }, finish);
+        if ("notMade" in answer) return answer;
+        return { landed: answer.made ? { shows: { task: answer.made } } : {} };
+      },
+    });
+    props.late.refused(change, from, why);
   }
 
   // Each Project's.
 
   async function setProjectDue(id: string, day: string) {
-    await writeProject(
-      "set_project_due_date",
-      { id, due_date: day === "" ? null : day },
-      { holds: false },
+    const due_date = day === "" ? null : day;
+    await make(
+      toolChange(projectNamed(id), "set_project_due_date", { id, due_date }, showsProject, FREE),
     );
   }
 
   async function endProject(end: "finish_project" | "drop_project") {
     const shown = shownProject();
     if (!shown) return;
+    const { id } = shown;
     const open = openTasks(shown);
-    const written = await writeProject(end, { id: shown.id });
-    if (!written) return;
-    // Reopening a Project leaves the Tasks dropped with it dropped (section 3.6): Reopen says so,
-    // the Project named once, so the line keeps to its two lines on a 320px phone.
-    const [were, stay] = open === 1 ? ["Task was", "stays"] : ["Tasks were", "stay"];
-    const dropped =
-      open === 0 ? "" : ` Its ${open} open ${were} dropped, and ${stay} dropped if it is reopened.`;
-    props.onSaid({
-      text: `${end === "finish_project" ? "Finished" : "Dropped"} ${written.name}.${dropped}`,
-      undone: `Reopened ${written.name}.`,
-      undo: { label: "Reopen", run: (call) => refusal(call("reopen_project", { id: written.id })) },
-    });
-    props.changes.panel()?.leave({ kind: "project", id: shown.id });
+    await make(
+      toolChange(projectNamed(id), end, { id }, ({ record: ended }) => {
+        // Reopening a Project leaves the Tasks dropped with it dropped (section 3.6): Reopen says
+        // so, the Project named once, so the line keeps to its two lines on a 320px phone.
+        const [were, stay] = open === 1 ? ["Task was", "stays"] : ["Tasks were", "stay"];
+        const dropped =
+          open === 0
+            ? ""
+            : ` Its ${open} open ${were} dropped, and ${stay} dropped if it is reopened.`;
+        return {
+          shows: { project: ended },
+          says: {
+            text: `${end === "finish_project" ? "Finished" : "Dropped"} ${ended.name}.${dropped}`,
+            undone: `Reopened ${ended.name}.`,
+            undo: { label: "Reopen", run: (call) => refusal(call("reopen_project", { id })) },
+          },
+          leaves: true,
+        };
+      }),
+    );
   }
 
   /** A finished or dropped Project declared open again; its Tasks dropped with it stay so. */
   async function reopenProject() {
-    const shown = shownProject();
-    if (!shown) return;
-    await writeProject("reopen_project", { id: shown.id }, { holds: false });
+    const id = shownProject()?.id;
+    if (id === undefined) return;
+    await make(toolChange(projectNamed(id), "reopen_project", { id }, showsProject, FREE));
   }
 
   async function deleteProject() {
     const shown = shownProject();
     if (!shown) return;
-    const of: Opened = { kind: "project", id: shown.id };
-    const written = await write(of, "delete_project", { id: of.id });
-    if (!written) return;
-    props.onSaid(goneSaid(of, shown.name, true));
-    props.changes.panel()?.leave(of);
+    const { id, name } = shown;
+    await make(
+      toolChange(projectNamed(id), "delete_project", { id }, () => ({
+        says: goneSaid({ kind: "project", id }, name, true),
+        leaves: true,
+      })),
+    );
+  }
+
+  /**
+   * A Project's move is sent. Not made, its page gone back from meanwhile, it is said on the
+   * Project's own page if that is the one shown, or late, naming it as its page did.
+   */
+  function moveSent(move: ConfirmedMove): (why: NotMade) => void {
+    props.onSending();
+    const of: Opened = { kind: "project", id: move.record.id };
+    const change = pageChange({
+      sent: {
+        ...recordNamed(of, { kind: "context", name: move.to.name }),
+        tool: "move_record",
+        input: moveInput(move),
+      },
+      holds: false,
+      async send() {
+        const answer = await sendMove(move);
+        return "made" in answer
+          ? { landed: { says: { text: answer.made }, leaves: true as const } }
+          : answer;
+      },
+    });
+    props.late.sent(change);
+    return (why) => props.late.refused(change, of, why);
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -805,6 +907,20 @@ export function Inspector(props: {
                 </p>
               )}
             </Show>
+            <LateRefusalsSaid
+              late={props.late}
+              onTryAgain={(refusal) => {
+                // The change may close a page of its record, and every page over it: what is typed on
+                // the one shown is sent first, as its field is left.
+                const at = document.activeElement;
+                const key = openKey(refusal.change.sent.of);
+                const mayClose = props.pages.some((each) => openKey(recordOf(each)) === key);
+                if (mayClose && at?.matches(EDITED_FIELD) && panel?.contains(at)) focusBack();
+                props.onTryAgain(refusal);
+              }}
+              on="page"
+              onFocusLost={focusBack}
+            />
             <Show when={page.kind === "task" && shownTask()}>
               {(shown) => (
                 <TaskPage
@@ -826,7 +942,8 @@ export function Inspector(props: {
                     changedHere();
                   }}
                   onKept={keptHere}
-                  onProblem={records.setProblem}
+                  onSending={() => void props.onSending()}
+                  onRefused={(refused) => finishRefused(refused, recordOf(page))}
                 />
               )}
             </Show>
@@ -850,7 +967,8 @@ export function Inspector(props: {
                   onDelete={() => void deleteProject()}
                   onChanged={changedHere}
                   onKept={keptHere}
-                  onProblem={records.setProblem}
+                  onSending={() => void props.onSending()}
+                  onRefused={(refused) => finishRefused(refused, recordOf(page))}
                 />
               )}
             </Show>
@@ -883,7 +1001,11 @@ export function Inspector(props: {
                       personsOffered(current, callTool, contextId, typed, props.timeZone)
                     }
                     onPick={(choice) =>
-                      void delegate(choice.to.kind === "person" ? choice.to.id : null)
+                      void delegate(
+                        choice.to.kind === "person"
+                          ? { id: choice.to.id, name: choice.name }
+                          : null,
+                      )
                     }
                   />
                 </>
@@ -894,10 +1016,7 @@ export function Inspector(props: {
                 <>
                   <For each={openState(shown())?.waiting ?? []}>
                     {({ on }) => (
-                      <ChoiceButton
-                        icon={X}
-                        onClick={() => void stopWaiting({ kind: on.kind, id: on.id })}
-                      >
+                      <ChoiceButton icon={X} onClick={() => void stopWaiting(on)}>
                         Stop waiting on {waitedOnName(on)}
                       </ChoiceButton>
                     )}
@@ -935,7 +1054,9 @@ export function Inspector(props: {
                     none="No Project has that name."
                     offer={(current, typed) => placesOffered(current, shown(), typed)}
                     onPick={(choice) => {
-                      if (choice.to.kind === "project") void place(choice.to.id);
+                      if (choice.to.kind === "project") {
+                        void place({ id: choice.to.id, name: choice.name });
+                      }
                     }}
                   />
                 </>
@@ -947,6 +1068,7 @@ export function Inspector(props: {
                   record={{ kind: "project", id: shown().id }}
                   onMoved={(said) => page.kind === "move" && projectMoved(page.project, said)}
                   onClose={back}
+                  onSending={moveSent}
                 />
               )}
             </Show>
@@ -962,7 +1084,7 @@ export function Inspector(props: {
  * page or elsewhere while it was shown, it is in the Trash, with Restore; gone any other way, as
  * moved to another Context, it is no longer in this one, with nothing to undo here.
  */
-function goneSaid(of: Opened, named: string, trashed: boolean): Said {
+export function goneSaid(of: Opened, named: string, trashed: boolean): Said {
   const shown = of.kind === "task" ? `“${named}”` : named;
   if (!trashed) return { text: `${shown} is no longer in this Context.` };
   return {
@@ -1201,7 +1323,9 @@ function TaskPage(props: {
   onTask: (task: Task) => void;
   /** Its finish kept Unsent on this Device: what a finish sent gives `onTask` instead. */
   onKept: () => void;
-  onProblem: (message: string) => void;
+  /** A finish or Reopen sent from its round control, before its answer. */
+  onSending: () => void;
+  onRefused: (refused: FinishRefused) => void;
 }) {
   const callTool = useCallTool();
   const finishing = createFinishing({
@@ -1210,7 +1334,8 @@ function TaskPage(props: {
     onFinished: (finish) => {
       if (finish.finished === null) props.onKept();
     },
-    onProblem: props.onProblem,
+    onSending: props.onSending,
+    onProblem: (_, refused) => props.onRefused(refused),
   });
   const open = () => openState(props.task);
   // The Entry it came from, which says what there is to say about it (section 3.3), read as the
@@ -1431,7 +1556,9 @@ function ProjectPage(props: {
   onChanged: () => void;
   /** A finish of one of its Tasks kept Unsent on this Device. */
   onKept: () => void;
-  onProblem: (message: string) => void;
+  /** A finish or Reopen of one of its Tasks sent from its row, before its answer. */
+  onSending: () => void;
+  onRefused: (refused: FinishRefused) => void;
 }) {
   const overdue = () => props.project.state.is === "open" && props.project.state.overdue !== null;
   const open = () => openTasks(props.project);
@@ -1493,7 +1620,8 @@ function ProjectPage(props: {
                     onFinished={(finish) => {
                       if (finish.finished === null) props.onKept();
                     }}
-                    onProblem={props.onProblem}
+                    onSending={props.onSending}
+                    onProblem={(_, refused) => props.onRefused(refused)}
                   />
                 )}
               </Show>

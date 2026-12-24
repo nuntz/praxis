@@ -1,0 +1,168 @@
+import { type Accessor, batch, createSignal, onCleanup } from "solid-js";
+import { changeKey, type NotMade, notDoneWords, offersAgain, sameChange } from "./late-words.ts";
+import type { Opened } from "./open-key.ts";
+import type { PageChange } from "./page-changes.ts";
+
+/**
+ * The late refusals of each Context (section 8.3): a change made from a Task's or a Project's page,
+ * refused or left with no answer once neither a page of its record nor the page it was made from
+ * is the one shown. Kept here, by Context, and not by the pages or the column: a refusal can come
+ * once either has gone, as after a switch of Context, and is said on coming back. A reload loses
+ * them.
+ */
+
+/** One late refusal, the same object for as long as it is said. */
+export type LateRefusal = {
+  /** The change refused, to send again. */
+  change: PageChange;
+  /** What was not done, then why: a new object each time it is refused, the same words too. */
+  says: Accessor<{ what: string; why: string }>;
+  /** With no answer to one of its tries, it may have been made, whatever a later one is told. */
+  mayBeMade: Accessor<boolean>;
+  /** Whether Try again is offered. */
+  again: Accessor<boolean>;
+  /** Its Try again is on its way. */
+  out: Accessor<boolean>;
+};
+
+/** The page now shown over Attention, where a refusal of its own is said as the page's. */
+export type PageShown = {
+  /**
+   * Say why a change to `of`, made from the page of `from`, was refused, where the page shown is
+   * one of `of`'s or the page of `from`: whether it was.
+   */
+  saysItsOwn: (of: Opened, from: Opened, why: string) => boolean;
+};
+
+/** One Context's late refusals. */
+export type LateRefusals = {
+  /** Those said now, in the order they came. */
+  standing: Accessor<LateRefusal[]>;
+  /** Called in a panel of pages' setup: its page is the one shown until it is disposed. */
+  shows: (page: PageShown) => void;
+  /** A change is sent from a page. */
+  sent: (change: PageChange) => void;
+  /**
+   * Whether the same change to the same record was sent again since this one, as a title typed anew:
+   * tried again, it would put the older over the newer.
+   */
+  overtaken: (change: PageChange) => boolean;
+  /** A change made from the page of `from` was refused: said on that page or its record's, or late. */
+  refused: (change: PageChange, from: Opened, why: NotMade) => void;
+  /** The person's next change is sent from the column: every one said until now has been heard. */
+  end: () => void;
+  /** Its Try again is sent, or its answer is in. */
+  setOut: (refusal: LateRefusal, out: boolean) => void;
+  /** Its Try again was refused too: the new reason takes the old one's place. */
+  refusedAgain: (refusal: LateRefusal, why: NotMade) => void;
+  /** Its Try again could not be sent yet, and why: it stays offered. */
+  notYet: (refusal: LateRefusal, why: string) => void;
+  /** Its Try again was made, or its record found gone: it is said no more. */
+  goes: (refusal: LateRefusal) => void;
+};
+
+/** A late refusal, and what changes it: the store's alone. */
+type Kept = LateRefusal & {
+  setSays: (says: { what: string; why: string }) => void;
+  setAgain: (again: boolean) => void;
+  setOut: (out: boolean) => void;
+  setMayBeMade: (mayBeMade: boolean) => void;
+};
+
+const byContext = new Map<string, LateRefusals>();
+
+/** A Context's late refusals, the same for each column drawn for it. */
+export function lateRefusalsIn(context: string): LateRefusals {
+  const known = byContext.get(context);
+  if (known) return known;
+  const made = createLateRefusals();
+  byContext.set(context, made);
+  return made;
+}
+
+/** The refusals of a Context no longer listed, as one deleted, go with it. */
+export function forgetLateRefusals(listed: string[]): void {
+  for (const context of byContext.keys()) {
+    if (!listed.includes(context)) byContext.delete(context);
+  }
+}
+
+function createLateRefusals(): LateRefusals {
+  const [standing, setStanding] = createSignal<Kept[]>([]);
+  let shown: PageShown | null = null;
+  // The last sent of each change to each record, by its place in the order they were sent.
+  const lastSent = new Map<string, number>();
+  const overtaken = (change: PageChange) =>
+    (lastSent.get(changeKey(change.sent)) ?? 0) > change.order;
+  const offered = (change: PageChange, why: NotMade) =>
+    offersAgain(change.sent, why) && !overtaken(change);
+
+  const kept = (refusal: LateRefusal) => standing().find((each) => each === refusal);
+
+  /**
+   * Say a refusal late. A newer one of the same change to the same record takes the older's place;
+   * one of a change sent before the one said is said already by it.
+   */
+  function stand(change: PageChange, why: NotMade, mayBeMade: boolean) {
+    const refusal = lateRefusal(change, why, mayBeMade, offered(change, why));
+    const at = standing().findIndex((each) => sameChange(each.change.sent, change.sent));
+    const older = standing()[at];
+    // Placeholder for #659: with Attention not shown, as behind another tab or in Settings, it
+    // waits here, neither marked on the tab nor read out.
+    if (older === undefined) setStanding((all) => [...all, refusal]);
+    else if (older.change.order <= change.order) {
+      setStanding((all) => all.map((each) => (each === older ? refusal : each)));
+    }
+  }
+
+  function refused(change: PageChange, from: Opened, why: NotMade, mayBeMade: boolean) {
+    if (shown?.saysItsOwn(change.sent.of, from, why.message)) return;
+    stand(change, why, mayBeMade);
+  }
+
+  return {
+    standing,
+    shows(page) {
+      shown = page;
+      onCleanup(() => {
+        if (shown === page) shown = null;
+      });
+    },
+    sent: (change) => void lastSent.set(changeKey(change.sent), change.order),
+    overtaken,
+    refused: (change, from, why) => refused(change, from, why, why.kind === "no answer"),
+    end: () => {
+      if (standing().length > 0) setStanding([]);
+    },
+    setOut: (refusal, out) => kept(refusal)?.setOut(out),
+    refusedAgain(refusal, why) {
+      const mayBeMade = refusal.mayBeMade() || why.kind === "no answer";
+      const said = kept(refusal);
+      // Ended by the person's next change, or replaced, while its Try again was out: refused since,
+      // it is said as any refusal that comes now.
+      if (!said) return refused(refusal.change, refusal.change.sent.of, why, mayBeMade);
+      batch(() => {
+        said.setMayBeMade(mayBeMade);
+        said.setSays({ what: notDoneWords(said.change.sent, mayBeMade), why: why.message });
+        said.setAgain(offered(said.change, why));
+      });
+    },
+    notYet(refusal, why) {
+      kept(refusal)?.setSays({ what: refusal.says().what, why });
+    },
+    goes(refusal) {
+      if (kept(refusal)) setStanding((all) => all.filter((each) => each !== refusal));
+    },
+  };
+}
+
+function lateRefusal(change: PageChange, why: NotMade, maybe: boolean, offers: boolean): Kept {
+  const [says, setSays] = createSignal({
+    what: notDoneWords(change.sent, maybe),
+    why: why.message,
+  });
+  const [mayBeMade, setMayBeMade] = createSignal(maybe);
+  const [again, setAgain] = createSignal(offers);
+  const [out, setOut] = createSignal(false);
+  return { change, says, setSays, mayBeMade, setMayBeMade, again, setAgain, out, setOut };
+}

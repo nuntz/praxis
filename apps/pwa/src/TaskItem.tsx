@@ -13,11 +13,13 @@ import {
 import Calendar from "lucide-solid/icons/calendar";
 import { createSignal, Index, Show } from "solid-js";
 import { todayIn } from "./days.tsx";
+import { madeOrNot, type NotMade, refusedBy, unanswered } from "./late-words.ts";
+import type { LineAction } from "./line-said.ts";
 import { nextDaysWords } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
-import { unreachableMessage, useCallTool, useContextId } from "./tools.ts";
-import { discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
+import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
+import { beingSent, discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
 
 /** A Task's title or a Project's name as the person typed it. */
 export function TitleShown(props: { title: string }) {
@@ -133,7 +135,17 @@ export type OnFinished = (finish: Finish, control: HTMLElement) => void;
  * A round control's change refused, sent again, as Attention's line offers it: why it was refused
  * again, or null once it is made or kept Unsent, a finish handed on as the control's own is.
  */
-export type SendAgain = () => Promise<string | null>;
+export type SendAgain = LineAction;
+
+/** A round control's change refused: which, why, and how to send it again from the control. */
+export type FinishRefused = {
+  task: Pick<Task, "id" | "title">;
+  /** A finish, or else a Reopen. */
+  finish: boolean;
+  why: NotMade;
+  /** For one made from the round control itself, as Attention's line offers it (section 8.3). */
+  again?: SendAgain;
+};
 
 /**
  * Whether a finish has made its Task's next Occurrence, or found it made by one elsewhere: a Task
@@ -186,10 +198,79 @@ export function reopenedSaid(title: string): string {
  */
 const [changesOut, setChangesOut] = createSignal<ReadonlyMap<string, boolean>>(new Map());
 
+/** What a Reopen says while the Task's Unsent finish is being sent, which it cannot undo. */
+export const FINISH_ON_ITS_WAY = "Its finish is on its way to Praxis: Reopen it once it is in.";
+
+/** Whether a finish or Reopen of this Task, sent from a round control, is on its way. */
+export function finishOut(id: string): boolean {
+  return changesOut().has(id);
+}
+
+/** What another change to a record on its way says to a Try again, which sends nothing. */
+export function anotherOnItsWay(kind: "Task" | "Project"): string {
+  return `Another change to this ${kind} is on its way to Praxis: try again once it is in.`;
+}
+
 /** A Task's finish or Reopen is sent. Returns how to say its answer is in. */
 function markOut(id: string, finish: boolean): () => void {
   setChangesOut((out) => new Map(out).set(id, finish));
   return () => setChangesOut((out) => new Map([...out].filter(([task]) => task !== id)));
+}
+
+/**
+ * A finish or a Reopen, as a round control sends either: the Task as the server then said it is,
+ * with whether this changed it, or null once a finish is kept Unsent; or why it was not made.
+ */
+async function sendFinish(
+  contextId: string,
+  callTool: CallTool,
+  task: Pick<Task, "id" | "title">,
+  finish: boolean,
+): Promise<{ made: { task: Task; changed: boolean } | null } | { notMade: NotMade }> {
+  if (!finish) {
+    const answer = await madeOrNot(callTool("reopen_task", { id: task.id }));
+    if ("notMade" in answer) return answer;
+    return { made: { task: answer.made.record, changed: answer.made.changed } };
+  }
+  try {
+    // With no network the finish is kept Unsent, and the Task shows it.
+    const outcome = await finishTask(contextId, task);
+    if (outcome.kind === "refused") return { notMade: refusedBy(outcome) };
+    if (outcome.kind === "unsent") return { made: null };
+    return { made: { task: outcome.value, changed: outcome.changed } };
+  } catch (error) {
+    return { notMade: unanswered(error) };
+  }
+}
+
+/**
+ * A round control's change refused, sent again with its control gone, as a late refusal's Try again
+ * does (section 8.3): busy on every round control showing the Task meanwhile, as the control's own
+ * is. A Task finished Unsent since is finished as was asked, and a Reopen undoes that finish, unless
+ * it is being sent.
+ */
+export async function finishAgain(
+  contextId: string,
+  callTool: CallTool,
+  task: Pick<Task, "id" | "title">,
+  finish: boolean,
+): Promise<{ made: Task | null } | { notMade: NotMade }> {
+  const unsent = unsentFinishOf(task.id);
+  if (unsent) {
+    if (finish) return { made: null };
+    if (beingSent() === unsent.id) {
+      return { notMade: { kind: "not sent", message: FINISH_ON_ITS_WAY } };
+    }
+    discardUnsent(unsent.id);
+    return { made: null };
+  }
+  const answered = markOut(task.id, finish);
+  try {
+    const answer = await sendFinish(contextId, callTool, task, finish);
+    return "notMade" in answer ? answer : { made: answer.made?.task ?? null };
+  } finally {
+    answered();
+  }
 }
 
 /**
@@ -203,10 +284,10 @@ export function createFinishing(props: {
   onTask: (task: Task) => void;
   onFinished?: OnFinished | undefined;
   /**
-   * A change refused, or that never reached Praxis, and, for one made from the round control, how
-   * to send it again, as Attention's line offers it (section 8.3).
+   * A change refused, or that never reached Praxis: what to say, and which change it was, with how
+   * to send it again.
    */
-  onProblem: (message: string, again?: SendAgain) => void;
+  onProblem: (message: string, refused: FinishRefused) => void;
   /**
    * A change sent from the round control, before its answer: the person's next change, as
    * Attention's line counts it (section 8.3).
@@ -229,7 +310,7 @@ export function createFinishing(props: {
   /** What a refusal says goes to `refused`, as the round control's own does. */
   async function setFinished(
     finish: boolean,
-    refused: (message: string) => void = props.onProblem,
+    refused: (message: string, refused: FinishRefused) => void = props.onProblem,
   ): Promise<Finish | null> {
     // A finish still Unsent is undone on the Device, with no trace (section 8.8).
     const unsent = unsentFinish();
@@ -242,31 +323,21 @@ export function createFinishing(props: {
     const task = { id, title, recurrence };
     const answered = markOut(id, finish);
     try {
-      if (finish) {
-        // With no network the finish is kept Unsent, and the Task shows it.
-        const outcome = await finishTask(contextId, task);
-        if (outcome.kind === "refused") {
-          refused(outcome.message);
-          return null;
-        }
-        if (outcome.kind === "unsent") return { task, finished: null, changed: false };
-        props.onTask(outcome.value);
-        return { task, finished: outcome.value, changed: outcome.changed };
-      }
-      const result = await callTool("reopen_task", { id });
-      if (!result.ok) {
-        refused(result.error.message);
+      const answer = await sendFinish(contextId, callTool, task, finish);
+      if ("notMade" in answer) {
+        const { notMade: why } = answer;
+        refused(why.message, { task, finish, why });
         return null;
       }
+      const { made } = answer;
+      if (made === null) return { task, finished: null, changed: false };
       // What a rule did besides, releasing a Task waiting on it or making the next Occurrence,
       // comes over the live channel.
-      props.onTask(result.value.record);
-    } catch (error) {
-      refused(unreachableMessage(error));
+      props.onTask(made.task);
+      return finish ? { task, finished: made.task, changed: made.changed } : null;
     } finally {
       answered();
     }
-    return null;
   }
 
   /**
@@ -276,8 +347,11 @@ export function createFinishing(props: {
   async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
     const finish = box.checked;
     props.onSending?.();
-    await change(finish, box, from, (message) =>
-      props.onProblem(message, () => sendAgain(finish, box, from)),
+    await change(finish, box, from, (message, refused) =>
+      props.onProblem(message, {
+        ...refused,
+        again: (_, sent) => sendAgain(finish, box, from, sent),
+      }),
     );
   }
 
@@ -286,7 +360,7 @@ export function createFinishing(props: {
     finish: boolean,
     box: HTMLInputElement,
     from: HTMLElement,
-    refused: (message: string) => void,
+    refused: (message: string, refused: FinishRefused) => void,
   ) {
     const finished = await setFinished(finish, refused);
     // As the server last said it is, or finished Unsent on this Device.
@@ -299,13 +373,13 @@ export function createFinishing(props: {
     finish: boolean,
     box: HTMLInputElement,
     from: HTMLElement,
+    sent: () => void,
   ): Promise<string | null> {
     // Pressed meanwhile on another row showing the Task, whose answer says how it stands.
-    if (sending()) {
-      return "Another change to this Task is on its way to Praxis: try again once it is in.";
-    }
+    if (sending()) return anotherOnItsWay("Task");
     // Finished since from another row and kept Unsent, as was asked: sent on, it would be undone.
     if (finish && unsentFinish()) return null;
+    sent();
     let refusal: string | null = null;
     await change(finish, box, from, (message) => {
       refusal = message;

@@ -1,5 +1,6 @@
 import type { ContextListing, MoveKind, MoveUnit, RecordKind } from "@praxis/domain";
-import { createContext, createSignal, For, onMount, Show, useContext } from "solid-js";
+import { createContext, createSignal, For, onCleanup, onMount, Show, useContext } from "solid-js";
+import { madeOrNot, type NotMade } from "./late-words.ts";
 import { latestRead } from "./latest-read.ts";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
 
@@ -22,6 +23,34 @@ const KIND_NAME: Record<RecordKind, string> = {
   person: "Person",
 };
 
+/** A move as the person confirmed it: the whole unit they were shown, and where it goes. */
+export type ConfirmedMove = {
+  from: string;
+  to: { id: string; name: string };
+  record: { kind: MoveKind; id: string };
+  unit: MoveUnit;
+};
+
+/** What `move_record` is asked for a move: exactly the unit shown. */
+export function moveInput({ from, to, record, unit }: ConfirmedMove) {
+  return { from, to: to.id, record, unit: unit.unit.map(({ id }) => id) };
+}
+
+/** Send a move, or send it again: what it says once it is in, or why it was not made. */
+export async function sendMove(
+  move: ConfirmedMove,
+): Promise<{ made: string } | { notMade: NotMade }> {
+  const answer = await madeOrNot(callDeploymentTool("move_record", moveInput(move)));
+  if ("notMade" in answer) return answer;
+  const { record, arrived } = answer.made.record;
+  const [name, count] = [move.to.name, unitCount(move.unit)];
+  return {
+    made: arrived
+      ? `“${record.summary}” moved to ${name}, with ${count}.`
+      : `“${record.summary}” is on its way to ${name}, with ${count}: it shows there shortly.`,
+  };
+}
+
 /**
  * Move an Entry or a Project to another Context (section 3.9): the person picks the Context and is
  * shown the whole unit, read with `get_move_unit`, before confirming. The move takes exactly the
@@ -33,6 +62,11 @@ export function MoveRecord(props: {
   record: { kind: MoveKind; id: string };
   onMoved: (said: string) => void;
   onClose: () => void;
+  /**
+   * A move is sent. Gives where it is said if it is not made and this has gone by then, as its page
+   * gone back from. Given none, it is said nowhere.
+   */
+  onSending?: (move: ConfirmedMove) => (why: NotMade) => void;
 }) {
   const callTool = useCallTool();
   const targets = useContext(CurrentMoveTargets);
@@ -55,6 +89,10 @@ export function MoveRecord(props: {
   });
 
   onMount(() => void readUnit());
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+  });
 
   // Whether Move it can be confirmed now: said on it, never by turning it off, so a press made while
   // a move or a read is out keeps the focus on it.
@@ -69,31 +107,25 @@ export function MoveRecord(props: {
     const shown = unit();
     const destination = others().find((context) => context.id === to());
     if (!confirmable() || !targets || !shown || !destination) return;
+    const confirmed = {
+      from: targets.from,
+      to: { id: destination.id, name: destination.name },
+      record: props.record,
+      unit: shown,
+    };
     setSending(true);
+    const refusedSince = props.onSending?.(confirmed);
     try {
-      const result = await callDeploymentTool("move_record", {
-        from: targets.from,
-        to: destination.id,
-        record: props.record,
-        unit: shown.unit.map(({ id }) => id),
-      });
-      if (!result.ok) {
-        setProblem(result.error.message);
-        // What was shown is not what would move: it cannot be confirmed until read again.
-        if (result.error.code === "refused") {
-          setUnit(null);
-          await readUnit();
-        }
-        return;
+      const answer = await sendMove(confirmed);
+      if ("made" in answer) return props.onMoved(answer.made);
+      const { notMade: why } = answer;
+      if (gone) return refusedSince?.(why);
+      setProblem(why.message);
+      // What was shown is not what would move: it cannot be confirmed until read again.
+      if (why.kind === "refused" && why.code === "refused") {
+        setUnit(null);
+        await readUnit();
       }
-      const { record, arrived } = result.value.record;
-      props.onMoved(
-        arrived
-          ? `“${record.summary}” moved to ${destination.name}, with ${unitCount(shown)}.`
-          : `“${record.summary}” is on its way to ${destination.name}, with ${unitCount(shown)}: it shows there shortly.`,
-      );
-    } catch (error) {
-      setProblem(unreachableMessage(error));
     } finally {
       setSending(false);
     }

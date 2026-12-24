@@ -2846,6 +2846,11 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
 .attention-said {
   position: absolute;
   inset: 0 0 auto;
+  /* Several late refusals scroll in it past this, so rows of the list stay shown under it. A whole
+     pixel, as it scrolls by whole ones: a part of one would cut the last Try again by as much. */
+  max-height: round(down, 0.6 * var(--column-height, 100dvh), 1px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   color: var(--muted);
   font: var(--type-meta);
@@ -2857,6 +2862,31 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   padding: calc((var(--act-target) - var(--line-meta)) / 2 + 2px) var(--panel-inset);
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
+}
+
+/*
+ * Late refusals stand together, on the line under what it says or on a page (LateRefusals.tsx),
+ * `space-2` apart. Each Try again ends a line, its target grown round it (the 44px Rule), so one said
+ * on a single line under another keeps its own a whole target below the one above.
+ */
+.late-refusals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.attention-said-words + .late-refusals {
+  margin-top: var(--space-2);
+}
+
+.late-refusal {
+  overflow-wrap: anywhere;
+}
+
+.attention-said-words + .late-refusals > .late-refusal:first-child,
+.late-refusal + .late-refusal {
+  align-content: end;
+  min-height: calc(var(--act-target) - var(--space-2));
 }
 
 /* While the line says something, as much room above the list as it is tall (Attention.tsx). */
