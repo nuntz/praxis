@@ -28,6 +28,7 @@ import { Said } from "./design/Said.tsx";
 import { fieldUnderTitle } from "./field-under-title.ts";
 import { followedRead, type PageFrom, type ReadFailure } from "./followed-read.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
+import { spendKey } from "./held-key.ts";
 import { screenKey } from "./keys.tsx";
 import { useLive } from "./live-context.ts";
 import { onPhone, pointerHovers } from "./media.ts";
@@ -100,6 +101,11 @@ export function createSearch(props: {
   formatTime: (at: string) => string;
   /** Bring a record into view in the Journal: the Entry it is, or that a Task hangs off. */
   onShowInJournal: (entry: string, anchor: string) => void;
+  /**
+   * Lead into the Journal's column from elsewhere on the screen, as `/` does: at once, or, an
+   * Entry's page open over it, once that has closed.
+   */
+  followIn: (lead: () => void) => void;
 }) {
   const callTool = useCallTool();
   const live = useLive();
@@ -444,7 +450,8 @@ export function createSearch(props: {
 
   /**
    * The search ends, words and chips both, and the Journal is as it was left: by Escape, by back on
-   * a phone, and by opening an Entry from elsewhere on the screen, a suspended search too.
+   * a phone, by going to the composer from elsewhere there, and by opening an Entry from elsewhere
+   * on the screen, a suspended search too.
    */
   function end() {
     unsuspend();
@@ -701,11 +708,13 @@ export function createSearch(props: {
   const openName = () => (suspended() ? "Back to the search" : "Open the search");
 
   // Wider than a phone, `/` puts the cursor in the field, unless it is typed where it is a `/`, or
-  // the field is out of reach, under an Entry's page.
+  // the field is not drawn, as in Settings. An Entry's page over it closes first, asking if
+  // something is at stake. Its repeats are not typed in the field, nor pressed on the question.
   const onSlash = (event: KeyboardEvent) => {
-    if (event.key !== "/" || !screenKey(event) || onPhone() || !online() || !fieldInReach()) return;
-    event.preventDefault();
-    field?.focus();
+    if (event.key !== "/" || !screenKey(event) || onPhone() || !online()) return;
+    if (!field?.checkVisibility()) return;
+    spendKey(event);
+    props.followIn(() => field?.focus());
   };
   document.addEventListener("keydown", onSlash);
   onCleanup(() => document.removeEventListener("keydown", onSlash));
@@ -1099,7 +1108,7 @@ export function createSearch(props: {
     suspended: () => suspended() !== null,
     /**
      * End the search, its words and its chips, a suspended one too, as opening an Entry from
-     * elsewhere on the screen does.
+     * elsewhere on the screen does, and on a phone going to the composer.
      */
     end,
     /**

@@ -7,7 +7,10 @@ import { spendKey } from "./held-key.ts";
  * and `a` to Attention. Where each leads at each width is the screen's to say.
  */
 export type KeyTargets = {
-  /** Give the Journal's composer the caret, its column shown first. */
+  /**
+   * Go to the Journal's composer, its column shown first, to give it the caret: an Entry's page
+   * open over it may ask first (section 8.4), and the key is taken all the same.
+   */
   toJournalComposer: () => boolean;
   /** Give the Conversation's composer the caret, its column shown first. */
   toConversationComposer: () => boolean;

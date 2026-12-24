@@ -27,7 +27,7 @@ import { HeldChangeItem, heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { Inspector, type Page, refusal, type Said } from "./Inspector.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
 import { anyStandingNotice, StandingNotices } from "./Notices.tsx";
-import { type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
+import { type Aim, type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
 import { keepInStep } from "./place.ts";
@@ -57,8 +57,8 @@ export function Attention(props: {
   timeZone: string;
   /** The Due section's count, each time the view is read. */
   onDueCount: (count: number) => void;
-  /** Give the Journal's composer the caret, its column shown first. */
-  toJournalComposer: () => void;
+  /** Aim the Journal's composer at a Project and give it the caret, its column shown first. */
+  toJournalComposer: (aim: Aim) => void;
   /**
    * Hands over the way back to the list, every page over it closed, for the Attention tab tapped
    * while it is shown (section 8.1).

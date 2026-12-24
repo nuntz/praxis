@@ -51,6 +51,7 @@ import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-contex
 import { CurrentMoveTargets } from "./Move.tsx";
 import { onPhone, sidePanel } from "./media.ts";
 import { followNotices } from "./Notices.tsx";
+import type { Aim } from "./next-task.ts";
 import { contextCopy, fetchIfMissing, keepCopyFresh, offlineCopy } from "./offline-copy.ts";
 import { online } from "./online.ts";
 import type { Opened } from "./open-key.ts";
@@ -279,6 +280,8 @@ export function App() {
   // Attention's way to open a Task's or a Project's page, and the Journal's to search for a Person.
   let attentionToPage: ((record: Opened) => void) | undefined;
   let journalToPerson: ((person: { id: string; name: string }) => void) | undefined;
+  // The Journal's way to its composer, aimed at a Project for its next Task if one is given.
+  let journalToComposer: ((aim: Aim | null) => void) | undefined;
 
   /**
    * Open an Entry in the Journal, from a Task's page, as a search hit opens: on a phone the
@@ -370,13 +373,25 @@ export function App() {
         (layout === "side" ? sideTabOf("conversation") : null));
 
   /**
-   * Give a composer the caret: its column shown first, by the phone's tab or the side panel's,
-   * since a field in a hidden column takes no focus. Whether it had one to give.
+   * Go to the Journal's composer, aimed at a Project if one is given: its column shown first, by
+   * the phone's tab, since a field in a hidden column takes no focus. An Entry's page over it may
+   * ask before it gives way (section 8.4). Whether there is a composer to go to.
    */
-  function toComposer(column: "journal" | "conversation", id: string): boolean {
-    const field = document.getElementById(id);
+  function toJournalComposer(aim: Aim | null): boolean {
+    if (!document.getElementById(JOURNAL_COMPOSER)) return false;
+    show("journal");
+    journalToComposer?.(aim);
+    return true;
+  }
+
+  /**
+   * Give the Conversation's composer the caret: its column shown first, by the phone's tab or the
+   * side panel's, as for the Journal's. Whether there was one to give it to.
+   */
+  function toConversationComposer(): boolean {
+    const field = document.getElementById(CONVERSATION_COMPOSER);
     if (!field) return false;
-    show(column);
+    show("conversation");
     field.focus();
     return document.activeElement === field;
   }
@@ -387,8 +402,8 @@ export function App() {
    * and elsewhere its heading does.
    */
   const keyTargets: KeyTargets = {
-    toJournalComposer: () => toComposer("journal", JOURNAL_COMPOSER),
-    toConversationComposer: () => toComposer("conversation", CONVERSATION_COMPOSER),
+    toJournalComposer: () => toJournalComposer(null),
+    toConversationComposer,
     toAttention() {
       if (!attentionHeading) return false;
       show("attention");
@@ -944,7 +959,7 @@ export function App() {
                               <Attention
                                 timeZone={zone}
                                 onDueCount={setDueCount}
-                                toJournalComposer={keyTargets.toJournalComposer}
+                                toJournalComposer={toJournalComposer}
                                 giveToList={(toList) => {
                                   attentionToList = toList;
                                 }}
@@ -981,6 +996,9 @@ export function App() {
                                 }}
                                 giveToPerson={(toPerson) => {
                                   journalToPerson = toPerson;
+                                }}
+                                giveToComposer={(toComposer) => {
+                                  journalToComposer = toComposer;
                                 }}
                               />
                             )}

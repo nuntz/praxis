@@ -50,8 +50,9 @@ export function EntryPage(props: {
   /** Whether an Entry is on its way back from the Trash, which Restore waits for. */
   restoring: boolean;
   /**
-   * Hands over the way to close the page for a link into the Journal followed from elsewhere, which
-   * would lead under it: as Back does, asking first about what is at stake, then on to the link.
+   * Hands over the way to close the page for a link into the Journal followed from elsewhere, or a
+   * way to the composer or the search, which would lead under it: as Back does, asking first about
+   * what is at stake, then on to what was asked for.
    */
   giveCloseFor: (closeFor: (goOn: GoOn) => void) => void;
   /** The page closes, to go on to what a link leads to if it closes for one. */
@@ -473,8 +474,16 @@ export function EntryPage(props: {
   );
 }
 
-/** Goes on to what a link into the Journal, followed from elsewhere on the screen, leads to. */
-export type GoOn = () => void;
+/**
+ * Goes on to what a link into the Journal, followed from elsewhere on the screen, leads to, or to
+ * its composer or its search, each a link here too.
+ */
+export type GoOn = {
+  /** Done as the page closes, whether or not the Journal is shown then, as aiming the composer is. */
+  asPageCloses?: () => void;
+  /** Leads there, once the Journal is shown: what it leads to takes the focus. */
+  lead: () => void;
+};
 
 /** Where an Entry's page puts the caret on opening: in its words, or in the field that adds a Task. */
 export type PageStart = "words" | "task";
