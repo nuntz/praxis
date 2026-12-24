@@ -73,8 +73,8 @@ function letterOf(event: KeyboardEvent): string | null {
 /**
  * Follow `r`, `m` and `a` on the document while `live()` holds: each only outside a field or an
  * open menu, with no `Ctrl`, `Meta` or `Alt` held, and when nothing took it first. Caps Lock on
- * changes none of them. A key that reaches what it leads to is taken, so it is not typed into the
- * composer it gave the caret.
+ * changes none of them. A key that leads somewhere is taken, so it is not typed into the composer it
+ * gave the caret, nor pressed on what an Entry's page over the composer asks first.
  */
 export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
   const onKey = (event: KeyboardEvent) => {
@@ -86,8 +86,8 @@ export function followScreenKeys(targets: KeyTargets, live: () => boolean) {
     };
     const letter = letterOf(event);
     const to = letter === null ? undefined : keys[letter as ScreenKey];
-    // Its repeats reach the composer it gave the caret, and are taken there as they are first
-    // heard (`held-key.ts`), so holding `r` a moment long types nothing there.
+    // Its repeats reach the composer it gave the caret, or the question asked first, and are taken
+    // there as they are first heard (`held-key.ts`), so holding `r` a moment long types nothing there.
     if (to?.()) spendKey(event);
   };
   document.addEventListener("keydown", onKey);

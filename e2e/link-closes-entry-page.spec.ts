@@ -9,11 +9,11 @@ import {
   holdLiveChanges,
   holdNext,
   onPhone,
+  openEntryPage,
   openJournal,
   openSettings,
   opensPage,
   routeOnce,
-  settled,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -48,11 +48,7 @@ async function pageOpenBesideALink(
   const entry = journal.locator(`[id="entry-${origin.record.id}"]`);
   const another = journal.locator(`[id="entry-${other.record.id}"]`);
   const covered = over === "another Entry" ? another : entry;
-  await (await entryAction(covered, "Edit", testInfo)).click();
-  const opened = page.getByRole("dialog", { name: /^The Entry of / });
-  const field = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
-  await expect(field).toBeFocused();
-  await settled(opened);
+  const entryPage = await openEntryPage(page, covered, testInfo);
 
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   /** Follow “From its Entry” on the Task's page, opened from its row the first time. */
@@ -66,19 +62,13 @@ async function pageOpenBesideALink(
     }
     await link.click();
   }
-  const asked = opened.getByRole("alertdialog");
   return {
+    ...entryPage,
     id,
     originId: origin.record.id,
     entry,
     another: { row: another, id: other.record.id, version: other.record.version, words },
-    opened,
-    field,
-    task: opened.getByRole("textbox", { name: "New Task for this Entry" }),
-    save: opened.getByRole("button", { name: "Save", exact: true }),
-    asked,
-    keep: asked.getByRole("button", { name: "Keep editing", exact: true }),
-    discard: asked.getByRole("button", { name: "Discard them", exact: true }),
+    task: entryPage.opened.getByRole("textbox", { name: "New Task for this Entry" }),
     followLink,
     changes,
   };

@@ -893,6 +893,28 @@ export async function entryAction(
 }
 
 /**
+ * An Entry's page, opened over the Journal by the Entry's Edit, the caret in its words, once it has
+ * faded in: what is on it, and the question it asks before what is at stake is left.
+ */
+export async function openEntryPage(page: Page, entry: Locator, testInfo: TestInfo) {
+  await (await entryAction(entry, "Edit", testInfo)).click();
+  const opened = page.getByRole("dialog", { name: /^The Entry of / });
+  const field = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
+  await expect(field).toBeFocused();
+  await settled(opened);
+  const asked = opened.getByRole("alertdialog");
+  return {
+    opened,
+    field,
+    back: opened.getByRole("button", { name: "Back to the Journal" }),
+    save: opened.getByRole("button", { name: "Save", exact: true }),
+    asked,
+    keep: asked.getByRole("button", { name: "Keep editing", exact: true }),
+    discard: asked.getByRole("button", { name: "Discard them", exact: true }),
+  };
+}
+
+/**
  * Open Settings from the top bar's gear at one of its sections, as the person does: from the
  * sections beside the one shown on a desktop, from the list of them on a phone (section 8.6).
  */

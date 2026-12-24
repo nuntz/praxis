@@ -11,10 +11,10 @@ import {
   holdNext,
   installedApp,
   onPhone,
+  openEntryPage,
   openJournal,
   openSettings,
   opensPage,
-  settled,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -77,25 +77,14 @@ async function journalBesideAProject(page: Page, testInfo: TestInfo, named: stri
 async function pageOpenBesideAProject(page: Page, testInfo: TestInfo, named: string, draft = "") {
   const beside = await journalBesideAProject(page, testInfo, named);
   if (draft !== "") await beside.composer.fill(draft);
-  await (await entryAction(beside.entry.row, "Edit", testInfo)).click();
-  const opened = page.getByRole("dialog", { name: /^The Entry of / });
-  const field = opened.getByRole("textbox", { name: "The Entry's words", exact: true });
-  await expect(field).toBeFocused();
-  await settled(opened);
-  const asked = opened.getByRole("alertdialog");
+  const entryPage = await openEntryPage(page, beside.entry.row, testInfo);
   return {
     ...beside,
-    opened,
-    field,
-    back: opened.getByRole("button", { name: "Back to the Journal" }),
-    save: opened.getByRole("button", { name: "Save", exact: true }),
-    asked,
-    keep: asked.getByRole("button", { name: "Keep editing", exact: true }),
-    discard: asked.getByRole("button", { name: "Discard them", exact: true }),
+    ...entryPage,
     /** Change the words, so leaving the page would lose something. */
     async type() {
-      await field.press("End");
-      await field.pressSequentially(" by the wall");
+      await entryPage.field.press("End");
+      await entryPage.field.pressSequentially(" by the wall");
       return `${beside.entry.words} by the wall`;
     },
   };
@@ -297,32 +286,59 @@ test("r with words not saved asks first, held too, and Discard them gives the co
   await expect(composer).toHaveValue("");
 });
 
-test("a share into the window open with an Entry's words not saved is in the composer at once, after the draft there: Keep editing leaves the focus on the page, and Discard them gives the caret after it", async ({
+test("a share into the window open with an Entry's words not saved is in the composer at once, after the draft there, whichever answer is given: Keep editing and Escape leave the focus on the page, and Discard them gives the caret after it", async ({
   page,
 }, testInfo) => {
   const { tag, entry, opened, field, composer, asked, keep, discard, launch, type } =
     await pageOpenBesideAProject(page, testInfo, "Share asks", "A draft");
   const typed = await type();
 
-  await launch(`/new-entry?text=${encodeURIComponent(`First ${tag}`)}`);
-  await expect(asked).toHaveAccessibleName("Your changes are not saved");
-  await expect(keep).toBeFocused();
-  await expect(composer).toHaveValue(`A draft\nFirst ${tag}`);
-  await keep.click();
-  await expect(asked).toHaveCount(0);
-  await drawn(page);
-  await expect(field).toBeFocused();
-  await expect(field).toHaveValue(typed);
-  await expect(composer).toHaveValue(`A draft\nFirst ${tag}`);
+  let held = "A draft";
+  for (const [shared, stay] of [
+    [`First ${tag}`, () => keep.click()],
+    [`Second ${tag}`, () => page.keyboard.press("Escape")],
+  ] as const) {
+    await launch(`/new-entry?text=${encodeURIComponent(shared)}`);
+    await expect(asked).toHaveAccessibleName("Your changes are not saved");
+    await expect(keep).toBeFocused();
+    held += `\n${shared}`;
+    await expect(composer).toHaveValue(held);
+    await stay();
+    await expect(asked).toHaveCount(0);
+    await drawn(page);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(typed);
+    await expect(composer).toHaveValue(held);
+  }
 
-  await launch(`/new-entry?text=${encodeURIComponent(`Second ${tag}`)}`);
+  await launch(`/new-entry?text=${encodeURIComponent(`Third ${tag}`)}`);
   await expect(keep).toBeFocused();
   await discard.click();
   await expect(opened).toHaveCount(0);
   await expect(composer).toBeFocused();
   await page.keyboard.type(", and more");
-  await expect(composer).toHaveValue(`A draft\nFirst ${tag}\nSecond ${tag}, and more`);
+  await expect(composer).toHaveValue(`${held}\nThird ${tag}, and more`);
   await expect(entry.row.getByTestId("words")).toHaveText(entry.words);
+});
+
+test("with a share waiting on the question, Save keeps the Entry's words and the shared ones, and gives the composer the caret after them", async ({
+  page,
+}, testInfo) => {
+  const { tag, entry, opened, composer, save, keep, launch, type } = await pageOpenBesideAProject(
+    page,
+    testInfo,
+    "Share saves",
+    "A draft",
+  );
+  const typed = await type();
+  await launch(`/new-entry?text=${tag}`);
+  await expect(keep).toBeFocused();
+  await save.click();
+  await expect(opened).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  await page.keyboard.type(", and more");
+  await expect(composer).toHaveValue(`A draft\n${tag}, and more`);
+  await expect(entry.row.getByTestId("words")).toHaveText(typed);
 });
 
 test("the shortcut into the window open closes an Entry's page with nothing unsaved, and the composer has the caret", async ({
@@ -439,6 +455,24 @@ test("with a search suspended, r closes an Entry's page and gives the composer t
   await page.goBack();
   await expect(hit).toBeVisible();
   await expect(hit).toBeFocused();
+  await expect(search).toHaveValue(entry.words);
+});
+
+test("on a desktop, r leaves a search that shows what it found, the composer below it, as it is", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "A phone's search is a screen of its own, which r ends.");
+  const { entry, journal, composer } = await journalBesideAProject(page, testInfo, "Key and hits");
+  const search = await enterSearch(page);
+  await search.fill(entry.words);
+  const hit = journal
+    .getByRole("region", { name: "Found" })
+    .getByRole("link", { name: entry.words });
+  await hit.focus();
+  await page.keyboard.press("r");
+  await expect(composer).toBeFocused();
+  await drawn(page);
+  await expect(hit).toBeVisible();
   await expect(search).toHaveValue(entry.words);
 });
 

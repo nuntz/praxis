@@ -555,16 +555,16 @@ export function Journal(props: {
   /**
    * Go on to what a link leads to once the column is shown: now, or, the person having left it by
    * another tab or for Settings before the page closed, as while a Save was out, when they come
-   * back, since nothing in a hidden column takes the focus or is scrolled to. Come back with the
-   * focus already in it, as by the composer's key, they are at something else, and the link is
-   * dropped.
+   * back, since nothing in a hidden column takes the focus or is scrolled to. Come back by another
+   * way in, as by the composer's key, they asked for that since, and it drops this one
+   * (`followIntoJournal`).
    */
   function onceShown(lead: () => void) {
     if (body.checkVisibility()) return lead();
     const observer = new ResizeObserver(() => {
       if (!body.checkVisibility()) return;
       observer.disconnect();
-      if (!focusIn(body.closest(".peer"))) lead();
+      lead();
     });
     observer.observe(body);
     dropWaiting = () => observer.disconnect();
