@@ -29,7 +29,14 @@ import { Devices, devicesListed } from "./Devices.tsx";
 import { Problem } from "./design/SettingRows.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
 import { onPhone } from "./media.ts";
-import { followed, openSettings, SECTIONS, type Section, sectionAddress } from "./place.ts";
+import {
+  followed,
+  openSettings,
+  SECTIONS,
+  type Section,
+  sectionAddress,
+  settingsVisit,
+} from "./place.ts";
 import { SettingsSection, ShownSection, sectionHeadingId } from "./SettingsSection.tsx";
 import { SpendSettings, spendListed } from "./Spend.tsx";
 import { Standing, standingListed } from "./Standing.tsx";
@@ -171,11 +178,15 @@ const SHOWN: Record<Section, SectionShown> = {
     ofContext: true,
     panel: (from) =>
       withSettings(from, (settings) => (
-        <Changes
-          timeZone={settings().time_zone}
-          left={from.changesLeft}
-          onShowRecord={from.props.onShowRecord}
-        />
+        // Drawn afresh for each visit, as the browser's history can lead from one straight to
+        // another, each with its own place to be gone back to.
+        <Show when={settingsVisit() ?? "none"} keyed>
+          <Changes
+            timeZone={settings().time_zone}
+            left={from.changesLeft}
+            onShowRecord={from.props.onShowRecord}
+          />
+        </Show>
       )),
   },
   trash: {

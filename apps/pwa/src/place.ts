@@ -71,9 +71,10 @@ function depth(): number {
 /**
  * The entry of the browser's history Settings is shown from, by an id of its own, so a section
  * tells being gone back to from being opened again: null outside Settings. It is named a visit, as
- * an Entry is the Journal's.
+ * an Entry is the Journal's. It is told again as the place moves (`place`), to the same address too.
  */
 export function settingsVisit(): string | null {
+  place();
   return (history.state as Pushed | null)?.settingsVisit ?? null;
 }
 

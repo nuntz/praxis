@@ -556,6 +556,56 @@ test("Back returns to Changes as it was left each time, from each link followed 
   await expect(heading).toBeFocused();
 });
 
+test("gone back to straight from a later visit to Changes, past the Trash between them, Changes is as that visit left it, and the later one reads afresh", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes jumped to");
+  const [first, second] = ["Mow the lawn", "Trim the hedge"];
+  for (const words of [first, second]) {
+    const { record } = await callContextTool(page, id, "record_entry", { words });
+    await callContextTool(page, id, "delete_entry", { id: record.id });
+  }
+  await page.goto("/");
+  const { changes, lines, heading } = await openChanges(page);
+  const madeBy = changes.getByRole("combobox", { name: "Made by" });
+  const chosen = madeBy.getByRole("option", { selected: true });
+  const linkTo = (words: string) =>
+    lines
+      .filter({ hasText: "Entry sent to the Trash" })
+      .getByRole("link", { name: words, exact: true });
+  // As the browser's own list of its history goes: on a phone the list of sections is between too.
+  const between = onPhone(testInfo) ? 3 : 2;
+  const jump = (by: number) => page.evaluate((entries) => history.go(entries), by);
+
+  await madeBy.selectOption({ label: "You" });
+  await linkTo(first).click();
+  await shownInTrash(page, first);
+  await showSection(page, "Changes");
+  await expect(chosen).toHaveText("Anyone");
+  await jump(-between);
+  await expect(chosen).toHaveText("You");
+  await expect(linkTo(first)).toBeFocused();
+
+  // A link followed from there is of that visit, which Back returns to.
+  await linkTo(second).click();
+  await shownInTrash(page, second);
+  await page.goBack();
+  await expect(linkTo(second)).toBeFocused();
+  await expect(chosen).toHaveText("You");
+
+  await linkTo(second).click();
+  await shownInTrash(page, second);
+  await showSection(page, "Changes");
+  await expect(chosen).toHaveText("Anyone");
+  await jump(-between);
+  await expect(linkTo(second)).toBeFocused();
+  await jump(between);
+  await expect(chosen).toHaveText("Anyone");
+  await expect(lines).toHaveCount(4);
+  await drawn(page);
+  await expect(heading).toBeFocused();
+});
+
 test("back from the Trash, the link followed is found where a change of the same instant ends the page before it", async ({
   page,
 }, testInfo) => {
