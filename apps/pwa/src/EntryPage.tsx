@@ -49,7 +49,13 @@ export function EntryPage(props: {
   onRestore: () => Promise<Restored>;
   /** Whether an Entry is on its way back from the Trash, which Restore waits for. */
   restoring: boolean;
-  onClose: () => void;
+  /**
+   * Hands over the way to close the page for a link into the Journal followed from elsewhere, which
+   * would lead under it: as Back does, asking first about what is at stake, then on to the link.
+   */
+  giveCloseFor: (closeFor: (goOn: GoOn) => void) => void;
+  /** The page closes, to go on to what a link leads to if it closes for one. */
+  onClose: (goOn: GoOn | null) => void;
 }) {
   const callTool = useCallTool();
   // As the page opened on it, or as it last saved it: what the next change is made against.
@@ -67,6 +73,11 @@ export function EntryPage(props: {
   // The Entry changed elsewhere since the Version the words were changed from: Save would be
   // refused, and stays off.
   const [stale, setStale] = createSignal(false);
+  // What closing the page goes on to, while its question is up for a link: the last one followed.
+  let goOn: GoOn | null = null;
+  // Whether the page has closed: a save out as it did, answered since, has no page left to close,
+  // and never closes the one opened after it.
+  let closed = false;
   const changed = () => words() !== opened().words;
   const typed = () => title().trim() !== "";
   // What leaving would lose, as the question before it names it: nothing, once the words are saved
@@ -122,6 +133,7 @@ export function EntryPage(props: {
   onCleanup(() => {
     for (const child of under) child.inert = false;
     setInPage(false);
+    closed = true;
   });
 
   /**
@@ -155,10 +167,13 @@ export function EntryPage(props: {
   );
 
   // A Task added while the question is asked, the one thing at stake, leaves nothing to ask about:
-  // the question goes, and the focus it held goes back to the field that added it.
+  // the page closes for a link that waited on it, and else the question goes, and the focus it held
+  // goes back to the field that added it.
   createEffect(
     on(atStake, (stake) => {
-      if (stake === null && asking()) handFocus(ask, () => setAsking(false), taskField);
+      if (stake !== null || !asking()) return;
+      if (goOn) close();
+      else handFocus(ask, stopAsking, taskField);
     }),
   );
 
@@ -187,7 +202,7 @@ export function EntryPage(props: {
       setOpened({ words: sent, version: result.value.record.version });
       // Saved, the page closes, asking first about a Task typed and not added (section 8.4),
       // whether or not the question was already asked of the words.
-      if (words() === sent) return typed() ? askFirst() : props.onClose();
+      if (words() === sent) return typed() ? askFirst() : close();
       // Words typed while it was out are not dropped: the page stays, with them still to save.
       setSaid("Saved. What you typed since is not saved yet.");
     } catch (error) {
@@ -234,12 +249,29 @@ export function EntryPage(props: {
 
   /**
    * Back to the Journal, asking first when the words were changed and not saved, or a Task typed
-   * and not added.
+   * and not added. Pressed while the question is up for a link, it asks for itself, in the link's
+   * place.
    */
   function leave() {
-    if (atStake() !== null && !asking()) return askFirst();
-    props.onClose();
+    if (atStake() !== null && (!asking() || goOn)) {
+      goOn = null;
+      return askFirst();
+    }
+    close();
   }
+
+  /** Close the page, going on to what a link that waited on it leads to, if one did. */
+  function close() {
+    if (!closed) props.onClose(goOn);
+  }
+
+  // A link followed while the question is up, by Back or by another link, is asked about too, in
+  // the first one's place: only an answer, never a second link, discards what is at stake.
+  props.giveCloseFor((followed) => {
+    goOn = followed;
+    if (atStake() === null) close();
+    else askFirst();
+  });
 
   /** Ask before leaving, about what is at stake, the focus on Keep editing. */
   function askFirst() {
@@ -247,9 +279,15 @@ export function EntryPage(props: {
     queueMicrotask(() => keep?.focus());
   }
 
+  /** The question goes with the page kept, and with it the link that waited on its answer. */
+  function stopAsking() {
+    goOn = null;
+    setAsking(false);
+  }
+
   /** Back to the field that holds what is at stake: the words first. */
   function keepEditing() {
-    setAsking(false);
+    stopAsking();
     if (changed() || !typed()) field.focus();
     else taskField.focus();
   }
@@ -318,7 +356,7 @@ export function EntryPage(props: {
               <button ref={keep} type="button" class="quiet" onClick={keepEditing}>
                 Keep editing
               </button>
-              <button type="button" class="entry-page-discard" onClick={() => props.onClose()}>
+              <button type="button" class="entry-page-discard" onClick={close}>
                 Discard them
               </button>
             </div>
@@ -372,8 +410,9 @@ export function EntryPage(props: {
             class="entry-page-words"
             value={words()}
             onInput={(event) => {
+              // First, or words put back as they were would close the page for a link.
+              stopAsking();
               setWords(event.currentTarget.value);
-              setAsking(false);
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -404,8 +443,8 @@ export function EntryPage(props: {
                 placeholder="Add a Task to this Entry"
                 value={title()}
                 onInput={(event) => {
+                  stopAsking();
                   setTitle(event.currentTarget.value);
-                  setAsking(false);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -433,6 +472,9 @@ export function EntryPage(props: {
     </Portal>
   );
 }
+
+/** Goes on to what a link into the Journal, followed from elsewhere on the screen, leads to. */
+export type GoOn = () => void;
 
 /** Where an Entry's page puts the caret on opening: in its words, or in the field that adds a Task. */
 export type PageStart = "words" | "task";

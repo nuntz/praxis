@@ -171,6 +171,49 @@ test("an Entry's page whose read fails for anything but the network is skipped",
   await expect(entryPage).toHaveCount(0);
 });
 
+test("a link into the Journal followed while an Entry's page is still coming back leads to its Entry, and the page does not cover it", async ({
+  page,
+}, testInfo) => {
+  const { id, row, taskPage } = await taskToOpen(page, testInfo);
+  const words = "Mend the fence";
+  const { record } = await callContextTool(page, id, "record_entry", { words });
+  await row.click();
+  await expect(taskPage).toBeVisible();
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.getByTestId("entry").filter({ hasText: "Errands" });
+  const other = journal.getByTestId("entry").filter({ hasText: words });
+  await (await entryAction(other, "Edit", testInfo)).click();
+  const entryPage = page.getByRole("dialog", { name: /^The Entry of / });
+  await expect(entryPage).toBeVisible();
+
+  // The new screen's read of that Entry is held, and not the Task's page's of its own.
+  const asked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  await page.route(/\/tools\/get_entry$/, async (route) => {
+    if (route.request().postDataJSON().id !== record.id) return route.fallback();
+    asked.resolve();
+    const answer = await route.fetch();
+    await released.promise;
+    await route.fulfill({ response: answer });
+  });
+  await reloadIntoRelease(page, "entry-late");
+  await asked.promise;
+  await showTab(page, testInfo, "Attention");
+  await taskPage.getByRole("link", { name: "From its Entry" }).click();
+  await expect(entry).toBeFocused();
+  const landed = page.waitForResponse(
+    (answer) =>
+      /\/tools\/get_entry$/.test(answer.url()) && answer.request().postDataJSON().id === record.id,
+  );
+  released.resolve();
+  await (await landed).finished();
+  // Read once that answer has landed, a later Entry shown says what it brings is shown too.
+  await callContextTool(page, id, "record_entry", { words: "Later note" });
+  await expect(journal.getByTestId("entry").filter({ hasText: "Later note" })).toBeVisible();
+  await expect(entryPage).toHaveCount(0);
+  await expect(entry).toBeFocused();
+});
+
 test("from 720px to 1799px, the side panel's tab comes back, and a Project's page open over Attention behind it", async ({
   page,
 }, testInfo) => {
