@@ -166,7 +166,9 @@ export function Composer(props: {
   createEffect(() => {
     const text = takeShared();
     if (text !== null) untrack(() => changeWords(withShared(words(), text)));
-    if (takeCaret()) untrack(() => props.onCaretWanted(caretAtEnd));
+    // Once this effect is done: what gives way to the composer, as a phone's search does, is drawn
+    // away only then, and until it is the field takes no focus.
+    if (takeCaret()) queueMicrotask(() => props.onCaretWanted(caretAtEnd));
   });
 
   /** Give the words the caret, at their end. */

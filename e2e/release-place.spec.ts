@@ -171,9 +171,13 @@ test("an Entry's page whose read fails for anything but the network is skipped",
   await expect(entryPage).toHaveCount(0);
 });
 
-test("a link into the Journal followed while an Entry's page is still coming back leads to its Entry, and the page does not cover it", async ({
-  page,
-}, testInfo) => {
+/**
+ * A reload into a Release, `named` for the journey, with an Entry's page open over the Journal and a
+ * Task's page over Attention, the new screen's read of that Entry held, so its page is still coming
+ * back. `land` lets the read go, once the person has gone somewhere under the page, and checks that
+ * the page did not open over it.
+ */
+async function pageComingBack(page: Page, testInfo: TestInfo, named: string) {
   const { id, row, taskPage } = await taskToOpen(page, testInfo);
   const words = "Mend the fence";
   const { record } = await callContextTool(page, id, "record_entry", { words });
@@ -196,22 +200,56 @@ test("a link into the Journal followed while an Entry's page is still coming bac
     await released.promise;
     await route.fulfill({ response: answer });
   });
-  await reloadIntoRelease(page, "entry-late");
+  await reloadIntoRelease(page, named);
   await asked.promise;
+  const land = async () => {
+    const landed = page.waitForResponse(
+      (answer) =>
+        /\/tools\/get_entry$/.test(answer.url()) &&
+        answer.request().postDataJSON().id === record.id,
+    );
+    released.resolve();
+    await (await landed).finished();
+    // Read once that answer has landed, a later Entry shown says what it brings is shown too.
+    await callContextTool(page, id, "record_entry", { words: "Later note" });
+    await expect(journal.getByTestId("entry").filter({ hasText: "Later note" })).toBeVisible();
+    await expect(entryPage).toHaveCount(0);
+  };
+  return { journal, entry, taskPage, land };
+}
+
+test("a link into the Journal followed while an Entry's page is still coming back leads to its Entry, and the page does not cover it", async ({
+  page,
+}, testInfo) => {
+  const { entry, taskPage, land } = await pageComingBack(page, testInfo, "entry-late");
   await showTab(page, testInfo, "Attention");
   await taskPage.getByRole("link", { name: "From its Entry" }).click();
   await expect(entry).toBeFocused();
-  const landed = page.waitForResponse(
-    (answer) =>
-      /\/tools\/get_entry$/.test(answer.url()) && answer.request().postDataJSON().id === record.id,
-  );
-  released.resolve();
-  await (await landed).finished();
-  // Read once that answer has landed, a later Entry shown says what it brings is shown too.
-  await callContextTool(page, id, "record_entry", { words: "Later note" });
-  await expect(journal.getByTestId("entry").filter({ hasText: "Later note" })).toBeVisible();
-  await expect(entryPage).toHaveCount(0);
+  await land();
   await expect(entry).toBeFocused();
+});
+
+test("r pressed while an Entry's page is still coming back gives the composer the caret, and the page does not cover it", async ({
+  page,
+}, testInfo) => {
+  const { journal, land } = await pageComingBack(page, testInfo, "entry-late-r");
+  const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
+  await page.keyboard.press("r");
+  await expect(composer).toBeFocused();
+  await land();
+  await expect(composer).toBeFocused();
+});
+
+test("on a desktop, / pressed while an Entry's page is still coming back gives the search's field the caret, and the page does not cover it", async ({
+  page,
+}, testInfo) => {
+  test.skip(onPhone(testInfo), "`/` does nothing on a phone.");
+  const { journal, land } = await pageComingBack(page, testInfo, "entry-late-slash");
+  const field = journal.getByRole("searchbox", { name: "Search this Context", exact: true });
+  await page.keyboard.press("/");
+  await expect(field).toBeFocused();
+  await land();
+  await expect(field).toBeFocused();
 });
 
 test("from 720px to 1799px, the side panel's tab comes back, and a Project's page open over Attention behind it", async ({
