@@ -1,6 +1,6 @@
 import type { Effect, RunCall } from "@praxis/domain";
 import { createSignal, Index, Show } from "solid-js";
-import { answeredWords, changeHeading, deletion, toolWords } from "./change-words.ts";
+import { answeredWords, changeHeading, deletion, isRecordKind, toolWords } from "./change-words.ts";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { latestRead } from "./latest-read.ts";
@@ -150,7 +150,7 @@ function ChangeLine(props: {
  */
 function recordShown(tool: string, effect: Effect): RecordShown | null {
   const { kind, id } = effect;
-  if (kind !== "entry" && kind !== "task" && kind !== "project" && kind !== "person") return null;
+  if (!isRecordKind(kind)) return null;
   // Removed for good, it has no place left to show it.
   if (effect.what === "deleted")
     return deletion(tool, effect) === "to_trash" ? { in: "trash", id } : null;

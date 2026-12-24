@@ -55,11 +55,11 @@ export { place };
  * main screen, so leaving Settings goes back to the main screen's own entry, as it was left; how
  * many pages were open over Attention, the main screen's own entry having none; whether a search
  * was suspended, 1 or none, the entry under the one it pushed being the search's own; and for an
- * entry of Settings, an id of its own (`settingsEntry`).
+ * entry of Settings, an id of its own (`settingsVisit`).
  */
-type Pushed = { settingsDepth?: number; pages?: number; search?: number; settingsEntry?: string };
+type Pushed = { settingsDepth?: number; pages?: number; search?: number; settingsVisit?: string };
 
-function counted(key: Exclude<keyof Pushed, "settingsEntry">): number {
+function counted(key: Exclude<keyof Pushed, "settingsVisit">): number {
   const count = (history.state as Pushed | null)?.[key];
   return typeof count === "number" ? count : 0;
 }
@@ -70,10 +70,11 @@ function depth(): number {
 
 /**
  * The entry of the browser's history Settings is shown from, by an id of its own, so a section
- * tells being gone back to from being opened again: null outside Settings.
+ * tells being gone back to from being opened again: null outside Settings. It is named a visit, as
+ * an Entry is the Journal's.
  */
-export function settingsEntry(): string | null {
-  return (history.state as Pushed | null)?.settingsEntry ?? null;
+export function settingsVisit(): string | null {
+  return (history.state as Pushed | null)?.settingsVisit ?? null;
 }
 
 /**
@@ -88,7 +89,7 @@ export function followAddress(pagesLanded = false): () => void {
   if (opened.settings && depth() === 0) {
     const address = location.pathname;
     history.replaceState(null, "", "/");
-    const pushed: Pushed = { settingsDepth: 1, settingsEntry: crypto.randomUUID() };
+    const pushed: Pushed = { settingsDepth: 1, settingsVisit: crypto.randomUUID() };
     history.pushState(pushed, "", address);
   }
   // Opened again on a page's entry or a suspended search's, as by a reload, the screen shows no page
@@ -113,7 +114,7 @@ export function openSettings(section: Section | null = null) {
     settingsDepth: depth() + 1,
     pages: counted("pages"),
     search: counted("search"),
-    settingsEntry: crypto.randomUUID(),
+    settingsVisit: crypto.randomUUID(),
   };
   history.pushState(pushed, "", address);
   setPlace(placeAt(address));

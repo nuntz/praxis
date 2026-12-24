@@ -181,15 +181,18 @@ export function effectLines(tool: string, effects: Effect[]): EffectLine[] {
   });
 }
 
+/** Whether what an Effect is on is a record, and not a setting, a Held Change or another thing. */
+export function isRecordKind(kind: Effect["kind"]): kind is RecordKind {
+  return RECORDS.has(kind);
+}
+
 /**
  * The record an Effect names, where its summary can link to it: null for what is no record, as a
  * setting or a Held Change, and for a record whose summary was blanked as it was removed for good or
  * moved, which has no words to link.
  */
 export function recordNamed({ kind, id, summary }: Effect): RecordNamed | null {
-  if (summary === "") return null;
-  if (kind !== "entry" && kind !== "task" && kind !== "project" && kind !== "person") return null;
-  return { kind, id, summary };
+  return summary !== "" && isRecordKind(kind) ? { kind, id, summary } : null;
 }
 
 /** A caller as Changes names them. */

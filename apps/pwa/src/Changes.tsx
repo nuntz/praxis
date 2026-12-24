@@ -31,12 +31,12 @@ import { Fold } from "./design/Fold.tsx";
 import { Said } from "./design/Said.tsx";
 import { Problem } from "./design/SettingRows.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
-import { focusIfLost, focusInOrLost } from "./hand-focus.ts";
+import { focusInOrLost, focusInView } from "./hand-focus.ts";
 import { spendKey } from "./held-key.ts";
 import { keptAsShown } from "./kept-as-shown.ts";
 import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
-import { followed, settingsEntry } from "./place.ts";
+import { followed, settingsVisit } from "./place.ts";
 import { SettingsSection, sectionHeadingId } from "./SettingsSection.tsx";
 import { earlierFocus } from "./show-earlier.ts";
 import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
@@ -98,24 +98,25 @@ type ChangesPlace = {
 type ConnectionNamed = { id: string; name: string };
 
 /**
- * Keeps where Changes was left by a link to the Trash until Back returns to it: to the very entry
- * of the browser's history it was left from, so opened any other way it reads afresh. Settings
- * makes one as it opens, so leaving Settings, a switch of Context and a reload each forget it.
+ * Keeps where Changes was left by a link to the Trash, by the entry of the browser's history it was
+ * left from (`settingsVisit`), for Back to it, however often: opened any other way it reads afresh.
+ * Settings makes one as it opens, so leaving Settings, a switch of Context and a reload each forget
+ * them all.
  */
 export function changesLeft() {
-  let left: { entry: string; place: ChangesPlace } | null = null;
+  const kept = new Map<string, { to: string | null; place: ChangesPlace }>();
   return {
-    /** Changes is about to be left from here. */
-    keep(place: ChangesPlace) {
-      const entry = settingsEntry();
-      left = entry === null ? null : { entry, place };
-    },
-    /** Where it was left, once, if it is being gone back to. */
-    take(): ChangesPlace | null {
-      if (left === null || left.entry !== settingsEntry()) return null;
-      const { place } = left;
-      left = null;
-      return place;
+    /** Where it was left from this visit, if Back returns to it. */
+    at: (visit: string | null) => (visit === null ? null : (kept.get(visit)?.place ?? null)),
+    /**
+     * It is left from a visit, as `place`, by a link to the Trash or, as Forward goes, to where
+     * that link led before. Left to anywhere else, or as no place, it is forgotten.
+     */
+    leave(from: string | null, byLink: boolean, place: ChangesPlace | null) {
+      if (from === null) return;
+      const to = settingsVisit();
+      if (place && (byLink || kept.get(from)?.to === to)) kept.set(from, { to, place });
+      else kept.delete(from);
     },
   };
 }
@@ -143,11 +144,26 @@ function horizonOf(read: readonly Line[], from: From | null): string {
   return horizons.toSorted().at(-1) ?? "";
 }
 
+/**
+ * Whether the lines read reach as far back as the list did where it was left: past its oldest line,
+ * or to it with the line of the link followed among them, as lines of one instant can be parted by
+ * a page's end.
+ */
+function reaches({ backTo, link }: ChangesPlace, read: readonly Line[], from: From): boolean {
+  const horizon = horizonOf(read, from);
+  if (horizon !== backTo) return horizon < backTo;
+  return read.some(
+    (line) =>
+      line.kind === "change" &&
+      line.change.effects.some((effect) => linkKey(line.change, effect) === link),
+  );
+}
+
 /** What the lines are given for their records' links. */
 type Links = {
   follow: (link: LinkFollowed) => void;
-  /** Whether the list is drawn as gone back to from the Trash, at the link of this key. */
-  returnsTo: (key: string) => boolean;
+  /** Whether the list is drawn to give the focus to the link of this key. */
+  drawnFor: (key: string) => boolean;
 };
 
 /** Whether a change was made by the caller the list is narrowed to. */
@@ -191,8 +207,13 @@ export function Changes(props: {
   const contextId = useContextId();
   const live = useLive();
   // Gone back to from the Trash, where it was left, until the list is shown so again.
-  const returned = untrack(() => props.left).take();
+  const visit = settingsVisit();
+  const left = untrack(() => props.left);
+  const returned = left.at(visit);
   let returning = returned;
+  // The link followed to the Trash last, here or as it was left from here before.
+  let linkToTrash = returned?.link ?? null;
+  let leavesByLink = false;
   const [asked, setAsked] = createSignal<Asked>({ by: returned?.by ?? null });
   const narrowed = () => asked().by;
   // Whether the list before is gone, as the one narrowed to could not be read: until one is.
@@ -225,11 +246,11 @@ export function Changes(props: {
       const about = asked();
       const first = await onePage(about, from);
       // Gone back to from the Trash, the first page reaches as far back as the list did.
-      const backTo = from === null ? returning?.backTo : undefined;
-      if (backTo === undefined || !first.ok) return first;
+      const to = from === null ? returning : null;
+      if (to === null || !first.ok) return first;
       let { items, next_cursor } = first.value;
       // Narrowed meanwhile, its answer is dropped, so no more of it is read.
-      while (next_cursor !== null && asked() === about && horizonOf(items, next_cursor) > backTo) {
+      while (next_cursor !== null && asked() === about && !reaches(to, items, next_cursor)) {
         const next = await onePage(about, next_cursor);
         if (!next.ok) return next;
         items = [...items, ...next.value.items];
@@ -289,25 +310,28 @@ export function Changes(props: {
   });
   // Show earlier hands the focus to the first line it brought.
   const earlier = earlierFocus({ rows: ".change-line", more: listed.more });
+  // The link that takes the focus once the list is drawn, for the fold it is in to be drawn open.
+  let drawnFor: string | null = returned?.link ?? null;
   /**
    * A list is about to be drawn. Gone back to from the Trash, the focus goes to the link followed,
-   * unless the person has moved on while the list was read, or stays on the section's heading if
-   * the link is gone. A link drawn afresh without its words, as its record was removed for good,
-   * leaves the focus it held to the heading too.
+   * unless the person has moved on while the list was read. A link that held the focus as its
+   * change was drawn afresh keeps it. Where the link is gone, as with its line, or with its words
+   * once its record is removed for good, the section's heading has the focus.
    */
   function linkShown() {
-    const to = returning?.link;
+    const back = returning !== null;
     const at = document.activeElement;
     const held = at?.matches(".change-link") ? at : null;
+    drawnFor = returning?.link ?? held?.getAttribute("data-link") ?? null;
+    returning = null;
+    if (drawnFor === null) return;
+    const selector = `[data-link="${CSS.escape(drawnFor)}"]`;
     queueMicrotask(() => {
+      drawnFor = null;
       const heading = document.getElementById(sectionHeadingId("changes"));
-      if (to !== undefined) {
-        returning = null;
-        const link = document.querySelector<HTMLElement>(`[data-link="${CSS.escape(to)}"]`);
-        if (link === null || !focusInOrLost(heading)) return;
-        link.scrollIntoView({ block: "center" });
-        link.focus({ preventScroll: true });
-      } else if (held && !held.isConnected) focusIfLost(heading);
+      if (!(back ? focusInOrLost(heading) : focusInOrLost(null))) return;
+      const to = document.querySelector<HTMLElement>(selector) ?? heading;
+      if (to) focusInView(to);
     });
   }
   const problem = listed.problem;
@@ -384,22 +408,32 @@ export function Changes(props: {
       return setSaid({ text: nowhereSaid(link.record, where) });
     }
     link.saysNowhere(null);
-    const oldest = lines().at(-1);
-    if (where.in === "trash" && oldest) {
-      props.left.keep({
-        by: narrowed(),
-        connections: connectionOptions(),
-        backTo: atOf(oldest),
-        link: link.key,
-      });
+    if (where.in === "trash") {
+      linkToTrash = link.key;
+      leavesByLink = true;
     }
     props.onShowRecord(where);
   });
-  onCleanup(() => void follow(null));
+  onCleanup(() => {
+    void follow(null);
+    left.leave(visit, leavesByLink, returning ?? placeNow());
+  });
+
+  /** Changes as it is shown now, to be gone back to at the link to the Trash followed last. */
+  function placeNow(): ChangesPlace | null {
+    const oldest = lines().at(-1);
+    if (linkToTrash === null || !oldest) return null;
+    return {
+      by: narrowed(),
+      connections: connectionOptions(),
+      backTo: atOf(oldest),
+      link: linkToTrash,
+    };
+  }
 
   const links: Links = {
     follow: (link) => void follow(link),
-    returnsTo: (key) => returning?.link === key,
+    drawnFor: (key) => drawnFor === key,
   };
 
   function narrow(option: string) {
@@ -499,7 +533,7 @@ function ChangeLine(props: { change: Change; time: Intl.DateTimeFormat; links: L
 /**
  * One line of a change's Effects. A rule's folded opens in place to list each by its summary,
  * unless none has one, as what was removed for good has not. Its own words only open it, and it is
- * drawn open where the person goes back to a link in it.
+ * drawn open where a link in it takes the focus.
  */
 function EffectItem(props: { change: Change; line: EffectLine; links: Links }) {
   const folded = () => (props.line.kind === "folded" ? props.line : null);
@@ -522,7 +556,7 @@ function EffectItem(props: { change: Change; line: EffectLine; links: Links }) {
             <Fold
               words={<span class="change-kind">{line().words}</span>}
               open={line().effects.some((effect) =>
-                props.links.returnsTo(linkKey(props.change, effect)),
+                props.links.drawnFor(linkKey(props.change, effect)),
               )}
             >
               <For each={line().effects}>

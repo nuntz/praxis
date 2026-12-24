@@ -6,6 +6,7 @@ import {
   createUniqueId,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js";
@@ -82,6 +83,8 @@ export function Trash(props: {
   onProblem: (message: string) => void;
 }) {
   const callTool = useCallTool();
+  // Left before the item was shown, it is not what the Trash opened again shows.
+  onCleanup(() => setToShow(null));
   /** The items restored here since the last read shown, gone from the list before it reads so. */
   const [restoredHere, setRestoredHere] = createSignal<ReadonlySet<string>>(new Set());
   // Read again on every change, since any delete, restore or removal changes it. What the read met

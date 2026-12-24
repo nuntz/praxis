@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import {
-  boxOf,
+  boxesOf,
   callContextTool,
   closeSettings,
   contextOfOwn,
@@ -165,14 +165,14 @@ test("a rule's fold, opened by its own words alone, links each Task in it, and o
   await shownInTrash(page, words);
 });
 
-test("a record in neither the Context nor the Trash says so at its link, and with Praxis not reached the link says that, each read out with the focus kept, and followed again it leads where the record is", async ({
+test("a record in neither the Context nor the Trash says so at its link, and with Praxis not reached the link says that, each read out and Changes staying with the focus on it", async ({
   page,
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Changes to nowhere");
   const gone = "Sell the piano";
   const kept = "Tune the guitar";
   const { record } = await callContextTool(page, id, "record_entry", { words: gone });
-  const { record: entry } = await callContextTool(page, id, "record_entry", { words: kept });
+  await callContextTool(page, id, "record_entry", { words: kept });
   await callContextTool(page, id, "delete_entry", { id: record.id });
   const live = await holdLiveChanges(page);
   await page.goto("/");
@@ -204,12 +204,27 @@ test("a record in neither the Context nor the Trash says so at its link, and wit
   await expect(heard(page, `${kept}: Praxis could not be reached.`)).toBeVisible();
   await expect(keptLink).toBeFocused();
   await expect(page).toHaveURL("/settings/changes");
+  await page.context().setOffline(false);
+});
 
+test("a link that said Praxis could not be reached, followed again once it is, leads to the record", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes reached again");
+  const words = "Tune the guitar";
+  const { record } = await callContextTool(page, id, "record_entry", { words });
+  await page.goto("/");
+  const { line } = await openChanges(page);
+  await expect(line(words)).toHaveCount(1);
+  await page.context().setOffline(true);
+  await line(words).getByRole("link", { name: words, exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(line(words)).toContainText(`${words}, Praxis could not be reached`);
   await page.context().setOffline(false);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/");
   await expect(
-    page.getByRole("region", { name: "Journal" }).locator(`[id="entry-${entry.id}"]`),
+    page.getByRole("region", { name: "Journal" }).locator(`[id="entry-${record.id}"]`),
   ).toBeFocused();
 });
 
@@ -255,9 +270,8 @@ test("the last link followed wins, and one still out leads nowhere once Changes 
 });
 
 /** Each link's target at least this high, and none reaching into the one over it. */
-async function apart(targets: Locator[], high: number, named: string) {
-  const boxes = [];
-  for (const target of targets) boxes.push(await boxOf(target));
+async function apart(page: Page, targets: Locator[], high: number, named: string) {
+  const boxes = await boxesOf(page, ...targets);
   for (const [at, box] of boxes.entries()) {
     expect(box.height, `${named}, ${at + 1}`).toBeGreaterThanOrEqual(high - 0.1);
     const over = boxes[at - 1];
@@ -298,9 +312,9 @@ test("each change's link is a finger's target, 44px on a touch screen at any wid
     await page.setViewportSize(size);
     await expect(links.first()).toBeVisible();
     const at = `at ${size.width}px`;
-    await apart(await made.all(), high, `a change's own links ${at}`);
+    await apart(page, await made.all(), high, `a change's own links ${at}`);
     const [entry, ...inFold] = await links.all();
-    await apart([entry as Locator, fold, ...inFold], high, `with a fold ${at}`);
+    await apart(page, [entry as Locator, fold, ...inFold], high, `with a fold ${at}`);
     expect(
       await changes.evaluate(({ parentElement: scrolls }) =>
         scrolls ? scrolls.scrollWidth - scrolls.clientWidth : null,
@@ -316,8 +330,11 @@ test("each change's link is a finger's target, 44px on a touch screen at any wid
   const ringed = first.locator("span");
   await expect(first).toHaveCSS("outline-style", "none");
   await expect(ringed).toHaveCSS("outline", "2px solid rgb(26, 29, 35)");
-  const ring = await boxOf(ringed);
-  const box = await boxOf(changes.getByRole("list", { name: "Changes and reads" }));
+  const [ring, box] = await boxesOf(
+    page,
+    ringed,
+    changes.getByRole("list", { name: "Changes and reads" }),
+  );
   expect(ring.height).toBeLessThan(30);
   // 2px drawn 2px off, whole inside the box that cuts what runs past it.
   expect(ring.x - 4).toBeGreaterThanOrEqual(box.x);
@@ -352,7 +369,7 @@ test("Back from the Trash shows Changes as it was left: its caller, its earlier 
   await link.click();
   await shownInTrash(page, words);
 
-  // Two pages' worth of changes came meanwhile, and the line followed is still found.
+  // A change came meanwhile, so the page the line followed was on now ends before it.
   const meanwhile = "Called the plumber";
   await callContextTool(page, id, "record_entry", { words: meanwhile });
   await page.goBack();
@@ -455,4 +472,154 @@ test("a reload and a switch of Context forget where Changes was left", async ({
   await expect(line("Entry sent to the Trash")).toHaveCount(1);
   await expect(chosen).toHaveText("Anyone");
   await expect(heading).toBeFocused();
+});
+
+test("Back returns to Changes as it was left each time, from each link followed to the Trash, and one left any other way reads afresh", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes left twice");
+  const [first, second] = ["Mow the lawn", "Trim the hedge"];
+  for (const words of [first, second]) {
+    const { record } = await callContextTool(page, id, "record_entry", { words });
+    await callContextTool(page, id, "delete_entry", { id: record.id });
+  }
+  await page.goto("/");
+  const { changes, lines, heading } = await openChanges(page);
+  const madeBy = changes.getByRole("combobox", { name: "Made by" });
+  const chosen = madeBy.getByRole("option", { selected: true });
+  const linkTo = (words: string) =>
+    lines
+      .filter({ hasText: "Entry sent to the Trash" })
+      .getByRole("link", { name: words, exact: true });
+  const leftAt = async (words: string, by: string) => {
+    await expect(page).toHaveURL("/settings/changes");
+    await expect(linkTo(words)).toBeFocused();
+    await expect(chosen).toHaveText(by);
+  };
+
+  await madeBy.selectOption({ label: "You" });
+  await linkTo(first).click();
+  await shownInTrash(page, first);
+  await page.goBack();
+  await leftAt(first, "You");
+  await page.goForward();
+  await expect(page).toHaveURL("/settings/trash");
+  await page.goBack();
+  await leftAt(first, "You");
+
+  // Left from another entry of the browser's history too, each is gone back to as it was.
+  await linkTo(first).click();
+  await shownInTrash(page, first);
+  await showSection(page, "Changes");
+  await expect(chosen).toHaveText("Anyone");
+  await linkTo(second).click();
+  await shownInTrash(page, second);
+  await page.goBack();
+  await leftAt(second, "Anyone");
+  await page.goBack();
+  // On a phone the list of sections was between them.
+  if (onPhone(testInfo)) await page.goBack();
+  await expect(page).toHaveURL("/settings/trash");
+  await page.goBack();
+  await leftAt(first, "You");
+
+  await showSection(page, "General");
+  await page.goBack();
+  if (onPhone(testInfo)) await page.goBack();
+  await expect(page).toHaveURL("/settings/changes");
+  await expect(lines).toHaveCount(4);
+  await expect(chosen).toHaveText("Anyone");
+  await drawn(page);
+  await expect(heading).toBeFocused();
+});
+
+test("back from the Trash, the link followed is found where a change of the same instant ends the page before it", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes of one instant");
+  const words = "Sell the piano";
+  const { record } = await callContextTool(page, id, "record_entry", { words });
+  await callContextTool(page, id, "delete_entry", { id: record.id });
+  // A page is 50 changes: the delete is the last of the first page, and the first of the next once
+  // one more comes.
+  for (let at = 1; at <= 49; at++) {
+    await callContextTool(page, id, "record_entry", { words: `Filler ${at}.` });
+  }
+  // As two calls of one instant, the delete and the change after it.
+  let instant: string | undefined;
+  await page.route(new RegExp(`/api/contexts/${id}/tools/list_changes$`), async (route) => {
+    const response = await route.fetch();
+    const { value } = await response.json();
+    type Listed = { at: string; tool: string; effects: { summary: string }[] };
+    const items = value.items as Listed[];
+    instant ??= items.find(({ effects }) => effects[0]?.summary === "Filler 1.")?.at;
+    for (const item of items) if (item.tool === "delete_entry" && instant) item.at = instant;
+    await route.fulfill({ response, json: { ok: true, value } });
+  });
+  await page.goto("/");
+  const { lines, line } = await openChanges(page);
+  await expect(lines).toHaveCount(50);
+  const link = line("Entry sent to the Trash").getByRole("link", { name: words, exact: true });
+  await link.click();
+  await shownInTrash(page, words);
+  await callContextTool(page, id, "record_entry", { words: "Called the plumber" });
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+});
+
+test("a link keeps the focus as its change is drawn afresh, a record beside it removed for good", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Changes drawn afresh");
+  const words = "Plan the move";
+  const { record } = await callContextTool(page, id, "record_entry", {
+    words,
+    tasks: [{ title: "Book the van" }],
+  });
+  const [task] = record.tasks;
+  await callContextTool(page, id, "delete_task", { id: task.id });
+  await page.goto("/");
+  const { line } = await openChanges(page);
+  const links = line("Entry made").getByRole("link");
+  await expect(links).toHaveText([words, "Book the van"]);
+  await links.first().focus();
+  await callContextTool(page, id, "remove_for_good", { id: task.id });
+  await expect(links).toHaveText([words]);
+  await drawn(page);
+  await expect(links).toBeFocused();
+});
+
+test("the Trash left before it showed the item a link led to, and opened again, gives its Restore no focus", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Trash left early");
+  const words = "Mow the lawn";
+  const { record } = await callContextTool(page, id, "record_entry", { words });
+  await callContextTool(page, id, "delete_entry", { id: record.id });
+  await page.goto("/");
+  const { line } = await openChanges(page);
+  await expect(line("Entry sent to the Trash")).toHaveCount(1);
+  const reading = new RegExp(`/api/contexts/${id}/tools/list_trash$`);
+  // The link's own read of the Trash is answered, and the Trash's as it opens held.
+  let reads = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(reading, async (route) => {
+    reads += 1;
+    if (reads === 2) await held;
+    await route.continue().catch(() => {});
+  });
+  await line("Entry sent to the Trash").getByRole("link", { name: words, exact: true }).click();
+  await expect.poll(() => reads).toBe(2);
+  await expect(page).toHaveURL("/settings/trash");
+  await page.goBack();
+  await expect(line("Entry sent to the Trash")).toHaveCount(1);
+  release();
+  const trash = await showSection(page, "Trash");
+  await expect(trash.getByTestId("trash-item")).toHaveCount(1);
+  await drawn(page);
+  await expect(trash.getByRole("heading", { name: "Trash", exact: true })).toBeFocused();
 });
