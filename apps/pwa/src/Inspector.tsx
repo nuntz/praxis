@@ -266,6 +266,8 @@ export function Inspector(props: {
     if (props.changes.holds(of)) return asHeld();
     const trashed = await inTrash(current, callTool, of.id);
     if (!current() || props.changes.holds(of)) return asHeld();
+    // The page closed meanwhile, as by the answer to its Project's move, which said where it went.
+    if (gone) return asHeld();
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
     if (trashed === null) return failed;

@@ -392,6 +392,28 @@ test("a Project moved to another Context from its page leaves the caret in the J
   await goesOnWriting();
 });
 
+test("a Project's move answered while its page reads where the Project went stays said once that read is in", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { pages, offerMove } = await besideTheJournal(page, testInfo);
+  const { moveIt, movedSaid } = await offerMove(away);
+  // The page finds its Project gone as the live channel tells of the move, and asks the Trash.
+  const trash = await holdAnswers(page, "list_trash");
+  const answers = await holdAnswers(page, "move_record");
+  await moveIt.click();
+  await answers.sent({});
+  await trash.sent({});
+  await answers.stop();
+  await expect(pages).toHaveCount(0);
+  await expect(movedSaid).toBeAttached();
+  const trashRead = page.waitForResponse(/\/tools\/list_trash$/);
+  await trash.stop();
+  await (await trashRead).finished();
+  await page.evaluate(() => new Promise((drawn) => setTimeout(drawn)));
+  await expect(movedSaid).toBeAttached();
+});
+
 test("a Project's move answered once the person has gone back and opened another page leaves that page open and its focus in it", async ({
   page,
 }, testInfo) => {
