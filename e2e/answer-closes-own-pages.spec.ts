@@ -151,29 +151,35 @@ type Changed = {
   says?: string;
 };
 
+const DELETE: Changed = {
+  named: "a Task's Delete",
+  of: LAMP,
+  tool: "delete_task",
+  make: (from) => from.getByRole("button", { name: /^Delete/ }).click(),
+  says: `“${LAMP}” is in the Trash. Restore`,
+};
+
+const DROP: Changed = {
+  named: "a Task's Drop",
+  of: LAMP,
+  tool: "drop_task",
+  make: (from) => from.getByRole("button", { name: /^Drop/ }).click(),
+  says: `Dropped “${LAMP}”. Reopen`,
+};
+
+const FINISH: Changed = {
+  named: "a Project's Finish",
+  of: LIGHTS,
+  tool: "finish_project",
+  make: (from) => from.getByRole("button", { name: /^Finish/ }).click(),
+  says: `Finished ${LIGHTS}. Its 1 open Task was dropped, and stays dropped if it is reopened. Reopen`,
+};
+
 /** The changes that end with the record gone from Attention, which close its pages. */
 const ENDS: Changed[] = [
-  {
-    named: "a Task's Delete",
-    of: LAMP,
-    tool: "delete_task",
-    make: (from) => from.getByRole("button", { name: /^Delete/ }).click(),
-    says: `“${LAMP}” is in the Trash. Restore`,
-  },
-  {
-    named: "a Task's Drop",
-    of: LAMP,
-    tool: "drop_task",
-    make: (from) => from.getByRole("button", { name: /^Drop/ }).click(),
-    says: `Dropped “${LAMP}”. Reopen`,
-  },
-  {
-    named: "a Project's Finish",
-    of: LIGHTS,
-    tool: "finish_project",
-    make: (from) => from.getByRole("button", { name: /^Finish/ }).click(),
-    says: `Finished ${LIGHTS}. Its 1 open Task was dropped, and stays dropped if it is reopened. Reopen`,
-  },
+  DELETE,
+  DROP,
+  FINISH,
   {
     named: "a Project's Drop",
     of: LIGHTS,
@@ -254,11 +260,11 @@ async function changeUnanswered(screen: Screen, change: Changed) {
   await change.make(screen.pageOf(change.of));
   await answer.sent({});
   return {
-    /** Let the answer in, and wait until the screen has read Attention for it. */
+    /** Let the answer in, and wait until the screen has it. */
     async comes() {
-      const read = screen.page.waitForRequest(/\/tools\/view_attention$/);
+      const has = screen.page.waitForResponse(new RegExp(`/tools/${change.tool}$`));
       await answer.stop();
-      await read;
+      await (await has).finished();
       if (change.says) await screen.says(change.says);
     },
   };
@@ -279,7 +285,6 @@ for (const change of [...ENDS, ...CHOICES, TURNED]) {
   });
 }
 
-const [DELETE, DROP, FINISH] = ENDS as [Changed, Changed, Changed];
 const RECURRENCE = CHOICES[0] as (typeof CHOICES)[number];
 
 for (const [what, name] of [
@@ -315,13 +320,16 @@ async function changeOnItsWay(
   return call;
 }
 
-/** The page of `name` is held: it neither goes back nor sends anything, whatever is pressed. */
+/** The page of the Task `name` is held: it neither goes back nor sends anything, whatever is pressed. */
 async function isHeld(screen: Screen, name: string) {
   const { page, pageOf, back } = screen;
   const held = pageOf(name);
   await expect(back(name)).toBeDisabled();
   await expect(held.getByRole("button", { name: /^Drop/ })).toBeDisabled();
   await expect(held.getByRole("button", { name: /^Delete/ })).toBeDisabled();
+  await expect(held.getByRole("button", { name: /^Turn into a Project/ })).toBeDisabled();
+  await choice(held, /^Delegated to /);
+  await expect(held.getByRole("heading", { name: "Delegated to", exact: true })).toHaveCount(0);
   await held.getByRole("textbox").first().press("Escape");
   await expect(held).toBeVisible();
   await screen.pressTheTab();
@@ -386,8 +394,11 @@ for (const change of CHOICES) {
     const call = await changeOnItsWay(screen, change);
     await screen.openFromJournal(LAMP);
     await expect(screen.back(LAMP)).toBeDisabled();
+    // The reads that would show it are held: what is shown is the answer's own.
+    const reads = await holdAnswers(page, "get_task");
     call.letGo();
     await expect(screen.pageOf(LAMP).getByRole("button", { name: change.chosen })).toBeVisible();
+    await reads.stop();
     await expect(screen.back(LAMP)).toBeEnabled();
     if (change.says) await screen.says(change.says);
     await expect(screen.pages).toHaveCount(1);
@@ -403,8 +414,11 @@ test("a Task's page opened again from the Journal once another's was closed, whi
   await screen.back(LOCK).click();
   await screen.openFromJournal(LAMP);
   await expect(screen.back(LAMP)).toBeDisabled();
+  // The reads that would show it are held: what is shown is the answer's own.
+  const reads = await holdAnswers(page, "get_task");
   call.letGo();
   await expect(screen.pageOf(LAMP).getByRole("button", { name: RECURRENCE.chosen })).toBeVisible();
+  await reads.stop();
   await expect(screen.back(LAMP)).toBeEnabled();
 });
 

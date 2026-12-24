@@ -6,7 +6,7 @@ import { type Opened, openKey } from "./open-key.ts";
  * What the answer to a change made from a page does in the panel of pages open over Attention as it
  * comes, which may be another than the one it was sent from (section 8.3).
  */
-export type OpenPanel = {
+export type ShownPanel = {
   /** Show a Task or a Project as the answer gave it, where its own page is the one shown. */
   place: (record: { task: Task } | { project: Project }) => void;
   /** Close every page of this record, with any choice open over it. */
@@ -19,35 +19,36 @@ export type OpenPanel = {
 
 /**
  * The changes made from the pages over Attention whose answer is out, by the record each was sent
- * for, and the panel now open. The column keeps them, not the panel: the person can open another
+ * for, and the panel now shown. The column keeps them, not the panel: the person can open another
  * record's page meanwhile and close it, which disposes the panel, then open the first again.
  */
 export type PageChanges = {
-  /** Whether a change that holds this record's pages is on its way. */
-  out: (of: Opened) => boolean;
-  /** One is sent: this record's pages are held until what this returns is called. */
-  sent: (of: Opened) => () => void;
-  /** The panel open now, or null while no page is. */
-  panel: () => OpenPanel | null;
-  /** Called in a panel's setup: it is the one open until it is disposed. */
-  opened: (panel: OpenPanel) => void;
+  /** Whether this record's pages are held, a change made from one of them on its way. */
+  holds: (of: Opened) => boolean;
+  /** A change is sent: this record's pages are held until what this returns is called. */
+  hold: (of: Opened) => () => void;
+  /** The panel shown now, or null while no page is. */
+  panel: () => ShownPanel | null;
+  /** Called in a panel's setup: it is the one shown until it is disposed. */
+  shows: (panel: ShownPanel) => void;
 };
 
 export function createPageChanges(): PageChanges {
-  const [records, setRecords] = createSignal<ReadonlySet<string>>(new Set());
-  let open: OpenPanel | null = null;
+  // The records whose pages are held, by their own keys.
+  const [held, setHeld] = createSignal<ReadonlySet<string>>(new Set());
+  let shown: ShownPanel | null = null;
   return {
-    out: (of) => records().has(openKey(of)),
-    sent(of) {
+    holds: (of) => held().has(openKey(of)),
+    hold(of) {
       const key = openKey(of);
-      setRecords((out) => new Set(out).add(key));
-      return () => setRecords((out) => new Set([...out].filter((each) => each !== key)));
+      setHeld((records) => new Set(records).add(key));
+      return () => setHeld((records) => new Set([...records].filter((each) => each !== key)));
     },
-    panel: () => open,
-    opened(panel) {
-      open = panel;
+    panel: () => shown,
+    shows(panel) {
+      shown = panel;
       onCleanup(() => {
-        if (open === panel) open = null;
+        if (shown === panel) shown = null;
       });
     },
   };

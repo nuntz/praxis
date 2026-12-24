@@ -172,7 +172,7 @@ export function Inspector(props: {
    */
   const sending = () => {
     const of = subject();
-    return of !== null && props.changes.out(of);
+    return of !== null && props.changes.holds(of);
   };
   /**
    * The Task and the Project the pages show, each as last read or as a write's answer gave it, read
@@ -241,9 +241,9 @@ export function Inspector(props: {
     if (!current()) return failed;
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (failed.error.code !== "not_found" || named === undefined) return failed;
-    if (props.changes.out(of)) return asHeld();
+    if (props.changes.holds(of)) return asHeld();
     const trashed = await inTrash(current, callTool, of.id);
-    if (!current() || props.changes.out(of)) return asHeld();
+    if (!current() || props.changes.holds(of)) return asHeld();
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
     if (trashed === null) return failed;
@@ -324,11 +324,14 @@ export function Inspector(props: {
   }
 
   /**
-   * What was chosen on this choice's page is in, which closes that page and no other: one opened
-   * since has taken its place, its own Task's opened again too.
+   * Send what was chosen on the choice's page on top: its answer closes that page and no other, one
+   * opened since having taken its place, its own Task's opened again too.
    */
-  function closeChoice(choice: Page | undefined) {
-    if (choice !== undefined && top() === choice) closeTop(holdsFocus());
+  async function choose(send: () => Promise<Task | null>): Promise<Task | null> {
+    const choice = top();
+    const written = await send();
+    if (written && top() === choice) closeTop(holdsFocus());
+    return written;
   }
 
   function closeTop(handsOn: boolean) {
@@ -406,9 +409,9 @@ export function Inspector(props: {
     return true;
   }
 
-  // What the answer to a change does, it does in the panel open as it comes, which is this one
+  // What the answer to a change does, it does in the panel shown as it comes, which is this one
   // until it is disposed: the pages it was sent from may have gone, and its record's opened again.
-  props.changes.opened({
+  props.changes.shows({
     place: (record) => ("task" in record ? placeTask(record.task) : placeProject(record.project)),
     leave,
     turnInto,
@@ -430,7 +433,7 @@ export function Inspector(props: {
    * The pages over `rest` close with nobody going back. A read or a move of this panel's answered
    * once it has gone closes nothing: a page opened since is another panel's, whose own read tells
    * what became of its record, and a focus on nothing is no longer this one's. Any other change's
-   * answer closes through the panel then open (`changes.panel()`).
+   * answer closes through the panel then shown (`changes.panel()`).
    */
   function closeTo(rest: Page[]) {
     if (gone) return;
@@ -474,8 +477,8 @@ export function Inspector(props: {
   ): Promise<ToolOutput[N] | null> {
     // Only a write that holds the page waits on another: a title or a date changed meanwhile is
     // sent all the same, never dropped.
-    if (holds && props.changes.out(of)) return null;
-    const answered = holds ? props.changes.sent(of) : undefined;
+    if (holds && props.changes.holds(of)) return null;
+    const release = holds ? props.changes.hold(of) : undefined;
     records.endRefusal();
     try {
       // A Context tool's input and output are its own, whatever the caller also reaches.
@@ -494,7 +497,7 @@ export function Inspector(props: {
       refused(unreachableMessage(error));
       return null;
     } finally {
-      answered?.();
+      release?.();
     }
   }
 
@@ -559,31 +562,28 @@ export function Inspector(props: {
 
   async function setRecurrence(rule: NewRecurrence | null) {
     const shown = shownTask();
-    const choice = top();
     if (!shown) return;
-    const written =
+    await choose(() =>
       rule === null
-        ? await writeTask("remove_recurrence", { id: shown.id })
-        : await writeTask("set_recurrence", { id: shown.id, recurrence: rule });
-    if (written) closeChoice(choice);
+        ? writeTask("remove_recurrence", { id: shown.id })
+        : writeTask("set_recurrence", { id: shown.id, recurrence: rule }),
+    );
   }
 
   async function delegate(personId: string | null) {
     const shown = shownTask();
-    const choice = top();
     if (!shown) return;
-    const written =
+    await choose(() =>
       personId === null
-        ? await writeTask("take_back_task", { id: shown.id })
-        : await writeTask("delegate_task", { id: shown.id, person_id: personId });
-    if (written) closeChoice(choice);
+        ? writeTask("take_back_task", { id: shown.id })
+        : writeTask("delegate_task", { id: shown.id, person_id: personId }),
+    );
   }
 
   async function waitOn(on: WaitTarget, name: string) {
     const shown = shownTask();
-    const choice = top();
     if (!shown) return;
-    const written = await writeTask("wait_on", { id: shown.id, on });
+    const written = await choose(() => writeTask("wait_on", { id: shown.id, on }));
     if (!written) return;
     // A Task left Waiting and not due leaves Attention until the wait ends (section 8.3).
     const due = written.due_date !== null && written.due_date <= todayIn(props.timeZone);
@@ -592,7 +592,6 @@ export function Inspector(props: {
         text: `“${written.title}” waits on “${name}”, and leaves Attention until that ends.`,
       });
     }
-    closeChoice(choice);
   }
 
   async function stopWaiting(on: WaitTarget) {
@@ -618,17 +617,15 @@ export function Inspector(props: {
 
   async function place(projectId: string | null) {
     const shown = shownTask();
-    const choice = top();
     if (!shown) return;
-    const written = await writeTask("move_task", { id: shown.id, project_id: projectId });
-    if (written) closeChoice(choice);
+    await choose(() => writeTask("move_task", { id: shown.id, project_id: projectId }));
   }
 
   async function makeProject() {
     const shown = shownTask();
     if (!shown) return;
     const from: Opened = { kind: "task", id: shown.id };
-    const written = await write(from, "make_project_from_task", { id: shown.id });
+    const written = await write(from, "make_project_from_task", { id: from.id });
     if (!written) return;
     const made = written.record;
     // Its page opening shows what was made; with none opened, over a page the person opened since or
@@ -655,7 +652,7 @@ export function Inspector(props: {
     const shown = shownTask();
     if (!shown) return;
     const of: Opened = { kind: "task", id: shown.id };
-    const written = await write(of, "delete_task", { id: shown.id });
+    const written = await write(of, "delete_task", { id: of.id });
     if (!written) return;
     props.onSaid(goneSaid(of, shown.title, true));
     props.changes.panel()?.leave(of);
@@ -708,7 +705,7 @@ export function Inspector(props: {
     const shown = shownProject();
     if (!shown) return;
     const of: Opened = { kind: "project", id: shown.id };
-    const written = await write(of, "delete_project", { id: shown.id });
+    const written = await write(of, "delete_project", { id: of.id });
     if (!written) return;
     props.onSaid(goneSaid(of, shown.name, true));
     props.changes.panel()?.leave(of);
