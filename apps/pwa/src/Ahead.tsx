@@ -175,7 +175,7 @@ function AheadEntry(props: {
         openKey={key}
         onTask={props.onTask}
         onFinished={props.onFinished}
-        onProblem={(message, again) => props.onRefused(message, again, key)}
+        onProblem={(message, { again }) => props.onRefused(message, again, key)}
         onSending={() => props.onSending(key)}
       />
     );

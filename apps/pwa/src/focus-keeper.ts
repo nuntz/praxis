@@ -27,10 +27,15 @@ export type FocusKeeper = {
   undoing: () => void;
   /** An undo's own read done, with the key of the row it brings back, or null. */
   undone: (returnsTo: string | null) => void;
-  /** An undo refused, what it left said on a new line. */
+  /** An undo or a Try again refused, its button gone from what the line says now. */
   refused: () => void;
   /** A Task finished from its row, by `control`, and said on the line. */
   finished: (control: HTMLElement) => void;
+  /**
+   * A late refusal gone from the line with the focus on its Try again, no other's there to take it:
+   * the focus goes to the row of its record (its own key), as from a page of it shut.
+   */
+  refusalGone: (record: string) => void;
   /** The said line replaced by `replace`, keeping the focus where the line had it. */
   replaceLine: (replace: () => void) => void;
   /**
@@ -61,8 +66,10 @@ export function createFocusKeeper(options: {
   // The weeks ahead shown, their read followed: one to wait for.
   let aheadShown = false;
 
-  /** The line's way back, where it offers one. */
-  const wayBack = () => options.line()?.querySelector<HTMLElement>("button") ?? null;
+  /** What the line says of a change made, apart from the late refusals under it. */
+  const words = () => options.line()?.querySelector<HTMLElement>(".attention-said-words") ?? null;
+  /** The line's way back, where it offers one: never a late refusal's Try again. */
+  const wayBack = () => words()?.querySelector<HTMLElement>("button") ?? null;
   const rows = () => {
     const list = options.list();
     return list ? rowsIn(list) : [];
@@ -74,7 +81,7 @@ export function createFocusKeeper(options: {
     if (at === document.body) return { on: "nothing" };
     if (at === null) return { on: "elsewhere" };
     if (at === list) return { on: "list" };
-    if (options.line()?.contains(at)) return { on: "line" };
+    if (at === options.line() || words()?.contains(at)) return { on: "line" };
     const mine = at === put;
     const part = list ? keyedPartOf(list, at) : null;
     const key = part?.dataset.openKey;
@@ -170,6 +177,7 @@ export function createFocusKeeper(options: {
     undoing: () => void happen({ kind: "undoing" }),
     undone: (returnsTo) => carryOut(happen({ kind: "undone", returnsTo })),
     refused: () => later(happen({ kind: "refused" })),
+    refusalGone: (record) => carryOut(happen({ kind: "refusal gone", record })),
     finished: (control) => {
       later(happen({ kind: "finished", onControl: document.activeElement === control }));
     },
@@ -280,8 +288,10 @@ export type Happened =
   | { kind: "undoing" }
   /** An undo's own read done, with the key of the row it returns to, if any. */
   | { kind: "undone"; returnsTo: string | null }
-  /** An undo refused, what it left said on a new line. */
+  /** An undo or a Try again refused, its button gone from what the line says now. */
   | { kind: "refused" }
+  /** A late refusal gone, its Try again with the focus on it, by its record's own key. */
+  | { kind: "refusal gone"; record: string }
   /** A Task finished from its row, the focus on the control pressed or not. */
   | { kind: "finished"; onControl: boolean }
   /** The said line replaced, as the line had the focus or not. */
@@ -331,6 +341,11 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
         move: null,
         awaiting: awaiting.kind === "page" ? awaiting : { kind: "page", from: happened.from },
       };
+    case "refusal gone":
+      // The line is covered while a page is open, so nothing on it has the focus to give.
+      if (awaiting.kind === "page") return { move: null, awaiting };
+      // As from a page of its record shut: its row, until the change is read, then where that has it.
+      return shutOn({ key: happened.record, record: happened.record }, now);
     case "shut": {
       // Closed under a person who is elsewhere, it moves nothing, and leaves no wait for a read to
       // move the focus or scroll the list by.
@@ -338,12 +353,7 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
       // Until the change made on the page is read, the row stays where it stood, even under a line
       // that change has just said: scrolled clear of it, every row would move, and the read may
       // take the row away. The line's way back and the list take the place of a row gone.
-      const from = awaiting.kind === "page" ? awaiting.from : null;
-      const row = from && rowOf(now.rows, from.key, from.record);
-      return {
-        move: row ? { to: { row: row.key }, scroll: "keep" } : inPlace(now),
-        awaiting: { kind: "shut", from, owed: shownViews(now) },
-      };
+      return shutOn(awaiting.kind === "page" ? awaiting.from : null, now);
     }
     case "undoing":
       // The undo gives the focus where its own read draws what it brought back, and counts the
@@ -373,6 +383,15 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
 const toLine: Move = { to: "line", scroll: "keep" };
 /** The list itself, never what the eye was on, so it keeps the scroll. */
 const toList: Move = { to: "list", scroll: "keep" };
+
+/** The focus to the row a page was opened from, still drawn, or else what takes its place. */
+function shutOn(from: KeyedRow | null, now: Now): Decided {
+  const row = from && rowOf(now.rows, from.key, from.record);
+  return {
+    move: row ? { to: { row: row.key }, scroll: "keep" } : inPlace(now),
+    awaiting: { kind: "shut", from, owed: shownViews(now) },
+  };
+}
 
 /** What takes the place of a row gone: the line's way back, else the list, the list kept still. */
 function inPlace(now: Now): Move {

@@ -1,5 +1,6 @@
 import {
   type Entry,
+  type ErrorCode,
   followEdit,
   inlineTasks,
   KEY_DAYS,
@@ -122,7 +123,7 @@ export function onSent(listener: (sent: Sent) => void): () => void {
 export type Outcome<T> =
   | { kind: "made"; value: T; changed: boolean }
   | { kind: "unsent"; leftOff: boolean }
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; code: ErrorCode; message: string };
 
 /**
  * Make a write: sent at once while the Device has the network and nothing Unsent is to be sent
@@ -143,7 +144,7 @@ async function make<T>(
       if (result.ok) {
         return { kind: "made", value: result.value.record, changed: result.value.changed };
       }
-      return { kind: "refused", message: result.error.message };
+      return { kind: "refused", code: result.error.code, message: result.error.message };
     } catch (error) {
       if (!(error instanceof Unreachable || error instanceof SignInLapsed)) throw error;
       if (error instanceof Unreachable) retryLater();

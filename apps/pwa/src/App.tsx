@@ -46,6 +46,7 @@ import {
   type KeyTargets,
   SkipLinks,
 } from "./keys.tsx";
+import { forgetLateRefusals } from "./late-refusals.ts";
 import { Live, socketOpener } from "./live.ts";
 import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-context.ts";
 import { CurrentMoveTargets } from "./Move.tsx";
@@ -625,6 +626,11 @@ export function App() {
   createEffect(() => {
     const listed = contexts();
     if (listed) knowShownContexts(listed.filter((each) => !each.retired).map((each) => each.id));
+  });
+  // What was refused late in a Context since deleted goes with it.
+  createEffect(() => {
+    const listed = contexts();
+    if (listed) forgetLateRefusals(listed.map((each) => each.id));
   });
   // One release watch for the whole screen, while it is open (section 8.8).
   onMount(() => onCleanup(followRelease()));

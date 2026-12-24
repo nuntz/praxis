@@ -22,13 +22,13 @@ import { shortDay } from "./short-day.ts";
 import {
   createFinishing,
   dueOn,
+  type FinishRefused,
   type Mark,
   type MarkNamed,
   Marks,
   type MarkTone,
   type OnFinished,
   projectMarks,
-  type SendAgain,
   TaskMarks,
   TitleShown,
 } from "./TaskItem.tsx";
@@ -166,7 +166,7 @@ export function TaskRow(props: {
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
   /** A change from its round control refused, with how to send it again. */
-  onProblem: (message: string, again?: SendAgain) => void;
+  onProblem: (message: string, refused: FinishRefused) => void;
   /** A change sent from its round control, before its answer. */
   onSending?: (() => void) | undefined;
 }) {

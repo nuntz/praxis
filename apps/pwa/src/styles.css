@@ -2859,6 +2859,31 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   background: var(--surface);
 }
 
+/*
+ * Late refusals stand together, on the line under what it says or on a page (LateRefusals.tsx),
+ * `space-2` apart. Each Try again ends a line, its target grown round it (the 44px Rule), so one said
+ * on a single line under another keeps its own a whole target below the one above.
+ */
+.late-refusals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.attention-said-words + .late-refusals {
+  margin-top: var(--space-2);
+}
+
+.late-refusal {
+  overflow-wrap: anywhere;
+}
+
+.attention-said-words + .late-refusals > .late-refusal:first-child,
+.late-refusal + .late-refusal {
+  align-content: end;
+  min-height: calc(var(--act-target) - var(--space-2));
+}
+
 /* While the line says something, as much room above the list as it is tall (Attention.tsx). */
 .peer-body.attention-body {
   padding-top: calc(var(--space-1) + var(--said-room, 0px));
