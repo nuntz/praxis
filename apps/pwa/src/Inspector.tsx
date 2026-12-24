@@ -135,6 +135,12 @@ export function Inspector(props: {
   viewRead: () => unknown;
   /** A change was made and is in: Attention reads its view again. */
   onChanged: () => void;
+  /**
+   * A change is sent; what this gives is called once it is in, as `onChanged` is. What was refused
+   * on Attention's line since it was sent is said still: the person's next change ends it, not one
+   * made before it.
+   */
+  onSending: () => () => void;
   /** A finish was kept Unsent on this Device: nothing is read, as Attention leaves it out itself. */
   onKept: () => void;
   onSaid: (said: Said) => void;
@@ -451,6 +457,14 @@ export function Inspector(props: {
       panel?.querySelector<HTMLElement>(
         ".inspector-page .choice-field, .inspector-page button.inspector-choice",
       ) ?? panel?.querySelector<HTMLElement>(".inspector-back");
+    // Opened again while a change of its record is on its way, its Back is turned off and takes no
+    // focus: the page itself has it, until it leaves, so what is refused then finds the person here.
+    if (first?.matches(":disabled") && panel) {
+      panel.tabIndex = -1;
+      panel.addEventListener("blur", () => panel?.removeAttribute("tabindex"), { once: true });
+      panel.focus();
+      return;
+    }
     // Its scroll is left to the browser, though each focus in Attention.tsx states its own
     // (lint/focus-scroll-stated.grit, which does not take this file in). The panel is drawn inside
     // the list's scroller but placed against the column (`.inspector` is absolute in
@@ -479,6 +493,7 @@ export function Inspector(props: {
     // sent all the same, never dropped.
     if (holds && props.changes.holds(of)) return null;
     const release = holds ? props.changes.hold(of) : undefined;
+    const isIn = props.onSending();
     records.endRefusal();
     try {
       // A Context tool's input and output are its own, whatever the caller also reaches.
@@ -491,7 +506,7 @@ export function Inspector(props: {
         refused(result.error.message);
         return null;
       }
-      props.onChanged();
+      isIn();
       return result.value;
     } catch (error) {
       refused(unreachableMessage(error));

@@ -733,6 +733,13 @@ export function Attention(props: {
               changedHere();
               void read();
             }}
+            onSending={() => {
+              const sentUnder = refusalSaid;
+              return () => {
+                if (refusalSaid === sentUnder) changedHere();
+                void read();
+              };
+            }}
             onKept={changedHere}
             // Said by an answer that comes once the person has gone back, the line may have the focus.
             onSaid={(shown) => focusKeeper.replaceLine(() => setSaid(shown))}

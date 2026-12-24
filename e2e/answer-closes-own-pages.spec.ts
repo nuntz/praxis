@@ -10,6 +10,7 @@ import {
   openFold,
   openJournal,
   opensPage,
+  routeOnce,
   sentTo,
   settled,
   showTab,
@@ -591,7 +592,7 @@ test("while a Task's Delete is on its way, another Task's page whose Task is del
   await screen.says(DELETE.says as string);
 });
 
-test("a Task's Drop refused once its page was opened again from the Journal, another's closed since, is said on that page, which is held no more", async ({
+test("a Task's Drop refused once its page was opened again from the Journal, another's closed since, is said on that page, which has the focus from when it opened and is held no more", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
@@ -602,7 +603,30 @@ test("a Task's Drop refused once its page was opened again from the Journal, ano
   await screen.openFromJournal(LOCK);
   await screen.back(LOCK).click();
   await screen.openFromJournal(LAMP);
+  // Its Back turned off while it is held, the page itself has the focus.
+  await expect(screen.pageOf(LAMP)).toBeFocused();
   call.letGo();
   await expect(screen.pageOf(LAMP).getByRole("alert")).toHaveText(message);
   await expect(screen.back(LAMP)).toBeEnabled();
+  await expect(screen.pageOf(LAMP)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(screen.pages).toHaveCount(0);
+});
+
+test("a finish refused from a row while a Recurrence chosen before it is on its way stays said, with Try again, once that answer is in", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const message = "Not finished, for this journey.";
+  const answer = await changeUnanswered(screen, RECURRENCE);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await expect(screen.pages).toHaveCount(0);
+  await routeOnce(page, /\/tools\/finish_task$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message } } }),
+  );
+  await screen.attention.getByRole("checkbox", { name: GATE, exact: true }).click();
+  await screen.says(`${message} Try again`);
+  await answer.comes();
+  await screen.says(`${message} Try again`);
 });
