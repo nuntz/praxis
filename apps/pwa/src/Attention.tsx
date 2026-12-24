@@ -330,12 +330,12 @@ export function Attention(props: {
   /**
    * The page shut: the focus goes back to the row it was opened from, or to what the status line
    * offers when that row has left, and again once a change made on the page is read, since the read
-   * can move the row, or take it away, with the focus on it. Each view shown reads again, the weeks
-   * ahead too, since the wait counts their reads from here, whether or not the page changed
-   * anything.
+   * can move the row, or take it away, with the focus on it; not the page's to hand on (`handsOn`),
+   * it stays where it is. Each view shown reads again, the weeks ahead too, since the wait counts
+   * their reads from here, whether or not the page changed anything.
    */
-  function closed() {
-    focusKeeper.shut();
+  function closed(handsOn: boolean) {
+    focusKeeper.shut(handsOn);
     void read();
     void readAhead?.();
   }

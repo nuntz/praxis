@@ -49,6 +49,7 @@ import { showCut } from "./cut.ts";
 import { todayIn } from "./days.tsx";
 import { createScrolledAway } from "./design/Peer.tsx";
 import { type FollowedAnswer, followedRead } from "./followed-read.ts";
+import { focusIn, focusInOrLost } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { type Current, latestRead } from "./latest-read.ts";
@@ -127,8 +128,11 @@ export function Inspector(props: {
   /** A finish was kept Unsent on this Device: nothing is read, as Attention leaves it out itself. */
   onKept: () => void;
   onSaid: (said: Said) => void;
-  /** The panel closed: the focus goes back to the row it was opened from. */
-  onClosed: () => void;
+  /**
+   * The panel closed: the focus goes back to the row it was opened from where `handsOn`, the person
+   * having gone back or the focus having been the page's, and else stays where it is.
+   */
+  onClosed: (handsOn: boolean) => void;
   /** Aim the Journal's composer at a Project and give it the caret, its column shown first. */
   toJournalComposer: (aim: Aim) => void;
   /**
@@ -288,13 +292,34 @@ export function Inspector(props: {
     queueMicrotask(focusPage);
   }
 
+  /**
+   * Whether the focus is the page's to hand on as it closes with nobody going back, its record gone
+   * elsewhere or a change made from it in: it is in the page, or on nothing with the person last in
+   * the page. Anywhere else it stays, and what is typed next goes where the person is (section 8.3).
+   * Asked before the pages change, since a focus in a page that has gone is on nothing.
+   */
+  function holdsFocus() {
+    return focusIn(panel) || (lastHere && focusInOrLost(null));
+  }
+
+  /** The person goes back, by Back, Escape or the browser's history: the focus goes back too. */
   function back() {
+    closeTop(true);
+  }
+
+  /** The choice made on the page on top is in, which closes it. */
+  function chosen() {
+    closeTop(holdsFocus());
+  }
+
+  function closeTop(handsOn: boolean) {
     if (sending() || props.pages.length === 0) return;
     const left = top();
     const rest = props.pages.slice(0, -1);
     setPushed(false);
     props.setPages(rest);
-    if (rest.length === 0) return props.onClosed();
+    if (rest.length === 0) return props.onClosed(handsOn);
+    if (!handsOn) return;
     // The focus goes back to what opened the page left: a Task's row on its Project's page, the
     // line that opened a choice, or else the page's start. Its scroll is left to the browser, as
     // focusPage's is, and for the same reason: the said line's scroll padding cannot reach it.
@@ -318,7 +343,7 @@ export function Inspector(props: {
     if (sending() || props.pages.length === 0) return;
     setPushed(false);
     props.setPages([]);
-    props.onClosed();
+    props.onClosed(true);
   });
   // A switch of Context or time zone disposes the panel with its pages still open: the tab's tap
   // must not then close the pages of an Attention that has gone.
@@ -342,10 +367,11 @@ export function Inspector(props: {
       (page) => (page.kind === "task" || page.kind === "project") && page.id === subject()?.id,
     );
     const rest = props.pages.slice(0, Math.max(at, 0));
+    const handsOn = holdsFocus();
     setPushed(false);
     props.setPages(rest);
-    if (rest.length === 0) props.onClosed();
-    else queueMicrotask(focusPage);
+    if (rest.length === 0) props.onClosed(handsOn);
+    else if (handsOn) queueMicrotask(focusPage);
   }
 
   function focusPage() {
@@ -458,7 +484,7 @@ export function Inspector(props: {
       rule === null
         ? await writeTask("remove_recurrence", { id: shown.id })
         : await writeTask("set_recurrence", { id: shown.id, recurrence: rule });
-    if (written) back();
+    if (written) chosen();
   }
 
   async function delegate(personId: string | null) {
@@ -468,7 +494,7 @@ export function Inspector(props: {
       personId === null
         ? await writeTask("take_back_task", { id: shown.id })
         : await writeTask("delegate_task", { id: shown.id, person_id: personId });
-    if (written) back();
+    if (written) chosen();
   }
 
   async function waitOn(on: WaitTarget, name: string) {
@@ -483,7 +509,7 @@ export function Inspector(props: {
         text: `“${written.title}” waits on “${name}”, and leaves Attention until that ends.`,
       });
     }
-    back();
+    chosen();
   }
 
   async function stopWaiting(on: WaitTarget) {
@@ -511,7 +537,7 @@ export function Inspector(props: {
     const shown = shownTask();
     if (!shown) return;
     const written = await writeTask("move_task", { id: shown.id, project_id: projectId });
-    if (written) back();
+    if (written) chosen();
   }
 
   async function makeProject() {
@@ -519,10 +545,11 @@ export function Inspector(props: {
     if (!shown) return;
     const made = await writeProject("make_project_from_task", { id: shown.id });
     if (!made) return;
+    const handsOn = holdsFocus();
     setPushed(true);
     props.setPages([...props.pages.slice(0, -1), { kind: "project", id: made.id }]);
     hold({ project: made });
-    queueMicrotask(focusPage);
+    if (handsOn) queueMicrotask(focusPage);
   }
 
   async function dropTask() {
@@ -614,7 +641,7 @@ export function Inspector(props: {
   // A control that answered a change can leave the page with it, and the focus with it: Escape
   // from nowhere still goes back.
   // Escape from nowhere goes back only when the panel is where the person was last, not after a
-  // press elsewhere on the screen.
+  // press elsewhere on the screen; and only then is a focus on nothing the page's as it closes.
   let lastHere = true;
   const where = (event: Event) => {
     lastHere = event.target instanceof Node && !!panel?.contains(event.target);
@@ -627,6 +654,8 @@ export function Inspector(props: {
   document.addEventListener("pointerdown", where, true);
   document.addEventListener("focusin", where, true);
   onCleanup(() => {
+    // A move sent before the person went back to the list can come in after the panel has gone.
+    lastHere = false;
     document.removeEventListener("keydown", strayEscape);
     document.removeEventListener("pointerdown", where, true);
     document.removeEventListener("focusin", where, true);
@@ -817,9 +846,10 @@ export function Inspector(props: {
                 <MoveRecord
                   record={{ kind: "project", id: shown().id }}
                   onMoved={(said) => {
+                    const handsOn = holdsFocus();
                     props.onSaid({ text: said });
                     props.setPages([]);
-                    props.onClosed();
+                    props.onClosed(handsOn);
                   }}
                   onClose={back}
                 />

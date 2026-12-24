@@ -220,7 +220,10 @@ describe("a focus the keeper put somewhere", () => {
 });
 
 const opened = (from: KeyedRow): Happened => ({ kind: "opened", from });
-const shut: Happened = { kind: "shut" };
+/** Shut by the person going back, or with the focus the page's to hand on. */
+const shut: Happened = { kind: "shut", handsOn: true };
+/** Closed as its record went elsewhere, or a change made from it came in, the focus not its own. */
+const shutUnder: Happened = { kind: "shut", handsOn: false };
 const onPage: Focus = { on: "elsewhere" };
 
 describe("a page shut, its row still there", () => {
@@ -330,6 +333,55 @@ describe("a page shut, its row gone", () => {
     expect(happen(read([first, third], onList), { rows: [first, third], focus: onList })).toEqual(
       toList,
     );
+  });
+});
+
+describe("a page shut that did not hold the focus", () => {
+  // In the Journal's composer, and on nothing after a press in the Journal.
+  for (const [where, focus] of [
+    ["elsewhere", { on: "elsewhere" }],
+    ["on nothing", lost],
+  ] as [string, Focus][]) {
+    test(`leaves it ${where}, its row gone or still there, the line offering a way back or not`, () => {
+      for (const rows of [errands, [first, third]]) {
+        for (const wayBack of [true, false]) {
+          const happen = attention();
+          happen(opened(second), { rows: errands, focus: onRow(second) });
+          expect(happen(shutUnder, { rows, focus, wayBack })).toBe(null);
+        }
+      }
+    });
+
+    test(`leaves it ${where} as each view's read since is drawn, in either order, and scrolls nothing`, () => {
+      const inOrder = [read(errands, focus), aheadRead(errands, focus)];
+      for (const reads of [inOrder, inOrder.toReversed()]) {
+        for (const rows of [errands, [first, third]]) {
+          const happen = attention(AHEAD_SHOWN);
+          happen(opened(second), { rows: errands, focus: onRow(second) });
+          happen(shutUnder, { rows: errands, focus, wayBack: true });
+          for (const drawn of reads) {
+            expect(happen(drawn, { rows, focus, wayBack: true })).toBe(null);
+          }
+        }
+      }
+    });
+
+    test(`leaves it ${where} as either view's read since fails`, () => {
+      for (const by of ["attention", "weeks ahead"] as const) {
+        const happen = attention(AHEAD_SHOWN);
+        happen(opened(second), { rows: errands, focus: onRow(second) });
+        happen(shutUnder, { rows: errands, focus, wayBack: true });
+        expect(happen({ kind: "failed", by }, { rows: errands, focus, wayBack: true })).toBe(null);
+      }
+    });
+  }
+
+  test("forgets its row: a page opened after goes back to its own", () => {
+    const happen = attention();
+    happen(opened(second), { rows: errands, focus: onRow(second) });
+    happen(shutUnder, { rows: errands, focus: onPage });
+    happen(opened(third), { rows: errands, focus: onRow(third) });
+    expect(happen(shut, { rows: errands, focus: onPage })).toEqual(kept(third, false));
   });
 });
 
