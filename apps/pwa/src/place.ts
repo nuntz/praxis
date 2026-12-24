@@ -170,9 +170,9 @@ function traverse(delta: number) {
 
 /**
  * Keep the pages open over Attention in the browser's history. `close` closes the pages over the
- * first `to`, as their Back does, and says whether it could: not while a change made from a page
- * is on its way (section 8.3). Returns how to say how many pages are open, each time that changes,
- * and none once they are gone.
+ * first `to`, as their Back does, and says whether it could: not while a change on its way
+ * holds the page shown (section 8.3). Returns how to say how many pages are open, each time that
+ * changes, and none once they are gone.
  */
 export function followPages(close: (to: number) => boolean): (open: number) => void {
   closePages = close;

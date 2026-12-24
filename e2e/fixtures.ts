@@ -10,7 +10,14 @@ import {
   type TestInfo,
   type WebSocketRoute,
 } from "@playwright/test";
-import type { Accent, ContextListing, LiveMessage, Spend } from "@praxis/domain";
+import type {
+  Accent,
+  ContextListing,
+  LiveMessage,
+  MessagesPage,
+  RunCall,
+  Spend,
+} from "@praxis/domain";
 
 /** WCAG 2.2 AA, and the levels under it (section 8.11). */
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -1207,6 +1214,46 @@ export async function contextWith(
     await callContextTool(page, id, "move_task", { id: task.id, project_id: made.id });
   }
   return { id, tasks, project: made as { id: string; name: string } };
+}
+
+/**
+ * The Conversation read with one Message of the person's and the Agent's answer, made these calls,
+ * given through the server's answer: the journey blocks the service worker, whose own fetches would
+ * miss it.
+ */
+export async function answeredWith(page: Page, calls: RunCall[]) {
+  await page.route(/\/tools\/list_messages$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    const at = new Date().toISOString();
+    const items = [
+      {
+        id: "agent-message",
+        from: "agent",
+        words: "Done.",
+        run: { id: "run", calls, ended: "answered", cost: 0.01 },
+        answers: "person-message",
+        clock: null,
+      },
+      { id: "person-message", from: "person", words: "Tidy up.", at, spoken: false, notice: null },
+    ];
+    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
+  });
+}
+
+/** The Agent's answer, its fold opened. */
+export async function openFold(page: Page, testInfo: TestInfo, named: string) {
+  await showTab(page, testInfo, "Agent");
+  const answer = page
+    .getByRole("region", { name: "Conversation" })
+    .getByRole("list", { name: "Messages" })
+    .getByTestId("message")
+    .last();
+  const fold = answer.getByRole("group");
+  if (!(await fold.evaluate((details) => (details as HTMLDetailsElement).open))) {
+    await answer.getByText(named, { exact: true }).click();
+  }
+  return answer;
 }
 
 /** Make these Tasks in a Context, each due long ago, so Attention counts them, fifty at a time. */

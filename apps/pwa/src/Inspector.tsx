@@ -64,6 +64,7 @@ import {
   referencesOffered,
   waitTargetsOffered,
 } from "./Pickers.tsx";
+import type { PageChanges } from "./page-changes.ts";
 import { followPages } from "./place.ts";
 import {
   nextOccurrenceWords,
@@ -89,6 +90,13 @@ export type Page =
   | { kind: "project"; id: string; held?: Project }
   | { kind: "recurrence" | "delegate" | "wait" | "place"; task: string }
   | { kind: "move"; project: string };
+
+/** The Task or Project a page is of, or is a choice for. */
+function recordOf(page: Page): Opened {
+  if (page.kind === "task" || page.kind === "project") return { kind: page.kind, id: page.id };
+  if (page.kind === "move") return { kind: "project", id: page.project };
+  return { kind: "task", id: page.task };
+}
 
 /** The Task and the Project the pages show, each as last read or as a write's answer gave it. */
 type Held = { task: Task | null; project: Project | null };
@@ -118,6 +126,8 @@ const CHOICE_TITLES = {
 export function Inspector(props: {
   pages: Page[];
   setPages: (pages: Page[]) => void;
+  /** The changes made from the pages whose answer is out, kept by the column. */
+  changes: PageChanges;
   timeZone: string;
   /** An open Project's name, as Attention's view holds it. */
   projectName: (id: string) => string | undefined;
@@ -125,6 +135,12 @@ export function Inspector(props: {
   viewRead: () => unknown;
   /** A change was made and is in: Attention reads its view again. */
   onChanged: () => void;
+  /**
+   * A change is sent; what this gives is called once it is in, as `onChanged` is. What was refused
+   * on Attention's line since it was sent is said still: the person's next change ends it, not one
+   * made before it.
+   */
+  onSending: () => () => void;
   /** A finish was kept Unsent on this Device: nothing is read, as Attention leaves it out itself. */
   onKept: () => void;
   onSaid: (said: Said) => void;
@@ -146,7 +162,6 @@ export function Inspector(props: {
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
-  const [sending, setSending] = createSignal(false);
   // A page pushed comes in from the side; one returned to by back is simply there.
   const [pushed, setPushed] = createSignal(true);
   let panel: HTMLDivElement | undefined;
@@ -155,10 +170,15 @@ export function Inspector(props: {
   /** The Task or Project the page on top is of, or is a choice for. */
   const subject = (): Opened | null => {
     const page = top();
-    if (!page) return null;
-    if (page.kind === "task" || page.kind === "project") return page;
-    if (page.kind === "move") return { kind: "project", id: page.project };
-    return { kind: "task", id: page.task };
+    return page ? recordOf(page) : null;
+  };
+  /**
+   * Whether a change that holds the page on top is on its way: one made from a page of the same
+   * record, this one or one open before it. Another record's holds nothing here (section 8.3).
+   */
+  const sending = () => {
+    const of = subject();
+    return of !== null && props.changes.holds(of);
   };
   /**
    * The Task and the Project the pages show, each as last read or as a write's answer gave it, read
@@ -215,8 +235,9 @@ export function Inspector(props: {
   /**
    * The page's read was refused. A record gone elsewhere has its page close and say where it went:
    * deleted, it is in the Trash, with Restore, as a delete made from it says; else it is no longer
-   * in this Context, as when it moved with its Entry or by itself to another. Not while a write from
-   * the page is out, whose own answer says what became of it. Gone, the page says nothing of it.
+   * in this Context, as when it moved with its Entry or by itself to another. Not while a change that
+   * holds the record's pages is out, whose own answer says what became of it. Gone, the page says
+   * nothing of it.
    */
   async function unread(
     of: Opened,
@@ -226,14 +247,14 @@ export function Inspector(props: {
     if (!current()) return failed;
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (failed.error.code !== "not_found" || named === undefined) return failed;
-    if (sending()) return asHeld();
+    if (props.changes.holds(of)) return asHeld();
     const trashed = await inTrash(current, callTool, of.id);
-    if (!current() || sending()) return asHeld();
+    if (!current() || props.changes.holds(of)) return asHeld();
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
     if (trashed === null) return failed;
     props.onSaid(goneSaid(of, named, trashed));
-    leave();
+    leave(of);
     return asHeld();
   }
 
@@ -281,8 +302,9 @@ export function Inspector(props: {
     props.onKept();
   }
 
-  // While a write is out, the page stays as it was when the write was sent: nothing goes back or
-  // opens, and no other write starts, so its answer lands on the page it was made from.
+  // While a change is out, the pages of its record stay as they were when it was sent: nothing on
+  // them goes back or opens, and no other that holds them starts. A page of another record, opened
+  // meanwhile from outside, takes their place and works as any page does.
   function push(page: Page) {
     if (sending()) return;
     if (page.kind === "task" && page.held) hold({ task: page.held });
@@ -304,16 +326,22 @@ export function Inspector(props: {
 
   /** The person goes back, by Back, Escape or the browser's history: the focus goes back too. */
   function back() {
-    closeTop(true);
+    if (!sending()) closeTop(true);
   }
 
-  /** The choice made on the page on top is in, which closes it. */
-  function closeChoice() {
-    closeTop(holdsFocus());
+  /**
+   * Send what was chosen on the choice's page on top: its answer closes that page and no other, one
+   * opened since having taken its place, its own Task's opened again too.
+   */
+  async function choose(send: () => Promise<Task | null>): Promise<Task | null> {
+    const choice = top();
+    const written = await send();
+    if (written && top() === choice) closeTop(holdsFocus());
+    return written;
   }
 
   function closeTop(handsOn: boolean) {
-    if (sending() || props.pages.length === 0) return;
+    if (props.pages.length === 0) return;
     const left = top();
     const rest = props.pages.slice(0, -1);
     setPushed(false);
@@ -337,7 +365,7 @@ export function Inspector(props: {
 
   /**
    * Back to the list, every page closed at once, as Back does from the first: the focus goes to the
-   * row it was opened from. Not while a write is out, as Back is not.
+   * row it was opened from. Not while the page shown is held, as Back is not.
    */
   props.giveToList(() => {
     if (sending() || props.pages.length === 0) return;
@@ -352,7 +380,7 @@ export function Inspector(props: {
   // Each page is an entry in the browser's history, so going back through it, by the browser's
   // Back or an iPhone's edge swipe, closes the top page as its Back does, and a page closed any
   // other way, the panel disposed with them too, takes the browser back over its entry (section
-  // 8.3). While a write is out the pages stay, as Back does nothing then.
+  // 8.3). While the page shown is held the pages stay, as Back does nothing then.
   const tellPagesOpen = followPages((to) => {
     if (sending()) return false;
     for (let over = props.pages.length - to; over > 0; over--) back();
@@ -361,13 +389,40 @@ export function Inspector(props: {
   createEffect(() => tellPagesOpen(props.pages.length));
   onCleanup(() => tellPagesOpen(0));
 
-  /** Leave the page of what has left Attention, or the panel when it was the first. */
-  function leave() {
-    const at = props.pages.findIndex(
-      (page) => (page.kind === "task" || page.kind === "project") && page.id === subject()?.id,
-    );
-    closeTo(props.pages.slice(0, Math.max(at, 0)));
+  /**
+   * Leave every page of what has left Attention, with any choice open over it, for the page it was
+   * opened from, or the list when it was the first. With none of its pages open, nothing closes and
+   * the focus stays: the person opened another record's page in its place, or went back from that.
+   */
+  function leave(of: Opened) {
+    const left = openKey(of);
+    const at = props.pages.findIndex((page) => openKey(recordOf(page)) === left);
+    if (at !== -1) closeTo(props.pages.slice(0, at));
   }
+
+  /**
+   * The page of the Project made from a Task takes the place of its Task's, if that is the one
+   * shown, opened again since or not: whether it did.
+   */
+  function turnInto(from: Opened, made: Project): boolean {
+    const shown = top();
+    if (shown?.kind !== "task" || shown.id !== from.id) return false;
+    const handsOn = holdsFocus();
+    setPushed(true);
+    props.setPages([...props.pages.slice(0, -1), { kind: "project", id: made.id }]);
+    hold({ project: made });
+    if (handsOn) queueMicrotask(focusPage);
+    return true;
+  }
+
+  // What the answer to a change does, it does in the panel shown as it comes, which is this one
+  // until it is disposed: the pages it was sent from may have gone, and its record's opened again.
+  props.changes.shows({
+    place: (record) => ("task" in record ? placeTask(record.task) : placeProject(record.project)),
+    leave,
+    turnInto,
+    refused: records.setProblem,
+  });
 
   /**
    * A Project moved to another Context from its page is said, and its pages close. The person can go
@@ -383,7 +438,8 @@ export function Inspector(props: {
   /**
    * The pages over `rest` close with nobody going back. A read or a move of this panel's answered
    * once it has gone closes nothing: a page opened since is another panel's, whose own read tells
-   * what became of its record, and a focus on nothing is no longer this one's.
+   * what became of its record, and a focus on nothing is no longer this one's. The answer
+   * to a Delete, a Drop or a Finish closes through the panel then shown (`changes.panel()`).
    */
   function closeTo(rest: Page[]) {
     if (gone) return;
@@ -401,6 +457,14 @@ export function Inspector(props: {
       panel?.querySelector<HTMLElement>(
         ".inspector-page .choice-field, .inspector-page button.inspector-choice",
       ) ?? panel?.querySelector<HTMLElement>(".inspector-back");
+    // Opened again while a change of its record is on its way, its Back is turned off and takes no
+    // focus: the page itself has it, until it leaves, so what is refused then finds the person here.
+    if (first?.matches(":disabled") && panel) {
+      panel.tabIndex = -1;
+      panel.addEventListener("blur", () => panel?.removeAttribute("tabindex"), { once: true });
+      panel.focus();
+      return;
+    }
     // Its scroll is left to the browser, though each focus in Attention.tsx states its own
     // (lint/focus-scroll-stated.grit, which does not take this file in). The panel is drawn inside
     // the list's scroller but placed against the column (`.inspector` is absolute in
@@ -413,20 +477,23 @@ export function Inspector(props: {
   }
 
   /**
-   * A write from the panel: its answer, or null once its problem is shown. One whose answer moves
-   * the page (`holds`) holds it while it is out, so nothing else goes back, opens or is sent. One
+   * A write from the panel, for the record `of`: its answer, or null once its problem is shown. One
+   * whose answer moves the page (`holds`) holds that record's pages while it is out, those opened
+   * again meanwhile too, so nothing on them goes back, opens or is sent, and no other page. One
    * that only changes what the page shows, a title or a date, holds nothing: it is sent as its
    * field is left, and the press that left it must land as it was meant.
    */
   async function write<N extends ToolName>(
+    of: Opened,
     tool: N,
     input: ToolInput<N>,
     { holds = true } = {},
   ): Promise<ToolOutput[N] | null> {
     // Only a write that holds the page waits on another: a title or a date changed meanwhile is
     // sent all the same, never dropped.
-    if (holds && sending()) return null;
-    if (holds) setSending(true);
+    if (holds && props.changes.holds(of)) return null;
+    const release = holds ? props.changes.hold(of) : undefined;
+    const isIn = props.onSending();
     records.endRefusal();
     try {
       // A Context tool's input and output are its own, whatever the caller also reaches.
@@ -436,17 +503,26 @@ export function Inspector(props: {
       ) => Promise<ToolResult<ToolOutput[N]>>;
       const result = await call(tool, input);
       if (!result.ok) {
-        records.setProblem(result.error.message);
+        refused(result.error.message);
         return null;
       }
-      props.onChanged();
+      isIn();
       return result.value;
     } catch (error) {
-      records.setProblem(unreachableMessage(error));
+      refused(unreachableMessage(error));
       return null;
     } finally {
-      if (holds) setSending(false);
+      release?.();
     }
+  }
+
+  /**
+   * What a change was refused, said on the page shown as its answer comes, so it is heard. That may
+   * be another record's by then, or none, and then it is said nowhere: #657 settles where a late
+   * refusal is said and how it names its record.
+   */
+  function refused(message: string) {
+    props.changes.panel()?.refused(message);
   }
 
   /** A Task as an answer gave it, shown only while its own page is the one shown. */
@@ -462,21 +538,23 @@ export function Inspector(props: {
 
   async function writeTask<N extends ToolName>(
     tool: N,
-    input: ToolInput<N>,
+    input: ToolInput<N> & { id: string },
     options?: { holds: boolean },
   ): Promise<Task | null> {
-    const answer = (await write(tool, input, options)) as { record: Task } | null;
-    if (answer) placeTask(answer.record);
+    const of: Opened = { kind: "task", id: input.id };
+    const answer = (await write(of, tool, input, options)) as { record: Task } | null;
+    if (answer) props.changes.panel()?.place({ task: answer.record });
     return answer?.record ?? null;
   }
 
   async function writeProject<N extends ToolName>(
     tool: N,
-    input: ToolInput<N>,
+    input: ToolInput<N> & { id: string },
     options?: { holds: boolean },
   ): Promise<Project | null> {
-    const answer = (await write(tool, input, options)) as { record: Project } | null;
-    if (answer) placeProject(answer.record);
+    const of: Opened = { kind: "project", id: input.id };
+    const answer = (await write(of, tool, input, options)) as { record: Project } | null;
+    if (answer) props.changes.panel()?.place({ project: answer.record });
     return answer?.record ?? null;
   }
 
@@ -500,27 +578,27 @@ export function Inspector(props: {
   async function setRecurrence(rule: NewRecurrence | null) {
     const shown = shownTask();
     if (!shown) return;
-    const written =
+    await choose(() =>
       rule === null
-        ? await writeTask("remove_recurrence", { id: shown.id })
-        : await writeTask("set_recurrence", { id: shown.id, recurrence: rule });
-    if (written) closeChoice();
+        ? writeTask("remove_recurrence", { id: shown.id })
+        : writeTask("set_recurrence", { id: shown.id, recurrence: rule }),
+    );
   }
 
   async function delegate(personId: string | null) {
     const shown = shownTask();
     if (!shown) return;
-    const written =
+    await choose(() =>
       personId === null
-        ? await writeTask("take_back_task", { id: shown.id })
-        : await writeTask("delegate_task", { id: shown.id, person_id: personId });
-    if (written) closeChoice();
+        ? writeTask("take_back_task", { id: shown.id })
+        : writeTask("delegate_task", { id: shown.id, person_id: personId }),
+    );
   }
 
   async function waitOn(on: WaitTarget, name: string) {
     const shown = shownTask();
     if (!shown) return;
-    const written = await writeTask("wait_on", { id: shown.id, on });
+    const written = await choose(() => writeTask("wait_on", { id: shown.id, on }));
     if (!written) return;
     // A Task left Waiting and not due leaves Attention until the wait ends (section 8.3).
     const due = written.due_date !== null && written.due_date <= todayIn(props.timeZone);
@@ -529,7 +607,6 @@ export function Inspector(props: {
         text: `“${written.title}” waits on “${name}”, and leaves Attention until that ends.`,
       });
     }
-    closeChoice();
   }
 
   async function stopWaiting(on: WaitTarget) {
@@ -556,20 +633,20 @@ export function Inspector(props: {
   async function place(projectId: string | null) {
     const shown = shownTask();
     if (!shown) return;
-    const written = await writeTask("move_task", { id: shown.id, project_id: projectId });
-    if (written) closeChoice();
+    await choose(() => writeTask("move_task", { id: shown.id, project_id: projectId }));
   }
 
   async function makeProject() {
     const shown = shownTask();
     if (!shown) return;
-    const made = await writeProject("make_project_from_task", { id: shown.id });
-    if (!made) return;
-    const handsOn = holdsFocus();
-    setPushed(true);
-    props.setPages([...props.pages.slice(0, -1), { kind: "project", id: made.id }]);
-    hold({ project: made });
-    if (handsOn) queueMicrotask(focusPage);
+    const from: Opened = { kind: "task", id: shown.id };
+    const written = await write(from, "make_project_from_task", { id: from.id });
+    if (!written) return;
+    const made = written.record;
+    // Its page opening shows what was made; with none opened, over a page the person opened since or
+    // the list they went back to, the line says it. No tool undoes it, so it offers no way back.
+    if (props.changes.panel()?.turnInto(from, made)) return;
+    props.onSaid({ text: `“${made.name}” is now a Project.` });
   }
 
   async function dropTask() {
@@ -583,16 +660,17 @@ export function Inspector(props: {
       returnsTo: openKey({ kind: "task", id: written.id }),
       undo: { label: "Reopen", run: (call) => refusal(call("reopen_task", { id: written.id })) },
     });
-    leave();
+    props.changes.panel()?.leave({ kind: "task", id: shown.id });
   }
 
   async function deleteTask() {
     const shown = shownTask();
     if (!shown) return;
-    const written = await write("delete_task", { id: shown.id });
+    const of: Opened = { kind: "task", id: shown.id };
+    const written = await write(of, "delete_task", { id: of.id });
     if (!written) return;
-    props.onSaid(goneSaid({ kind: "task", id: shown.id }, shown.title, true));
-    leave();
+    props.onSaid(goneSaid(of, shown.title, true));
+    props.changes.panel()?.leave(of);
   }
 
   /** A finished or dropped Task opened again: it is open, and its page stays. */
@@ -628,7 +706,7 @@ export function Inspector(props: {
       undone: `Reopened ${written.name}.`,
       undo: { label: "Reopen", run: (call) => refusal(call("reopen_project", { id: written.id })) },
     });
-    leave();
+    props.changes.panel()?.leave({ kind: "project", id: shown.id });
   }
 
   /** A finished or dropped Project declared open again; its Tasks dropped with it stay so. */
@@ -641,20 +719,21 @@ export function Inspector(props: {
   async function deleteProject() {
     const shown = shownProject();
     if (!shown) return;
-    const written = await write("delete_project", { id: shown.id });
+    const of: Opened = { kind: "project", id: shown.id };
+    const written = await write(of, "delete_project", { id: of.id });
     if (!written) return;
-    props.onSaid(goneSaid({ kind: "project", id: shown.id }, shown.name, true));
-    leave();
+    props.onSaid(goneSaid(of, shown.name, true));
+    props.changes.panel()?.leave(of);
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
     // A field that took the Escape for itself, as a title putting back what was typed, keeps it.
     if (event.key !== "Escape" || event.defaultPrevented) return;
-    // While a write is out the page stays, as Back does nothing then: the Escape is spent on it,
-    // so nothing beside it, as the search, takes it instead.
+    // While the page is held it stays, as Back does nothing then: the Escape is spent on it, so
+    // nothing beside it, as the search, takes it instead.
     event.preventDefault();
     event.stopPropagation();
-    if (!sending()) back();
+    back();
   };
 
   onMount(focusPage);

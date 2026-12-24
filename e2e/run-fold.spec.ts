@@ -1,6 +1,6 @@
-import type { Page } from "@playwright/test";
-import type { Effect, MessagesPage, RunCall } from "@praxis/domain";
+import type { Effect } from "@praxis/domain";
 import {
+  answeredWith,
   callContextTool,
   closeSettings,
   contextOfOwn,
@@ -12,6 +12,7 @@ import {
   lastShown,
   makeContext,
   onPhone,
+  openFold,
   openJournal,
   openSettings,
   showTab,
@@ -27,42 +28,6 @@ import {
 
 // Routes stand in for the server's answers here, which the service worker's own fetches would miss.
 test.use({ serviceWorkers: "block" });
-
-/** The Conversation read with one Message of the person's and the Agent's answer, made these calls. */
-async function answeredWith(page: Page, calls: RunCall[]) {
-  await page.route(/\/tools\/list_messages$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: MessagesPage };
-    const at = new Date().toISOString();
-    const items = [
-      {
-        id: "agent-message",
-        from: "agent",
-        words: "Done.",
-        run: { id: "run", calls, ended: "answered", cost: 0.01 },
-        answers: "person-message",
-        clock: null,
-      },
-      { id: "person-message", from: "person", words: "Tidy up.", at, spoken: false, notice: null },
-    ];
-    await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
-  });
-}
-
-/** The Agent's answer, its fold opened. */
-async function openFold(page: Page, testInfo: Parameters<typeof showTab>[1], named: string) {
-  await showTab(page, testInfo, "Agent");
-  const answer = page
-    .getByRole("region", { name: "Conversation" })
-    .getByRole("list", { name: "Messages" })
-    .getByTestId("message")
-    .last();
-  const fold = answer.getByRole("group");
-  if (!(await fold.evaluate((details) => (details as HTMLDetailsElement).open))) {
-    await answer.getByText(named, { exact: true }).click();
-  }
-  return answer;
-}
 
 test("a Run's fold leads to a Task it deleted in the Trash and to the page of a Project it made", async ({
   page,
