@@ -6,8 +6,9 @@ import { type CallTool, SignInLapsed, Unreachable } from "./tools.ts";
 
 /**
  * Where on the screen a record named elsewhere is shown: an Entry in the Journal, a Task or a
- * Project on its page in Attention, a Person, who has no place of their own, in the search narrowed to them,
- * and one deleted in the Trash, where its Restore is (ADR 0005: one way back, by ordinary means).
+ * Project on its page in Attention, a Person, who has no place of their own, in the search narrowed
+ * to them, and one deleted in the Trash, where its Restore is (ADR 0005: one way back, by ordinary
+ * means).
  */
 export type RecordShown =
   | { in: "journal"; entry: string }

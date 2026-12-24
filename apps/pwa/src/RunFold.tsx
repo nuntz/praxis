@@ -92,11 +92,7 @@ function ChangeLine(props: {
     <li>
       {changeHeading(props.tool, props.effect)}:{" "}
       <Show when={linked()} fallback={<span>{props.effect.summary}</span>}>
-        {(record) => (
-          <RecordLink record={record()} onFollow={props.onFollow}>
-            {record().summary}
-          </RecordLink>
-        )}
+        {(record) => <RecordLink record={record()} onFollow={props.onFollow} />}
       </Show>
     </li>
   );

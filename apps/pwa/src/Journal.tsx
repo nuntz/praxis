@@ -654,13 +654,12 @@ export function Journal(props: {
 
   /**
    * Bring a record into view: an Entry, or a Task on the Entry it hangs off, once the Journal is
-   * first read, then reading earlier pages until that Entry, when known, is shown. One gone
-   * meanwhile is never shown, and nothing is brought.
+   * first read, then reading earlier pages until that Entry is shown. One gone meanwhile is never
+   * shown, and nothing is brought.
    */
-  async function bringIntoView(entry: string | null, anchor: string) {
+  async function bringIntoView(entry: string, anchor: string) {
     if (firstRead) await firstRead;
-    for (; entry !== null; ) {
-      if (entries.some((shown) => shown.id === entry)) break;
+    while (!entries.some((shown) => shown.id === entry)) {
       const cursor = earlierCursor();
       if (cursor === null) return;
       await pages.read(cursor);

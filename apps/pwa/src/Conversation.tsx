@@ -45,7 +45,7 @@ import { pointerHovers, sidePanel } from "./media.ts";
 import { capWords, readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { afterClicks } from "./press.ts";
-import { followLinks, type LinkFollowed } from "./RecordLink.tsx";
+import { type LinkFollowed, linkFollower } from "./RecordLink.tsx";
 import { ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
@@ -155,6 +155,8 @@ export function Conversation(props: {
    * own, or before its settings are read, the Offline Copy's or the Device's.
    */
   timeZone: string | undefined;
+  /** Whether it is in view, and not behind another tab or Settings. */
+  shown: boolean;
   /** Show a record a Run changed where it is now, on the main screen or in the Trash. */
   onShowRecord: (shown: RecordShown) => void;
   /**
@@ -202,12 +204,11 @@ export function Conversation(props: {
   );
   onCleanup(() => setSaid(null));
   // One link is followed at a time, whichever Run's fold it is in, and none leads anywhere once the
-  // person left the Conversation, for another tab, for Settings or for another Context.
-  const follow = followLinks(callTool, {
-    lead(where) {
-      if (messageList?.checkVisibility()) props.onShowRecord(where);
-    },
-    say,
+  // person left the Conversation, for another tab, for Settings or for another Context, come back to
+  // it or not.
+  const follow = linkFollower(callTool, { lead: (where) => props.onShowRecord(where), say });
+  createEffect(() => {
+    if (!props.shown) follow(null);
   });
   onCleanup(() => follow(null));
   // The answer whose item, once shown, reads it out (section 8.11): an answer to the person's own

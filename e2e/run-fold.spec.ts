@@ -20,10 +20,10 @@ import {
 } from "./fixtures.ts";
 
 // A Run's fold (section 8.5): each change leads to where its record is now, one in the Trash to its
-// item there, where its Restore is; its tools and their answers are said in words, calls of one tool in a row one
-// line; its list is never named as calls, since a Call is spoken (GLOSSARY.md); and its words are
-// not text to select, as a button's are not (DESIGN.md, the 44px Rule). The Run is
-// given through the server's answer, its changes made for real first, so each link has a record.
+// item there, where its Restore is; its tools and their answers are said in words, calls of one tool
+// in a row one line; its list is never named as calls, since a Call is spoken (GLOSSARY.md); and its
+// words are not text to select, as a button's are not (DESIGN.md, the 44px Rule). The Run is given
+// through the server's answer, its changes made for real first, so each link has a record.
 
 // Routes stand in for the server's answers here, which the service worker's own fetches would miss.
 test.use({ serviceWorkers: "block" });
@@ -212,13 +212,18 @@ test("an Entry a Run changed and deleted since leads to its item in the Trash, a
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Fold since moved on");
   const [changed, deleted] = ["Paint the hall", "Oil the hinges"];
-  const first = await callContextTool(page, id, "record_entry", { words: changed });
-  await callContextTool(page, id, "delete_entry", { id: first.record.id });
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Paint" });
+  const first = await callContextTool(page, id, "edit_entry", {
+    id: record.id,
+    words: changed,
+    version: record.version,
+  });
+  await callContextTool(page, id, "delete_entry", { id: record.id });
   const second = await callContextTool(page, id, "record_entry", { words: deleted });
   const deletion = await callContextTool(page, id, "delete_entry", { id: second.record.id });
   await callContextTool(page, id, "restore", { id: second.record.id });
   await answeredWith(page, [
-    { tool: "record_entry", result: "ok", effects: first.effects as Effect[] },
+    { tool: "edit_entry", result: "ok", effects: first.effects as Effect[] },
     { tool: "delete_entry", result: "ok", effects: deletion.effects as Effect[] },
   ]);
   await page.goto("/");
@@ -301,20 +306,71 @@ test("with Praxis not reached, a link in a Run's fold says so, read out, and the
   await expect(answer.getByRole("list", { name: "Changes" })).toHaveText(`Deleted: ${words}`);
 });
 
+test("a change's link whose summary wraps in a Run's fold starts under its tool's line, and what it says once followed goes on from its last word", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Fold wrapped");
+  const words =
+    "Ask the landlord whether the boiler can be looked at before the end of the week, and by whom, since the last visit was cancelled";
+  const recorded = await callContextTool(page, id, "record_entry", { words });
+  await answeredWith(page, [
+    { tool: "record_entry", result: "ok", effects: recorded.effects as Effect[] },
+  ]);
+  await page.goto("/");
+  const answer = await openFold(page, testInfo, "1 tool used");
+  const link = answer.getByRole("list", { name: "Changes" }).getByRole("link");
+  await page.route(/\/tools\/get_entry$/, (route) => route.abort());
+  await link.click();
+  await expect(answer.getByText("Praxis could not be reached")).toBeVisible();
+
+  const drawnAt = await link.evaluate((shown) => {
+    const lines = (of: Node, end?: number) => {
+      const range = document.createRange();
+      range.selectNodeContents(of);
+      if (end !== undefined) range.setEnd(of, end);
+      return [...range.getClientRects()];
+    };
+    const tool = shown.closest(".run-call")?.querySelector(":scope > span");
+    const summary = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT).nextNode();
+    const after = document.createTreeWalker(
+      shown.parentElement as Element,
+      NodeFilter.SHOW_TEXT,
+      (text) =>
+        text.textContent?.startsWith(", ") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+    );
+    const said = after.nextNode();
+    if (!tool || !summary || !said) throw new Error("The fold is not drawn");
+    const summaryLines = lines(summary);
+    const [first, last] = [summaryLines[0], summaryLines.at(-1)];
+    const [comma] = lines(said, 1);
+    return {
+      lines: summaryLines.length,
+      underTool: (first?.top ?? Number.NaN) - (lines(tool)[0]?.bottom ?? Number.NaN),
+      commaDown: (comma?.top ?? Number.NaN) - (last?.top ?? Number.NaN),
+      commaAfter: (comma?.left ?? Number.NaN) - (last?.right ?? Number.NaN),
+    };
+  });
+  expect(drawnAt.lines).toBeGreaterThan(1);
+  expect(drawnAt.underTool).toBeGreaterThanOrEqual(0);
+  expect(Math.abs(drawnAt.commaDown)).toBeLessThanOrEqual(1);
+  expect(Math.abs(drawnAt.commaAfter)).toBeLessThanOrEqual(1);
+});
+
 test("the last link followed in the Conversation wins, and one still out leads nowhere once the Conversation is left", async ({
   page,
 }, testInfo) => {
   const { id } = await contextOfOwn(page, testInfo, "Fold last followed");
   const [first, second] = ["Mow the lawn", "Trim the hedge"];
-  const recorded = await callContextTool(page, id, "record_entry", { words: first });
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Garden" });
+  const added = await callContextTool(page, id, "add_task", { entry_id: record.id, title: first });
   const other = await callContextTool(page, id, "record_entry", { words: second });
   const deletion = await callContextTool(page, id, "delete_entry", { id: other.record.id });
   await answeredWith(page, [
-    { tool: "record_entry", result: "ok", effects: recorded.effects as Effect[] },
+    { tool: "add_task", result: "ok", effects: added.effects as Effect[] },
     { tool: "delete_entry", result: "ok", effects: deletion.effects as Effect[] },
   ]);
   await page.goto("/");
-  const reading = new RegExp(`/api/contexts/${id}/tools/get_entry$`);
+  const reading = new RegExp(`/api/contexts/${id}/tools/get_task$`);
   const answer = await openFold(page, testInfo, "2 tools used");
 
   let held = await holdNext(page, reading);
@@ -337,6 +393,21 @@ test("the last link followed in the Conversation wins, and one still out leads n
   await drawn(page);
   await expect(general).toBeVisible();
   await expect(page).toHaveURL("/settings/general");
+
+  // Nor once the person has come back.
+  await closeSettings(page);
+  await openFold(page, testInfo, "2 tools used");
+  held = await holdNext(page, reading);
+  const link = answer.getByRole("link", { name: first, exact: true });
+  await link.click();
+  await held.asked();
+  await openSettings(page, "General");
+  await closeSettings(page);
+  await openFold(page, testInfo, "2 tools used");
+  await held.release();
+  await drawn(page);
+  await expect(link).toBeVisible();
+  await expect(page.getByRole("dialog", { name: first })).toHaveCount(0);
 });
 
 test("with an Entry's page open over the Journal, a Run's fold's link to a Person closes it and shows the search narrowed to them, the focus in its field", async ({

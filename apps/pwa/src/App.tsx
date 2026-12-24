@@ -1020,6 +1020,7 @@ export function App() {
                           contextId={currentId() ?? ""}
                           contextName={current()?.name}
                           timeZone={timeZone()}
+                          shown={conversationShown()}
                           onShowRecord={showRecord}
                           onArrived={markUnseen}
                           onCleared={() => setUnseen(false)}

@@ -65,7 +65,7 @@ export function Attention(props: {
    */
   giveToList: (toList: () => void) => void;
   /**
-   * Hands over the way to open a Task's or a Project's page, as a Run's fold leads to a Project's
+   * Hands over the way to open a Task's or a Project's page, as a Run's fold leads to either
    * (section 8.5) and a Task's title in the Journal to its Task's (section 8.4).
    */
   giveToPage: (toPage: (record: Opened) => void) => void;

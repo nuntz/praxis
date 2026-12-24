@@ -33,7 +33,7 @@ import { focusInOrLost, focusInView } from "./hand-focus.ts";
 import { keptAsShown } from "./kept-as-shown.ts";
 import { useLive } from "./live-context.ts";
 import { settingsVisit } from "./place.ts";
-import { followLinks, type LinkFollowed, RecordLink } from "./RecordLink.tsx";
+import { type LinkFollowed, linkFollower, RecordLink } from "./RecordLink.tsx";
 import { SettingsSection, sectionHeadingId } from "./SettingsSection.tsx";
 import { earlierFocus } from "./show-earlier.ts";
 import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
@@ -55,9 +55,6 @@ type Line = { kind: "change"; change: Change } | { kind: "read"; call: Connectio
 type From = { changes: string | null; reads: string | null };
 
 const atOf = (line: Line) => (line.kind === "change" ? line.change.at : line.call.at);
-
-/** A record's link as it is followed, with what finds it again (`linkKey`). */
-type ChangeLinkFollowed = LinkFollowed & { key: string };
 
 /** Where Changes was left by a link to the Trash, for Back to show it so again (section 8.6). */
 type ChangesPlace = {
@@ -138,7 +135,7 @@ function reaches({ backTo, link }: ChangesPlace, read: readonly Line[], from: Fr
 
 /** What the lines are given for their records' links. */
 type Links = {
-  follow: (link: ChangeLinkFollowed) => void;
+  follow: (link: LinkFollowed) => void;
   /** Whether the list is drawn to give the focus to the link of this key. */
   drawnFor: (key: string) => boolean;
 };
@@ -299,7 +296,7 @@ export function Changes(props: {
   function linkShown() {
     const back = returning !== null;
     const at = document.activeElement;
-    const held = at?.matches(".change-link") ? at : null;
+    const held = at?.matches(".record-link") ? at : null;
     drawnFor = returning?.link ?? held?.getAttribute("data-link") ?? null;
     returning = null;
     if (drawnFor === null) return;
@@ -376,10 +373,10 @@ export function Changes(props: {
   // What a link followed says, read out, where it leads nowhere.
   const [said, setSaid] = createSignal<{ text: string } | null>(null);
   // None still out leads once the person asked for something else: Changes narrowed, or left.
-  const follow = followLinks<ChangeLinkFollowed>(callTool, {
+  const follow = linkFollower(callTool, {
     lead(where, { key }) {
       if (where.in === "trash") {
-        linkToTrash = key;
+        linkToTrash = key ?? null;
         leavesByLink = true;
       }
       props.onShowRecord(where);
@@ -551,18 +548,14 @@ function EffectItem(props: { change: Change; line: EffectLine; links: Links }) {
  * else in words alone.
  */
 function EffectSummary(props: { change: Change; effect: Effect; links: Links }) {
-  const key = () => linkKey(props.change, props.effect);
   return (
     <Show when={recordNamed(props.effect)} fallback={props.effect.summary}>
       {(record) => (
         <RecordLink
           record={record()}
-          class="change-link"
-          key={key()}
-          onFollow={(link) => props.links.follow({ ...link, key: key() })}
-        >
-          <span class="change-summary">{record().summary}</span>
-        </RecordLink>
+          key={linkKey(props.change, props.effect)}
+          onFollow={props.links.follow}
+        />
       )}
     </Show>
   );
