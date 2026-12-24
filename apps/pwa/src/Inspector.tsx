@@ -308,7 +308,7 @@ export function Inspector(props: {
   }
 
   /** The choice made on the page on top is in, which closes it. */
-  function chosen() {
+  function closeChoice() {
     closeTop(holdsFocus());
   }
 
@@ -366,7 +366,27 @@ export function Inspector(props: {
     const at = props.pages.findIndex(
       (page) => (page.kind === "task" || page.kind === "project") && page.id === subject()?.id,
     );
-    const rest = props.pages.slice(0, Math.max(at, 0));
+    closeTo(props.pages.slice(0, Math.max(at, 0)));
+  }
+
+  /**
+   * A Project moved to another Context from its page is said, and its pages close. The person can go
+   * back while the move is out, so its answer can come once they are gone: a page opened since, of
+   * another record, stays.
+   */
+  function projectMoved(id: string, said: string) {
+    props.onSaid({ text: said });
+    const shown = props.pages.some((page) => page.kind === "project" && page.id === id);
+    if (shown) closeTo([]);
+  }
+
+  /**
+   * The pages over `rest` close with nobody going back. A read or a move of this panel's answered
+   * once it has gone closes nothing: a page opened since is another panel's, whose own read tells
+   * what became of its record, and a focus on nothing is no longer this one's.
+   */
+  function closeTo(rest: Page[]) {
+    if (gone) return;
     const handsOn = holdsFocus();
     setPushed(false);
     props.setPages(rest);
@@ -484,7 +504,7 @@ export function Inspector(props: {
       rule === null
         ? await writeTask("remove_recurrence", { id: shown.id })
         : await writeTask("set_recurrence", { id: shown.id, recurrence: rule });
-    if (written) chosen();
+    if (written) closeChoice();
   }
 
   async function delegate(personId: string | null) {
@@ -494,7 +514,7 @@ export function Inspector(props: {
       personId === null
         ? await writeTask("take_back_task", { id: shown.id })
         : await writeTask("delegate_task", { id: shown.id, person_id: personId });
-    if (written) chosen();
+    if (written) closeChoice();
   }
 
   async function waitOn(on: WaitTarget, name: string) {
@@ -509,7 +529,7 @@ export function Inspector(props: {
         text: `“${written.title}” waits on “${name}”, and leaves Attention until that ends.`,
       });
     }
-    chosen();
+    closeChoice();
   }
 
   async function stopWaiting(on: WaitTarget) {
@@ -537,7 +557,7 @@ export function Inspector(props: {
     const shown = shownTask();
     if (!shown) return;
     const written = await writeTask("move_task", { id: shown.id, project_id: projectId });
-    if (written) chosen();
+    if (written) closeChoice();
   }
 
   async function makeProject() {
@@ -643,6 +663,8 @@ export function Inspector(props: {
   // Escape from nowhere goes back only when the panel is where the person was last, not after a
   // press elsewhere on the screen; and only then is a focus on nothing the page's as it closes.
   let lastHere = true;
+  // The panel disposed, its pages closed: what it sent can still be answered (`closeTo`).
+  let gone = false;
   const where = (event: Event) => {
     lastHere = event.target instanceof Node && !!panel?.contains(event.target);
   };
@@ -654,8 +676,7 @@ export function Inspector(props: {
   document.addEventListener("pointerdown", where, true);
   document.addEventListener("focusin", where, true);
   onCleanup(() => {
-    // A move sent before the person went back to the list can come in after the panel has gone.
-    lastHere = false;
+    gone = true;
     document.removeEventListener("keydown", strayEscape);
     document.removeEventListener("pointerdown", where, true);
     document.removeEventListener("focusin", where, true);
@@ -845,12 +866,7 @@ export function Inspector(props: {
               {(shown) => (
                 <MoveRecord
                   record={{ kind: "project", id: shown().id }}
-                  onMoved={(said) => {
-                    const handsOn = holdsFocus();
-                    props.onSaid({ text: said });
-                    props.setPages([]);
-                    props.onClosed(handsOn);
-                  }}
+                  onMoved={(said) => page.kind === "move" && projectMoved(page.project, said)}
                   onClose={back}
                 />
               )}

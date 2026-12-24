@@ -9,6 +9,7 @@ import {
   onPhone,
   openJournal,
   opensPage,
+  settled,
   showTab,
   test,
 } from "./fixtures.ts";
@@ -24,6 +25,9 @@ test.use({ serviceWorkers: "block" });
 const LAMP = "Mend the lamp";
 const BULB = "Change the bulb";
 const LIGHTS = "Lights";
+const LOCK = "Oil the lock";
+/** An Entry of its own, so its Task stays as the Project moves with the Entry its Task came from. */
+const STAYS = { words: "More errands", tasks: [{ title: LOCK }] };
 
 /**
  * A Context of the journey's own, the screen opened on it: a Loose Task, whose Entry the Journal
@@ -54,6 +58,10 @@ async function besideTheJournal(page: Page, testInfo: TestInfo) {
     await page.keyboard.type("Buy ");
     await expect(composer).toHaveValue("Buy ");
   }
+  const open = async (name: string) => {
+    await row(name).click();
+    await expect(pageOf(name).getByRole("textbox").first()).toHaveValue(name);
+  };
   return {
     attention,
     composer,
@@ -68,9 +76,24 @@ async function besideTheJournal(page: Page, testInfo: TestInfo) {
     /** Call one of the Context's tools from elsewhere, as another tab does. */
     elsewhere: (tool: string, input: unknown) => callContextTool(page, id, tool, input),
     /** Open the page of a Task or a Project from its row, and wait until it is read. */
-    async open(name: string) {
-      await row(name).click();
-      await expect(pageOf(name).getByRole("textbox").first()).toHaveValue(name);
+    open,
+    /**
+     * Open the Project's page and its move to another Context, made before the screen opened, ready
+     * to be confirmed: what confirms it, and the line saying it moved.
+     */
+    async offerMove(away: { name: string }) {
+      await open(LIGHTS);
+      const lights = pageOf(LIGHTS);
+      await lights.getByRole("button", { name: /^Move to another Context/ }).click();
+      await lights.getByRole("combobox", { name: "Move to" }).selectOption({ label: away.name });
+      await expect(lights.getByRole("list", { name: "What moves" })).toBeVisible();
+      return {
+        moveIt: lights.getByRole("button", { name: "Move it", exact: true }),
+        movedSaid: attention
+          .getByRole("status", { includeHidden: true })
+          .filter({ hasText: `“${LIGHTS}” ` })
+          .filter({ hasText: away.name }),
+      };
     },
     /** Open the Task's page from its Project's. */
     async openFromProject() {
@@ -179,7 +202,7 @@ test("a Task's page opened from a Project's page closes to that page as its Task
 
 for (const from of ["in the Journal's composer", "on nothing after a press in the Journal"]) {
   /** Put the focus there, and check it is there still. */
-  const there = (page: Page, beside: Awaited<ReturnType<typeof besideTheJournal>>) =>
+  const focusFrom = (page: Page, beside: Awaited<ReturnType<typeof besideTheJournal>>) =>
     from === "in the Journal's composer"
       ? { put: beside.startWriting, stays: () => expect(beside.composer).toBeFocused() }
       : { put: beside.pressTheJournal, stays: () => onNothing(page) };
@@ -189,7 +212,7 @@ for (const from of ["in the Journal's composer", "on nothing after a press in th
   }, testInfo) => {
     const beside = await besideTheJournal(page, testInfo);
     const { lamp, open, pages, row, elsewhere, says } = beside;
-    const focus = there(page, beside);
+    const focus = focusFrom(page, beside);
     await open(LAMP);
     await focus.put();
 
@@ -203,9 +226,9 @@ for (const from of ["in the Journal's composer", "on nothing after a press in th
     await focus.stays();
 
     await reads.sent({});
-    await elsewhere("record_entry", { words: "More errands", tasks: [{ title: "Oil the lock" }] });
+    await elsewhere("record_entry", STAYS);
     await reads.stop();
-    await expect(row("Oil the lock")).toBeAttached();
+    await expect(row(LOCK)).toBeAttached();
     await focus.stays();
   });
 
@@ -214,7 +237,7 @@ for (const from of ["in the Journal's composer", "on nothing after a press in th
   }, testInfo) => {
     const beside = await besideTheJournal(page, testInfo);
     const { attention, lamp, open, pages, elsewhere, says } = beside;
-    const focus = there(page, beside);
+    const focus = focusFrom(page, beside);
     await open(LAMP);
     await focus.put();
 
@@ -327,27 +350,139 @@ test("a Task's page replaced by the Project's made from it leaves the caret in t
     mending.getByRole("list", { name: `Tasks in ${LAMP}`, includeHidden: true }),
   ).toBeAttached();
   await goesOnWriting();
+  await settled(mending);
 });
 
 test("a Project moved to another Context from its page leaves the caret in the Journal's composer once the answer is in", async ({
   page,
 }, testInfo) => {
   const away = await otherContext(page, testInfo);
-  const { open, pageOf, pages, attention, answeredWhileWriting, goesOnWriting } =
-    await besideTheJournal(page, testInfo);
-  await open(LIGHTS);
-  const lights = pageOf(LIGHTS);
-  await lights.getByRole("button", { name: /^Move to another Context/ }).click();
-  await lights.getByRole("combobox", { name: "Move to" }).selectOption({ label: away.name });
-  await expect(lights.getByRole("list", { name: "What moves" })).toBeVisible();
-  await answeredWhileWriting("move_record", () =>
-    lights.getByRole("button", { name: "Move it", exact: true }).click(),
+  const { pages, offerMove, answeredWhileWriting, goesOnWriting } = await besideTheJournal(
+    page,
+    testInfo,
   );
+  const { moveIt, movedSaid } = await offerMove(away);
+  await answeredWhileWriting("move_record", () => moveIt.click());
   await expect(pages).toHaveCount(0);
-  await expect(
-    attention.getByRole("status", { includeHidden: true }).filter({ hasText: away.name }),
-  ).toContainText(`“${LIGHTS}” `);
+  await expect(movedSaid).toBeAttached();
   await goesOnWriting();
+});
+
+test("a Project's move answered once the person has gone back and opened another page leaves that page open and its focus in it", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { attention, open, pageOf, elsewhere, offerMove } = await besideTheJournal(page, testInfo);
+  await elsewhere("record_entry", STAYS);
+  const { moveIt, movedSaid } = await offerMove(away);
+  const answers = await holdAnswers(page, "move_record");
+  await moveIt.click();
+  await answers.sent({});
+  await pageOf(LIGHTS)
+    .getByRole("button", { name: `Back to ${LIGHTS}`, exact: true })
+    .click();
+  await pageOf(LIGHTS).getByRole("button", { name: "Back to Attention", exact: true }).click();
+  await expect(attention.getByRole("dialog")).toHaveCount(0);
+  await open(LOCK);
+  const title = pageOf(LOCK).getByRole("textbox", { name: "Title" });
+  await title.focus();
+  await answers.stop();
+  await expect(movedSaid).toBeAttached();
+  await expect(title).toBeFocused();
+  await settled(pageOf(LOCK));
+});
+
+test("a Project's move answered once the person has gone back and opened its page again leaves that page to its own read, which closes it and hands on its focus", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { open, pages, pageOf, row, offerMove, says } = await besideTheJournal(page, testInfo);
+  const { moveIt, movedSaid } = await offerMove(away);
+  // Attention's reads are held, so the Project's row stays, and then the pages' own: the first
+  // page's, sent as the move's closes, is answered with the second's, and closes nothing.
+  const reads = await holdAnswers(page, "view_attention");
+  const answers = await holdAnswers(page, "move_record");
+  await moveIt.click();
+  await answers.sent({});
+  const ownReads = await holdAnswers(page, "get_project");
+  await pageOf(LIGHTS)
+    .getByRole("button", { name: `Back to ${LIGHTS}`, exact: true })
+    .click();
+  await pageOf(LIGHTS).getByRole("button", { name: "Back to Attention", exact: true }).click();
+  await expect(pages).toHaveCount(0);
+  await open(LIGHTS);
+  const name = pageOf(LIGHTS).getByRole("textbox").first();
+  await name.focus();
+  await answers.stop();
+  await expect(movedSaid).toBeAttached();
+  await expect(name).toBeFocused();
+
+  await ownReads.stop();
+  await expect(pages).toHaveCount(0);
+  await says(`${LIGHTS} is no longer in this Context.`);
+  await expect(row(LIGHTS)).toBeFocused();
+  await reads.stop();
+  await expect(row(LIGHTS)).toHaveCount(0);
+});
+
+test("a Project's move answered once the person has gone back to the list and pressed in the Journal gives nothing the focus", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { row, pages, pageOf, elsewhere, offerMove, pressTheJournal } = await besideTheJournal(
+    page,
+    testInfo,
+  );
+  await elsewhere("record_entry", STAYS);
+  const { moveIt, movedSaid } = await offerMove(away);
+  const reads = await holdAnswers(page, "view_attention");
+  const answers = await holdAnswers(page, "move_record");
+  await moveIt.click();
+  await answers.sent({});
+  await pageOf(LIGHTS)
+    .getByRole("button", { name: `Back to ${LIGHTS}`, exact: true })
+    .click();
+  await pageOf(LIGHTS).getByRole("button", { name: "Back to Attention", exact: true }).click();
+  await expect(pages).toHaveCount(0);
+  // Back gives the row the focus, and waits for the read since, which takes the row away.
+  await expect(row(LIGHTS)).toBeFocused();
+  await reads.stop();
+  await expect(row(LIGHTS)).toHaveCount(0);
+  await expect(row(LOCK)).toBeFocused();
+  await pressTheJournal();
+  await answers.stop();
+  await expect(movedSaid).toBeAttached();
+  await onNothing(page);
+});
+
+test("a change made from a page that keeps the focus hands it on as its page closes: a choice to its line, a Task turned into a Project to that Project's page, a Project's move to its row, then to the row in its place", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { row, openFromProject, pageOf, pages, offerMove } = await besideTheJournal(page, testInfo);
+  await openFromProject();
+  const changing = pageOf(BULB);
+  await changing.getByRole("button", { name: /^Project Lights/ }).press("Enter");
+  await changing.getByRole("button", { name: "Take it out of its Project" }).press("Enter");
+  await expect(changing.getByRole("button", { name: /^Project None/ })).toBeFocused();
+
+  await changing.getByRole("button", { name: /^Turn into a Project/ }).press("Enter");
+  await expect(changing.getByRole("list", { name: `Tasks in ${BULB}` })).toBeVisible();
+  const back = changing.getByRole("button", { name: /^Back to / });
+  await expect(back).toBeFocused();
+  await back.click();
+  await pageOf(LIGHTS).getByRole("button", { name: "Back to Attention", exact: true }).click();
+
+  const { moveIt, movedSaid } = await offerMove(away);
+  // Attention's read of the move is held, so its answer finds the Project's row still there.
+  const reads = await holdAnswers(page, "view_attention");
+  await moveIt.press("Enter");
+  await expect(pages).toHaveCount(0);
+  await expect(movedSaid).toBeVisible();
+  await expect(row(LIGHTS)).toBeFocused();
+  await reads.stop();
+  await expect(row(LIGHTS)).toHaveCount(0);
+  await expect(row(LAMP)).toBeFocused();
 });
 
 test("the browser's Back and the Attention tab, from a caret in the Journal's composer, close a page and give its row the focus", async ({
