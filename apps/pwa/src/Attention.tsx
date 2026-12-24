@@ -41,6 +41,7 @@ import { holdPlace, takeLanded } from "./reload-place.ts";
 import { shortDay } from "./short-day.ts";
 import {
   anotherOnItsWay,
+  FINISH_ON_ITS_WAY,
   type Finish,
   finishedSaid,
   finishOut,
@@ -381,7 +382,7 @@ export function Attention(props: {
           const unsent = unsentFinishOf(task.id);
           if (unsent === null) return refusal(call("reopen_task", { id: task.id }));
           if (beingSent() === unsent.id) {
-            return "Its finish is on its way to Praxis: Reopen it once it is in.";
+            return FINISH_ON_ITS_WAY;
           }
           sending();
           discardUnsent(unsent.id);
@@ -530,7 +531,8 @@ export function Attention(props: {
    * round control's own to the same Task.
    */
   async function tryAgain(refusal: LateRefusal) {
-    if (refusal.out()) return;
+    // Overtaken as it was pressed, by what was typed anew on its record's page.
+    if (refusal.out() || late.overtaken(refusal.change)) return;
     const { sent, holds, send } = refusal.change;
     const { of } = sent;
     const byRoundControl =

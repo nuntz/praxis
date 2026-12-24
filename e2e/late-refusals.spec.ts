@@ -597,8 +597,9 @@ test("a second refusal of the same change to the same record takes the first one
   await second.asked();
   await lamp.getByRole("button", { name: "Back to Attention", exact: true }).click();
   await expect(screen.pages).toHaveCount(0);
+  // Tried again, the first would put its title over the second's, sent since.
   first.letGo();
-  await expect(screen.late).toHaveText([words(screen, TITLE)]);
+  await expect(screen.late).toHaveText([words(screen, TITLE, REASON, false)]);
   second.letGo();
   await expect(screen.late).toHaveText([
     `“${LAMP}” was not renamed “Mend three lamps”. ${REASON} Try again`,
@@ -771,6 +772,106 @@ test("a Try again pressed on its own record's page while its title is edited sen
       return [title, state.is];
     })
     .toEqual([`${LAMP} well`, "dropped"]);
+});
+
+test("a Try again of a title pressed on its own page while another is typed sends the one typed, and not the older", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await refusedLate(screen, TITLE);
+  await screen.open(LAMP);
+  const sent = sentTo(page, "rename_task");
+  const title = screen.pageOf(LAMP).getByRole("textbox").first();
+  await title.fill("Mend three lamps");
+  const answered = page.waitForResponse(/\/tools\/rename_task$/);
+  await tryAgain(screen.pageOf(LAMP)).click();
+  await (await answered).finished();
+  await expect(screen.late).toHaveCount(0);
+  await drawn(page);
+  expect(sent).toEqual([{ id: screen.idOf(LAMP), title: "Mend three lamps" }]);
+});
+
+test("a date that fails once a newer one was made is said, with no Try again to put it over the newer", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await screen.open(LAMP);
+  const older = await changeOnItsWay(screen, DUE, unreached);
+  const newer = page.waitForResponse(/\/tools\/set_task_dates$/);
+  await date(screen.pageOf(LAMP), "Due Date", "2098-03-06");
+  await (await newer).finished();
+  await screen.back(LAMP).click();
+  await expect(screen.pages).toHaveCount(0);
+  older.letGo();
+  await expect(screen.late).toHaveText([
+    `The Due Date of “${LAMP}” may not have been changed. ${UNREACHED}`,
+  ]);
+});
+
+test("a Try again of a Project's Drop pressed while a title is typed on its Task's page, opened over the Project's, sends the title too", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await refusedLate(screen, {
+    named: "a Project's Drop",
+    of: LIGHTS,
+    tool: "drop_project",
+    make: press(/^Drop/),
+    was: `${LIGHTS} was not dropped.`,
+  });
+  await screen.open(LIGHTS);
+  await screen
+    .pageOf(LIGHTS)
+    .getByRole("button", { name: opensPage(BULB) })
+    .click();
+  await settled(screen.pageOf(BULB));
+  await screen.pageOf(BULB).getByRole("textbox").first().fill("Change both bulbs");
+  const renamed = page.waitForRequest(/\/tools\/rename_task$/);
+  const dropped = page.waitForRequest(/\/tools\/drop_project$/);
+  await tryAgain(screen.pageOf(BULB)).click();
+  expect((await renamed).postDataJSON()).toEqual({
+    id: screen.idOf(BULB),
+    title: "Change both bulbs",
+  });
+  await dropped;
+  await expect(screen.pages).toHaveCount(0);
+});
+
+test("a Reopen's Try again pressed while the Task's finish is on its way says to wait for it, and stays", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await screen.elsewhere("finish_task", { id: screen.idOf(LAMP) });
+  await screen.openFromJournal(LAMP);
+  const reopen = await holdCall(page, /\/tools\/reopen_task$/, answerLost);
+  await screen.round(screen.pageOf(LAMP), LAMP).click();
+  await reopen.asked();
+  await screen.openFromJournal(LOCK);
+  reopen.letGo();
+  const maybe = `“${LAMP}” may not have been reopened.`;
+  await expect(screen.late).toHaveText([`${maybe} ${UNREACHED} Try again`]);
+  await screen.back(LOCK).click();
+  await expect(screen.row(LAMP)).toBeVisible();
+
+  // Finished from the Journal with no network, its finish then held on its way.
+  await showTab(page, testInfo, "Journal");
+  const journal = page.getByRole("region", { name: "Journal", exact: true });
+  await page.context().setOffline(true);
+  await screen.round(journal, LAMP).click();
+  const finish = await holdCall(page, /\/tools\/finish_task$/);
+  await page.context().setOffline(false);
+  await finish.asked();
+  await showTab(page, testInfo, "Attention");
+  await tryAgain(screen.line).click();
+  await expect(screen.late).toHaveText([
+    `${maybe} Its finish is on its way to Praxis: Reopen it once it is in. Try again`,
+  ]);
+  const answered = page.waitForResponse(/\/tools\/finish_task$/);
+  finish.letGo();
+  await (await answered).finished();
+  await tryAgain(screen.line).click();
+  await expect(screen.late).toHaveCount(0);
+  await expect(screen.row(LAMP)).toBeVisible();
 });
 
 test("a line's Try again that has to wait sends nothing, and leaves the late refusals said", async ({

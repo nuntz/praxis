@@ -515,6 +515,7 @@ export function Inspector(props: {
     if (change.holds && props.changes.holds(of)) return null;
     const release = change.holds ? props.changes.hold(of) : undefined;
     const isIn = props.onSending();
+    props.late.sent(change);
     records.endRefusal();
     let landed: Landed;
     try {
@@ -823,6 +824,7 @@ export function Inspector(props: {
           : answer;
       },
     });
+    props.late.sent(change);
     return (why) => props.late.refused(change, of, why);
   }
 
@@ -908,11 +910,12 @@ export function Inspector(props: {
             <LateRefusalsSaid
               late={props.late}
               onTryAgain={(refusal) => {
-                // Its own record's page may close with the change: what is typed on it is sent
-                // first, as its field is left.
+                // The change may close a page of its record, and every page over it: what is typed on
+                // the one shown is sent first, as its field is left.
                 const at = document.activeElement;
-                const own = openKey(refusal.change.sent.of) === openKey(recordOf(page));
-                if (own && at?.matches(EDITED_FIELD) && panel?.contains(at)) focusBack();
+                const key = openKey(refusal.change.sent.of);
+                const mayClose = props.pages.some((each) => openKey(recordOf(each)) === key);
+                if (mayClose && at?.matches(EDITED_FIELD) && panel?.contains(at)) focusBack();
                 props.onTryAgain(refusal);
               }}
               on="page"

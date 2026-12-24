@@ -149,7 +149,8 @@ export function sameChange(one: ChangeSent, another: ChangeSent): boolean {
   return changeKey(one) === changeKey(another);
 }
 
-function changeKey(change: ChangeSent): string {
+/** Which change it is, and to which record: the same for each try at it, whatever it asks. */
+export function changeKey(change: ChangeSent): string {
   const of = openKey(change.of);
   switch (change.tool) {
     case "set_task_dates":

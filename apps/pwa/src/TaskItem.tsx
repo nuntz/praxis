@@ -19,7 +19,7 @@ import { nextDaysWords } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
 import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
-import { discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
+import { beingSent, discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
 
 /** A Task's title or a Project's name as the person typed it. */
 export function TitleShown(props: { title: string }) {
@@ -198,6 +198,9 @@ export function reopenedSaid(title: string): string {
  */
 const [changesOut, setChangesOut] = createSignal<ReadonlyMap<string, boolean>>(new Map());
 
+/** What a Reopen says while the Task's Unsent finish is being sent, which it cannot undo. */
+export const FINISH_ON_ITS_WAY = "Its finish is on its way to Praxis: Reopen it once it is in.";
+
 /** Whether a finish or Reopen of this Task, sent from a round control, is on its way. */
 export function finishOut(id: string): boolean {
   return changesOut().has(id);
@@ -243,7 +246,8 @@ async function sendFinish(
 /**
  * A round control's change refused, sent again with its control gone, as a late refusal's Try again
  * does (section 8.3): busy on every round control showing the Task meanwhile, as the control's own
- * is. A Task finished Unsent since is finished as was asked, and a Reopen undoes that finish.
+ * is. A Task finished Unsent since is finished as was asked, and a Reopen undoes that finish, unless
+ * it is being sent.
  */
 export async function finishAgain(
   contextId: string,
@@ -253,7 +257,11 @@ export async function finishAgain(
 ): Promise<{ made: Task | null } | { notMade: NotMade }> {
   const unsent = unsentFinishOf(task.id);
   if (unsent) {
-    if (!finish) discardUnsent(unsent.id);
+    if (finish) return { made: null };
+    if (beingSent() === unsent.id) {
+      return { notMade: { kind: "not sent", message: FINISH_ON_ITS_WAY } };
+    }
+    discardUnsent(unsent.id);
     return { made: null };
   }
   const answered = markOut(task.id, finish);

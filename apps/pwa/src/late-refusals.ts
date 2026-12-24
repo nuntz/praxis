@@ -1,5 +1,5 @@
 import { type Accessor, batch, createSignal, onCleanup } from "solid-js";
-import { type NotMade, notDoneWords, offersAgain, sameChange } from "./late-words.ts";
+import { changeKey, type NotMade, notDoneWords, offersAgain, sameChange } from "./late-words.ts";
 import type { Opened } from "./open-key.ts";
 import type { PageChange } from "./page-changes.ts";
 
@@ -40,6 +40,13 @@ export type LateRefusals = {
   standing: Accessor<LateRefusal[]>;
   /** Called in a panel of pages' setup: its page is the one shown until it is disposed. */
   shows: (page: PageShown) => void;
+  /** A change is sent from a page. */
+  sent: (change: PageChange) => void;
+  /**
+   * Whether the same change to the same record was sent again since this one, as a title typed anew:
+   * tried again, it would put the older over the newer.
+   */
+  overtaken: (change: PageChange) => boolean;
   /** A change made from the page of `from` was refused: said on that page or its record's, or late. */
   refused: (change: PageChange, from: Opened, why: NotMade) => void;
   /** The person's next change is sent from the column: every one said until now has been heard. */
@@ -83,6 +90,12 @@ export function forgetLateRefusals(listed: string[]): void {
 function createLateRefusals(): LateRefusals {
   const [standing, setStanding] = createSignal<Kept[]>([]);
   let shown: PageShown | null = null;
+  // The last sent of each change to each record, by its place in the order they were sent.
+  const lastSent = new Map<string, number>();
+  const overtaken = (change: PageChange) =>
+    (lastSent.get(changeKey(change.sent)) ?? 0) > change.order;
+  const offered = (change: PageChange, why: NotMade) =>
+    offersAgain(change.sent, why) && !overtaken(change);
 
   const kept = (refusal: LateRefusal) => standing().find((each) => each === refusal);
 
@@ -91,7 +104,7 @@ function createLateRefusals(): LateRefusals {
    * one of a change sent before the one said is said already by it.
    */
   function stand(change: PageChange, why: NotMade, mayBeMade: boolean) {
-    const refusal = lateRefusal(change, why, mayBeMade);
+    const refusal = lateRefusal(change, why, mayBeMade, offered(change, why));
     const at = standing().findIndex((each) => sameChange(each.change.sent, change.sent));
     const older = standing()[at];
     // Placeholder for #659: with Attention not shown, as behind another tab or in Settings, it
@@ -115,6 +128,8 @@ function createLateRefusals(): LateRefusals {
         if (shown === page) shown = null;
       });
     },
+    sent: (change) => void lastSent.set(changeKey(change.sent), change.order),
+    overtaken,
     refused: (change, from, why) => refused(change, from, why, why.kind === "no answer"),
     end: () => {
       if (standing().length > 0) setStanding([]);
@@ -129,7 +144,7 @@ function createLateRefusals(): LateRefusals {
       batch(() => {
         said.setMayBeMade(mayBeMade);
         said.setSays({ what: notDoneWords(said.change.sent, mayBeMade), why: why.message });
-        said.setAgain(offersAgain(said.change.sent, why));
+        said.setAgain(offered(said.change, why));
       });
     },
     notYet(refusal, why) {
@@ -141,13 +156,13 @@ function createLateRefusals(): LateRefusals {
   };
 }
 
-function lateRefusal(change: PageChange, why: NotMade, maybe: boolean): Kept {
+function lateRefusal(change: PageChange, why: NotMade, maybe: boolean, offers: boolean): Kept {
   const [says, setSays] = createSignal({
     what: notDoneWords(change.sent, maybe),
     why: why.message,
   });
   const [mayBeMade, setMayBeMade] = createSignal(maybe);
-  const [again, setAgain] = createSignal(offersAgain(change.sent, why));
+  const [again, setAgain] = createSignal(offers);
   const [out, setOut] = createSignal(false);
   return { change, says, setSays, mayBeMade, setMayBeMade, again, setAgain, out, setOut };
 }
