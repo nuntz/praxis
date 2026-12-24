@@ -324,6 +324,8 @@ test("a Task's page whose Task moved with its Entry to another Context closes, a
   await expect(said).toHaveText(`“${hinge}” is no longer in this Context.`);
   await expect(said.getByRole("button")).toHaveCount(0);
   await expect(attention.getByText("No such Task in this Context.")).toHaveCount(0);
+  // The focus the page held goes to the list, as the line offers nothing to take it.
+  await expect(attention.locator(".attention-list")).toBeFocused();
 });
 
 test.describe(() => {

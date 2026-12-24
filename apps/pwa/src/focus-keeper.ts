@@ -15,8 +15,11 @@ import { sideTabOf } from "./side-tabs.ts";
 export type FocusKeeper = {
   /** A page opened from the row with this key, of this record (its own key). */
   opened: (key: string, record: string) => void;
-  /** The page shut: the focus goes back to the row it was opened from. */
-  shut: () => void;
+  /**
+   * The page shut: the focus goes back to the row it was opened from, or, not the page's to hand on
+   * (`handsOn`), stays where it is, then and as the reads since are drawn.
+   */
+  shut: (handsOn: boolean) => void;
   /**
    * An undo's change made, as each view shown is asked to read it: the reads that draw what it
    * brings back are counted from here.
@@ -163,7 +166,7 @@ export function createFocusKeeper(options: {
   return {
     opened: (key, record) => void happen({ kind: "opened", from: { key, record } }),
     // Once the page has gone, and the list is no longer inert under it.
-    shut: () => queueMicrotask(() => carryOut(happen({ kind: "shut" }))),
+    shut: (handsOn) => queueMicrotask(() => carryOut(happen({ kind: "shut", handsOn }))),
     undoing: () => void happen({ kind: "undoing" }),
     undone: (returnsTo) => carryOut(happen({ kind: "undone", returnsTo })),
     refused: () => later(happen({ kind: "refused" })),
@@ -268,8 +271,11 @@ export type Happened =
     }
   /** A page opened, from the row it was opened from. */
   | { kind: "opened"; from: KeyedRow }
-  /** The page shut. */
-  | { kind: "shut" }
+  /**
+   * The page shut: `handsOn` where the person went back, or the focus was the page's as it closed.
+   * Told by the page, since once it has gone a focus it held is on nothing, as any other lost is.
+   */
+  | { kind: "shut"; handsOn: boolean }
   /** An undo's change made, each view shown asked to read it. */
   | { kind: "undoing" }
   /** An undo's own read done, with the key of the row it returns to, if any. */
@@ -326,6 +332,9 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
         awaiting: awaiting.kind === "page" ? awaiting : { kind: "page", from: happened.from },
       };
     case "shut": {
+      // Closed under a person who is elsewhere, it moves nothing, and leaves no wait for a read to
+      // move the focus or scroll the list by.
+      if (!happened.handsOn) return { move: null, awaiting: AWAITING_NOTHING };
       // Until the change made on the page is read, the row stays where it stood, even under a line
       // that change has just said: scrolled clear of it, every row would move, and the read may
       // take the row away. The line's way back and the list take the place of a row gone.
