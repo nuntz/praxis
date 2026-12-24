@@ -382,6 +382,19 @@ test("Back from the Trash shows Changes as it was left: its caller, its earlier 
   await drawn(page);
   await expect(link).toBeFocused();
 
+  // Narrowed since to a list whose first page is without that line, no page more of it is read.
+  await madeBy.selectOption({ label: "Anyone" });
+  await expect(lines).toHaveCount(50);
+  await page.goForward();
+  await expect(page).toHaveURL("/settings/trash");
+  await page.goBack();
+  await expect(lines).toHaveCount(50);
+  await drawn(page);
+  await expect(lines).toHaveCount(50);
+  await changes.getByRole("button", { name: "Show earlier", exact: true }).click();
+  await expect(lines).toHaveCount(53);
+  await deleted.getByText("and 2 Tasks sent to the Trash by a rule").click();
+
   // Opened any other way it reads afresh: from the list of sections, once left for the Trash again.
   await link.click();
   await shownInTrash(page, words);
@@ -506,6 +519,16 @@ test("Back returns to Changes as it was left each time, from each link followed 
   await expect(page).toHaveURL("/settings/trash");
   await page.goBack();
   await leftAt(first, "You");
+
+  // Narrowed since, to a caller with nothing to list, it is as it was left then.
+  await madeBy.selectOption({ label: "The clock, in a Brief or a Review" });
+  await expect(lines).toHaveCount(0);
+  await page.goForward();
+  await expect(page).toHaveURL("/settings/trash");
+  await page.goBack();
+  await expect(chosen).toHaveText("The clock, in a Brief or a Review");
+  await expect(heading).toBeFocused();
+  await madeBy.selectOption({ label: "You" });
 
   // Left from another entry of the browser's history too, each is gone back to as it was.
   await linkTo(first).click();

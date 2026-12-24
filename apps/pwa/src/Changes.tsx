@@ -88,10 +88,10 @@ type ChangesPlace = {
   by: Narrowed;
   /** The Connections it could be narrowed to. */
   connections: ConnectionNamed[];
-  /** When the oldest line shown was: how far back its earlier pages reached. */
-  backTo: string;
-  /** The link followed (`linkKey`). */
-  link: string;
+  /** When the oldest line shown was: how far back its earlier pages reached. Null with none shown. */
+  backTo: string | null;
+  /** The link followed (`linkKey`), or null once the list was narrowed anew since. */
+  link: string | null;
 };
 
 /** A Connection the list can be narrowed to. */
@@ -99,7 +99,7 @@ type ConnectionNamed = { id: string; name: string };
 
 /**
  * Keeps where Changes was left by a link to the Trash, by the entry of the browser's history it was
- * left from (`settingsVisit`), for Back to it, however often: opened any other way it reads afresh.
+ * left from (`settingsVisit`), for Back to it, however often: left any other way it is forgotten.
  * Settings makes one as it opens, so leaving Settings, a switch of Context and a reload each forget
  * them all.
  */
@@ -110,12 +110,12 @@ export function changesLeft() {
     at: (visit: string | null) => (visit === null ? null : (kept.get(visit)?.place ?? null)),
     /**
      * It is left from a visit, as `place`, by a link to the Trash or, as Forward goes, to where
-     * that link led before. Left to anywhere else, or as no place, it is forgotten.
+     * that link led before. Left to anywhere else, it is forgotten.
      */
-    leave(from: string | null, byLink: boolean, place: ChangesPlace | null) {
+    leave(from: string | null, byLink: boolean, place: ChangesPlace) {
       if (from === null) return;
       const to = settingsVisit();
-      if (place && (byLink || kept.get(from)?.to === to)) kept.set(from, { to, place });
+      if (byLink || kept.get(from)?.to === to) kept.set(from, { to, place });
       else kept.delete(from);
     },
   };
@@ -150,8 +150,9 @@ function horizonOf(read: readonly Line[], from: From | null): string {
  * a page's end.
  */
 function reaches({ backTo, link }: ChangesPlace, read: readonly Line[], from: From): boolean {
+  if (backTo === null) return true;
   const horizon = horizonOf(read, from);
-  if (horizon !== backTo) return horizon < backTo;
+  if (horizon !== backTo || link === null) return horizon <= backTo;
   return read.some(
     (line) =>
       line.kind === "change" &&
@@ -206,10 +207,10 @@ export function Changes(props: {
   const callTool = useCallTool();
   const contextId = useContextId();
   const live = useLive();
-  // Gone back to from the Trash, where it was left, until the list is shown so again.
   const visit = settingsVisit();
   const left = untrack(() => props.left);
   const returned = left.at(visit);
+  // Gone back to from the Trash, where it was left, until the list is shown so again.
   let returning = returned;
   // The link followed to the Trash last, here or as it was left from here before.
   let linkToTrash = returned?.link ?? null;
@@ -249,8 +250,9 @@ export function Changes(props: {
       const to = from === null ? returning : null;
       if (to === null || !first.ok) return first;
       let { items, next_cursor } = first.value;
-      // Narrowed meanwhile, its answer is dropped, so no more of it is read.
-      while (next_cursor !== null && asked() === about && !reaches(to, items, next_cursor)) {
+      // Narrowed or left meanwhile, its answer is dropped, so no more of it is read.
+      const wanted = () => asked() === about && settingsVisit() === visit;
+      while (next_cursor !== null && wanted() && !reaches(to, items, next_cursor)) {
         const next = await onePage(about, next_cursor);
         if (!next.ok) return next;
         items = [...items, ...next.value.items];
@@ -311,7 +313,7 @@ export function Changes(props: {
   // Show earlier hands the focus to the first line it brought.
   const earlier = earlierFocus({ rows: ".change-line", more: listed.more });
   // The link that takes the focus once the list is drawn, for the fold it is in to be drawn open.
-  let drawnFor: string | null = returned?.link ?? null;
+  let drawnFor: string | null = null;
   /**
    * A list is about to be drawn. Gone back to from the Trash, the focus goes to the link followed,
    * unless the person has moved on while the list was read. A link that held the focus as its
@@ -420,13 +422,12 @@ export function Changes(props: {
   });
 
   /** Changes as it is shown now, to be gone back to at the link to the Trash followed last. */
-  function placeNow(): ChangesPlace | null {
+  function placeNow(): ChangesPlace {
     const oldest = lines().at(-1);
-    if (linkToTrash === null || !oldest) return null;
     return {
       by: narrowed(),
       connections: connectionOptions(),
-      backTo: atOf(oldest),
+      backTo: oldest ? atOf(oldest) : null,
       link: linkToTrash,
     };
   }
@@ -439,6 +440,7 @@ export function Changes(props: {
   function narrow(option: string) {
     void follow(null);
     returning = null;
+    linkToTrash = null;
     setAsked({ by: narrowedBy(option) });
     void listed.readAnew({ keepShown: true });
   }
