@@ -182,7 +182,7 @@ export function effectLines(tool: string, effects: Effect[]): EffectLine[] {
 }
 
 /** Whether what an Effect is on is a record, and not a setting, a Held Change or another thing. */
-export function isRecordKind(kind: Effect["kind"]): kind is RecordKind {
+function isRecordKind(kind: Effect["kind"]): kind is RecordKind {
   return RECORDS.has(kind);
 }
 

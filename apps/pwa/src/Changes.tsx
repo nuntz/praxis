@@ -3,7 +3,6 @@ import {
   type ConnectionCall,
   type Effect,
   isConnection,
-  type RecordNamed,
   type ToolInput,
   type ToolResult,
 } from "@praxis/domain";
@@ -18,7 +17,6 @@ import {
   Switch,
   untrack,
 } from "solid-js";
-import { plainKey } from "./arrow-list.ts";
 import {
   callerName,
   changeCaller,
@@ -32,15 +30,14 @@ import { Said } from "./design/Said.tsx";
 import { Problem } from "./design/SettingRows.tsx";
 import { followedRead, type PageFrom } from "./followed-read.ts";
 import { focusInOrLost, focusInView } from "./hand-focus.ts";
-import { spendKey } from "./held-key.ts";
 import { keptAsShown } from "./kept-as-shown.ts";
-import { latestRead } from "./latest-read.ts";
 import { useLive } from "./live-context.ts";
-import { followed, settingsVisit } from "./place.ts";
+import { settingsVisit } from "./place.ts";
+import { followLinks, type LinkFollowed, RecordLink } from "./RecordLink.tsx";
 import { SettingsSection, sectionHeadingId } from "./SettingsSection.tsx";
 import { earlierFocus } from "./show-earlier.ts";
 import { callDeploymentTool, useCallTool, useContextId } from "./tools.ts";
-import { type RecordShown, type WhereNow, whereNow } from "./where-now.ts";
+import type { RecordShown } from "./where-now.ts";
 
 /** Who the list is narrowed to: every caller, or one, a Connection by its id. */
 type Narrowed = NonNullable<ToolInput<"list_changes">["caller"]> | null;
@@ -59,29 +56,8 @@ type From = { changes: string | null; reads: string | null };
 
 const atOf = (line: Line) => (line.kind === "change" ? line.change.at : line.call.at);
 
-/** Why a link leads nowhere: its record is in neither the Context nor the Trash, or is not known. */
-type Nowhere = Extract<WhereNow, string>;
-
-/** What a link that leads nowhere says after its record's summary. */
-const NOWHERE: Record<Nowhere, string> = {
-  neither: "no longer in this Context",
-  unknown: "Praxis could not be reached",
-};
-
-/** The same, as it is read out. */
-function nowhereSaid({ summary }: RecordNamed, nowhere: Nowhere): string {
-  return nowhere === "neither"
-    ? `${summary} is ${NOWHERE.neither}.`
-    : `${summary}: ${NOWHERE.unknown}.`;
-}
-
-/** A record's link as it is followed, and how it says that it leads nowhere, or no longer does. */
-type LinkFollowed = {
-  record: RecordNamed;
-  /** What finds it again (`linkKey`). */
-  key: string;
-  saysNowhere: (nowhere: Nowhere | null) => void;
-};
+/** A record's link as it is followed, with what finds it again (`linkKey`). */
+type ChangeLinkFollowed = LinkFollowed & { key: string };
 
 /** Where Changes was left by a link to the Trash, for Back to show it so again (section 8.6). */
 type ChangesPlace = {
@@ -162,7 +138,7 @@ function reaches({ backTo, link }: ChangesPlace, read: readonly Line[], from: Fr
 
 /** What the lines are given for their records' links. */
 type Links = {
-  follow: (link: LinkFollowed) => void;
+  follow: (link: ChangeLinkFollowed) => void;
   /** Whether the list is drawn to give the focus to the link of this key. */
   drawnFor: (key: string) => boolean;
 };
@@ -399,25 +375,19 @@ export function Changes(props: {
 
   // What a link followed says, read out, where it leads nowhere.
   const [said, setSaid] = createSignal<{ text: string } | null>(null);
-  // The link followed last wins, and none leads once the person asked for something else: Changes
-  // narrowed, or left. Where its record is now is read as it is followed, never as it is drawn.
-  const { read: follow } = latestRead(async (current, link: LinkFollowed | null) => {
-    if (link === null) return;
-    const where = await whereNow(current, callTool, link.record);
-    if (!current()) return;
-    if (typeof where === "string") {
-      link.saysNowhere(where);
-      return setSaid({ text: nowhereSaid(link.record, where) });
-    }
-    link.saysNowhere(null);
-    if (where.in === "trash") {
-      linkToTrash = link.key;
-      leavesByLink = true;
-    }
-    props.onShowRecord(where);
+  // None still out leads once the person asked for something else: Changes narrowed, or left.
+  const follow = followLinks<ChangeLinkFollowed>(callTool, {
+    lead(where, { key }) {
+      if (where.in === "trash") {
+        linkToTrash = key;
+        leavesByLink = true;
+      }
+      props.onShowRecord(where);
+    },
+    say: (text) => setSaid({ text }),
   });
   onCleanup(() => {
-    void follow(null);
+    follow(null);
     left.leave(visit, leavesByLink, returning ?? placeNow());
   });
 
@@ -433,12 +403,12 @@ export function Changes(props: {
   }
 
   const links: Links = {
-    follow: (link) => void follow(link),
+    follow,
     drawnFor: (key) => drawnFor === key,
   };
 
   function narrow(option: string) {
-    void follow(null);
+    follow(null);
     returning = null;
     linkToTrash = null;
     setAsked({ by: narrowedBy(option) });
@@ -577,39 +547,23 @@ function EffectItem(props: { change: Change; line: EffectLine; links: Links }) {
 }
 
 /**
- * What an Effect names, by its summary: a record linked to where it is now (section 8.6), which
- * says so after it where that is nowhere, or Praxis could not be reached to say; anything else in
- * words alone.
+ * What an Effect names, by its summary: a record linked to where it is now (section 8.6), anything
+ * else in words alone.
  */
 function EffectSummary(props: { change: Change; effect: Effect; links: Links }) {
-  const [nowhere, setNowhere] = createSignal<Nowhere | null>(null);
   const key = () => linkKey(props.change, props.effect);
   return (
     <Show when={recordNamed(props.effect)} fallback={props.effect.summary}>
-      {(record) => {
-        const follow = () =>
-          props.links.follow({ record: record(), key: key(), saysNowhere: setNowhere });
-        return (
-          <>
-            {/* A tab of its own opens on the main screen: where the record is, is not known yet. */}
-            <a
-              href="/"
-              class="change-link"
-              data-link={key()}
-              onClick={(event) => followed(event, follow)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.repeat || !plainKey(event)) return;
-                // Held, it presses nothing where the link leads, as the Trash's Restore.
-                spendKey(event);
-                follow();
-              }}
-            >
-              <span class="change-summary">{record().summary}</span>
-            </a>
-            <Show when={nowhere()}>{(why) => `, ${NOWHERE[why()]}`}</Show>
-          </>
-        );
-      }}
+      {(record) => (
+        <RecordLink
+          record={record()}
+          class="change-link"
+          key={key()}
+          onFollow={(link) => props.links.follow({ ...link, key: key() })}
+        >
+          <span class="change-summary">{record().summary}</span>
+        </RecordLink>
+      )}
     </Show>
   );
 }

@@ -4,20 +4,23 @@ import {
   callContextTool,
   closeSettings,
   contextOfOwn,
+  drawn,
   entryAction,
   expect,
   heard,
+  holdNext,
   lastShown,
   makeContext,
   onPhone,
   openJournal,
+  openSettings,
   showTab,
   test,
   tripleClickSelects,
 } from "./fixtures.ts";
 
-// A Run's fold (section 8.5): each change leads to its record, a deleted one to the Trash, where
-// its Restore is; its tools and their answers are said in words, calls of one tool in a row one
+// A Run's fold (section 8.5): each change leads to where its record is now, one in the Trash to its
+// item there, where its Restore is; its tools and their answers are said in words, calls of one tool in a row one
 // line; its list is never named as calls, since a Call is spoken (GLOSSARY.md); and its words are
 // not text to select, as a button's are not (DESIGN.md, the 44px Rule). The Run is
 // given through the server's answer, its changes made for real first, so each link has a record.
@@ -122,7 +125,7 @@ test("a Run's fold leads to a Task it deleted in the Trash and to the page of a 
   await expect(attention.getByRole("dialog", { name })).toBeVisible();
 });
 
-test("a Run's fold says its tools and their answers in words, calls of one tool in a row one line, and a record since gone from the Trash says so", async ({
+test("a Run's fold says its tools and their answers in words, calls of one tool in a row one line, and a record since removed for good says so", async ({
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID()}`;
@@ -183,12 +186,12 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
   const journal = page.getByRole("region", { name: "Journal" });
   await expect(journal.getByTestId("entry").filter({ hasText: `Tyres ${tag}` })).toBeFocused();
 
-  // An Entry since removed for good says it is no longer in the Trash, and the screen stays.
+  // An Entry since removed for good says it is no longer in this Context, and the screen stays.
   await openFold(page, testInfo, "5 tools used");
   const deletion = tools.locator(":scope > li").nth(3);
   await deletion.getByRole("link", { name: `Wipers ${tag}`, exact: true }).click();
-  await expect(deletion).toContainText(`Deleted: Wipers ${tag}, no longer in the Trash`);
-  await expect(heard(page, `Wipers ${tag} is no longer in the Trash.`)).toBeVisible();
+  await expect(deletion).toContainText(`Deleted: Wipers ${tag}, no longer in this Context`);
+  await expect(heard(page, `Wipers ${tag} is no longer in this Context.`)).toBeVisible();
   await expect(deletion.getByRole("link", { name: `Wipers ${tag}`, exact: true })).toBeFocused();
 
   // A Person made, who has no page of their own, leads to the search narrowed to them.
@@ -202,6 +205,138 @@ test("a Run's fold says its tools and their answers in words, calls of one tool 
   await expect(
     journal.getByRole("searchbox", { name: "Search this Context", exact: true }),
   ).toBeFocused();
+});
+
+test("an Entry a Run changed and deleted since leads to its item in the Trash, and one it deleted and restored since to the Journal", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Fold since moved on");
+  const [changed, deleted] = ["Paint the hall", "Oil the hinges"];
+  const first = await callContextTool(page, id, "record_entry", { words: changed });
+  await callContextTool(page, id, "delete_entry", { id: first.record.id });
+  const second = await callContextTool(page, id, "record_entry", { words: deleted });
+  const deletion = await callContextTool(page, id, "delete_entry", { id: second.record.id });
+  await callContextTool(page, id, "restore", { id: second.record.id });
+  await answeredWith(page, [
+    { tool: "record_entry", result: "ok", effects: first.effects as Effect[] },
+    { tool: "delete_entry", result: "ok", effects: deletion.effects as Effect[] },
+  ]);
+  await page.goto("/");
+
+  const answer = await openFold(page, testInfo, "2 tools used");
+  await answer.getByRole("link", { name: changed, exact: true }).click();
+  const item = page
+    .getByRole("region", { name: "Trash", exact: true })
+    .getByTestId("trash-item")
+    .filter({ hasText: changed });
+  await expect(item.getByRole("button", { name: "Restore", exact: true })).toBeFocused();
+
+  await closeSettings(page);
+  await openFold(page, testInfo, "2 tools used");
+  await answer.getByRole("link", { name: deleted, exact: true }).click();
+  const entry = page
+    .getByRole("region", { name: "Journal" })
+    .locator(`[id="entry-${second.record.id}"]`);
+  await expect(entry).toBeFocused();
+  await expect(entry).toBeInViewport();
+});
+
+test("a Task in a Run's fold whose Entry the Journal has not loaded opens its page in Attention", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Fold to an old Task");
+  const title = "Return the drill";
+  const { record } = await callContextTool(page, id, "record_entry", { words: "Borrowed a drill" });
+  const added = await callContextTool(page, id, "add_task", { entry_id: record.id, title });
+  // A page of the Journal is 50 Entries: with these the first is not among those read.
+  for (let at = 1; at <= 50; at++) {
+    await callContextTool(page, id, "record_entry", { words: `Filler ${at}` });
+  }
+  await answeredWith(page, [
+    { tool: "add_task", result: "ok", effects: added.effects as Effect[] },
+  ]);
+  await page.goto("/");
+
+  const answer = await openFold(page, testInfo, "1 tool used");
+  await answer.getByRole("link", { name: title, exact: true }).click();
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  const opened = attention.getByRole("dialog", { name: title });
+  await expect(opened).toBeVisible();
+  await expect(opened.getByRole("button", { name: "Back to Attention" })).toBeFocused();
+});
+
+test("with Praxis not reached, a link in a Run's fold says so, read out, and the screen stays, and followed again once it is reached it leads to the record", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Fold not reached");
+  const words = "Tune the guitar";
+  const recorded = await callContextTool(page, id, "record_entry", { words });
+  const deletion = await callContextTool(page, id, "delete_entry", { id: recorded.record.id });
+  await answeredWith(page, [
+    { tool: "delete_entry", result: "ok", effects: deletion.effects as Effect[] },
+  ]);
+  await page.goto("/");
+
+  const answer = await openFold(page, testInfo, "1 tool used");
+  const link = answer.getByRole("link", { name: words, exact: true });
+  // Not with the browser offline, which hides the whole Conversation (section 8.8).
+  const unreached = /\/tools\/(get_entry|list_trash)$/;
+  await page.route(unreached, (route) => route.abort());
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(answer.getByRole("list", { name: "Changes" })).toHaveText(
+    `Deleted: ${words}, Praxis could not be reached`,
+  );
+  await expect(heard(page, `${words}: Praxis could not be reached.`)).toBeVisible();
+  await expect(link).toBeFocused();
+  await expect(page).toHaveURL("/");
+
+  await page.unroute(unreached);
+  await page.keyboard.press("Enter");
+  const trash = page.getByRole("region", { name: "Trash", exact: true });
+  await expect(trash.getByRole("button", { name: "Restore", exact: true })).toBeFocused();
+  // Come back to, the link no longer says it.
+  await closeSettings(page);
+  await openFold(page, testInfo, "1 tool used");
+  await expect(answer.getByRole("list", { name: "Changes" })).toHaveText(`Deleted: ${words}`);
+});
+
+test("the last link followed in the Conversation wins, and one still out leads nowhere once the Conversation is left", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextOfOwn(page, testInfo, "Fold last followed");
+  const [first, second] = ["Mow the lawn", "Trim the hedge"];
+  const recorded = await callContextTool(page, id, "record_entry", { words: first });
+  const other = await callContextTool(page, id, "record_entry", { words: second });
+  const deletion = await callContextTool(page, id, "delete_entry", { id: other.record.id });
+  await answeredWith(page, [
+    { tool: "record_entry", result: "ok", effects: recorded.effects as Effect[] },
+    { tool: "delete_entry", result: "ok", effects: deletion.effects as Effect[] },
+  ]);
+  await page.goto("/");
+  const reading = new RegExp(`/api/contexts/${id}/tools/get_entry$`);
+  const answer = await openFold(page, testInfo, "2 tools used");
+
+  let held = await holdNext(page, reading);
+  await answer.getByRole("link", { name: first, exact: true }).click();
+  await held.asked();
+  await answer.getByRole("link", { name: second, exact: true }).click();
+  const trash = page.getByRole("region", { name: "Trash", exact: true });
+  await expect(trash.getByRole("button", { name: "Restore", exact: true })).toBeFocused();
+  await held.release();
+  await drawn(page);
+  await expect(page).toHaveURL("/settings/trash");
+
+  await closeSettings(page);
+  await openFold(page, testInfo, "2 tools used");
+  held = await holdNext(page, reading);
+  await answer.getByRole("link", { name: first, exact: true }).click();
+  await held.asked();
+  const general = await openSettings(page, "General");
+  await held.release();
+  await drawn(page);
+  await expect(general).toBeVisible();
+  await expect(page).toHaveURL("/settings/general");
 });
 
 test("with an Entry's page open over the Journal, a Run's fold's link to a Person closes it and shows the search narrowed to them, the focus in its field", async ({
