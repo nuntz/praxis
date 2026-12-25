@@ -26,6 +26,8 @@ export type LateRefusal = {
   again: Accessor<boolean>;
   /** Its Try again is on its way. */
   out: Accessor<boolean>;
+  /** It came, or was refused again, unseen: the screen's region reads it out, wherever it is said. */
+  readOut: Accessor<boolean>;
 };
 
 /** The page now shown over Attention, where a refusal of its own is said as the page's. */
@@ -86,6 +88,7 @@ type Kept = LateRefusal & {
   setUnseen: (unseen: boolean) => void;
   unsaid: Accessor<boolean>;
   setUnsaid: (unsaid: boolean) => void;
+  setReadOut: (readOut: boolean) => void;
 };
 
 const byContext = new Map<string, LateRefusals>();
@@ -121,9 +124,12 @@ function createLateRefusals(): LateRefusals {
 
   /** One comes, or is refused again. */
   function comes(refusal: Kept) {
-    const seen = seenNow?.() ?? false;
-    refusal.setUnseen(!seen);
-    refusal.setUnsaid(!seen);
+    const unseen = !seenNow?.();
+    batch(() => {
+      refusal.setUnseen(unseen);
+      refusal.setUnsaid(unseen);
+      refusal.setReadOut(unseen);
+    });
   }
 
   /**
@@ -212,6 +218,7 @@ function lateRefusal(change: PageChange, why: NotMade, maybe: boolean, offers: b
   const [out, setOut] = createSignal(false);
   const [unseen, setUnseen] = createSignal(false);
   const [unsaid, setUnsaid] = createSignal(false);
+  const [readOut, setReadOut] = createSignal(false);
   return {
     change,
     says,
@@ -226,5 +233,7 @@ function lateRefusal(change: PageChange, why: NotMade, maybe: boolean, offers: b
     setUnseen,
     unsaid,
     setUnsaid,
+    readOut,
+    setReadOut,
   };
 }

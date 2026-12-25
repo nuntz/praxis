@@ -243,12 +243,13 @@ export function App() {
     const id = currentId();
     return id === null ? null : lateRefusalsIn(id);
   });
-  // Before the time zone is read there is no column to announce it, whatever the tab says.
-  createEffect(() => late()?.seenWhile(() => attentionShown() && timeZone() !== undefined));
+  // Before the time zone is read the column shown says nothing yet, and nothing in it is seen.
+  const attentionRead = () => attentionShown() && timeZone() !== undefined;
+  createEffect(() => late()?.seenWhile(attentionRead));
   createEffect(() => {
-    if (attentionShown() && late()?.unseen()) late()?.seen();
+    if (attentionRead()) late()?.seen();
   });
-  const changeRefused = () => late()?.unseen() ?? false;
+  const refusalUnseen = () => !attentionShown() && (late()?.unseen() ?? false);
   // Without the settings the Journal is still shown, its times in the Context's zone as the
   // Offline Copy holds it, or with no copy in the Device's zone. This says why they are unread, or
   // why the last read of them since failed, until one is answered.
@@ -815,12 +816,12 @@ export function App() {
       >
         <span class="side-tab-icon">
           <Inbox size={18} aria-hidden="true" />
-          <AttentionMark refused={changeRefused()} />
+          <AttentionMark unseen={refusalUnseen()} />
         </span>
         <span class="tab-name" data-name="Attention">
-          <AttentionName count={count()} refused={changeRefused()} />
+          <AttentionName count={count()} unseen={refusalUnseen()} />
         </span>
-        <AttentionCount count={count()} refused={changeRefused()} />
+        <AttentionCount count={count()} unseen={refusalUnseen()} />
       </button>
       <button
         type="button"
@@ -1061,12 +1062,12 @@ export function App() {
                         <TabButton tab="attention" shown={tab()} onShow={showTab}>
                           <Inbox size={20} aria-hidden="true" />
                           <span class="tab-name" data-name="Attention">
-                            <AttentionName count={count()} refused={changeRefused()} />
+                            <AttentionName count={count()} unseen={refusalUnseen()} />
                           </span>
                           <span class="tab-badge">
-                            <AttentionCount count={count()} refused={changeRefused()} />
+                            <AttentionCount count={count()} unseen={refusalUnseen()} />
                           </span>
-                          <AttentionMark refused={changeRefused()} />
+                          <AttentionMark unseen={refusalUnseen()} />
                         </TabButton>
                         <TabButton tab="journal" shown={tab()} onShow={showTab}>
                           <BookOpen size={20} aria-hidden="true" />
@@ -1177,9 +1178,9 @@ const CHANGE_REFUSED = ", change refused";
  * The Attention tab's mark, the phone's and the side panel's: the unread dot, while a late refusal
  * is unseen. Drawn only: `AttentionName` or `AttentionCount` says it.
  */
-function AttentionMark(props: { refused: boolean }) {
+function AttentionMark(props: { unseen: boolean }) {
   return (
-    <Show when={props.refused}>
+    <Show when={props.unseen}>
       <span class="unread-mark" aria-hidden="true" />
     </Show>
   );
@@ -1189,9 +1190,9 @@ function AttentionMark(props: { refused: boolean }) {
  * The Attention tab's name, with what its mark says after it where no count follows to end the name
  * with it, in one piece, as `AgentName` is.
  */
-function AttentionName(props: { count: number; refused: boolean }) {
+function AttentionName(props: { count: number; unseen: boolean }) {
   return (
-    <Show when={props.refused && props.count === 0} fallback="Attention">
+    <Show when={props.unseen && props.count === 0} fallback="Attention">
       <span aria-hidden="true">Attention</span>
       <span class="visually-hidden">{`Attention${CHANGE_REFUSED}`}</span>
     </Show>
@@ -1202,8 +1203,8 @@ function AttentionName(props: { count: number; refused: boolean }) {
  * The count of what is open for the person to act on, wherever Attention is named, and on its tab
  * what its mark says after it: a refusal is not counted.
  */
-function AttentionCount(props: { count: number; refused?: boolean }) {
+function AttentionCount(props: { count: number; unseen?: boolean }) {
   return (
-    <Badge count={props.count} label={props.refused ? `to act on${CHANGE_REFUSED}` : "to act on"} />
+    <Badge count={props.count} label={props.unseen ? `to act on${CHANGE_REFUSED}` : "to act on"} />
   );
 }

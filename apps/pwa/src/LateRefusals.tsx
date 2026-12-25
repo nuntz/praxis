@@ -8,7 +8,9 @@ export const EDITED_FIELD = "input:not([type=checkbox]), textarea";
 /**
  * The late refusals of the Context shown, together, on the page over Attention or on the line at
  * its top (section 8.3): each says what was not done, then why, with Try again where it is offered.
- * Each is announced as it comes, and again as its Try again is refused, the same words too.
+ * Each is announced as it comes, and again as its Try again is refused, the same words too, but for
+ * one the screen's region reads out: an alert is announced as it comes into view, and that one would
+ * be heard twice.
  */
 export function LateRefusalsSaid(props: {
   late: LateRefusals;
@@ -32,7 +34,7 @@ export function LateRefusalsSaid(props: {
             <p
               class="late-refusal"
               classList={{ problem: props.on === "page" }}
-              role={props.on === "page" ? "alert" : undefined}
+              role={props.on === "page" && !refusal.readOut() ? "alert" : undefined}
               aria-atomic="true"
             >
               <Show when={refusal.says()} keyed>
