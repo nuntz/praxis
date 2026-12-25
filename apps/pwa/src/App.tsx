@@ -46,7 +46,8 @@ import {
   type KeyTargets,
   SkipLinks,
 } from "./keys.tsx";
-import { forgetLateRefusals } from "./late-refusals.ts";
+import { LateRefusalsReadOut } from "./LateRefusals.tsx";
+import { forgetLateRefusals, lateRefusalsIn } from "./late-refusals.ts";
 import { Live, socketOpener } from "./live.ts";
 import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-context.ts";
 import { CurrentMoveTargets } from "./Move.tsx";
@@ -216,12 +217,13 @@ export function App() {
   }
 
   /**
-   * Whether the Conversation is in view: by the phone's tab or the side panel's, and from 1800px
-   * always, but never in Settings, which hides every column.
+   * Whether Attention or the Conversation is in view: by the phone's tab or the side panel's, and
+   * from 1800px always, but never in Settings, which hides every column.
    */
-  const conversationShown = () =>
-    !inSettings() &&
-    (onPhone() ? tab() === "conversation" : !sidePanel() || side() === "conversation");
+  const inView = (column: SideTab) =>
+    !inSettings() && (onPhone() ? tab() === column : !sidePanel() || side() === column);
+  const conversationShown = () => inView("conversation");
+  const attentionShown = () => inView("attention");
   /**
    * Whether an answer, or a failed Run's Notice, came while the Agent tab was not shown: its dot
    * says so until it is, across 720px too (section 8.5). It is the screen's alone, unlike a Brief's
@@ -235,6 +237,18 @@ export function App() {
   createEffect(() => {
     if (conversationShown()) setUnseen(false);
   });
+  // What was refused late in the Context shown: one come with Attention not shown is marked on its
+  // tab until it is, across 720px and through a switch of Context and back (section 8.3).
+  const late = createMemo(() => {
+    const id = currentId();
+    return id === null ? null : lateRefusalsIn(id);
+  });
+  // Before the time zone is read there is no column to announce it, whatever the tab says.
+  createEffect(() => late()?.seenWhile(() => attentionShown() && timeZone() !== undefined));
+  createEffect(() => {
+    if (attentionShown() && late()?.unseen()) late()?.seen();
+  });
+  const changeRefused = () => late()?.unseen() ?? false;
   // Without the settings the Journal is still shown, its times in the Context's zone as the
   // Offline Copy holds it, or with no copy in the Device's zone. This says why they are unread, or
   // why the last read of them since failed, until one is answered.
@@ -661,9 +675,11 @@ export function App() {
     const onMessage = (event: MessageEvent<{ open?: string }>) => {
       const id = conversationOpened(new URL(event.data?.open ?? "/", location.origin).search);
       if (id === null) return;
+      // First, so Settings left never shows Attention behind it for an instant: that would count
+      // what was refused late meanwhile as seen.
+      show("conversation");
       leaveSettings();
       switchTo(id);
-      show("conversation");
     };
     worker.addEventListener("message", onMessage);
     onCleanup(() => worker.removeEventListener("message", onMessage));
@@ -784,8 +800,8 @@ export function App() {
    * The side panel's two tabs, from 720px to 1799px (section 8.1): two buttons, as the phone's
    * tabs are, drawn at the head of each of the two columns, so the one shown's are the ones in
    * view, and the Call's bar can take the line under them in the Conversation's head. Attention's
-   * carries its count, the Agent's its unread dot and the Call's mark at its icon's shoulders, each
-   * named in words.
+   * carries its count and its unread dot, the Agent's its unread dot and the Call's mark at its
+   * icon's shoulders, each named in words.
    */
   const sideTabs = () => (
     <nav class="side-tabs" aria-label="Side panel" ref={placeTabs}>
@@ -797,11 +813,14 @@ export function App() {
         title="Attention (a)"
         onClick={() => showSide("attention")}
       >
-        <Inbox size={18} aria-hidden="true" />
-        <span class="tab-name" data-name="Attention">
-          Attention
+        <span class="side-tab-icon">
+          <Inbox size={18} aria-hidden="true" />
+          <AttentionMark refused={changeRefused()} />
         </span>
-        <AttentionCount count={count()} />
+        <span class="tab-name" data-name="Attention">
+          <AttentionName count={count()} refused={changeRefused()} />
+        </span>
+        <AttentionCount count={count()} refused={changeRefused()} />
       </button>
       <button
         type="button"
@@ -864,8 +883,9 @@ export function App() {
             type="button"
             class="quiet on-a-call"
             onClick={() => {
-              leaveSettings();
+              // First, as for a Notification's tap.
               show("conversation");
+              leaveSettings();
             }}
           >
             <span class="call-dot" aria-hidden="true" />
@@ -1041,11 +1061,12 @@ export function App() {
                         <TabButton tab="attention" shown={tab()} onShow={showTab}>
                           <Inbox size={20} aria-hidden="true" />
                           <span class="tab-name" data-name="Attention">
-                            Attention
+                            <AttentionName count={count()} refused={changeRefused()} />
                           </span>
                           <span class="tab-badge">
-                            <AttentionCount count={count()} />
+                            <AttentionCount count={count()} refused={changeRefused()} />
                           </span>
+                          <AttentionMark refused={changeRefused()} />
                         </TabButton>
                         <TabButton tab="journal" shown={tab()} onShow={showTab}>
                           <BookOpen size={20} aria-hidden="true" />
@@ -1070,10 +1091,16 @@ export function App() {
           );
         }}
       </Show>
-      {/* What the Conversation says, at the screen's level, so it is heard wherever the person is:
-          on another tab, behind the side panel's, or in Settings (section 8.11); and, from an
-          Entry's page, which leaves nothing else in reach, once they leave it. */}
-      <Said words={conversationSaid()} held={inEntryPage()} />
+      {/* What the Conversation says, and what was refused late with Attention not shown, at the
+          screen's level, so it is heard wherever the person is: on another tab, behind the side
+          panel's, or in Settings (section 8.11); and, from an Entry's page, which leaves nothing
+          else in reach, once they leave it. */}
+      <Said words={conversationSaid()} held={inEntryPage()}>
+        {/* Keyed, so a switch of Context takes what was read out with it, never said on coming back. */}
+        <Show when={late()} keyed>
+          {(refusals) => <LateRefusalsReadOut late={refusals} held={inEntryPage()} />}
+        </Show>
+      </Said>
     </div>
   );
 }
@@ -1143,7 +1170,40 @@ function AgentName(props: { unseen: boolean }) {
   );
 }
 
-/** The count of what is open for the person to act on, wherever Attention is named. */
-function AttentionCount(props: { count: number }) {
-  return <Badge count={props.count} label="to act on" />;
+/** What the Attention tab's name ends with while a late refusal is unseen (section 8.3). */
+const CHANGE_REFUSED = ", change refused";
+
+/**
+ * The Attention tab's mark, the phone's and the side panel's: the unread dot, while a late refusal
+ * is unseen. Drawn only: `AttentionName` or `AttentionCount` says it.
+ */
+function AttentionMark(props: { refused: boolean }) {
+  return (
+    <Show when={props.refused}>
+      <span class="unread-mark" aria-hidden="true" />
+    </Show>
+  );
+}
+
+/**
+ * The Attention tab's name, with what its mark says after it where no count follows to end the name
+ * with it, in one piece, as `AgentName` is.
+ */
+function AttentionName(props: { count: number; refused: boolean }) {
+  return (
+    <Show when={props.refused && props.count === 0} fallback="Attention">
+      <span aria-hidden="true">Attention</span>
+      <span class="visually-hidden">{`Attention${CHANGE_REFUSED}`}</span>
+    </Show>
+  );
+}
+
+/**
+ * The count of what is open for the person to act on, wherever Attention is named, and on its tab
+ * what its mark says after it: a refusal is not counted.
+ */
+function AttentionCount(props: { count: number; refused?: boolean }) {
+  return (
+    <Badge count={props.count} label={props.refused ? `to act on${CHANGE_REFUSED}` : "to act on"} />
+  );
 }

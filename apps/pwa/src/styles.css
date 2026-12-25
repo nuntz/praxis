@@ -1947,7 +1947,7 @@ button.jump-to-latest {
     content: "Starting…";
   }
 
-  /* The Agent's icon, with the phone's marks at its shoulders: the unread dot, the Call's phone. */
+  /* A tab's icon, with the phone's marks at its shoulders: the unread dot, the Call's phone. */
   .side-tab-icon {
     position: relative;
     display: flex;
@@ -7217,6 +7217,12 @@ a.entry-mark.held-mark {
     box-sizing: content-box;
   }
 
+  /* Attention's at its icon's other shoulder, since its count starts at this one. */
+  .tabs .tab-badge ~ .unread-mark {
+    right: calc(50% + 6px);
+    left: auto;
+  }
+
   /*
    * Where the text is too large for the three names on one line of the bar, each tab takes a line
    * of its own, its icon before its name and its count after it, as the side panel's do. Decided
@@ -7248,6 +7254,7 @@ a.entry-mark.held-mark {
   /* The marks at the same two shoulders of the icon, which is 20px across and space-5 in. */
   .tabs[data-stacked] .unread-mark {
     top: calc(50% - 13px);
+    right: auto;
     left: calc(var(--space-5) + 16px);
   }
 
