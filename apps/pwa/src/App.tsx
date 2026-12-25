@@ -741,7 +741,9 @@ export function App() {
   }
 
   // Each Context starts with no settings shown, until its live channel has opened to read them.
-  createEffect(
+  // Computed, so the one left is gone before anything is drawn or done by the time zone it had, as
+  // what was refused late in the Context come back to would be counted as seen.
+  createComputed(
     on(currentId, () => {
       setSettings(null);
       setDueCount(0);

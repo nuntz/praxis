@@ -14,6 +14,7 @@ import {
   drawnOn,
   expect,
   heard,
+  holdAnswers,
   holdCall,
   makeContext,
   onPhone,
@@ -1491,6 +1492,28 @@ test("one landing behind another tab with a page open over Attention is no alert
   await expect(screen.pageOf(LOCK).getByRole("alert")).toHaveText(words(screen, DROP, "Nor now."));
 });
 
+test("one read out behind another tab is an alert on the page once its Try again has to wait, which says why", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await screen.open(LAMP);
+  const calls = [await changeOnItsWay(screen, TITLE), await changeOnItsWay(screen, DROP)];
+  await screen.openFromJournal(LOCK);
+  await showTab(page, testInfo, "Agent");
+  for (const call of calls) call.letGo();
+  for (const change of [TITLE, DROP]) {
+    await expect(said(page, aloud(screen, change))).toHaveCount(1);
+  }
+  await showTab(page, testInfo, "Attention");
+  const out = await holdCall(page, /\/tools\/drop_task$/);
+  await tryAgain(screen.late.filter({ hasText: "was not dropped" })).click();
+  await out.asked();
+  await tryAgain(screen.late.filter({ hasText: "was not renamed" })).click();
+  const wait = "Another change to this Task is on its way to Praxis: try again once it is in.";
+  await expect(screen.pageOf(LOCK).getByRole("alert")).toHaveText(words(screen, TITLE, wait));
+  out.letGo();
+});
+
 test("a Try again refused behind another tab puts the dot back, and its new reason is read out", async ({
   page,
 }, testInfo) => {
@@ -1542,6 +1565,31 @@ for (const { left, at, dot } of ATTENTION_LEFT) {
     expect(await times()).toBe(1);
   });
 }
+
+test("one landing after a switch of Context is not seen on coming back before Attention has shown it, and keeps its dot behind another tab", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const own = await nameOf(screen);
+  const call = await sentThenLeft(screen, testInfo, DROP, "Attention");
+  await switchTo(page, screen.home);
+  // The Context left to is read whole: its time zone is the one the screen has on the way back.
+  await expect(screen.attention.getByText("Nothing is open to act on.")).toBeVisible();
+  const answered = page.waitForResponse(/\/tools\/drop_task$/);
+  call.letGo();
+  await (await answered).finished();
+  // With no time zone read, Attention shows nothing yet.
+  const settings = await holdAnswers(page, "get_settings");
+  await switchTo(page, own);
+  await expect(said(page, aloud(screen, DROP))).toHaveCount(1);
+  await expect(screen.late).toHaveCount(0);
+  await showTab(page, testInfo, "Agent");
+  await marked(page);
+  await settings.stop();
+  await showTab(page, testInfo, "Attention");
+  await expect(screen.line).toHaveText(words(screen, DROP));
+  await unmarked(page);
+});
 
 test("one landing in Settings keeps its dot when a Notification's tap leaves Settings for the Conversation, though Attention was left shown", async ({
   page,

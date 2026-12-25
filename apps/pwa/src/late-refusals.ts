@@ -200,7 +200,13 @@ function createLateRefusals(): LateRefusals {
       });
     },
     notYet(refusal, why) {
-      kept(refusal)?.setSays({ what: refusal.says().what, why });
+      const said = kept(refusal);
+      if (!said) return;
+      batch(() => {
+        said.setSays({ what: said.says().what, why });
+        // A new reason, announced as any other: where it is said, though the last was read out.
+        comes(said);
+      });
     },
     goes(refusal) {
       if (kept(refusal)) setStanding((all) => all.filter((each) => each !== refusal));
