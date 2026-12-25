@@ -248,13 +248,16 @@ export function Inspector(props: {
     return subject()?.kind === "project" && shown?.id === subject()?.id ? shown : null;
   };
 
+  // The Project whose move, made from this panel, is in and said (`projectMoved`).
+  let movedAway: string | null = null;
+
   /**
    * The page's read was refused. A record gone elsewhere has its page close and say where it went:
    * deleted, it is in the Trash, with Restore, as a delete made from it says; else it is no longer
    * in this Context, as when it moved with its Entry or by itself to another. Not while a change that
    * holds the record's pages is out, whose own answer says what became of it. Gone, the page says
-   * nothing of it. Nor once the pages have closed while the Trash was read, by the answer to a
-   * Project's move, which said where it went, or as the person went back.
+   * nothing of it. Nor once the answer to a Project's move, in while the Trash was read, has said
+   * where it went. The person having gone back meanwhile, it is said all the same.
    */
   async function unread(
     of: Opened,
@@ -267,8 +270,8 @@ export function Inspector(props: {
     if (props.changes.holds(of)) return asHeld();
     const trashed = await inTrash(current, callTool, of.id);
     if (!current() || props.changes.holds(of)) return asHeld();
-    // The panel disposed meanwhile, what a change's answer said stays said.
-    if (gone) return asHeld();
+    // What the move's answer said stays said.
+    if (movedAway === of.id) return asHeld();
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
     if (trashed === null) return failed;
@@ -458,6 +461,7 @@ export function Inspector(props: {
    * another record, stays.
    */
   function projectMoved(id: string, said: string) {
+    movedAway = id;
     props.onSaid({ text: said });
     const shown = props.pages.some((page) => page.kind === "project" && page.id === id);
     if (shown) closeTo([]);
@@ -847,7 +851,7 @@ export function Inspector(props: {
   // Escape from nowhere goes back only when the panel is where the person was last, not after a
   // press elsewhere on the screen; and only then is a focus on nothing the page's as it closes.
   let lastHere = true;
-  // The panel disposed, its pages closed: what it sent can still be answered (`closeTo`, `unread`).
+  // The panel disposed, its pages closed: what it sent can still be answered (`closeTo`).
   let gone = false;
   const where = (event: Event) => {
     lastHere = event.target instanceof Node && !!panel?.contains(event.target);

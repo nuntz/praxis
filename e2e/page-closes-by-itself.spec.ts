@@ -175,6 +175,20 @@ test("a Project's page whose Project is deleted elsewhere closes and leaves the 
   await goesOnWriting();
 });
 
+test("a Task deleted elsewhere is said, with Restore, though the person goes back while its page reads the Trash", async ({
+  page,
+}, testInfo) => {
+  const { lamp, open, pages, pageOf, elsewhere, says } = await besideTheJournal(page, testInfo);
+  await open(LAMP);
+  const trash = await holdAnswers(page, "list_trash");
+  await elsewhere("delete_task", { id: lamp });
+  await trash.sent({});
+  await pageOf(LAMP).getByRole("button", { name: "Back to Attention", exact: true }).click();
+  await expect(pages).toHaveCount(0);
+  await trash.stop();
+  await says(`“${LAMP}” is in the Trash. Restore`);
+});
+
 test("a Task's page whose Task moved with its Entry to another Context closes and leaves the caret in the Journal's composer", async ({
   page,
 }, testInfo) => {
