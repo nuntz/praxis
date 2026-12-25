@@ -3,6 +3,7 @@ import {
   callContextTool,
   callDeploymentTool,
   contextWith,
+  drawn,
   expect,
   holdAnswers,
   makeContext,
@@ -172,6 +173,20 @@ test("a Project's page whose Project is deleted elsewhere closes and leaves the 
   await expect(pages).toHaveCount(0);
   await says(`${LIGHTS} is in the Trash. Its Tasks stay, in no Project. Restore`);
   await goesOnWriting();
+});
+
+test("a Task deleted elsewhere is said, with Restore, though the person goes back while its page reads the Trash", async ({
+  page,
+}, testInfo) => {
+  const { lamp, open, pages, pageOf, elsewhere, says } = await besideTheJournal(page, testInfo);
+  await open(LAMP);
+  const trash = await holdAnswers(page, "list_trash");
+  await elsewhere("delete_task", { id: lamp });
+  await trash.sent({});
+  await pageOf(LAMP).getByRole("button", { name: "Back to Attention", exact: true }).click();
+  await expect(pages).toHaveCount(0);
+  await trash.stop();
+  await says(`“${LAMP}” is in the Trash. Restore`);
 });
 
 test("a Task's page whose Task moved with its Entry to another Context closes and leaves the caret in the Journal's composer", async ({
@@ -390,6 +405,28 @@ test("a Project moved to another Context from its page leaves the caret in the J
   await expect(pages).toHaveCount(0);
   await expect(movedSaid).toBeAttached();
   await goesOnWriting();
+});
+
+test("a Project's move answered while its page reads where the Project went stays said once that read is in", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { pages, offerMove } = await besideTheJournal(page, testInfo);
+  const { moveIt, movedSaid } = await offerMove(away);
+  // The page finds its Project gone as the live channel tells of the move, and asks the Trash.
+  const trash = await holdAnswers(page, "list_trash");
+  const answers = await holdAnswers(page, "move_record");
+  await moveIt.click();
+  await answers.sent({});
+  await trash.sent({});
+  await answers.stop();
+  await expect(pages).toHaveCount(0);
+  await expect(movedSaid).toBeAttached();
+  const trashRead = page.waitForResponse(/\/tools\/list_trash$/);
+  await trash.stop();
+  await (await trashRead).finished();
+  await drawn(page);
+  await expect(movedSaid).toBeAttached();
 });
 
 test("a Project's move answered once the person has gone back and opened another page leaves that page open and its focus in it", async ({
