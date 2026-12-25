@@ -1,6 +1,6 @@
-import { For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { focusInOrLost, focusInView } from "./hand-focus.ts";
-import type { LateRefusal, LateRefusals } from "./late-refusals.ts";
+import type { LateRefusal, LateRefusals, LateSaid } from "./late-refusals.ts";
 
 /** A field typed in, or a day picked in, which sends what it holds as it is left. */
 export const EDITED_FIELD = "input:not([type=checkbox]), textarea";
@@ -8,7 +8,9 @@ export const EDITED_FIELD = "input:not([type=checkbox]), textarea";
 /**
  * The late refusals of the Context shown, together, on the page over Attention or on the line at
  * its top (section 8.3): each says what was not done, then why, with Try again where it is offered.
- * Each is announced as it comes, and again as its Try again is refused, the same words too.
+ * Each is announced as it comes, and again as its Try again is refused, the same words too, but for
+ * one the screen's region reads out: an alert is announced as it comes into view, and that one would
+ * be heard twice.
  */
 export function LateRefusalsSaid(props: {
   late: LateRefusals;
@@ -32,7 +34,7 @@ export function LateRefusalsSaid(props: {
             <p
               class="late-refusal"
               classList={{ problem: props.on === "page" }}
-              role={props.on === "page" ? "alert" : undefined}
+              role={props.on === "page" && !refusal.readOut() ? "alert" : undefined}
               aria-atomic="true"
             >
               <Show when={refusal.says()} keyed>
@@ -59,6 +61,34 @@ export function LateRefusalsSaid(props: {
         </For>
       </div>
     </Show>
+  );
+}
+
+/**
+ * The late refusals of the Context shown that came unseen, in the screen's one region (section
+ * 8.11), beside what the Conversation says there: each a piece of its own, added and never put in
+ * another's place, so of two that come together both are heard. While `held`, none is added, and
+ * all that came are once it is not. Each goes as its refusal does, which is announced by nothing.
+ */
+export function LateRefusalsReadOut(props: { late: LateRefusals; held: boolean }) {
+  const [readOut, setReadOut] = createSignal<LateSaid[]>([]);
+  createEffect(() => {
+    if (props.held) return;
+    const came = props.late.takeUnsaid();
+    if (came.length > 0) setReadOut((all) => [...all, ...came]);
+  });
+  const stillSaid = () => {
+    const standing = props.late.standing().map((refusal) => refusal.says());
+    return readOut().filter((said) => standing.includes(said));
+  };
+  return (
+    <For each={stillSaid()}>
+      {({ what, why }) => (
+        <span aria-atomic="true">
+          {what} {why}
+        </span>
+      )}
+    </For>
   );
 }
 

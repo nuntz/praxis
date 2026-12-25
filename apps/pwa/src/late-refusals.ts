@@ -11,18 +11,23 @@ import type { PageChange } from "./page-changes.ts";
  * them.
  */
 
+/** What was not done, then why. */
+export type LateSaid = { what: string; why: string };
+
 /** One late refusal, the same object for as long as it is said. */
 export type LateRefusal = {
   /** The change refused, to send again. */
   change: PageChange;
-  /** What was not done, then why: a new object each time it is refused, the same words too. */
-  says: Accessor<{ what: string; why: string }>;
+  /** What it says: a new object each time it is refused, the same words too. */
+  says: Accessor<LateSaid>;
   /** With no answer to one of its tries, it may have been made, whatever a later one is told. */
   mayBeMade: Accessor<boolean>;
   /** Whether Try again is offered. */
   again: Accessor<boolean>;
   /** Its Try again is on its way. */
   out: Accessor<boolean>;
+  /** It came, or was refused again, unseen: the screen's region reads it out, wherever it is said. */
+  readOut: Accessor<boolean>;
 };
 
 /** The page now shown over Attention, where a refusal of its own is said as the page's. */
@@ -40,6 +45,18 @@ export type LateRefusals = {
   standing: Accessor<LateRefusal[]>;
   /** Called in a panel of pages' setup: its page is the one shown until it is disposed. */
   shows: (page: PageShown) => void;
+  /**
+   * Called as the Context is shown, until disposed: whether one coming now is seen, and announced
+   * where it is said, Attention being shown. One that comes while its Context is not shown is
+   * neither.
+   */
+  seenWhile: (attentionShown: () => boolean) => void;
+  /** Whether one said still came, or was refused again, with Attention not shown since. */
+  unseen: Accessor<boolean>;
+  /** Attention is shown: every one said has been seen. */
+  seen: () => void;
+  /** What those that came unseen say, still to be read out: given once, to what reads them out. */
+  takeUnsaid: () => LateSaid[];
   /** A change is sent from a page. */
   sent: (change: PageChange) => void;
   /**
@@ -63,10 +80,15 @@ export type LateRefusals = {
 
 /** A late refusal, and what changes it: the store's alone. */
 type Kept = LateRefusal & {
-  setSays: (says: { what: string; why: string }) => void;
+  setSays: (says: LateSaid) => void;
   setAgain: (again: boolean) => void;
   setOut: (out: boolean) => void;
   setMayBeMade: (mayBeMade: boolean) => void;
+  unseen: Accessor<boolean>;
+  setUnseen: (unseen: boolean) => void;
+  unsaid: Accessor<boolean>;
+  setUnsaid: (unsaid: boolean) => void;
+  setReadOut: (readOut: boolean) => void;
 };
 
 const byContext = new Map<string, LateRefusals>();
@@ -90,6 +112,7 @@ export function forgetLateRefusals(listed: string[]): void {
 function createLateRefusals(): LateRefusals {
   const [standing, setStanding] = createSignal<Kept[]>([]);
   let shown: PageShown | null = null;
+  let seenNow: (() => boolean) | null = null;
   // The last sent of each change to each record, by its place in the order they were sent.
   const lastSent = new Map<string, number>();
   const overtaken = (change: PageChange) =>
@@ -99,6 +122,16 @@ function createLateRefusals(): LateRefusals {
 
   const kept = (refusal: LateRefusal) => standing().find((each) => each === refusal);
 
+  /** One comes, or is refused again. */
+  function comes(refusal: Kept) {
+    const unseen = !seenNow?.();
+    batch(() => {
+      refusal.setUnseen(unseen);
+      refusal.setUnsaid(unseen);
+      refusal.setReadOut(unseen);
+    });
+  }
+
   /**
    * Say a refusal late. A newer one of the same change to the same record takes the older's place;
    * one of a change sent before the one said is said already by it.
@@ -107,8 +140,7 @@ function createLateRefusals(): LateRefusals {
     const refusal = lateRefusal(change, why, mayBeMade, offered(change, why));
     const at = standing().findIndex((each) => sameChange(each.change.sent, change.sent));
     const older = standing()[at];
-    // Placeholder for #659: with Attention not shown, as behind another tab or in Settings, it
-    // waits here, neither marked on the tab nor read out.
+    comes(refusal);
     if (older === undefined) setStanding((all) => [...all, refusal]);
     else if (older.change.order <= change.order) {
       setStanding((all) => all.map((each) => (each === older ? refusal : each)));
@@ -128,6 +160,25 @@ function createLateRefusals(): LateRefusals {
         if (shown === page) shown = null;
       });
     },
+    seenWhile(attentionShown) {
+      seenNow = attentionShown;
+      onCleanup(() => {
+        if (seenNow === attentionShown) seenNow = null;
+      });
+    },
+    unseen: () => standing().some((each) => each.unseen()),
+    seen() {
+      batch(() => {
+        for (const each of standing()) each.setUnseen(false);
+      });
+    },
+    takeUnsaid() {
+      const unsaid = standing().filter((each) => each.unsaid());
+      batch(() => {
+        for (const each of unsaid) each.setUnsaid(false);
+      });
+      return unsaid.map((each) => each.says());
+    },
     sent: (change) => void lastSent.set(changeKey(change.sent), change.order),
     overtaken,
     refused: (change, from, why) => refused(change, from, why, why.kind === "no answer"),
@@ -145,10 +196,17 @@ function createLateRefusals(): LateRefusals {
         said.setMayBeMade(mayBeMade);
         said.setSays({ what: notDoneWords(said.change.sent, mayBeMade), why: why.message });
         said.setAgain(offered(said.change, why));
+        comes(said);
       });
     },
     notYet(refusal, why) {
-      kept(refusal)?.setSays({ what: refusal.says().what, why });
+      const said = kept(refusal);
+      if (!said) return;
+      batch(() => {
+        said.setSays({ what: said.says().what, why });
+        // A new reason, announced as any other: where it is said, though the last was read out.
+        comes(said);
+      });
     },
     goes(refusal) {
       if (kept(refusal)) setStanding((all) => all.filter((each) => each !== refusal));
@@ -164,5 +222,24 @@ function lateRefusal(change: PageChange, why: NotMade, maybe: boolean, offers: b
   const [mayBeMade, setMayBeMade] = createSignal(maybe);
   const [again, setAgain] = createSignal(offers);
   const [out, setOut] = createSignal(false);
-  return { change, says, setSays, mayBeMade, setMayBeMade, again, setAgain, out, setOut };
+  const [unseen, setUnseen] = createSignal(false);
+  const [unsaid, setUnsaid] = createSignal(false);
+  const [readOut, setReadOut] = createSignal(false);
+  return {
+    change,
+    says,
+    setSays,
+    mayBeMade,
+    setMayBeMade,
+    again,
+    setAgain,
+    out,
+    setOut,
+    unseen,
+    setUnseen,
+    unsaid,
+    setUnsaid,
+    readOut,
+    setReadOut,
+  };
 }

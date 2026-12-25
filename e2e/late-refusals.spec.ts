@@ -1,17 +1,26 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import { conversationAddress } from "@praxis/domain";
 import {
+  atTextSize,
+  attentionTab,
+  boxesOf,
   boxOf,
   callContextTool,
   callDeploymentTool,
+  closeSettings,
   contextWith,
   dayAfter,
   drawn,
   drawnOn,
   expect,
+  heard,
+  holdAnswers,
   holdCall,
   makeContext,
   onPhone,
+  openEntryPage,
   openJournal,
+  openSettings,
   opensPage,
   routeOnce,
   sentTo,
@@ -19,8 +28,11 @@ import {
   showTab,
   switchTo,
   test,
+  timesSaid,
   todayOf,
 } from "./fixtures.ts";
+import { holdTheCall } from "./one-call.ts";
+import { fakeVoice } from "./voice-fake.ts";
 
 // A change made from a Task's or a Project's page, refused once neither a page of its record nor
 // the page it was made from is the one shown, is said wherever the person is, naming its record and
@@ -1278,4 +1290,384 @@ test("at 320px by 568px, six refusals of two Tasks with long titles take no more
     await expect(rows.nth(at)).toBeFocused();
     expect(await pressable(rows.nth(at)), `row ${at + 1}`).toBe(true);
   }
+});
+
+// Come while Attention is not shown.
+
+/** How Attention is left before one lands elsewhere, and whether its tab has the dot after. */
+const ATTENTION_LEFT = [
+  { left: "behind another tab", at: "Agent", dot: true },
+  { left: "shown", at: "Attention", dot: false },
+] as const;
+
+/** The tab carries its dot, said in words after its name and its count. */
+async function marked(page: Page, name = "Attention, change refused") {
+  await expect(attentionTab(page)).toHaveAccessibleName(name);
+  await expect(attentionTab(page).locator(".unread-mark")).toBeVisible();
+}
+
+/** The tab carries no dot, drawn or said. */
+async function unmarked(page: Page, name = "Attention") {
+  await expect(attentionTab(page)).toHaveAccessibleName(name);
+  await expect(attentionTab(page).locator(".unread-mark")).toHaveCount(0);
+}
+
+/** What of a late refusal is read out: its words and why, without its Try again. */
+const aloud = (screen: Screen, change: Change, why = REASON) => words(screen, change, why, false);
+
+/** One thing said through the screen's one region, whole, whatever stands beside it there. */
+const said = (page: Page, whole: string) =>
+  page.locator("[aria-live] > span").filter({ visible: true }).getByText(whole, { exact: true });
+
+/** Make a change from its record's page, then leave this column shown, with no page open. */
+async function sentThenLeft(
+  screen: Screen,
+  testInfo: TestInfo,
+  change: Change,
+  to: "Attention" | "Journal" | "Agent",
+) {
+  await openIts(screen, change);
+  const call = await changeOnItsWay(screen, change);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await expect(screen.pages).toHaveCount(0);
+  await showTab(screen.page, testInfo, to);
+  await expect(screen.attention).toBeVisible({ visible: to === "Attention" });
+  return call;
+}
+
+for (const to of ["Journal", "Agent"] as const) {
+  test(`one landing with the ${to}'s tab shown puts the dot on the Attention tab, named after its count, which stays as it was, until Attention is shown`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(to === "Journal" && !onPhone(testInfo), "Wider, the Journal has no tab.");
+    const screen = await overAttention(page, testInfo);
+    const call = await sentThenLeft(screen, testInfo, DROP, to);
+    await unmarked(page);
+    const times = await timesSaid(page, aloud(screen, DROP));
+    call.letGo();
+    await marked(page);
+    await expect(heard(page, aloud(screen, DROP))).toBeVisible();
+
+    // Due since, it is counted: the count is named first, and the refusal is no part of it.
+    const today = await todayOf(page, screen.id);
+    await screen.elsewhere("set_task_dates", { id: screen.idOf(GATE), due_date: today });
+    await marked(page, "Attention 1 to act on, change refused");
+    await expect(attentionTab(page).locator(".badge")).toContainText(/^1 /);
+
+    await attentionTab(page).click();
+    await expect(screen.line).toHaveText(words(screen, DROP));
+    await unmarked(page, "Attention 1 to act on");
+    await showTab(page, testInfo, to);
+    await expect(screen.attention).toBeHidden();
+    await unmarked(page, "Attention 1 to act on");
+    expect(await times()).toBe(1);
+  });
+}
+
+test("one landing while Attention is shown sets no dot and is not said through the screen's region, on the line or on a page", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await refusedLate(screen, DROP);
+  await refusedLate(screen, DUE, { over: LOCK });
+  await drawn(page);
+  await unmarked(page);
+  await expect(heard(page, /was not/)).toHaveCount(0);
+  await screen.back(LOCK).click();
+  // Seen, it stays so behind another tab.
+  await showTab(page, testInfo, "Agent");
+  await expect(screen.attention).toBeHidden();
+  await drawn(page);
+  await unmarked(page);
+  await expect(heard(page, /was not/)).toHaveCount(0);
+});
+
+test("the dot of one not yet seen follows the Attention tab across 720px, either way, and from 1800px, which shows Attention, is gone", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  (await sentThenLeft(screen, testInfo, DROP, "Agent")).letGo();
+  await marked(page);
+  const own = page.viewportSize();
+  if (!own) throw new Error("The window has a width");
+  await page.setViewportSize(
+    onPhone(testInfo) ? { width: 1024, height: 900 } : { width: 412, height: 839 },
+  );
+  await marked(page);
+  await page.setViewportSize(own);
+  await marked(page);
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await expect(screen.line).toHaveText(words(screen, DROP));
+  await page.setViewportSize(own);
+  await expect(screen.attention).toBeHidden();
+  await unmarked(page);
+});
+
+for (const { left, at, dot } of ATTENTION_LEFT) {
+  test(`one landing in Settings is read out there, and with Attention left ${left} the tab has ${dot ? "its" : "no"} dot on leaving`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    const call = await sentThenLeft(screen, testInfo, DROP, at);
+    await openSettings(page, "Devices");
+    const times = await timesSaid(page, aloud(screen, DROP));
+    call.letGo();
+    await expect(heard(page, aloud(screen, DROP))).toBeVisible();
+    await closeSettings(page);
+    if (dot) await marked(page);
+    else {
+      await expect(screen.line).toHaveText(words(screen, DROP));
+      await unmarked(page);
+    }
+    expect(await times()).toBe(1);
+  });
+}
+
+test("two landing in an Entry's page are read out once it is left, each once, and nothing before", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const { record } = await screen.elsewhere("record_entry", { words: "Windy" });
+  await screen.open(LAMP);
+  const calls = [await changeOnItsWay(screen, TITLE), await changeOnItsWay(screen, DUE)];
+  await screen.back(LAMP).click();
+  await showTab(page, testInfo, "Agent");
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  const { opened } = await openEntryPage(page, entry, testInfo);
+  for (const call of calls) call.letGo();
+  await marked(page);
+  // In the column hidden, found on the page.
+  await expect(page.locator(".late-refusal")).toHaveCount(2);
+  await drawn(page);
+  await expect(heard(page, /was not/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+  for (const change of [TITLE, DUE]) {
+    await expect(said(page, aloud(screen, change))).toHaveCount(1);
+  }
+});
+
+test("two landing one after the other behind another tab, and what the Conversation says between them, are each read out, by themselves", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await screen.open(LAMP);
+  const calls = [await changeOnItsWay(screen, TITLE), await changeOnItsWay(screen, DUE)];
+  await screen.back(LAMP).click();
+  await showTab(page, testInfo, "Agent");
+  const conversation = page.getByRole("region", { name: "Conversation" });
+  const composer = conversation.getByRole("textbox").first();
+  await composer.fill("Say: Between them.");
+  for (const call of calls) call.letGo();
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(heard(page, /The Agent answered: Between them\./)).toBeVisible();
+  for (const change of [TITLE, DUE]) {
+    // Each its own piece of the region, which says what comes and not what stands beside it.
+    await expect(said(page, aloud(screen, change))).toHaveCount(1);
+    await expect(said(page, aloud(screen, change))).toHaveAttribute("aria-atomic", "true");
+  }
+  // One dot and one end to the name, however many wait.
+  await marked(page);
+});
+
+test("one landing behind another tab with a page open over Attention is no alert there as Attention is shown, read out already, and is one once refused again", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await screen.open(LAMP);
+  const call = await changeOnItsWay(screen, DROP);
+  await screen.openFromJournal(LOCK);
+  await showTab(page, testInfo, "Agent");
+  call.letGo();
+  await expect(heard(page, aloud(screen, DROP))).toBeVisible();
+  await marked(page);
+  await showTab(page, testInfo, "Attention");
+  await expect(screen.late).toHaveText([words(screen, DROP)]);
+  // An alert is announced as it comes into view, and this one would be heard twice.
+  await expect(screen.pageOf(LOCK).getByRole("alert")).toHaveCount(0);
+  await next(screen, "drop_task", refuse("refused", "Nor now."));
+  await tryAgain(screen.pageOf(LOCK)).click();
+  await expect(screen.pageOf(LOCK).getByRole("alert")).toHaveText(words(screen, DROP, "Nor now."));
+});
+
+test("one read out behind another tab is an alert on the page once its Try again has to wait, which says why", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await screen.open(LAMP);
+  const calls = [await changeOnItsWay(screen, TITLE), await changeOnItsWay(screen, DROP)];
+  await screen.openFromJournal(LOCK);
+  await showTab(page, testInfo, "Agent");
+  for (const call of calls) call.letGo();
+  for (const change of [TITLE, DROP]) {
+    await expect(said(page, aloud(screen, change))).toHaveCount(1);
+  }
+  await showTab(page, testInfo, "Attention");
+  const out = await holdCall(page, /\/tools\/drop_task$/);
+  await tryAgain(screen.late.filter({ hasText: "was not dropped" })).click();
+  await out.asked();
+  await tryAgain(screen.late.filter({ hasText: "was not renamed" })).click();
+  const wait = "Another change to this Task is on its way to Praxis: try again once it is in.";
+  await expect(screen.pageOf(LOCK).getByRole("alert")).toHaveText(words(screen, TITLE, wait));
+  out.letGo();
+});
+
+test("a Try again refused behind another tab puts the dot back, and its new reason is read out", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await refusedLate(screen, DROP);
+  const again = await holdCall(page, /\/tools\/drop_task$/, refuse("refused", "Nor now."));
+  await tryAgain(screen.line).click();
+  await again.asked();
+  await showTab(page, testInfo, "Agent");
+  await unmarked(page);
+  again.letGo();
+  await marked(page);
+  await expect(heard(page, aloud(screen, DROP, "Nor now."))).toBeVisible();
+});
+
+for (const { left, at, dot } of ATTENTION_LEFT) {
+  test(`one landing after a switch of Context is neither marked nor read out there, and is read out once on coming back with Attention ${left}, ${dot ? "with its" : "and no"} dot`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    const own = await nameOf(screen);
+    await screen.open(LAMP);
+    const call = await changeOnItsWay(screen, DROP);
+    await showTab(page, testInfo, at);
+    await switchTo(page, screen.home);
+    const answered = page.waitForResponse(/\/tools\/drop_task$/);
+    call.letGo();
+    await (await answered).finished();
+    await drawn(page);
+    await unmarked(page);
+    await expect(heard(page, /was not dropped/)).toHaveCount(0);
+
+    const times = await timesSaid(page, aloud(screen, DROP));
+    await switchTo(page, own);
+    await expect(heard(page, aloud(screen, DROP))).toBeVisible();
+    if (dot) await marked(page);
+    else {
+      await expect(screen.line).toHaveText(words(screen, DROP));
+      await unmarked(page);
+    }
+    // Said, it is not read out on coming back again; not seen, it is marked still.
+    await switchTo(page, screen.home);
+    await unmarked(page);
+    await expect(heard(page, /was not dropped/)).toHaveCount(0);
+    await switchTo(page, own);
+    if (dot) await marked(page);
+    else await expect(screen.line).toHaveText(words(screen, DROP));
+    await drawn(page);
+    expect(await times()).toBe(1);
+  });
+}
+
+test("one landing after a switch of Context is not seen on coming back before Attention has shown it, and keeps its dot behind another tab", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const own = await nameOf(screen);
+  const call = await sentThenLeft(screen, testInfo, DROP, "Attention");
+  await switchTo(page, screen.home);
+  // The Context left to is read whole: its time zone is the one the screen has on the way back.
+  await expect(screen.attention.getByText("Nothing is open to act on.")).toBeVisible();
+  const answered = page.waitForResponse(/\/tools\/drop_task$/);
+  call.letGo();
+  await (await answered).finished();
+  // With no time zone read, Attention shows nothing yet.
+  const settings = await holdAnswers(page, "get_settings");
+  await switchTo(page, own);
+  await expect(said(page, aloud(screen, DROP))).toHaveCount(1);
+  await expect(screen.late).toHaveCount(0);
+  await showTab(page, testInfo, "Agent");
+  await marked(page);
+  await settings.stop();
+  await showTab(page, testInfo, "Attention");
+  await expect(screen.line).toHaveText(words(screen, DROP));
+  await unmarked(page);
+});
+
+test("one landing in Settings keeps its dot when a Notification's tap leaves Settings for the Conversation, though Attention was left shown", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await sentThenLeft(screen, testInfo, DROP, "Attention");
+  await openSettings(page, "Devices");
+  call.letGo();
+  await expect(heard(page, aloud(screen, DROP))).toBeVisible();
+  // As the service worker tells the window open of a tap.
+  await page.evaluate((open) => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { open } }));
+  }, conversationAddress(screen.id));
+  await expect(page.getByRole("region", { name: "Conversation" })).toBeVisible();
+  await expect(screen.attention).toBeHidden();
+  await marked(page);
+});
+
+test("one landing in Settings in a Call keeps its dot when On a Call leads back to the Conversation, though Attention was left shown", async ({
+  page,
+}, testInfo) => {
+  const release = await holdTheCall(testInfo);
+  try {
+    await fakeVoice(page);
+    const screen = await overAttention(page, testInfo);
+    await showTab(page, testInfo, "Agent");
+    const conversation = page.getByRole("region", { name: "Conversation" });
+    const started = page.waitForResponse(/\/tools\/start_call$/);
+    await conversation.getByRole("button", { name: /^Start a Call with the Agent in / }).click();
+    expect((await (await started).json()).ok).toBe(true);
+    await showTab(page, testInfo, "Attention");
+    const call = await sentThenLeft(screen, testInfo, DROP, "Attention");
+    await openSettings(page, "Devices");
+    call.letGo();
+    await expect(said(page, aloud(screen, DROP))).toBeVisible();
+    await page.getByRole("button", { name: "On a Call", exact: true }).click();
+    await expect(conversation).toBeVisible();
+    await expect(screen.attention).toBeHidden();
+    await marked(page);
+  } finally {
+    release();
+  }
+});
+
+test("the Attention tab's dot stands at its icon's shoulder clear of the count, on a ring of the tab's tone, beside the name or over it", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const today = await todayOf(page, screen.id);
+  await screen.elsewhere("set_task_dates", { id: screen.idOf(GATE), due_date: today });
+  (await sentThenLeft(screen, testInfo, DROP, "Agent")).letGo();
+  await marked(page, "Attention 1 to act on, change refused");
+  const tab = attentionTab(page);
+  const clear = async (at: string) => {
+    const [whole, icon, dot, count] = await boxesOf(
+      page,
+      tab,
+      tab.locator("svg"),
+      tab.locator(".unread-mark"),
+      tab.locator(".badge"),
+    );
+    const apart = (one: typeof dot, other: typeof dot) =>
+      one.x >= other.x + other.width ||
+      other.x >= one.x + one.width ||
+      one.y >= other.y + other.height ||
+      other.y >= one.y + one.height;
+    expect(apart(dot, count), `clear of the count ${at}`).toBe(true);
+    expect(apart(dot, icon), `at the icon ${at}`).toBe(false);
+    expect(dot.y, `inside its tab ${at}`).toBeGreaterThanOrEqual(whole.y);
+    expect(dot.x, `inside its tab ${at}`).toBeGreaterThanOrEqual(whole.x);
+  };
+  await clear("at the usual size");
+  await expect(tab.locator(".unread-mark")).toHaveCSS("border-top-color", "rgb(255, 255, 255)");
+  if (!onPhone(testInfo)) return;
+  await page.setViewportSize({ width: 320, height: 700 });
+  await drawn(page);
+  await clear("at 320px");
+  await atTextSize(page.getByRole("navigation", { name: "Tabs" }), 32);
+  await expect(page.getByRole("navigation", { name: "Tabs" })).toHaveAttribute("data-stacked", "");
+  await clear("with each tab on a line of its own");
 });

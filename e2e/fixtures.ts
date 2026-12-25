@@ -805,9 +805,17 @@ export async function showTab(
  * 1799px; the phone's below. Its name begins with "Agent", and goes on with its marks.
  */
 export function agentTab(page: Page): Locator {
-  const tabs = page.getByRole("navigation", { name: sidePanelShown(page) ? "Side panel" : "Tabs" });
-  return tabs.getByRole("button", { name: /^Agent/ });
+  return tabsNow(page).getByRole("button", { name: /^Agent/ });
 }
+
+/** The Attention tab, as `agentTab()` finds the Agent's: its name goes on with its count and mark. */
+export function attentionTab(page: Page): Locator {
+  return tabsNow(page).getByRole("button", { name: /^Attention/ });
+}
+
+/** The tabs at the window's width now, the side panel's or the phone's. */
+const tabsNow = (page: Page) =>
+  page.getByRole("navigation", { name: sidePanelShown(page) ? "Side panel" : "Tabs" });
 
 /** Whether the window is as wide as the side panel's, from 720px to 1799px (ADR 0029). */
 export function sidePanelShown(page: Page): boolean {

@@ -187,8 +187,7 @@ export function Attention(props: {
   const pageChanges = createPageChanges();
   // What was refused once its page was no longer shown, kept by Context and not by the column, so
   // what came after a switch of Context, or before a new time zone, is said here still. Said on the
-  // page open, which covers the line, or on the line with none. Placeholder for #659: on coming back
-  // to its Context one is said here, and not read out by the screen's own region.
+  // page open, which covers the line, or on the line with none.
   const late = lateRefusalsIn(contextId);
   let gone = false;
   onCleanup(() => {
