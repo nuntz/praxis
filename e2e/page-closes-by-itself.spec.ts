@@ -3,6 +3,7 @@ import {
   callContextTool,
   callDeploymentTool,
   contextWith,
+  drawn,
   expect,
   holdAnswers,
   makeContext,
@@ -410,7 +411,7 @@ test("a Project's move answered while its page reads where the Project went stay
   const trashRead = page.waitForResponse(/\/tools\/list_trash$/);
   await trash.stop();
   await (await trashRead).finished();
-  await page.evaluate(() => new Promise((drawn) => setTimeout(drawn)));
+  await drawn(page);
   await expect(movedSaid).toBeAttached();
 });
 
