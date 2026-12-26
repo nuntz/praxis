@@ -1,16 +1,20 @@
 import type { Project, Task, ToolInput, ToolName, ToolOutput, ToolResult } from "@praxis/domain";
 import { createSignal, onCleanup } from "solid-js";
+import { keptByContext } from "./by-context.ts";
 import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
 import type { Said } from "./line-said.ts";
 import { type Opened, openKey } from "./open-key.ts";
+import { type Finish, type FinishRefused, finishAgain } from "./TaskItem.tsx";
 import type { CallTool } from "./tools.ts";
 
-/** What a change made from a page does on the screen once it is in. */
+/** What a change made from a page, a row or the line does on the screen once it is in. */
 export type Landed = {
   /** The record as the answer gave it, shown where its own page is the one shown. */
   shows?: { task: Task } | { project: Project };
   /** What the line at Attention's top says, where the change says anything. */
   says?: Said;
+  /** A Task finished as from its row, which that line says. */
+  finished?: Finish;
   /** The record has left Attention: every page of it closes. */
   leaves?: true;
   /** The Project a Task was turned into, whose page takes the Task's place. */
@@ -18,8 +22,10 @@ export type Landed = {
 };
 
 /**
- * A change made from a Task's or a Project's page, whole: refused once its page is gone, it is
- * named and sent again from here, by whatever column is then drawn for its Context (section 8.3).
+ * A change made from a Task's or a Project's page, whole: refused once its page is gone, it is named
+ * and sent again from here, by whatever column is then drawn for its Context (section 8.3). A
+ * change made from the column is one too, by a row or by what its line offers, refused once the
+ * column is gone.
  */
 export type PageChange = {
   /** What was asked, as its words name it. */
@@ -32,10 +38,13 @@ export type PageChange = {
   send: (callTool: CallTool) => Promise<{ landed: Landed } | { notMade: NotMade }>;
 };
 
+/** A change that takes its place in the order as it is sent. */
+export type ChangeToSend = Omit<PageChange, "order">;
+
 let changesMade = 0;
 
 /** A change with its place in the order they were sent. */
-export function pageChange(change: Omit<PageChange, "order">): PageChange {
+export function pageChange(change: ChangeToSend): PageChange {
   changesMade += 1;
   return { ...change, order: changesMade };
 }
@@ -68,6 +77,37 @@ export function toolChange<N extends ToolName>(
 }
 
 /**
+ * A round control's finish or Reopen, refused, as the change to send again with its control gone.
+ * A finish `fromRow`, of Attention or the weeks ahead, is said once made as one from its row is.
+ */
+export function finishChange(
+  contextId: string,
+  { task, finish }: FinishRefused,
+  { fromRow = false } = {},
+): PageChange {
+  const { id, title } = task;
+  return pageChange({
+    sent: {
+      of: { kind: "task", id },
+      named: title,
+      tool: finish ? "finish_task" : "reopen_task",
+      input: { id },
+    },
+    holds: false,
+    async send(callTool) {
+      const answer = await finishAgain(contextId, callTool, task, finish);
+      if ("notMade" in answer) return answer;
+      const { made } = answer;
+      const landed: Landed = made ? { shows: { task: made.task } } : {};
+      if (finish && fromRow) {
+        landed.finished = { task, finished: made?.task ?? null, changed: made?.changed ?? false };
+      }
+      return { landed };
+    },
+  });
+}
+
+/**
  * What the answer to a change made from a page does in the panel of pages open over Attention as it
  * comes, which may be another than the one it was sent from (section 8.3).
  */
@@ -82,8 +122,10 @@ export type ShownPanel = {
 
 /**
  * The changes made from the pages over Attention whose answer is out, by the record each was sent
- * for, and the panel now shown. The column keeps them, not the panel: the person can open another
- * record's page meanwhile and close it, which disposes the panel, then open the first again.
+ * for, and the panel now shown. Kept here, by Context, and not by the panel or the column: the
+ * person can open another record's page meanwhile and close it, which disposes the panel, or switch
+ * to another Context and back, which disposes the column too, as a new time zone does, then open
+ * the first again.
  */
 export type PageChanges = {
   /** Whether this record's pages are held, a change made from one of them on its way. */
@@ -100,7 +142,10 @@ export type PageChanges = {
   shows: (panel: ShownPanel) => void;
 };
 
-export function createPageChanges(): PageChanges {
+/** A Context's changes on their way, the same for each column drawn for it. */
+export const pageChangesIn = keptByContext(createPageChanges);
+
+function createPageChanges(): PageChanges {
   // The records whose pages are held, by their own keys.
   const [held, setHeld] = createSignal<ReadonlySet<string>>(new Set());
   // How many times each record has left by a change's answer, by its key.

@@ -166,9 +166,9 @@ export function TaskRow(props: {
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
   /** A change from its round control refused, with how to send it again. */
-  onProblem: (message: string, refused: FinishRefused) => void;
-  /** A change sent from its round control, before its answer. */
-  onSending?: (() => void) | undefined;
+  onProblem: (refused: FinishRefused) => void;
+  /** A change sent from its round control: what it gives is called once it is in, or kept Unsent. */
+  onSending?: (() => (() => void) | undefined) | undefined;
 }) {
   const marks = createUniqueId();
   const finishing = createFinishing({

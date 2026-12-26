@@ -40,6 +40,8 @@ export function moveInput({ from, to, record, unit }: ConfirmedMove) {
 export type MoveOut = {
   /** It is answered, made or not: called first, before anything is said of it. */
   answered: () => void;
+  /** It was made. */
+  made: () => void;
   /** It was not made, and its form has gone by then, as with another page opened in its place. */
   refusedSince: (why: NotMade) => void;
 };
@@ -128,7 +130,10 @@ export function MoveRecord(props: {
       } finally {
         out?.answered();
       }
-      if ("made" in answer) return props.onMoved(answer.made);
+      if ("made" in answer) {
+        out?.made();
+        return props.onMoved(answer.made);
+      }
       const { notMade: why } = answer;
       if (gone) return out?.refusedSince(why);
       setProblem(why.message);

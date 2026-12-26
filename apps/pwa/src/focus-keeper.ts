@@ -38,6 +38,8 @@ export type FocusKeeper = {
   refusalGone: (record: string) => void;
   /** The said line replaced by `replace`, keeping the focus where the line had it. */
   replaceLine: (replace: () => void) => void;
+  /** The said line's words taken away by `empty`: the list has the focus the line had, if any. */
+  emptyLine: (empty: () => void) => void;
   /**
    * The weeks ahead's read, the signal set once each of their reads is drawn, and the count of
    * their reads that failed, given as they are shown and followed while they are: a row it takes
@@ -185,6 +187,12 @@ export function createFocusKeeper(options: {
       const lineHadFocus = focus().on === "line";
       replace();
       later(happen({ kind: "replaced", lineHadFocus }));
+    },
+    emptyLine: (empty) => {
+      const lineHadFocus = focus().on === "line";
+      empty();
+      // As an undo done that brings back no row.
+      if (lineHadFocus) carryOut(happen({ kind: "undone", returnsTo: null }));
     },
     followAhead: (read, failures) => {
       aheadShown = true;

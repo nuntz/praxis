@@ -17,6 +17,12 @@ import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show
 import { WeeksAhead } from "./Ahead.tsx";
 import { type CameUpSaid, followText, ProjectRow, TaskRow } from "./AttentionRows.tsx";
 import { createArrowList } from "./arrow-list.ts";
+import {
+  attentionLineIn,
+  type ChangeOut,
+  type ColumnDrawn,
+  type UndoOut,
+} from "./attention-line.ts";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { todayIn } from "./days.tsx";
 import { FoldChevron } from "./design/Fold.tsx";
@@ -24,35 +30,31 @@ import { PeerBody } from "./design/Peer.tsx";
 import { SectionTitle } from "./design/SectionTitle.tsx";
 import { createFocusKeeper } from "./focus-keeper.ts";
 import { HeldChangeItem, heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
-import { goneSaid, Inspector, type Page, refusal } from "./Inspector.tsx";
+import { Inspector, type Page } from "./Inspector.tsx";
 import { LateRefusalsSaid } from "./LateRefusals.tsx";
 import { type LateRefusal, lateRefusalsIn } from "./late-refusals.ts";
-import type { NotMade } from "./late-words.ts";
-import { type Current, latestRead } from "./latest-read.ts";
-import type { LineAction, Said } from "./line-said.ts";
+import { type NotMade, sameChange } from "./late-words.ts";
+import { type Current, latestRead, readAlone } from "./latest-read.ts";
+import { goneSaid, type LineRefused, type LineUndo, refusedSaid, type Said } from "./line-said.ts";
 import { anyStandingNotice, StandingNotices } from "./Notices.tsx";
-import { type Aim, type NotPutIn, onNotPutIn, putTasksIn } from "./next-task.ts";
+import type { Aim } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
-import { createPageChanges, type Landed } from "./page-changes.ts";
+import {
+  finishChange,
+  type Landed,
+  type PageChange,
+  pageChange,
+  pageChangesIn,
+} from "./page-changes.ts";
 import { keepInStep } from "./place.ts";
 import { ReadFailed } from "./ReadFailed.tsx";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { shortDay } from "./short-day.ts";
-import {
-  anotherOnItsWay,
-  FINISH_ON_ITS_WAY,
-  type Finish,
-  finishedSaid,
-  finishOut,
-  madeNextOccurrence,
-  reopenedSaid,
-  type SendAgain,
-} from "./TaskItem.tsx";
-import { Unreachable, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
+import { anotherOnItsWay, type Finish, type FinishRefused, finishOut } from "./TaskItem.tsx";
+import { Unreachable, useCallTool, useContextId } from "./tools.ts";
 import { RefusedWrites, refusedIn } from "./Unsent.tsx";
-import { beingSent, discardUnsent, onSent, unsentFinishOf } from "./unsent.ts";
-import { type WhereNow, whereNow } from "./where-now.ts";
+import { whereNow } from "./where-now.ts";
 
 /**
  * What the Attention column holds: the standing Notices, the Held Changes left for the
@@ -120,92 +122,73 @@ export function Attention(props: {
   let readAhead: (() => Promise<void>) | null = null;
   // The toggle that opens them, which their end's Hide gives the focus to as it shuts them.
   let aheadToggle: HTMLButtonElement | undefined;
-  /**
-   * The person made a change from the column, sent from a row, accepted or kept Unsent: from its
-   * line, a row of either list or a page over it. What a change from it was refused is said no more (section 8.3).
-   */
-  function changedHere() {
-    if (refusalSaid !== null && said() === refusalSaid) setSaid(null);
-    refusalSaid = null;
-  }
-  /** A finish from a row of either list is a change made here, sent or kept Unsent. */
-  function finishedHere(finish: Finish, control: HTMLElement) {
-    changedHere();
-    finishedFromRow(finish, control);
-  }
-  // What the last change made from a page said, once what it changed has left Attention, and how
-  // to undo it where it can be: a Project moved (section 3.9), a Task or Project at an end or in
-  // the Trash, a Task left waiting.
-  const [said, setSaid] = createSignal<Said | null>(null);
-  // What a change from the column was refused, while the line says it: until the person's next
-  // change from the column, or another said in its place (section 8.3).
-  let refusalSaid: Said | null = null;
-
-  /**
-   * A change from the column refused: said on the line in place of what it said, with Try again,
-   * which sends it again. Once that is in, the line says what it undid (`after.undone`), or nothing,
-   * and a focus lost with the line's Try again goes to the row it brings back (`after.returnsTo`),
-   * as an undo's does; a finish sent again says its own, the focus on its Reopen.
-   */
-  function sayRefused(
-    message: string,
-    again: LineAction | undefined,
-    after: { returnsTo?: string | undefined; undone?: string | undefined },
-  ) {
-    const shown: Said = { text: message };
-    if (again !== undefined) shown.undo = { label: "Try again", run: again };
-    if (after.returnsTo !== undefined) shown.returnsTo = after.returnsTo;
-    if (after.undone !== undefined) shown.undone = after.undone;
-    refusalSaid = shown;
-    setSaid(shown);
-  }
-
-  // What the line said as each row's change was sent, by the row's key, until its answer.
-  const lineAtSend = new Map<string, Said | null>();
+  // What the last change said, with how to undo it where it can be, and what was refused late: kept
+  // by Context and not by the column, so what came after a switch of Context, or before a new time
+  // zone, is said here still. What was refused late is said on the page open, which covers the
+  // line, or on the line with none.
+  const line = attentionLineIn(contextId);
+  const { said } = line;
+  const late = lateRefusalsIn(contextId);
+  // The last change sent from each row, by the row's key.
+  const rowsOut = new Map<string, ChangeOut>();
 
   /** A change sent from a row of either list: the person's next change from the column. */
   function rowSending(key: string) {
     late.end();
-    changedHere();
-    lineAtSend.set(key, said());
+    const sent = line.sends();
+    // What another was refused gives way at once: this one's answer has the line next.
+    sent.accepted();
+    rowsOut.set(key, sent);
   }
 
   /**
    * A change from a row of either list refused: said on the line, the focus left on the row's
    * control, or on the line where it had it. A change said since it was sent stays said, its way
-   * back with it, and the row shows the Task as it stands.
+   * back with it, and the row shows the Task as it stands. Refused with this column gone, it is late.
    */
-  function rowRefused(message: string, again: SendAgain | undefined, key: string) {
-    const sentUnder = lineAtSend.get(key);
-    lineAtSend.delete(key);
-    if (sentUnder !== undefined && said() !== sentUnder) return;
-    focusKeeper.replaceLine(() => sayRefused(message, again, { returnsTo: key }));
+  function rowRefused(refused: FinishRefused, key: string) {
+    const sent = rowsOut.get(key);
+    const { again, why } = refused;
+    const change = finishChange(contextId, refused, { fromRow: true });
+    if (gone()) return late.refused(change, change.sent.of, why);
+    if (sent?.saidSince()) return;
+    line.sayRefused(
+      refusedSaid(why, { undo: again && { run: again, change }, returnsTo: key }),
+      late.saidOnLine([{ change, why, mayBeMade: false }]),
+    );
   }
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
-  // The changes made from them whose answer is out, each holding only its own record's pages.
-  const pageChanges = createPageChanges();
-  // What was refused once its page was no longer shown, kept by Context and not by the column, so
-  // what came after a switch of Context, or before a new time zone, is said here still. Said on the
-  // page open, which covers the line, or on the line with none.
-  const late = lateRefusalsIn(contextId);
-  let gone = false;
-  onCleanup(() => {
-    gone = true;
-  });
+  // The changes made from them whose answer is out, each holding only its own record's pages, in a
+  // column drawn since too.
+  const pageChanges = pageChangesIn(contextId);
   const saidOnLine = () => pages().length === 0;
   let list: HTMLDivElement | undefined;
   // The line that says what a change did, over the list.
-  let line: HTMLDivElement | undefined;
+  let lineShown: HTMLDivElement | undefined;
   // Every focus move in the list and the line is the keeper's: the column says what happened. The
   // weeks ahead are drawn in the list and read on their own, so they give it their read as they
   // open (`followAhead`).
   const focusKeeper = createFocusKeeper({
     list: () => list,
-    line: () => line,
+    line: () => lineShown,
     read: answered,
     failures,
   });
+  // What an answer does on the screen it does in the column drawn as it comes: this one, or one
+  // drawn since for the same Context, or none while another is shown.
+  const column: ColumnDrawn = {
+    focusKeeper,
+    timeZone: props.timeZone,
+    read() {
+      // The weeks ahead's is not waited for: the row Attention's draws takes the focus at once, and
+      // one only theirs draws takes it as their read lands.
+      void readAhead?.();
+      return read();
+    },
+  };
+  line.shows(column);
+  const gone = () => line.column() !== column;
   // The rows of the sections, Due to Loose, are one Tab stop, moved along by the arrows; the weeks
   // ahead's rows, and what sits above the sections, keep their own (section 8.3).
   const rows = createArrowList({
@@ -223,7 +206,7 @@ export function Attention(props: {
   createEffect(() => {
     const covered = pages().length > 0;
     if (list) list.inert = covered;
-    if (line) line.inert = covered;
+    if (lineShown) lineShown.inert = covered;
   });
 
   // What scrolls under the line. While the line says something, the list has as much room above
@@ -236,13 +219,13 @@ export function Attention(props: {
   let scroller: HTMLDivElement | undefined;
   let room = 0;
   function makeRoom() {
-    if (!line || !scroller || !list) return;
+    if (!lineShown || !scroller || !list) return;
     // Not drawn, as on a phone while another tab is shown: what it reads is no height of the line.
     if (scroller.getClientRects().length === 0) return;
     // The line's greatest height is a share of the column's (styles.css), which it is not laid out by.
-    const column = line.closest<HTMLElement>(".peer")?.clientHeight ?? 0;
-    line.style.setProperty("--column-height", `${column}px`);
-    const height = line.offsetHeight;
+    const tall = lineShown.closest<HTMLElement>(".peer")?.clientHeight ?? 0;
+    lineShown.style.setProperty("--column-height", `${tall}px`);
+    const height = lineShown.offsetHeight;
     // Room to scroll by the line's height, however short the list, as tall as the column is now.
     list.style.minHeight = height > 0 ? `${scroller.clientHeight}px` : "";
     const grown = height - room;
@@ -267,14 +250,14 @@ export function Attention(props: {
   }
   createEffect(on([said, late.standing, saidOnLine], makeRoom));
   onMount(() => {
-    if (!line || !scroller) return;
+    if (!lineShown || !scroller) return;
     // Border boxes: the room is the scroller's padding, so making it changes no size observed.
     // Shown again, or changed in size, the list may be at another place with no scroll heard.
     const resized = new ResizeObserver(() => {
       makeRoom();
       markWithinRoom();
     });
-    resized.observe(line, { box: "border-box" });
+    resized.observe(lineShown, { box: "border-box" });
     resized.observe(scroller, { box: "border-box" });
     scroller.addEventListener("scroll", markWithinRoom, { passive: true });
     markWithinRoom();
@@ -365,166 +348,103 @@ export function Attention(props: {
   }
 
   /**
-   * What a finish from a row says: Finished, with Reopen, or for a Task with a Recurrence whose
-   * finish has reached the server, the next Occurrence's Due Date and the day it is Deferred until,
-   * since reopening the one finished would leave two open (section 3.5). A finish still Unsent is
-   * undone by Reopen.
-   */
-  function finishSaid(finish: Finish): Said {
-    const { task } = finish;
-    const text = finishedSaid(finish, props.timeZone);
-    if (madeNextOccurrence(finish)) return { text };
-    return {
-      text,
-      returnsTo: openKey({ kind: "task", id: task.id }),
-      undone: reopenedSaid(task.title),
-      undo: {
-        label: "Reopen",
-        run: async (call, sending) => {
-          const unsent = unsentFinishOf(task.id);
-          if (unsent === null) return refusal(call("reopen_task", { id: task.id }));
-          if (beingSent() === unsent.id) {
-            return FINISH_ON_ITS_WAY;
-          }
-          sending();
-          discardUnsent(unsent.id);
-          return null;
-        },
-      },
-    };
-  }
-
-  /**
    * A Task finished from its row, here or in the weeks ahead, is said at the top, and the focus
    * goes to the line's Reopen, or to the line where it has none, unless the person has moved on
-   * from the round control meanwhile.
+   * from the round control meanwhile, or the column it was finished in has gone.
    */
   function finishedFromRow(finish: Finish, control: HTMLElement) {
-    sayFinish(finish);
-    focusKeeper.finished(control);
+    line.sayFinish(finish);
+    if (!gone()) focusKeeper.finished(control);
   }
-
-  // The finish the status line says, so that one sent later can say what it became.
-  let saidFinish: { said: Said; finish: Finish } | null = null;
-  function sayFinish(finish: Finish) {
-    const shown = finishSaid(finish);
-    saidFinish = { said: shown, finish };
-    setSaid(shown);
-  }
-
-  // A recurring Task's finish, said while Unsent, has made its next Occurrence once it is in: the
-  // line says so in place of Reopen, and keeps the focus it had.
-  onCleanup(
-    onSent((sent) => {
-      const shown = saidFinish;
-      if (sent.kind !== "finish" || sent.context !== contextId || shown === null) return;
-      if (said() !== shown.said || shown.finish.task.id !== sent.task.id) return;
-      if (shown.finish.task.recurrence === null) return;
-      const { task: finished, changed } = sent;
-      focusKeeper.replaceLine(() => sayFinish({ ...shown.finish, finished, changed }));
-    }),
-  );
-
-  // Tasks an Entry aimed at a Project made and could not put in it are said, as a change made from
-  // a page is, with Try again. Nothing is undone: they stay made, where they are (section 8.3).
-  onCleanup(
-    onNotPutIn((left) => {
-      if (left.context === contextId) setSaid(notPutInSaid(left));
-    }),
-  );
 
   /**
-   * What Tasks made but not put in their Project say, and how to try again to put them there. A
-   * try refused is said in its place, naming those still not put in, and its Try again tries them.
+   * The line's undo, or Try again, pressed: a press on it while it is on its way sends nothing more,
+   * in a column drawn since too.
    */
-  function notPutInSaid(left: NotPutIn): Said {
-    // Those still not put in, as each try leaves them.
-    let tasks = left.tasks;
-    return {
-      text: notPutInWords(tasks, left.project.name),
-      undo: {
-        label: "Try again",
-        run: async (call) => {
-          const still = await putTasksIn(call, left.project.id, tasks);
-          tasks = still.tasks;
-          if (tasks.length === 0) return null;
-          return `${notPutInWords(tasks, left.project.name)} ${still.problem}`;
-        },
-      },
-    };
-  }
-
-  // The line whose undo, or Try again, is on its way: a press on it meanwhile sends nothing more.
-  let undoOut: Said | null = null;
-
   async function undo(shown: Said) {
-    if (!hasUndo(shown) || undoOut === shown) return;
-    undoOut = shown;
+    if (!hasUndo(shown)) return;
+    const sent = line.undoSent(shown);
+    if (sent === null) return;
     try {
-      await undoing(shown);
+      await undoing(shown, sent);
     } finally {
-      if (undoOut === shown) undoOut = null;
+      sent.answered();
+      for (const refusal of sent.late()) late.setOut(refusal, false);
     }
   }
 
-  async function undoing(shown: Said & { undo: { run: LineAction } }) {
-    try {
-      // The person's next change once it is sent, by its first call: one that has to wait for
-      // another answer sends nothing, and leaves the late refusals said.
-      let isSent = false;
-      const sending = () => {
-        if (!isSent) late.end();
-        isSent = true;
-      };
-      const call = ((...asked: Parameters<typeof callTool>) => {
-        sending();
-        return callTool(...asked);
-      }) as typeof callTool;
-      const refused = await shown.undo.run(call, sending);
-      if (refused !== null) {
-        undoRefused(refused, shown);
-        return;
+  async function undoing(shown: Undoable, sent: UndoOut) {
+    const change = shown.undo.change && pageChange(shown.undo.change);
+    // The person's next change once it is sent, by its first call: one that has to wait for
+    // another answer sends nothing, and leaves the late refusals said.
+    let isSent = false;
+    const sending = () => {
+      if (!isSent) {
+        late.end();
+        if (change) late.sentByLine([change]);
       }
-      // Its change is in: each view shown reads it, counted from here, since a read of it can land
-      // before the undo's own, and a read sent before it, as of the change it undoes, counts not.
-      focusKeeper.undoing();
-      // Only what it undid goes from the status line, said undone where it is a Reopen: a change
-      // said meanwhile stays said.
-      if (said() === shown) setSaid(shown.undone === undefined ? null : { text: shown.undone });
-      // The weeks ahead's read is not waited for: the row Attention's draws takes the focus at once,
-      // and one only theirs draws takes it as their read lands.
-      changedHere();
-      void readAhead?.();
-      await read();
-      // The row it brought back takes the focus the line had, or the list until a read draws it.
-      focusKeeper.undone(shown.returnsTo ?? null);
-    } catch (error) {
-      undoRefused(unreachableMessage(error), shown);
-    }
+      isSent = true;
+    };
+    const call = ((...asked: Parameters<typeof callTool>) => {
+      sending();
+      return callTool(...asked);
+    }) as typeof callTool;
+    const why = await shown.undo.run(call, sending);
+    if (why !== null) return undoRefused(why, shown, sent, change);
+    // Its change is in: each view shown reads it, counted from here, since a read of it can land
+    // before the undo's own, and a read sent before it, as of the change it undoes, counts not.
+    const drawn = line.column();
+    drawn?.focusKeeper.undoing();
+    sent.undone();
+    sent.accepted();
+    await drawn?.read();
+    // The row it brought back takes the focus the line had, or the list until a read draws it.
+    drawn?.focusKeeper.undone(shown.returnsTo ?? null);
   }
 
   /**
    * An undo, or a try again, refused: said on the line in place of it, its Try again sending the
    * same again, and the line takes the focus its pressed button had. A change said meanwhile stays
-   * said, its way back with it.
+   * said, its way back with it. Refused with this column gone, each change it sent (`change`, or
+   * those of several refused) is late, in place of the line's words, or was as the column went.
    */
-  function undoRefused(message: string, shown: Said & { undo: { run: LineAction } }) {
-    if (said() !== shown) return;
-    sayRefused(message, shown.undo.run, shown);
-    // A recurring finish's Reopen refused while the finish is on its way is still that finish's
-    // line: once it is in, it says the next Occurrence, with no Try again to reopen it.
-    if (saidFinish?.said === shown) saidFinish = { ...saidFinish, said: refusalSaid ?? shown };
+  async function undoRefused(
+    why: LineRefused,
+    shown: Undoable,
+    sent: UndoOut,
+    change?: PageChange,
+  ) {
+    const { mayBeMade = false } = shown;
+    const each = why.each ?? (change ? [{ change, why, mayBeMade }] : []);
+    if (sent.late().length > 0) {
+      const again = sent.late().map((refusal) => {
+        const still = each.find((one) => sameChange(one.change.sent, refusal.change.sent));
+        return still ? refusedAgain(refusal, still.why) : late.goes(refusal);
+      });
+      await Promise.all(again);
+      return;
+    }
+    if (gone()) {
+      for (const one of each) {
+        late.refused(one.change, one.change.sent.of, one.why, one.mayBeMade);
+      }
+      return line.givesWay(shown);
+    }
+    if (sent.saidSince()) return;
+    line.sayRefused(refusedSaid(why, shown), late.saidOnLine(each), {
+      said: shown,
+      isSent: why.kind !== "not sent",
+    });
     focusKeeper.refused();
   }
-
-  // Said by an answer that comes once another record's page took its page's place and was closed,
-  // the line may have the focus.
-  const say = (shown: Said) => focusKeeper.replaceLine(() => setSaid(shown));
 
   /** A change made from a page is in, sent as first or again. */
   function landed(of: Opened, done: Landed) {
     if (done.shows) pageChanges.panel()?.place(done.shows);
-    if (done.says) say(done.says);
+    // Said by an answer that comes once another record's page took its page's place and was closed,
+    // or on coming back to its Context, the line may have the focus, and keeps it.
+    if (done.says) line.say(done.says);
+    if (done.finished) line.sayFinish(done.finished);
     if (done.leaves) {
       pageChanges.left(of);
       pageChanges.panel()?.leave(of);
@@ -553,8 +473,7 @@ export function Attention(props: {
       if ("notMade" in answer) return await refusedAgain(refusal, answer.notMade);
       late.goes(refusal);
       landed(of, answer.landed);
-      void read();
-      void readAhead?.();
+      void line.column()?.read();
     } finally {
       late.setOut(refusal, false);
     }
@@ -570,15 +489,9 @@ export function Attention(props: {
       const where = await whereWent(of);
       const trashed = typeof where === "object" && where.in === "trash";
       if (trashed || where === "neither") {
-        if (!gone) {
-          late.goes(refusal);
-          say(goneSaid(of, named, trashed));
-          return;
-        }
-        // The column gone meanwhile, as after a switch of Context, its line can say nothing: the
-        // refusal, said still, stays as it was, and its Try again, pressed on coming back, says
-        // where it went. Ended meanwhile, it is said again, as any refused since.
-        if (late.standing().includes(refusal)) return;
+        late.goes(refusal);
+        line.say(goneSaid(of, named, trashed));
+        return;
       }
     }
     late.refusedAgain(refusal, why);
@@ -588,13 +501,7 @@ export function Attention(props: {
    * Where a record not found is now: a read of its own for each Try again, which stays busy until
    * it is answered, so no other overtakes it.
    */
-  async function whereWent(of: Opened): Promise<WhereNow> {
-    let where: WhereNow = "unknown";
-    await latestRead(async (current) => {
-      where = await whereNow(current, callTool, of);
-    }).read();
-    return where;
-  }
+  const whereWent = (of: Opened) => readAlone((current) => whereNow(current, callTool, of));
 
   const taskRow = (task: Task, place?: CameUpSaid) => (
     <TaskRow
@@ -609,15 +516,12 @@ export function Attention(props: {
           openKey({ kind: "task", id: task.id }),
         )
       }
-      onTask={() => {
-        changedHere();
-        void read();
+      onTask={() => void read()}
+      onFinished={finishedFromRow}
+      onProblem={(refused) => rowRefused(refused, openKey({ kind: "task", id: task.id }))}
+      onSending={() => {
+        rowSending(openKey({ kind: "task", id: task.id }));
       }}
-      onFinished={finishedHere}
-      onProblem={(message, { again }) =>
-        rowRefused(message, again, openKey({ kind: "task", id: task.id }))
-      }
-      onSending={() => rowSending(openKey({ kind: "task", id: task.id }))}
     />
   );
 
@@ -632,7 +536,7 @@ export function Attention(props: {
        */}
       <div class="attention-said-place">
         <div
-          ref={line}
+          ref={lineShown}
           class="attention-said"
           role="status"
           // Each thing it says is announced by itself, as it comes, and not what stands beside it.
@@ -753,8 +657,7 @@ export function Attention(props: {
                         <WeeksAhead
                           id="weeks-ahead"
                           timeZone={props.timeZone}
-                          onFinished={finishedHere}
-                          onChange={changedHere}
+                          onFinished={finishedFromRow}
                           onRefused={rowRefused}
                           onSending={rowSending}
                           list={() => list}
@@ -857,20 +760,15 @@ export function Attention(props: {
               view()?.projects.find((item) => item.project.id === id)?.project.name
             }
             viewRead={answered}
-            onChanged={() => {
-              changedHere();
-              void read();
-            }}
+            onChanged={() => void read()}
             onSending={() => {
               late.end();
-              const sentUnder = refusalSaid;
-              return () => {
-                if (refusalSaid === sentUnder) changedHere();
-                void read();
-              };
+              return line.sends().accepted;
             }}
-            onKept={changedHere}
-            onSaid={say}
+            onSaid={(shown) => {
+              // What a page's read found, answered once the column has gone, is no change's answer.
+              if (!gone()) line.say(shown);
+            }}
             onClosed={closed}
             toJournalComposer={props.toJournalComposer}
             giveToList={props.giveToList}
@@ -882,18 +780,10 @@ export function Attention(props: {
   );
 }
 
-/** What Tasks made but not put in their Project say: "“<title>” was made but not put in <Project>." */
-function notPutInWords(tasks: NotPutIn["tasks"], project: string): string {
-  const titles = tasks.map((task) => `“${task.title}”`);
-  const named =
-    titles.length === 1
-      ? titles[0]
-      : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
-  return `${named} ${titles.length === 1 ? "was" : "were"} made but not put in ${project}.`;
-}
-
 /** A line said with a way back, or a way to try again. */
-function hasUndo(shown: Said): shown is Said & { undo: NonNullable<Said["undo"]> } {
+type Undoable = Said & { undo: LineUndo };
+
+function hasUndo(shown: Said): shown is Undoable {
   return shown.undo !== undefined;
 }
 

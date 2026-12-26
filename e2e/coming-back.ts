@@ -1,0 +1,49 @@
+import type { Locator, Page } from "@playwright/test";
+import { attentionTab, callContextTool, drawn, expect, heard } from "./fixtures.ts";
+
+// What the journeys of Attention's line share, with `awayAndBack()` of `e2e/fixtures.ts`: a change
+// answered once the person has switched Context, or its time zone is new, and what is said of it
+// there and on coming back (section 8.3).
+
+/** Let a held call of this tool go, until the screen has shown how it ended, answered or not. */
+export async function answered(page: Page, tool: string, call: { letGo: () => void }) {
+  const calls = new RegExp(`/tools/${tool}$`);
+  const ended = Promise.race([
+    page.waitForEvent("requestfinished", (request) => calls.test(request.url())),
+    page.waitForEvent("requestfailed", (request) => calls.test(request.url())),
+  ]);
+  call.letGo();
+  await ended;
+  await drawn(page);
+}
+
+/** The Attention tab carries its dot, said in words after its name, or carries none. */
+export async function dotOn(page: Page, dot: boolean) {
+  await expect(attentionTab(page)).toHaveAccessibleName(
+    dot ? "Attention, change refused" : "Attention",
+  );
+  await expect(attentionTab(page).locator(".unread-mark")).toHaveCount(dot ? 1 : 0);
+}
+
+/** Nothing of `of` is said in the Context switched to, marked or read out. */
+export async function saidNowhere(page: Page, of: string) {
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await expect(attention.locator(".attention-said")).toHaveText("");
+  await expect(attention.getByText(of)).toHaveCount(0);
+  await dotOn(page, false);
+  await expect(heard(page, new RegExp(of))).toHaveCount(0);
+}
+
+/**
+ * Give the Context shown, this one, a new time zone, until its column is drawn afresh and shows
+ * this row: the one before is marked, so what is looked at after is the new one.
+ */
+export async function newTimeZone(page: Page, id: string, time_zone: string, row: Locator) {
+  const attention = page.getByRole("region", { name: "Attention", exact: true });
+  await attention
+    .locator(".attention-said")
+    .evaluate((before) => before.setAttribute("data-before", ""));
+  await callContextTool(page, id, "set_time_zone", { time_zone });
+  await expect(attention.locator("[data-before]")).toHaveCount(0);
+  await expect(row).toBeVisible();
+}

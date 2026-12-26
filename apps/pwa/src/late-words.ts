@@ -10,8 +10,9 @@ import { SignInLapsed, unreachableMessage } from "./tools.ts";
 
 /**
  * What a late refusal says: a change made from a Task's or a Project's page, refused once neither
- * a page of its record nor the page it was made from is the one shown, so it names both (section
- * 8.3). Why it was not made is said after, in the words its answer, or the lack of one, gave.
+ * a page of its record nor the page it was made from is the one shown, or from the column, refused
+ * once that has gone, so it names both (section 8.3). Why it was not made is said after, in the
+ * words its answer, or the lack of one, gave.
  */
 
 /** Why a change was not made, or may not have been. */
@@ -20,7 +21,7 @@ export type NotMade =
   | { kind: "refused"; code: ErrorCode; message: string }
   /** The network gone, or Praxis answering with no tool's answer: it may have been made. */
   | { kind: "no answer"; message: string }
-  /** The sign-in had lapsed, which let nothing through. */
+  /** Nothing went through: the sign-in had lapsed, or it waits for another change's answer. */
   | { kind: "not sent"; message: string };
 
 /** What a tool's refusal says of the change it was asked for. */
@@ -46,12 +47,15 @@ export async function madeOrNot<T>(
   }
 }
 
-/** What a page asks of Praxis: a Context's tool with its input, or a move to another Context. */
+/**
+ * What a page, a row or the line asks of Praxis: a Context's tool with its input, or a move to
+ * another Context.
+ */
 type Asked =
   | { [N in ToolName]: { tool: N; input: ToolInput<N> } }[ToolName]
   | { tool: "move_record"; input: DeploymentToolInput<"move_record"> };
 
-/** A change sent from a Task's or a Project's page, as its words need it. */
+/** A change sent from a Task's or a Project's page, or from the column, as its words need it. */
 export type ChangeSent = Asked & {
   /** The Task or Project it changes. */
   of: Opened;
@@ -98,6 +102,8 @@ export function notDoneWords(change: ChangeSent, maybe: boolean): string {
     case "reopen_task":
     case "reopen_project":
       return `${it} ${was} reopened.`;
+    case "restore":
+      return `${it} ${was} restored.`;
     case "rename_task":
       return `“${cutTitle(change.named)}” ${was} renamed “${change.input.title}”.`;
     case "rename_project":
