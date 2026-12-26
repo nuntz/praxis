@@ -502,10 +502,9 @@ test("the line's Restore of a Task removed for good, refused after a switch of C
   await lateOnComingBack(screen, `${DELETED.was} No such record in this Context's Trash.`, "");
 });
 
-test("a Reopen refused while a recurring finish is on its way says its next Occurrence on coming back once the finish is in, with no Try again to reopen it", async ({
-  page,
-}, testInfo) => {
-  const screen = await overAttention(page, testInfo);
+/** The lamp, made to repeat, finished from its row and kept Unsent: the calls that send it, let through. */
+async function recurringKeptUnsent(screen: Screen) {
+  const { page } = screen;
   const today = await todayOf(page, screen.id);
   const id = screen.idOf(LAMP);
   await screen.elsewhere("set_task_dates", { id, due_date: today });
@@ -517,6 +516,14 @@ test("a Reopen refused while a recurring finish is on its way says its next Occu
   await screen.round(LAMP).click();
   await expect(screen.line).toHaveText(`Finished “${LAMP}”. Reopen`);
   await page.unroute(finish);
+  return { today, finish };
+}
+
+test("a Reopen refused while a recurring finish is on its way says its next Occurrence on coming back once the finish is in, with no Try again to reopen it", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const { today, finish } = await recurringKeptUnsent(screen);
   const call = await holdCall(page, finish);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await call.asked();
@@ -530,6 +537,25 @@ test("a Reopen refused while a recurring finish is on its way says its next Occu
   await expect(screen.line).toHaveText(
     `Finished “${LAMP}”. Next due ${markDay(dayAfter(today, 7), today)}.`,
   );
+  await expect(screen.line.getByRole("button")).toHaveCount(0);
+});
+
+test("a Reopen refused once a recurring finish kept Unsent was refused, its Task deleted elsewhere, is said by name on coming back, with no Try again", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const { finish } = await recurringKeptUnsent(screen);
+  await screen.elsewhere("delete_task", { id: screen.idOf(LAMP) });
+  const sent = page.waitForResponse(finish);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  expect((await (await sent).json()).ok).toBe(false);
+  await drawn(page);
+  await press(button(screen.said, "Reopen"));
+  const why = "No such Task in this Context.";
+  await expect(screen.line).toHaveText(`${why} Try again`);
+  await screen.leave();
+  await screen.comeBack();
+  await expect(screen.line).toHaveText(`${DROPPED.was} ${why}`);
   await expect(screen.line.getByRole("button")).toHaveCount(0);
 });
 

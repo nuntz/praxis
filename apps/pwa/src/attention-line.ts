@@ -8,7 +8,7 @@ import { finishSaid, notPutInSaid, type Said } from "./line-said.ts";
 import { onNotPutIn } from "./next-task.ts";
 import type { Finish } from "./TaskItem.tsx";
 import type { CallTool } from "./tools.ts";
-import { onSent } from "./unsent.ts";
+import { onSent, unsentFinishOf } from "./unsent.ts";
 import { isInContext } from "./where-now.ts";
 
 /**
@@ -164,6 +164,15 @@ function createAttentionLine(): AttentionLine {
     saidFinish = { said: shown, finish };
     replace(shown);
   }
+  /**
+   * The recurring finish `shown` is said of, while it is Unsent and still to be answered: once in,
+   * the line says its next Occurrence. One the server refused has none to say.
+   */
+  function finishToCome(shown: Said): Finish | null {
+    if (saidFinish?.said !== shown) return null;
+    const { finish } = saidFinish;
+    return finish.task.recurrence !== null && unsentFinishOf(finish.task.id) ? finish : null;
+  }
   function sends(): ChangeOut {
     const stood = refusal;
     const before = changesSaid;
@@ -202,8 +211,9 @@ function createAttentionLine(): AttentionLine {
       if (over === undefined) return;
       // A recurring finish's Reopen refused while the finish is on its way is still that finish's
       // line: once it is in, it says the next Occurrence, with no Try again to reopen it.
-      if (saidFinish?.said === over.said && saidFinish.finish.task.recurrence !== null) {
-        saidFinish = { ...saidFinish, said: shown };
+      const finish = finishToCome(over.said);
+      if (finish) {
+        saidFinish = { said: shown, finish };
         saysChange = was.saysChange;
       }
       // Not sent, it is the refusal it was to try again, in other words.
@@ -247,7 +257,7 @@ function createAttentionLine(): AttentionLine {
         const ended = refusal;
         // A recurring finish's Reopen refused while the finish is on its way is still that finish's
         // line, as in `sayRefused`: offered late, it would reopen it once in, and leave two open.
-        if (saidFinish?.said === ended.said && saidFinish.finish.task.recurrence !== null) return;
+        if (finishToCome(ended.said)) return;
         // Said by its reason alone, a refusal is a late one from now on.
         set(null);
         ended.late = ended.goesLate(undoOut === ended.said);
