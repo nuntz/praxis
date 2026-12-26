@@ -34,8 +34,11 @@ export function takeAim(context: string): Aim | null {
   return aim.context === context ? aim : null;
 }
 
+/** A Task not put in a Project, or that may be in it all the same, a try of it left with no answer. */
+export type TaskLeft = TaskTitled & { mayBeIn: boolean };
+
 /** Tasks an aimed Entry made that were not put in its Project. */
-export type NotPutIn = Aim & { tasks: TaskTitled[] };
+export type NotPutIn = Aim & { tasks: TaskLeft[] };
 
 const listeners = new Set<(left: NotPutIn) => void>();
 
@@ -60,12 +63,14 @@ export async function putTasksMadeIn(callTool: CallTool, aim: Aim, entry: Entry)
 export async function putTasksIn(
   callTool: CallTool,
   projectId: string,
-  tasks: TaskTitled[],
-): Promise<{ task: TaskTitled; why: NotMade }[]> {
-  const left: { task: TaskTitled; why: NotMade }[] = [];
-  for (const { id, title } of tasks) {
+  tasks: (TaskTitled & Partial<TaskLeft>)[],
+): Promise<{ task: TaskLeft; why: NotMade }[]> {
+  const left: { task: TaskLeft; why: NotMade }[] = [];
+  for (const { id, title, mayBeIn = false } of tasks) {
     const answer = await madeOrNot(callTool("move_task", { id, project_id: projectId }));
-    if ("notMade" in answer) left.push({ task: { id, title }, why: answer.notMade });
+    if (!("notMade" in answer)) continue;
+    const why = answer.notMade;
+    left.push({ task: { id, title, mayBeIn: mayBeIn || why.kind === "no answer" }, why });
   }
   return left;
 }

@@ -1,6 +1,6 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import { answered, dotOn, newTimeZone, saidNowhere } from "./coming-back.ts";
 import {
-  attentionTab,
   awayAndBack,
   callContextTool,
   contextWith,
@@ -76,13 +76,7 @@ async function overAttention(page: Page, testInfo: TestInfo) {
     leave,
     /** Switch back, whichever tab is shown: Attention is not shown by coming back alone. */
     comeBack: () => switchTo(page, own),
-    /** A new time zone, until the column is drawn afresh: marked, so what is looked at after is that. */
-    async zoneTo(time_zone: string) {
-      await line.evaluate((before) => before.setAttribute("data-before", ""));
-      await elsewhere("set_time_zone", { time_zone });
-      await expect(attention.locator("[data-before]")).toHaveCount(0);
-      await expect(row(GATE)).toBeVisible();
-    },
+    zoneTo: (time_zone: string) => newTimeZone(page, id, time_zone, row(GATE)),
   };
 }
 
@@ -110,30 +104,6 @@ async function againOut(screen: Screen, ends: (route: Route) => Promise<void>) {
   await tryAgain(screen.said).click();
   await call.asked();
   return call;
-}
-
-/** Let a held finish go, until the screen has shown its answer. */
-async function answered(page: Page, call: { letGo: () => void }) {
-  const answer = page.waitForResponse(FINISH);
-  call.letGo();
-  await (await answer).finished();
-  await drawn(page);
-}
-
-/** The Attention tab carries its dot, said in words after its name, or carries none. */
-async function dotOn(page: Page, dot: boolean) {
-  await expect(attentionTab(page)).toHaveAccessibleName(
-    dot ? "Attention, change refused" : "Attention",
-  );
-  await expect(attentionTab(page).locator(".unread-mark")).toHaveCount(dot ? 1 : 0);
-}
-
-/** Nothing of the lamp is said in the Context switched to, marked or read out. */
-async function saidNowhere({ page, attention, line }: Screen) {
-  await expect(line).toHaveText("");
-  await expect(attention.getByText(LAMP)).toHaveCount(0);
-  await dotOn(page, false);
-  await expect(heard(page, new RegExp(LAMP))).toHaveCount(0);
 }
 
 /** The late refusal's Try again reaches its own Context, and once made the line says the finish. */
@@ -172,8 +142,8 @@ for (const { left, at, dot } of ATTENTION_LEFT) {
     const dated = page.waitForResponse(/\/tools\/set_task_dates$/);
     day.letGo();
     await (await dated).finished();
-    await answered(page, call);
-    await saidNowhere(screen);
+    await answered(page, "finish_task", call);
+    await saidNowhere(page, LAMP);
 
     await screen.show(at);
     // The region says the lock's beside it.
@@ -208,8 +178,8 @@ test("a finish from a row of a Task deleted elsewhere, refused after a switch of
   const call = await finishOut(screen, (route) => route.continue());
   await screen.elsewhere("delete_task", { id: screen.idOf(LAMP) });
   await screen.leave();
-  await answered(page, call);
-  await saidNowhere(screen);
+  await answered(page, "finish_task", call);
+  await saidNowhere(page, LAMP);
   await screen.comeBack();
   await expect(screen.line).toHaveText(named("No such Task in this Context."));
   await expect(tryAgain(screen.attention)).toHaveCount(0);
@@ -227,7 +197,7 @@ test("a recurring Task's finish from a row, refused after a switch of Context, s
   await expect(screen.row(LAMP)).toHaveAccessibleDescription(/Recurring/);
   const call = await finishOut(screen);
   await screen.leave();
-  await answered(page, call);
+  await answered(page, "finish_task", call);
   await screen.comeBack();
   await expect(screen.line).toHaveText(`${named()} Try again`);
   await finishedAgain(
@@ -236,18 +206,21 @@ test("a recurring Task's finish from a row, refused after a switch of Context, s
   );
 });
 
-test("a finish from the weeks ahead, refused after a switch of Context, is said nowhere there, and by name on coming back, read out once", async ({
+test("a finish from the weeks ahead, refused after a switch of Context, is said nowhere there, and by name on coming back, read out once, with the dot", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
   const call = await finishOut(screen, refuse(), await inTheWeeksAhead(screen));
   await screen.leave();
-  await answered(page, call);
-  await saidNowhere(screen);
+  await answered(page, "finish_task", call);
+  await saidNowhere(page, LAMP);
+  await screen.show("Agent");
   const times = await timesSaid(page, named());
   await screen.comeBack();
-  await expect(screen.line).toHaveText(`${named()} Try again`);
   await expect(heard(page, named())).toBeVisible();
+  await dotOn(page, true);
+  await screen.show("Attention");
+  await expect(screen.line).toHaveText(`${named()} Try again`);
   await dotOn(page, false);
   expect(await times()).toBe(1);
   await finishedAgain(screen);
@@ -272,7 +245,7 @@ for (const ahead of [false, true]) {
     const from = ahead ? await inTheWeeksAhead(screen) : undefined;
     const call = await finishOut(screen, refuse(), from);
     await screen.zoneTo("Asia/Tokyo");
-    await answered(page, call);
+    await answered(page, "finish_task", call);
     await expect(screen.line).toHaveText(`${named()} Try again`);
     // Seen as it comes, it is announced there and marked nowhere.
     await dotOn(page, false);
@@ -290,7 +263,7 @@ test("a finish from a row refused with its Task's page open on coming back is sa
   await screen.comeBack();
   await screen.row(LAMP).click();
   await settled(screen.pageOf(LAMP));
-  await answered(page, call);
+  await answered(page, "finish_task", call);
   await expect(screen.pageOf(LAMP).getByRole("alert")).toHaveText(REASON);
   await expect(screen.late).toHaveCount(0);
 });
@@ -307,7 +280,7 @@ for (const { how, away } of [
     const times = await timesSaid(page, new RegExp(LAMP));
     if (away) {
       await screen.leave();
-      await saidNowhere(screen);
+      await saidNowhere(page, LAMP);
       // Behind another tab too, as it was seen before the switch.
       await screen.show("Agent");
       await screen.comeBack();
@@ -339,13 +312,13 @@ for (const seen of [false, true]) {
     const call = await finishOut(screen);
     await screen.show("Agent");
     await expect(screen.attention).toBeHidden();
-    await answered(page, call);
+    await answered(page, "finish_task", call);
     if (seen) {
       await screen.show("Attention");
       await expect(screen.line).toHaveText(`${REASON} Try again`);
     }
     await screen.leave();
-    await saidNowhere(screen);
+    await saidNowhere(page, LAMP);
     await screen.show("Agent");
     const times = await timesSaid(page, named());
     await screen.comeBack();
@@ -367,8 +340,8 @@ for (const { left, at, dot } of ATTENTION_LEFT) {
     await refusedOnLine(screen);
     const call = await againOut(screen, refuse(AGAIN));
     await screen.leave();
-    await answered(page, call);
-    await saidNowhere(screen);
+    await answered(page, "finish_task", call);
+    await saidNowhere(page, LAMP);
     await screen.show(at);
     const times = await timesSaid(page, named(AGAIN));
     await screen.comeBack();
@@ -393,7 +366,7 @@ for (const made of [false, true]) {
     await screen.comeBack();
     await expect(screen.line).toHaveText(`${named()} Try again`);
     await expect(tryAgain(screen.late)).toHaveAttribute("aria-busy", "true");
-    await answered(page, call);
+    await answered(page, "finish_task", call);
     await expect(screen.line).toHaveText(made ? FINISHED : `${named(AGAIN)} Try again`);
     if (!made) {
       await expect(tryAgain(screen.late)).not.toHaveAttribute("aria-busy");
@@ -411,21 +384,26 @@ test("the line's Try again of a row's finish, another change said on the line si
   await screen.round(GATE).click();
   await expect(screen.line).toHaveText(`Finished “${GATE}”. Reopen`);
   await screen.leave();
-  await answered(page, call);
+  await answered(page, "finish_task", call);
   await screen.comeBack();
   await expect(screen.said).toHaveText(`Finished “${GATE}”. Reopen`);
   await expect(screen.late).toHaveText(`${named(AGAIN)} Try again`);
 });
 
-test("a finish from a row refused on the line, and another change made since, is said no more after a switch of Context", async ({
-  page,
-}, testInfo) => {
-  const screen = await overAttention(page, testInfo);
-  await refusedOnLine(screen);
-  await screen.round(GATE).click();
-  await expect(screen.line).toHaveText(`Finished “${GATE}”. Reopen`);
-  await screen.leave();
-  await screen.comeBack();
-  await expect(screen.line).toHaveText(`Finished “${GATE}”. Reopen`);
-  await expect(screen.late).toHaveCount(0);
-});
+for (const held of [false, true]) {
+  test(`a finish from a row refused on the line, and another from a row ${held ? "sent since and made after it" : "made since"}, is said no more after a switch of Context`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    await refusedOnLine(screen);
+    const call = held ? await holdCall(page, FINISH) : null;
+    await screen.round(LOCK).click();
+    await call?.asked();
+    if (!call) await expect(screen.line).toHaveText(`Finished “${LOCK}”. Reopen`);
+    await screen.leave();
+    if (call) await answered(page, "finish_task", call);
+    await screen.comeBack();
+    await expect(screen.line).toHaveText(`Finished “${LOCK}”. Reopen`);
+    await expect(screen.late).toHaveCount(0);
+  });
+}

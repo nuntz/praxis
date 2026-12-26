@@ -1,4 +1,5 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import { answered, newTimeZone } from "./coming-back.ts";
 import {
   attentionTab,
   awayAndBack,
@@ -102,12 +103,8 @@ async function saidOnComingBack(
   await expect(attention.locator(".late-refusal")).toHaveCount(0);
 }
 
-/**
- * Finish the lamp from its row, made to repeat a week after it is closed, no call of it reaching
- * Praxis until it is let through: kept Unsent, the line offers Reopen.
- */
-async function finishKeptUnsent(screen: Screen) {
-  const { page, id, lamp } = screen;
+/** The lamp made to repeat a week after it is closed. */
+async function repeating({ page, id, lamp, row }: Screen) {
   const today = await todayOf(page, id);
   await callContextTool(page, id, "set_task_dates", { id: lamp, due_date: today });
   await callContextTool(page, id, "set_recurrence", {
@@ -115,7 +112,16 @@ async function finishKeptUnsent(screen: Screen) {
     recurrence: { kind: "interval", every: 7, unit: "days" },
   });
   // The Recurrence comes with a read of its own: finished before it, the row's Task has none.
-  await expect(screen.row(LAMP)).toHaveAccessibleDescription(/Recurring/);
+  await expect(row(LAMP)).toHaveAccessibleDescription(/Recurring/);
+}
+
+/**
+ * Finish the lamp from its row, made to repeat, no call of it reaching Praxis until it is let
+ * through: kept Unsent, the line offers Reopen.
+ */
+async function finishKeptUnsent(screen: Screen) {
+  const { page } = screen;
+  await repeating(screen);
   const finish = /\/tools\/finish_task$/;
   await page.route(finish, (route) => route.abort());
   await screen.round(LAMP).click();
@@ -154,11 +160,23 @@ test("a recurring finish sent while another Context is shown, after a new time z
   const finish = await finishKeptUnsent(screen);
   // On another day than the Context was on as the line said the finish, in UTC.
   const { zone } = zonesApart("UTC", Date.now());
-  await screen.line.evaluate((line) => line.setAttribute("data-before", ""));
-  await callContextTool(page, screen.id, "set_time_zone", { time_zone: zone });
-  await expect(screen.attention.locator("[data-before]")).toHaveCount(0);
-  await expect(screen.row(GATE)).toBeVisible();
+  await newTimeZone(page, screen.id, zone, screen.row(GATE));
   await saidOnComingBack(screen, LAMP, finish.sent, () => nextOccurrence(screen));
+});
+
+test("a recurring finish from a row, answered after a new time zone, counts its next Occurrence's days there", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await repeating(screen);
+  const call = await holdCall(page, /\/tools\/finish_task$/);
+  await screen.round(LAMP).click();
+  await call.asked();
+  // On another day than the Context was on as the finish was sent, in UTC.
+  const { zone } = zonesApart("UTC", Date.now());
+  await newTimeZone(page, screen.id, zone, screen.row(GATE));
+  await answered(page, "finish_task", call);
+  await expect(screen.line).toHaveText(await nextOccurrence(screen));
 });
 
 test("a recurring finish sent while another Context is shown leaves another change the line has said since", async ({

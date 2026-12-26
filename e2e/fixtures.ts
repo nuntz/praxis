@@ -1084,8 +1084,8 @@ export async function switchTo(page: Page, name: string) {
 
 /**
  * Another Context to switch to from the journey's own, this one, holding one Task: the ways there
- * and back, each until Attention shows that Task's row, or the row of `stays`, one of the own's, and
- * the names of both.
+ * and back, each until Attention shows that Task's row, or the row of `stays`, one of the own's, the
+ * names of both, and that Task's title.
  */
 export async function awayAndBack(page: Page, testInfo: TestInfo, id: string, stays: string) {
   const { items } = await callDeploymentTool(page, "list_contexts", {});
@@ -1100,7 +1100,7 @@ export async function awayAndBack(page: Page, testInfo: TestInfo, id: string, st
     const attention = page.getByRole("region", { name: "Attention", exact: true });
     await expect(attention.getByRole("button", { name: opensPage(title) }).first()).toBeVisible();
   };
-  return { home, own, leave: () => show(home, rug), comeBack: () => show(own, stays) };
+  return { home, own, rug, leave: () => show(home, rug), comeBack: () => show(own, stays) };
 }
 
 /** Where a Deployment tool is called. */

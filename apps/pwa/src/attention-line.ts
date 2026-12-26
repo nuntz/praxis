@@ -2,7 +2,7 @@ import type { Task } from "@praxis/domain";
 import { type Accessor, createSignal, onCleanup } from "solid-js";
 import { keptByContext } from "./by-context.ts";
 import type { FocusKeeper } from "./focus-keeper.ts";
-import type { LateRefusal } from "./late-refusals.ts";
+import type { GoneLate, LateRefusal } from "./late-refusals.ts";
 import { latestRead } from "./latest-read.ts";
 import { finishSaid, notPutInSaid, type Said } from "./line-said.ts";
 import { onNotPutIn } from "./next-task.ts";
@@ -29,10 +29,29 @@ export type ColumnDrawn = {
   read: () => Promise<void>;
 };
 
+/** A change sent from the column, on its way. */
+export type ChangeOut = {
+  /**
+   * It is in, accepted or kept Unsent: what another was refused, said on the line as this one was
+   * sent, is said no more, on the line or late since. One refused meanwhile is said still.
+   */
+  accepted: () => void;
+  /**
+   * Whether the line has said another change made since. A refusal is none, nor are its words gone,
+   * as those of a record found out of the Trash.
+   */
+  saidSince: () => boolean;
+};
+
 /** The undo, or Try again, of what the line says, on its way. */
-export type UndoSent = {
-  /** The late refusal those words became as their column went, where they were a refusal. */
-  late: () => LateRefusal | null;
+export type UndoOut = ChangeOut & {
+  /** The late refusals those words became as their column went, where they were a refusal. */
+  late: () => LateRefusal[];
+  /**
+   * It is made: only what it undid goes from the line, said undone where it is a Reopen. What came
+   * on the line meanwhile stays said.
+   */
+  undone: () => void;
   /** Its answer is in, whatever it was. */
   answered: () => void;
 };
@@ -42,8 +61,8 @@ export type AttentionLine = {
   said: Accessor<Said | null>;
   /** A change is in, and says this. */
   say: (shown: Said) => void;
-  /** A Task was finished from its row, and the line says so, with its days in this time zone. */
-  sayFinish: (finish: Finish, timeZone: string) => void;
+  /** A Task was finished from its row, and the line says so. */
+  sayFinish: (finish: Finish) => void;
   /**
    * A finish kept Unsent is in, whether it changed the Task given back or found it finished
    * already. A recurring Task's has made its next Occurrence: where the line still says that
@@ -53,25 +72,18 @@ export type AttentionLine = {
   /**
    * A change from the column was refused, in place of what the line said (`over`) to offer it. Said
    * still as the column goes, it is a late refusal from then on, by `goesLate`, its Try again on its
-   * way or not; with none, as its words name what they are of already, it stays as it is.
+   * way or not.
    */
-  sayRefused: (shown: Said, over?: Said, goesLate?: (out: boolean) => LateRefusal) => void;
+  sayRefused: (shown: Said, goesLate: (out: boolean) => GoneLate, over?: Said) => void;
   /** The words that offered an action refused late go, that refusal in their place. */
   givesWay: (shown: Said) => void;
-  /** The refusal last said, unless it was ended. */
-  refusal: () => Said | null;
-  /** The person made another change from the column: what one was refused is said no more. */
-  endRefusal: () => void;
+  /** A change is sent from the column. */
+  sends: () => ChangeOut;
   /**
    * The undo, or Try again, of what the line says is pressed: null while it is on its way already,
    * from whichever column it was pressed.
    */
-  undoSent: (shown: Said) => UndoSent | null;
-  /**
-   * The undo of this is made: only what it undid goes from the line, said undone where it is a
-   * Reopen. A change said meanwhile stays said.
-   */
-  undone: (shown: Said) => void;
+  undoSent: (shown: Said) => UndoOut | null;
   /**
    * The Context is shown, as the person comes back to it: where the line says a record is in the
    * Trash, the record is read, and found back, as restored elsewhere, those words and their Restore
@@ -97,23 +109,27 @@ onSent((sent) => {
 // is, with Try again. Nothing is undone: they stay made, where they are (section 8.3).
 onNotPutIn((left) => attentionLineIn(left.context).say(notPutInSaid(left)));
 
+/** What a change refused says on the line, and once its column has gone, what it says late. */
+type LineRefusal = { said: Said; goesLate: (out: boolean) => GoneLate; late?: GoneLate };
+
 function createAttentionLine(): AttentionLine {
   const [said, setSaid] = createSignal<Said | null>(null);
   let column: ColumnDrawn | null = null;
-  // The finish the line says, so that one sent later can say what it became, in the time zone of
-  // the column drawn last.
-  let saidFinish: { said: Said; finish: Finish; timeZone: string } | null = null;
+  // The time zone of the column drawn last, for the days the line says.
+  let timeZone = "UTC";
+  // The finish the line says, so that one sent later can say what it became.
+  let saidFinish: { said: Said; finish: Finish } | null = null;
   // What a change from the column was refused, while the line says it: until the person's next
-  // change from the column, or another said in its place (section 8.3).
-  let refusal: { said: Said; goesLate?: ((out: boolean) => LateRefusal) | undefined } | null = null;
-  // What the line said whose undo, or Try again, is on its way, and the late refusal it became.
-  let undoOut: { said: Said; late: LateRefusal | null } | null = null;
-  // A refusal ended with its column while its Try again was out, until another change is said: made
-  // since, it says what it undid all the same.
-  let endedOut: Said | null = null;
+  // change from the column, or another said in its place (section 8.3). A change sent under it holds
+  // on to it, and ends it once it is in, gone late since too.
+  let refusal: LineRefusal | null = null;
+  // What the line said whose undo, or Try again, is on its way.
+  let undoOut: Said | null = null;
+  // How many changes made the line has said.
+  let changesSaid = 0;
 
   function set(shown: Said | null) {
-    endedOut = null;
+    refusal = null;
     setSaid(shown);
   }
   function replace(shown: Said | null) {
@@ -128,78 +144,91 @@ function createAttentionLine(): AttentionLine {
     const shown = said();
     if (!shown?.inTrash) return;
     const back = await isInContext(current, callTool, shown.inTrash);
-    if (back && said() === shown && undoOut?.said !== shown) empty();
+    if (back && said() === shown && undoOut !== shown) empty();
   });
-  function sayFinish(finish: Finish, timeZone: string) {
+  function sayFinish(finish: Finish) {
     const shown = finishSaid(finish, timeZone);
-    saidFinish = { said: shown, finish, timeZone };
+    saidFinish = { said: shown, finish };
     replace(shown);
   }
-  function endRefusal() {
-    if (refusal !== null && said() === refusal.said) set(null);
-    refusal = null;
+  function sends(): ChangeOut {
+    const stood = refusal;
+    const before = changesSaid;
+    return {
+      accepted() {
+        if (stood === null) return;
+        if (refusal === stood) set(null);
+        stood.late?.end();
+      },
+      saidSince: () => changesSaid !== before,
+    };
   }
 
   return {
     said,
-    say: replace,
-    sayFinish,
+    say(shown) {
+      changesSaid += 1;
+      replace(shown);
+    },
+    sayFinish(finish) {
+      changesSaid += 1;
+      sayFinish(finish);
+    },
     finishSent(finished, changed) {
       if (saidFinish === null || said() !== saidFinish.said) return;
-      const { finish, timeZone } = saidFinish;
+      const { finish } = saidFinish;
       if (finish.task.id !== finished.id || finish.task.recurrence === null) return;
-      sayFinish({ ...finish, finished, changed }, timeZone);
+      sayFinish({ ...finish, finished, changed });
     },
-    sayRefused(shown, over, goesLate) {
+    sayRefused(shown, goesLate, over) {
       // A recurring finish's Reopen refused while the finish is on its way is still that finish's
       // line: once it is in, it says the next Occurrence, with no Try again to reopen it.
       if (over !== undefined && saidFinish?.said === over) {
         saidFinish = { ...saidFinish, said: shown };
       }
-      refusal = { said: shown, goesLate };
       replace(shown);
+      refusal = { said: shown, goesLate };
     },
     givesWay(shown) {
       if (said() === shown) replace(null);
     },
-    refusal: () => refusal?.said ?? null,
-    endRefusal,
+    sends,
     undoSent(shown) {
-      if (undoOut?.said === shown) return null;
-      const out: NonNullable<typeof undoOut> = { said: shown, late: null };
-      undoOut = out;
+      if (undoOut === shown) return null;
+      undoOut = shown;
+      const stood = refusal;
+      const out = sends();
       return {
-        late: () => out.late,
+        ...out,
+        late: () => stood?.late?.refusals ?? [],
+        undone() {
+          // Its words gone meanwhile, as ended by another change, it is said all the same.
+          if (said() !== shown && (said() !== null || out.saidSince())) return;
+          if (shown.undone === undefined) return set(null);
+          changesSaid += 1;
+          set({ text: shown.undone });
+        },
         answered() {
-          if (undoOut === out) undoOut = null;
+          if (undoOut === shown) undoOut = null;
         },
       };
-    },
-    undone(shown) {
-      if (said() !== shown && endedOut !== shown) return;
-      set(shown.undone === undefined ? null : { text: shown.undone });
     },
     cameBack: cameBack.read,
     column: () => column,
     shows(drawn) {
       column = drawn;
-      if (saidFinish !== null) saidFinish = { ...saidFinish, timeZone: drawn.timeZone };
+      timeZone = drawn.timeZone;
       onCleanup(() => {
         if (column !== drawn) return;
         column = null;
-        // Said by its reason alone, a refusal is a late one from now on.
-        const goesLate = refusal?.goesLate;
-        if (refusal === null || goesLate === undefined || said() !== refusal.said) return;
-        const ended = refusal.said;
+        if (refusal === null) return;
+        const ended = refusal;
         // A recurring finish's Reopen refused while the finish is on its way is still that finish's
         // line, as in `sayRefused`: offered late, it would reopen it once in, and leave two open.
-        if (saidFinish?.said === ended && saidFinish.finish.task.recurrence !== null) return;
-        endRefusal();
-        const out = undoOut?.said === ended ? undoOut : null;
-        const late = goesLate(out !== null);
-        if (out === null) return;
-        out.late = late;
-        endedOut = ended;
+        if (saidFinish?.said === ended.said && saidFinish.finish.task.recurrence !== null) return;
+        // Said by its reason alone, a refusal is a late one from now on.
+        set(null);
+        ended.late = ended.goesLate(undoOut === ended.said);
       });
     },
   };

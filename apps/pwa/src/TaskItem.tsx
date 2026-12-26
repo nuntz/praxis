@@ -50,7 +50,7 @@ export function TaskItem(props: {
     task: () => props.task,
     onTask: props.onTask,
     onFinished: props.onFinished,
-    onProblem: props.onProblem,
+    onProblem: ({ why }) => props.onProblem(why.message),
   });
 
   return (
@@ -282,16 +282,14 @@ export function createFinishing(props: {
   task: () => Finishable;
   onTask: (task: Task) => void;
   onFinished?: OnFinished | undefined;
-  /**
-   * A change refused, or that never reached Praxis: what to say, and which change it was, with how
-   * to send it again.
-   */
-  onProblem: (message: string, refused: FinishRefused) => void;
+  /** A change refused, or that never reached Praxis: which and why, with how to send it again. */
+  onProblem: (refused: FinishRefused) => void;
   /**
    * A change sent from the round control, before its answer: the person's next change, as
-   * Attention's line counts it (section 8.3).
+   * Attention's line counts it (section 8.3). What it gives is called once that change is in, or
+   * kept Unsent.
    */
-  onSending?: (() => void) | undefined;
+  onSending?: (() => () => void) | undefined;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
@@ -309,7 +307,7 @@ export function createFinishing(props: {
   /** What a refusal says goes to `refused`, as the round control's own does. */
   async function setFinished(
     finish: boolean,
-    refused: (message: string, refused: FinishRefused) => void = props.onProblem,
+    refused: (refused: FinishRefused) => void = props.onProblem,
   ): Promise<Finish | null> {
     // A finish still Unsent is undone on the Device, with no trace (section 8.8).
     const unsent = unsentFinish();
@@ -324,8 +322,7 @@ export function createFinishing(props: {
     try {
       const answer = await sendFinish(contextId, callTool, task, finish);
       if ("notMade" in answer) {
-        const { notMade: why } = answer;
-        refused(why.message, { task, finish, why });
+        refused({ task, finish, why: answer.notMade });
         return null;
       }
       const { made } = answer;
@@ -345,26 +342,29 @@ export function createFinishing(props: {
    */
   async function toggle(box: HTMLInputElement, from: HTMLElement = box) {
     const finish = box.checked;
-    props.onSending?.();
-    await change(finish, box, from, (message, refused) =>
-      props.onProblem(message, {
-        ...refused,
-        again: (_, sent) => sendAgain(finish, box, from, sent),
-      }),
-    );
+    const isIn = props.onSending?.();
+    const refused = await change(finish, box, from);
+    if (refused === null) return isIn?.();
+    props.onProblem({ ...refused, again: (_, sent) => sendAgain(finish, box, from, sent) });
   }
 
-  /** The change sent: the round control shows the Task as it then stands, a finish handed on. */
+  /**
+   * The change sent: the round control shows the Task as it then stands, a finish handed on. Null
+   * once it is made, or why it was refused.
+   */
   async function change(
     finish: boolean,
     box: HTMLInputElement,
     from: HTMLElement,
-    refused: (message: string, refused: FinishRefused) => void,
-  ) {
-    const finished = await setFinished(finish, refused);
+  ): Promise<FinishRefused | null> {
+    let refused: FinishRefused | null = null;
+    const finished = await setFinished(finish, (why) => {
+      refused = why;
+    });
     // As the server last said it is, or finished Unsent on this Device.
     box.checked = shownFinished();
     if (finished) props.onFinished?.(finished, from);
+    return refused;
   }
 
   /** The change refused sent again, as a Try again does: why it was refused again, or null. */
@@ -379,11 +379,7 @@ export function createFinishing(props: {
     // Finished since from another row and kept Unsent, as was asked: sent on, it would be undone.
     if (finish && unsentFinish()) return null;
     sent();
-    let notMade: NotMade | null = null;
-    await change(finish, box, from, (_, { why }) => {
-      notMade = why;
-    });
-    return notMade;
+    return (await change(finish, box, from))?.why ?? null;
   }
 
   const dropped = () => props.task().state.is === "dropped";

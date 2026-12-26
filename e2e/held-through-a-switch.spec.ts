@@ -1,10 +1,10 @@
 import type { Page, Route, TestInfo } from "@playwright/test";
+import { answered, newTimeZone } from "./coming-back.ts";
 import {
   attentionTab,
   awayAndBack,
   callContextTool,
   contextWith,
-  drawn,
   expect,
   holdCall,
   opensPage,
@@ -70,12 +70,7 @@ async function overAttention(page: Page, testInfo: TestInfo) {
       await away.comeBack();
     },
     /** Give the Context another time zone, until its column is drawn afresh. */
-    async newTimeZone() {
-      await line.evaluate((element) => element.setAttribute("data-before", ""));
-      await callContextTool(page, id, "set_time_zone", { time_zone: "Asia/Tokyo" });
-      await expect(attention.locator("[data-before]")).toHaveCount(0);
-      await expect(row(GATE)).toBeVisible();
-    },
+    newTimeZone: () => newTimeZone(page, id, "Asia/Tokyo", row(GATE)),
   };
 }
 
@@ -144,14 +139,6 @@ async function changeOut(screen: Screen, change: Change, ends?: typeof refuse) {
   await change.make(screen);
   await call.asked();
   return call;
-}
-
-/** Let a held call go, until the screen has shown its answer. */
-async function answered({ page }: Screen, { tool }: Change, call: { letGo: () => void }) {
-  const answer = page.waitForResponse(new RegExp(`/tools/${tool}$`));
-  call.letGo();
-  await (await answer).finished();
-  await drawn(page);
 }
 
 /** The page of `name` is held: nothing takes it away, and none of what ends its record is sent. */
@@ -228,7 +215,7 @@ test("a Task's Delete out through a switch of Context and back holds no other re
     .click();
   await settled(screen.pageOf(GATE));
   await expect(screen.back(GATE)).toBeEnabled();
-  await answered(screen, DELETE, call);
+  await answered(page, DELETE.tool, call);
   await expect(screen.line).toHaveText(DELETE.says(screen));
   await expect(screen.pages).toHaveCount(1);
   await isFree(screen, GATE);
@@ -244,7 +231,7 @@ for (const { change, ends, named } of [
     const screen = await overAttention(page, testInfo);
     const call = await changeOut(screen, change, ends);
     await screen.leave();
-    await answered(screen, change, call);
+    await answered(page, change.tool, call);
     await screen.comeBack();
     await screen.open(LAMP);
     await isFree(screen, LAMP);
@@ -259,7 +246,7 @@ test("the page of the Project a Task was turned into takes the place of the Task
   await screen.awayAndBack();
   await screen.open(LAMP);
   await expect(screen.back(LAMP)).toBeDisabled();
-  await answered(screen, TURN, call);
+  await answered(page, TURN.tool, call);
   const made = screen.pageOf(LAMP);
   await expect(made.getByRole("list", { name: `Tasks in ${LAMP}` })).toBeVisible();
   await expect(screen.pages).toHaveCount(1);
@@ -286,7 +273,7 @@ test("the Try again of a Task's Delete refused late, out through a switch of Con
   const screen = await overAttention(page, testInfo);
   const first = await changeOut(screen, DELETE, refuse);
   await screen.leave();
-  await answered(screen, DELETE, first);
+  await answered(page, DELETE.tool, first);
   await screen.comeBack();
   const again = await holdCall(page, /\/tools\/delete_task$/);
   await screen.late.getByRole("button", { name: "Try again" }).click();

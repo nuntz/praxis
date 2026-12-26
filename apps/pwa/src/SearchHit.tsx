@@ -132,9 +132,9 @@ function TaskFound(props: { hit: Extract<SearchHit, { kind: "task" }>; actions: 
       recurrence: hit.recurrence,
     }),
     onTask: (task) => answered(task),
-    onProblem: (message) => {
+    onProblem: ({ why }) => {
       failed = true;
-      props.actions.onProblem(message);
+      props.actions.onProblem(why.message);
     },
   });
   const place = { entry: hit.origin_entry, anchor: recordAnchor("task", hit.id) };

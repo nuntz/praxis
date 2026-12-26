@@ -42,12 +42,10 @@ export function WeeksAhead(props: {
     failures: Accessor<number>,
     read: () => Promise<void>,
   ) => void;
-  /** A change made from them is in: the column ends what a change from it was refused. */
-  onChange: () => void;
   /** A change from a row refused, said on Attention's line, with the row's key (section 8.3). */
   onRefused: (refused: FinishRefused, key: string) => void;
-  /** A change sent from a row, by its key, before its answer. */
-  onSending: (key: string) => void;
+  /** A change sent from a row, by its key: what it gives is called once it is in, or kept Unsent. */
+  onSending: (key: string) => () => void;
   /** The list they are drawn in, which takes the focus their read's Try again had once one is shown. */
   list: () => HTMLElement | undefined;
   /** Open a Project's page over Attention, the focus coming back to its row by `key`. */
@@ -114,10 +112,7 @@ export function WeeksAhead(props: {
                         <AheadEntry
                           item={item}
                           timeZone={props.timeZone}
-                          onTask={() => {
-                            props.onChange();
-                            void read();
-                          }}
+                          onTask={() => void read()}
                           onFinished={props.onFinished}
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
@@ -158,7 +153,7 @@ function AheadEntry(props: {
   onOpenProject: (project: Project, key: string) => void;
   flagged: (projectId: string) => boolean;
   onRefused: (refused: FinishRefused, key: string) => void;
-  onSending: (key: string) => void;
+  onSending: (key: string) => () => void;
 }) {
   const item = props.item;
   if (item.kind === "task") {
@@ -172,7 +167,7 @@ function AheadEntry(props: {
         openKey={key}
         onTask={props.onTask}
         onFinished={props.onFinished}
-        onProblem={(_, refused) => props.onRefused(refused, key)}
+        onProblem={(refused) => props.onRefused(refused, key)}
         onSending={() => props.onSending(key)}
       />
     );

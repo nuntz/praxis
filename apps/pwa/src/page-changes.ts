@@ -7,7 +7,7 @@ import { type Opened, openKey } from "./open-key.ts";
 import { type Finish, type FinishRefused, finishAgain } from "./TaskItem.tsx";
 import type { CallTool } from "./tools.ts";
 
-/** What a change made from a page does on the screen once it is in. */
+/** What a change made from a page, a row or the line does on the screen once it is in. */
 export type Landed = {
   /** The record as the answer gave it, shown where its own page is the one shown. */
   shows?: { task: Task } | { project: Project };
@@ -22,9 +22,10 @@ export type Landed = {
 };
 
 /**
- * A change made from a Task's or a Project's page, or from the column, by a row or its line, whole:
- * refused once its page is gone, or its column, it is named and sent again from here, by whatever
- * column is then drawn for its Context (section 8.3).
+ * A change made from a Task's or a Project's page, whole: refused once its page is gone, it is named
+ * and sent again from here, by whatever column is then drawn for its Context (section 8.3). A
+ * change made from the column is one too, by a row or by what its line offers, refused once the
+ * column is gone.
  */
 export type PageChange = {
   /** What was asked, as its words name it. */

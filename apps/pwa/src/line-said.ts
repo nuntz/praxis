@@ -1,6 +1,7 @@
 import type { ToolResult } from "@praxis/domain";
+import type { RefusedChange } from "./late-refusals.ts";
 import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
-import { latestRead } from "./latest-read.ts";
+import { readAlone } from "./latest-read.ts";
 import { type NotPutIn, putTasksIn } from "./next-task.ts";
 import { type Opened, openKey } from "./open-key.ts";
 import { type ChangeToSend, type PageChange, toolChange } from "./page-changes.ts";
@@ -23,7 +24,7 @@ import { isInContext } from "./where-now.ts";
 export type LineAction = (callTool: CallTool, sending: () => void) => Promise<LineRefused | null>;
 
 /** Why a line's action was refused, and where it sent several changes, each one refused with why. */
-export type LineRefused = NotMade & { each?: { change: PageChange; why: NotMade }[] };
+export type LineRefused = NotMade & { each?: RefusedChange[] };
 
 /** What a change said in Attention's status line, and how to undo it, where it can be. */
 export type Said = {
@@ -63,6 +64,30 @@ function offers(label: string, sent: ChangeSent, run: LineAction, undone?: strin
       },
     },
   };
+}
+
+/**
+ * What a change refused from the column says: why alone, with Try again, which sends it again. Once
+ * that is in, the line says what it undid (`undone`), or nothing, and a focus lost with it goes to
+ * the row it brings back (`returnsTo`), as an undo's does; a finish sent again says its own, the
+ * focus on its Reopen.
+ */
+export function refusedSaid(
+  why: NotMade,
+  {
+    undo,
+    returnsTo,
+    undone,
+    mayBeMade = false,
+  }: Omit<Said, "text" | "undo"> & {
+    undo?: Omit<LineUndo, "label"> | undefined;
+  },
+): Said {
+  const shown: Said = { text: why.message, mayBeMade: mayBeMade || why.kind === "no answer" };
+  if (undo !== undefined) shown.undo = { ...undo, label: "Try again" };
+  if (returnsTo !== undefined) shown.returnsTo = returnsTo;
+  if (undone !== undefined) shown.undone = undone;
+  return shown;
 }
 
 /** The Reopen of a Task or a Project at its end, by its title or name, and what it says once made. */
@@ -113,10 +138,7 @@ export function goneSaid(of: Opened, named: string, trashed: boolean): Said {
 async function restore(callTool: CallTool, of: Opened): Promise<NotMade | null> {
   const why = await refusal(callTool("restore", { id: of.id }));
   if (why?.kind !== "refused" || why.code !== "not_found") return why;
-  let back = false;
-  await latestRead(async (current) => {
-    back = await isInContext(current, callTool, of);
-  }).read();
+  const back = await readAlone((current) => isInContext(current, callTool, of));
   return back ? null : why;
 }
 
@@ -151,13 +173,15 @@ export function finishSaid(finish: Finish, timeZone: string): Said {
  * refused late, each of those is a refusal of its own.
  */
 export function notPutInSaid({ project, tasks: left }: NotPutIn): Said {
-  // Those still not put in, as each try leaves them.
+  // Those still not put in, as each try leaves them, and whether one of its tries had no answer.
   let tasks = left;
   return {
     text: notPutInWords(tasks, project.name),
     undo: {
       label: "Try again",
       run: async (call) => {
+        // Each takes its place in the order as the try is sent, before a change made meanwhile.
+        const changes = new Map(tasks.map((task) => [task.id, putIn(project, task)]));
         const still = await putTasksIn(call, project.id, tasks);
         tasks = still.map(({ task }) => task);
         const last = still.at(-1)?.why;
@@ -165,7 +189,11 @@ export function notPutInSaid({ project, tasks: left }: NotPutIn): Said {
         return {
           ...last,
           message: `${notPutInWords(tasks, project.name)} ${last.message}`,
-          each: still.map(({ task, why }) => ({ change: putIn(project, task), why })),
+          each: still.map(({ task, why }) => ({
+            change: changes.get(task.id) as PageChange,
+            why,
+            mayBeMade: task.mayBeIn,
+          })),
         };
       },
     },

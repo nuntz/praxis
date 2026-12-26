@@ -644,7 +644,8 @@ export function App() {
     const listed = contexts();
     if (listed) knowShownContexts(listed.filter((each) => !each.retired).map((each) => each.id));
   });
-  // What Attention says of a Context's changes goes with it once it is deleted.
+  // What is kept of a Context goes with it once it is deleted: what Attention says of its changes,
+  // and the pages they hold.
   createEffect(() => {
     const listed = contexts();
     if (listed) keepOnly(listed.map((each) => each.id));

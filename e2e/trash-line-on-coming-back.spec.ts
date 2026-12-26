@@ -1,4 +1,5 @@
 import type { Page, TestInfo } from "@playwright/test";
+import { answered, newTimeZone } from "./coming-back.ts";
 import {
   attentionTab,
   awayAndBack,
@@ -175,10 +176,7 @@ test("the line saying a Task is in the Trash, its Delete answered after a switch
   await screen.pressDelete();
   await call.asked();
   await screen.leave();
-  const answer = page.waitForResponse(/\/tools\/delete_task$/);
-  call.letGo();
-  await (await answer).finished();
-  await drawn(page);
+  await answered(page, "delete_task", call);
   await screen.elsewhere("restore");
   await screen.comeBack();
   await expect(screen.line).toHaveText("");
@@ -208,10 +206,7 @@ test("a new time zone, which draws the column afresh, is no coming back: the lin
   await screen.deleted();
   await screen.elsewhere("restore");
   screen.reads.length = 0;
-  await screen.line.evaluate((line) => line.setAttribute("data-before", ""));
-  await callContextTool(page, screen.id, "set_time_zone", { time_zone: "Asia/Tokyo" });
-  await expect(screen.attention.locator("[data-before]")).toHaveCount(0);
-  await expect(screen.lock).toBeVisible();
+  await newTimeZone(page, screen.id, "Asia/Tokyo", screen.lock);
   await drawn(page);
   await expect(screen.line).toHaveText(screen.says);
   expect(screen.reads, "the reads of it").toHaveLength(0);
@@ -251,7 +246,7 @@ test("the Restore of a Task restored elsewhere, on its way as the person comes b
   await expect(screen.line).toHaveText("");
 });
 
-test("a Task found back while another Context is shown again, the read of it sent on coming back once, has the line say nothing there and nothing on coming back again", async ({
+test("a Task found back while another Context is shown again, by the read sent on coming back once, has the line say nothing there, and nothing on coming back again with no read of its own", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo, TASK);
@@ -262,8 +257,32 @@ test("a Task found back while another Context is shown again, the read of it sen
   await screen.leave();
   await held.release();
   await expect(screen.line).toHaveText("");
+  // Said still, it would be read again, and stay said as that read fails.
+  await page.route(screen.read, (route) => route.abort());
   await screen.comeBack();
   await expect(screen.line).toHaveText("");
+  await drawn(page);
+  expect(screen.reads, "the reads of it").toHaveLength(1);
+});
+
+test("a finish from a row, sent while the line says a Task is in the Trash and refused once that Task is found back, is said on the line", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo, TASK);
+  await screen.deleted();
+  await screen.leave();
+  await screen.elsewhere("restore");
+  const held = await screen.comeBackReading();
+  const reason = "Not now, for this journey.";
+  const call = await holdCall(page, /\/tools\/finish_task$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: reason } } }),
+  );
+  await screen.attention.getByRole("checkbox", { name: LOCK, exact: true }).click();
+  await call.asked();
+  await held.release();
+  await expect(screen.line).toHaveText("");
+  await answered(page, "finish_task", call);
+  await expect(screen.line).toHaveText(`${reason} Try again`);
 });
 
 test("the line's Restore, with the focus on it as its words go on coming back, gives the focus to the list", async ({

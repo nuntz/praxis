@@ -7,9 +7,9 @@ import type { PageChange } from "./page-changes.ts";
 /**
  * The late refusals of each Context (section 8.3): a change made from a Task's or a Project's page,
  * refused or left with no answer once neither a page of its record nor the page it was made from
- * is the one shown, or from the column, by a row or its line, once that is gone. Kept here, by Context, and not by the
- * pages or the column: a refusal can come once either has gone, as after a switch of Context, and
- * is said on coming back. A reload loses them.
+ * is the one shown, or from the column, by a row or its line, once that is gone. Kept here, by
+ * Context, and not by the pages or the column: a refusal can come once either has gone, as after a
+ * switch of Context, and is said on coming back. A reload loses them.
  */
 
 /** What was not done, then why. */
@@ -32,6 +32,20 @@ export type LateRefusal = {
    * Said on the line by its reason alone first, it is not announced again where it is said either.
    */
   readOut: Accessor<boolean>;
+};
+
+/** A change refused, with why. With `mayBeMade`, an earlier try of it had no answer. */
+export type RefusedChange = { change: PageChange; why: NotMade; mayBeMade: boolean };
+
+/** What the line said by its reason alone, said late since its column went. */
+export type GoneLate = {
+  /** One for each change it said was refused. */
+  refusals: LateRefusal[];
+  /**
+   * The change sent from the column while the line said it is in: each goes, but for one refused
+   * again since, which came after that change.
+   */
+  end: () => void;
 };
 
 /** The page now shown over Attention, where a refusal of its own is said as the page's. */
@@ -74,15 +88,12 @@ export type LateRefusals = {
    */
   refused: (change: PageChange, from: Opened, why: NotMade, mayBeMade?: boolean) => void;
   /**
-   * A change from the column was refused, and the line says so by its reason alone. Returns what to
-   * call as the column goes with the line saying it still: it is late from then on, its Try again on
-   * its way or not (`out`), and marked and read out only if it was not seen meanwhile.
+   * A change from the column was refused, or several sent together, and the line says so by its
+   * reason alone. Returns what to call as the column goes with the line saying it still: each is
+   * late from then on, its Try again on its way or not (`out`), and marked and read out only if it
+   * was not seen meanwhile.
    */
-  saidOnLine: (
-    change: PageChange,
-    why: NotMade,
-    mayBeMade: boolean,
-  ) => (out: boolean) => LateRefusal;
+  saidOnLine: (each: RefusedChange[]) => (out: boolean) => GoneLate;
   /** The person's next change is sent from the column: every one said until now has been heard. */
   end: () => void;
   /** Its Try again is sent, or its answer is in. */
@@ -115,8 +126,8 @@ function createLateRefusals(): LateRefusals {
   const [standing, setStanding] = createSignal<Kept[]>([]);
   let shown: PageShown | null = null;
   let seenNow: (() => boolean) | null = null;
-  // The last the line said by its reason alone: seen as it is, whether it goes late or not.
-  let onLine: Kept | null = null;
+  // Those the line last said by its reason alone: seen as it is, whether they go late or not.
+  let onLine: Kept[] = [];
   // The last sent of each change to each record, by its place in the order they were sent.
   const lastSent = new Map<string, number>();
   const overtaken = (change: PageChange) =>
@@ -149,16 +160,21 @@ function createLateRefusals(): LateRefusals {
     }
   }
 
-  function refused(change: PageChange, from: Opened, why: NotMade, mayBeMade: boolean) {
+  function refused(change: PageChange, from: Opened, why: NotMade, mayBeMade = false) {
     if (shown?.saysItsOwn(change.sent.of, from, why.message)) return;
-    stand(newlyRefused(change, why, mayBeMade));
+    stand(newlyRefused({ change, why, mayBeMade }));
   }
 
   /** A refusal come now, seen or not, that is not said late yet. */
-  function newlyRefused(change: PageChange, why: NotMade, mayBeMade: boolean): Kept {
-    const refusal = lateRefusal(change, why, mayBeMade, offered(change, why));
+  function newlyRefused({ change, why, mayBeMade }: RefusedChange): Kept {
+    const maybe = mayBeMade || why.kind === "no answer";
+    const refusal = lateRefusal(change, why, maybe, offered(change, why));
     comes(refusal);
     return refusal;
+  }
+
+  function goes(refusal: LateRefusal) {
+    if (kept(refusal)) setStanding((all) => all.filter((each) => each !== refusal));
   }
 
   return {
@@ -178,10 +194,9 @@ function createLateRefusals(): LateRefusals {
     unseen: () => standing().some((each) => each.unseen()),
     seen() {
       batch(() => {
-        for (const each of standing()) each.setUnseen(false);
-        onLine?.setUnseen(false);
+        for (const each of [...standing(), ...onLine]) each.setUnseen(false);
         // Drawn on the line, it is heard there.
-        onLine?.setUnsaid(false);
+        for (const each of onLine) each.setUnsaid(false);
       });
     },
     takeUnsaid() {
@@ -193,19 +208,29 @@ function createLateRefusals(): LateRefusals {
     },
     sent: (change) => void lastSent.set(changeKey(change.sent), change.order),
     overtaken,
-    refused: (change, from, why, mayBeMade = false) =>
-      refused(change, from, why, mayBeMade || why.kind === "no answer"),
-    saidOnLine(change, why, mayBeMade) {
-      const refusal = newlyRefused(change, why, mayBeMade);
-      onLine = refusal;
+    refused,
+    saidOnLine(each) {
+      const refusals = each.map(newlyRefused);
+      onLine = refusals;
       return (out) => {
-        if (onLine === refusal) onLine = null;
+        if (onLine === refusals) onLine = [];
         batch(() => {
-          refusal.setReadOut(true);
-          refusal.setOut(out);
-          stand(refusal);
+          for (const refusal of refusals) {
+            refusal.setReadOut(true);
+            refusal.setOut(out);
+            // Sent again since from its record's page, as put in another Project.
+            if (overtaken(refusal.change)) refusal.setAgain(false);
+            stand(refusal);
+          }
         });
-        return refusal;
+        const says = refusals.map((refusal) => refusal.says());
+        return {
+          refusals,
+          end() {
+            const asSaid = refusals.filter((refusal, at) => refusal.says() === says[at]);
+            batch(() => asSaid.forEach(goes));
+          },
+        };
       };
     },
     end: () => {
@@ -234,9 +259,7 @@ function createLateRefusals(): LateRefusals {
         comes(said);
       });
     },
-    goes(refusal) {
-      if (kept(refusal)) setStanding((all) => all.filter((each) => each !== refusal));
-    },
+    goes,
   };
 }
 

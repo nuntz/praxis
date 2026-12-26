@@ -1,7 +1,9 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import { answered, newTimeZone } from "./coming-back.ts";
 import {
   accepted,
   attentionTab,
+  awayAndBack,
   behindMore,
   callContextTool,
   callDeploymentTool,
@@ -13,7 +15,6 @@ import {
   heard,
   holdCall,
   leaveByDone,
-  makeContext,
   markDay,
   openJournal,
   openSettings,
@@ -41,8 +42,6 @@ const LIGHTS = "Lights";
 const BULB = "Change the bulb";
 const LOCK = "Oil the lock";
 const GATE = "Paint the gate";
-/** The one Task of the Context switched to. */
-const RUG = "Beat the rug";
 
 const REASON = "Not now, for this journey.";
 const refuse = (route: Route) =>
@@ -61,11 +60,7 @@ async function overAttention(page: Page, testInfo: TestInfo) {
   });
   const idOf = (name: string) =>
     (name === LIGHTS ? project?.id : tasks.find((task) => task.title === name)?.id) as string;
-  const { items } = await callDeploymentTool(page, "list_contexts", {});
-  const own = items.find((context: { id: string }) => context.id === id).name as string;
-  const home = `Home ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
-  const other = await makeContext(page, { name: home, time_zone: "UTC", accent: "plum" });
-  await callContextTool(page, other.id, "record_entry", { words: "Rugs", tasks: [{ title: RUG }] });
+  const away = await awayAndBack(page, testInfo, id, GATE);
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const row = (title: string) => attention.getByRole("button", { name: opensPage(title) }).first();
@@ -75,10 +70,9 @@ async function overAttention(page: Page, testInfo: TestInfo) {
   await expect(row(LAMP)).toBeVisible();
   const line = attention.locator(".attention-said");
   return {
+    ...away,
     page,
     id,
-    own,
-    home,
     attention,
     line,
     /** What a change says on the line, apart from the late refusals under it. */
@@ -103,18 +97,7 @@ async function overAttention(page: Page, testInfo: TestInfo) {
       await journal.getByRole("button", { name: opensPage(title) }).click();
       await settled(pageOf(title));
     },
-    /** Switch to the other Context, until Attention shows it. */
-    async leave() {
-      await switchTo(page, home);
-      await showTab(page, testInfo, "Attention");
-      await expect(row(RUG)).toBeVisible();
-    },
-    /** Switch back, until Attention shows its rows again. */
-    async comeBack() {
-      await switchTo(page, own);
-      await showTab(page, testInfo, "Attention");
-      await expect(row(GATE)).toBeVisible();
-    },
+    zoneTo: (time_zone: string) => newTimeZone(page, id, time_zone, row(GATE)),
   };
 }
 
@@ -124,14 +107,6 @@ const button = (within: Locator, name: string) => within.getByRole("button", { n
 async function press(control: Locator) {
   await control.focus();
   await control.press("Enter");
-}
-
-/** Let a held call go, until the screen has shown its answer. */
-async function answered(page: Page, tool: string, call: { letGo: () => void }) {
-  const answer = page.waitForResponse(new RegExp(`/tools/${tool}$`));
-  call.letGo();
-  await (await answer).finished();
-  await drawn(page);
 }
 
 /** Mark what has the focus now: whether it has it still. */
@@ -350,6 +325,12 @@ test("a line said before a switch of Context is there on coming back, the focus 
   await expect(screen.row(LAMP)).toBeFocused();
 });
 
+/**
+ * No read of a Task the line says is in the Trash is answered from here on: on coming back, the
+ * line is as the answer to its Restore left it.
+ */
+const onItsAnswerAlone = (page: Page) => page.route(/\/tools\/get_task$/, (route) => route.abort());
+
 for (const { change, named } of [
   { change: DROP, named: "Reopen" },
   { change: DELETE, named: "Restore" },
@@ -369,6 +350,7 @@ for (const { change, named } of [
     await answered(page, back.tool, call);
     await expect(screen.line).toHaveText("");
     expect(await focusKept(), "the focus where it was").toBe(true);
+    await onItsAnswerAlone(page);
     await screen.comeBack();
     await expect(screen.row(LAMP)).toBeVisible();
     await expect(screen.line).toHaveText(back.says);
@@ -413,6 +395,8 @@ test("the line's Restore, pressed before a switch of Context, of a Task restored
   const read = page.waitForResponse(/\/tools\/get_task$/);
   call.letGo();
   await (await read).finished();
+  await drawn(page);
+  await onItsAnswerAlone(page);
   await screen.comeBack();
   await expect(screen.row(LAMP)).toBeVisible();
   await expect(screen.line).toHaveText("");
@@ -442,6 +426,65 @@ test("the line's Try again of a Reopen and of a row's finish, pressed before a s
   await triedAgain("finish_task", () => screen.round(LAMP).click());
   await expect(screen.line).toHaveText(ROW_FINISH.says(screen));
   await wayBackWorks(screen, ROW_FINISH);
+});
+
+/** Finish the lock from its row, and have it refused: the line says the reason, with Try again. */
+async function lockRefused(screen: Screen) {
+  await routeOnce(screen.page, /\/tools\/finish_task$/, refuse);
+  await screen.round(LOCK).click();
+  await expect(screen.line).toHaveText(`${REASON} Try again`);
+}
+
+test("a finish refused on the line since a Reopen was sent before a switch of Context stays said once the Reopen is made", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await changeMade(screen, DROP);
+  const call = await holdCall(page, /\/tools\/reopen_task$/);
+  await press(button(screen.said, "Reopen"));
+  await call.asked();
+  await screen.leave();
+  await screen.comeBack();
+  await lockRefused(screen);
+  await answered(page, "reopen_task", call);
+  await expect(screen.row(LAMP)).toBeVisible();
+  await expect(screen.line).toHaveText(`${REASON} Try again`);
+});
+
+for (const kept of [false, true]) {
+  test(`a finish refused on the line since another was sent from a Task's page stays said once that is ${kept ? "kept Unsent" : "made"}`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    await screen.open(LAMP);
+    const call = await holdCall(page, /\/tools\/finish_task$/, (route) =>
+      kept ? route.abort() : route.continue(),
+    );
+    await screen.pageOf(LAMP).getByRole("checkbox", { name: LAMP, exact: true }).click();
+    await call.asked();
+    await button(screen.pageOf(LAMP), "Back to Attention").click();
+    await lockRefused(screen);
+    // Kept Unsent, it is sent again on its own, which this journey never has reach Praxis.
+    if (kept) await page.route(/\/tools\/finish_task$/, (route) => route.abort());
+    await answered(page, "finish_task", call);
+    await expect(screen.row(LAMP)).toHaveCount(0);
+    await expect(screen.line).toHaveText(`${REASON} Try again`);
+  });
+}
+
+test("of two finishes from rows, both refused, the line says the last refusal to come", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const last = "Nor now, for this journey.";
+  const call = await holdCall(page, /\/tools\/finish_task$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: last } } }),
+  );
+  await screen.round(LAMP).click();
+  await call.asked();
+  await lockRefused(screen);
+  await answered(page, "finish_task", call);
+  await expect(screen.line).toHaveText(`${last} Try again`);
 });
 
 test("of two changes answered while another Context is shown, the line says the last to come", async ({
@@ -486,15 +529,15 @@ test("a change made in another Context, and one refused there, leave this one's 
   await screen.leave();
   await expect(screen.line).toHaveText("");
   await routeOnce(page, /\/tools\/finish_task$/, refuse);
-  await screen.round(RUG).click();
+  await screen.round(screen.rug).click();
   await expect(screen.line).toHaveText(`${REASON} Try again`);
   await screen.comeBack();
   await expect(screen.line).toHaveText(line);
 
   await switchTo(page, screen.home);
-  await expect(screen.row(RUG)).toBeVisible();
-  await screen.round(RUG).click();
-  const rug = `Finished “${RUG}”. Reopen`;
+  await expect(screen.row(screen.rug)).toBeVisible();
+  await screen.round(screen.rug).click();
+  const rug = `Finished “${screen.rug}”. Reopen`;
   await expect(screen.line).toHaveText(rug);
   await screen.comeBack();
   await expect(screen.line).toHaveText(line);
@@ -507,20 +550,13 @@ test("a new time zone, which draws the column afresh, leaves the line said, its 
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
-  // Marked, so what is looked at after is the column drawn afresh.
-  const zoneTo = async (time_zone: string) => {
-    await screen.line.evaluate((line) => line.setAttribute("data-before", ""));
-    await screen.elsewhere("set_time_zone", { time_zone });
-    await expect(screen.attention.locator("[data-before]")).toHaveCount(0);
-    await expect(screen.row(GATE)).toBeVisible();
-  };
   await changeMade(screen, DROP);
-  await zoneTo("Asia/Tokyo");
+  await screen.zoneTo("Asia/Tokyo");
   await expect(screen.line).toHaveText(DROP.says(screen));
   await wayBackWorks(screen, DROP);
 
   const call = await changeOut(screen, DELETE);
-  await zoneTo("America/Lima");
+  await screen.zoneTo("America/Lima");
   await expect(screen.line).toHaveText(`Reopened “${LAMP}”.`);
   await answered(page, DELETE.tool, call);
   await expect(screen.line).toHaveText(DELETE.says(screen));

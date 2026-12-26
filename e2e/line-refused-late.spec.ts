@@ -1,6 +1,6 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import { answered, dotOn, newTimeZone, saidNowhere } from "./coming-back.ts";
 import {
-  attentionTab,
   awayAndBack,
   callContextTool,
   contextWith,
@@ -40,6 +40,7 @@ const GATE = "Paint the gate";
 const SHED = "Shed";
 const DOOR = "Plane the shed door";
 const ROOF = "Tar the shed roof";
+const LATCH = "Fit the latch";
 
 const REASON = "Not now, for this journey.";
 const AGAIN = "Nor now, for this journey.";
@@ -70,7 +71,7 @@ async function overAttention(page: Page, testInfo: TestInfo) {
     holds: [BULB],
   });
   await callContextTool(page, id, "create_project", { name: SHED });
-  const { own, leave } = await awayAndBack(page, testInfo, id, GATE);
+  const { home, own, leave } = await awayAndBack(page, testInfo, id, GATE);
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const row = (title: string) => attention.getByRole("button", { name: opensPage(title) }).first();
@@ -106,16 +107,11 @@ async function overAttention(page: Page, testInfo: TestInfo) {
       await settled(pageOf(title));
     },
     show: (tab: "Attention" | "Agent") => showTab(page, testInfo, tab),
+    home,
     leave,
     /** Switch back, whichever tab is shown: Attention is not shown by coming back alone. */
     comeBack: () => switchTo(page, own),
-    /** A new time zone, until the column is drawn afresh: marked, so what is looked at after is that. */
-    async zoneTo(time_zone: string) {
-      await line.evaluate((before) => before.setAttribute("data-before", ""));
-      await elsewhere("set_time_zone", { time_zone });
-      await expect(attention.locator("[data-before]")).toHaveCount(0);
-      await expect(row(GATE)).toBeVisible();
-    },
+    zoneTo: (time_zone: string) => newTimeZone(page, id, time_zone, row(GATE)),
   };
 }
 
@@ -160,14 +156,15 @@ const DELETED: Offered = {
   was: `“${LAMP}” was not restored.`,
   made: "",
 };
+const FINISHED: Offered = {
+  ...DROPPED,
+  after: "a Task finished from its row",
+  make: ({ round }) => round(LAMP).click(),
+  says: `Finished “${LAMP}”.`,
+};
 const OFFERED: Offered[] = [
   DROPPED,
-  {
-    ...DROPPED,
-    after: "a Task finished from its row",
-    make: ({ round }) => round(LAMP).click(),
-    says: `Finished “${LAMP}”.`,
-  },
+  FINISHED,
   {
     after: "a Project finished",
     of: LIGHTS,
@@ -224,33 +221,6 @@ async function refusedOnLine(screen: Screen, { offers, tool }: Offered) {
   await expect(screen.line).toHaveText(`${REASON} Try again`);
 }
 
-/** Let a held call go, until the screen has shown how it ended. */
-async function answered(page: Page, tool: string, call: { letGo: () => void }) {
-  const ended = Promise.race([
-    page.waitForEvent("requestfinished", (request) => callOf(tool).test(request.url())),
-    page.waitForEvent("requestfailed", (request) => callOf(tool).test(request.url())),
-  ]);
-  call.letGo();
-  await ended;
-  await drawn(page);
-}
-
-/** The Attention tab carries its dot, said in words after its name, or carries none. */
-async function dotOn(page: Page, dot: boolean) {
-  await expect(attentionTab(page)).toHaveAccessibleName(
-    dot ? "Attention, change refused" : "Attention",
-  );
-  await expect(attentionTab(page).locator(".unread-mark")).toHaveCount(dot ? 1 : 0);
-}
-
-/** Nothing of `of` is said in the Context switched to, marked or read out. */
-async function saidNowhere({ page, attention, line }: Screen, of: string) {
-  await expect(line).toHaveText("");
-  await expect(attention.getByText(of)).toHaveCount(0);
-  await dotOn(page, false);
-  await expect(heard(page, new RegExp(of))).toHaveCount(0);
-}
-
 /**
  * Come back with Attention behind another tab: what was refused is marked and read out once, and
  * once Attention is shown it is all the line says.
@@ -289,7 +259,7 @@ for (const change of OFFERED) {
     const call = await pressed(screen, offers, tool);
     await screen.leave();
     await answered(page, tool, call);
-    await saidNowhere(screen, of);
+    await saidNowhere(page, of);
     await lateOnComingBack(screen, `${was} ${REASON}`);
     await madeAgain(screen, change);
   });
@@ -327,7 +297,7 @@ for (const change of [DROPPED, DELETED]) {
     const call = await pressed(screen, offers, tool, unreached);
     await screen.leave();
     await answered(page, tool, call);
-    await saidNowhere(screen, of);
+    await saidNowhere(page, of);
     await lateOnComingBack(screen, `${was.replace("was not", "may not have been")} ${UNREACHED}`);
     await madeAgain(screen, change);
   });
@@ -341,7 +311,7 @@ for (const change of [DROPPED, DELETED]) {
     const call = await pressed(screen, "Try again", tool, refuse(AGAIN));
     await screen.leave();
     await answered(page, tool, call);
-    await saidNowhere(screen, of);
+    await saidNowhere(page, of);
     await lateOnComingBack(screen, `${was} ${AGAIN}`);
     await madeAgain(screen, change);
   });
@@ -354,7 +324,7 @@ for (const change of [DROPPED, DELETED]) {
     await refusedOnLine(screen, change);
     const times = await timesSaid(page, new RegExp(of));
     await screen.leave();
-    await saidNowhere(screen, of);
+    await saidNowhere(page, of);
     await screen.show("Agent");
     await screen.comeBack();
     await drawn(page);
@@ -377,7 +347,7 @@ for (const change of [DROPPED, DELETED]) {
     await expect(screen.attention).toBeHidden();
     await answered(page, tool, call);
     await screen.leave();
-    await saidNowhere(screen, of);
+    await saidNowhere(page, of);
     await lateOnComingBack(screen, `${was} ${REASON}`);
   });
 
@@ -475,6 +445,9 @@ test("the line's Restore, refused after a switch of Context, its Task restored e
   const read = page.waitForResponse(/\/tools\/get_task$/);
   call.letGo();
   await (await read).finished();
+  await drawn(page);
+  // The line's words went with that: no read on coming back takes them away.
+  await page.route(/\/tools\/get_task$/, unreached);
   await screen.show("Agent");
   const times = await timesSaid(page, new RegExp(LAMP));
   await screen.comeBack();
@@ -560,8 +533,8 @@ test("a Reopen refused while a recurring finish is on its way says its next Occu
   await expect(screen.line.getByRole("button")).toHaveCount(0);
 });
 
-/** Two Tasks made by an Entry aimed at the Shed, neither put in it: the line says so. */
-async function notPutIn(screen: Screen) {
+/** Two Tasks made by an Entry aimed at the Shed, neither put in it, as each `ends`: the line says so. */
+async function notPutIn(screen: Screen, ends = [refuse(), refuse()]) {
   const { page, journal, pageOf } = screen;
   await screen.open(SHED);
   await pageOf(SHED)
@@ -570,16 +543,30 @@ async function notPutIn(screen: Screen) {
   const composer = journal.getByRole("textbox", { name: /^Record an Entry in / });
   await expect(composer).toBeFocused();
   await composer.fill(`The shed leaks\n[] ${DOOR}\n[] ${ROOF}`);
-  await page.route(MOVE, refuse());
+  await eachMove(page, ends);
   await button(journal, "Record").click();
   await screen.show("Attention");
   await button(pageOf(SHED), "Back to Attention").click();
   await expect(screen.said).toHaveText(`${NEITHER} Try again`);
-  await page.unroute(MOVE);
+}
+
+/** How the next moves end, in the order they are sent. */
+async function eachMove(page: Page, ends: ((route: Route) => Promise<void>)[]) {
+  let sent = 0;
+  await routeOnce(page, MOVE, (route) => ends[sent++]?.(route), ends.length);
+}
+
+/** Try again of both pressed and refused at once: the line says so, naming them, then the last why. */
+async function neitherAgain(screen: Screen, ends = [refuse(), refuse()], why = REASON) {
+  await eachMove(screen.page, ends);
+  await press(button(screen.said, "Try again"));
+  await expect(screen.line).toHaveText(`${NEITHER} ${why} Try again`);
 }
 const MOVE = callOf("move_task");
 const NEITHER = `“${DOOR}” and “${ROOF}” were made but not put in ${SHED}.`;
-const notIn = (title: string) => `“${title}” was not put in ${SHED}. ${REASON}`;
+const notIn = (title: string, why = REASON) => `“${title}” was not put in ${SHED}. ${why}`;
+const mayNotBeIn = (title: string, why = REASON) =>
+  `“${title}” may not have been put in ${SHED}. ${why}`;
 
 for (const which of ["one", "both"] as const) {
   test(`Try again of two Tasks not put in their Project, ${which} refused after a switch of Context, says ${which === "one" ? "that one alone" : "each"} by name on coming back, its own Try again putting it there`, async ({
@@ -600,7 +587,7 @@ for (const which of ["one", "both"] as const) {
     await answered(page, "move_task", door);
     await expect.poll(() => moves.length).toBe(2);
     await drawn(page);
-    await saidNowhere(screen, "shed");
+    await saidNowhere(page, "shed");
 
     await screen.show("Agent");
     const times = await timesSaid(page, new RegExp(ROOF));
@@ -624,21 +611,259 @@ for (const which of ["one", "both"] as const) {
   });
 }
 
-test("Try again of Tasks not put in their Project, refused before a switch of Context, is said as it was on coming back, naming them", async ({
+for (const seen of [true, false]) {
+  test(`Try again of Tasks not put in their Project, refused before a switch of Context and ${seen ? "seen" : "not seen"}, says each by name on coming back, ${seen ? "with no dot and not read out" : "marked and read out once"}, its own Try again putting it there`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    await notPutIn(screen);
+    if (seen) await neitherAgain(screen);
+    else {
+      const door = await pressed(screen, "Try again", "move_task");
+      await screen.show("Agent");
+      await expect(screen.attention).toBeHidden();
+      await routeOnce(page, MOVE, refuse());
+      door.letGo();
+      const hidden = page.getByRole("region", {
+        name: "Attention",
+        exact: true,
+        includeHidden: true,
+      });
+      await expect(hidden.locator(".attention-said")).toHaveText(`${NEITHER} ${REASON} Try again`);
+    }
+    await screen.leave();
+    await saidNowhere(page, "shed");
+    await screen.show("Agent");
+    const times = await timesSaid(page, new RegExp(ROOF));
+    await screen.comeBack();
+    if (!seen) await expect(heard(page, new RegExp(ROOF))).toBeVisible();
+    await drawn(page);
+    await dotOn(page, !seen);
+    await screen.show("Attention");
+    await expect(screen.late).toHaveText([DOOR, ROOF].map((title) => `${notIn(title)} Try again`));
+    await expect(screen.said).toHaveCount(0);
+    await dotOn(page, false);
+    expect(await times()).toBe(seen ? 0 : 1);
+    await press(button(screen.late.first(), "Try again"));
+    await expect(screen.late).toHaveText([`${notIn(ROOF)} Try again`]);
+    await expect(screen.row(SHED)).toContainText("1 actionable");
+  });
+}
+
+test("Try again of Tasks not put in their Project, refused once and on its way through a switch of Context and back, says each by name, busy, until its answer, then those still not put in", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
   await notPutIn(screen);
-  await page.route(MOVE, refuse());
-  await press(button(screen.said, "Try again"));
-  await expect(screen.line).toHaveText(`${NEITHER} ${REASON} Try again`);
-  await page.unroute(MOVE);
+  await neitherAgain(screen);
+  const door = await pressed(screen, "Try again", "move_task", goesOn);
   await screen.leave();
-  await saidNowhere(screen, "shed");
   await screen.comeBack();
-  await expect(screen.line).toHaveText(`${NEITHER} ${REASON} Try again`);
-  await dotOn(page, false);
-  await press(button(screen.said, "Try again"));
-  await expect(screen.line).toHaveText("");
-  await expect(screen.row(SHED)).toContainText("2 actionable");
+  await expect(screen.late).toHaveText([DOOR, ROOF].map((title) => `${notIn(title)} Try again`));
+  await expect(button(screen.late.last(), "Try again")).toHaveAttribute("aria-busy", "true");
+  await routeOnce(page, MOVE, refuse(AGAIN));
+  door.letGo();
+  await expect(screen.late).toHaveText([`${notIn(ROOF, AGAIN)} Try again`]);
+  await expect(button(screen.late, "Try again")).not.toHaveAttribute("aria-busy");
+  await expect(screen.said).toHaveCount(0);
 });
+
+for (const unanswered of [DOOR, ROOF]) {
+  test(`of two Tasks not put in their Project, “${unanswered}” alone left with no answer by a Try again, that one alone may have been, as said once both are refused after a switch of Context`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    await notPutIn(screen);
+    const tries = [DOOR, ROOF].map((title) => (title === unanswered ? unreached : refuse()));
+    await neitherAgain(screen, tries, unanswered === ROOF ? UNREACHED : REASON);
+    const door = await pressed(screen, "Try again", "move_task");
+    await screen.leave();
+    await routeOnce(page, MOVE, refuse());
+    await answered(page, "move_task", door);
+    await screen.comeBack();
+    await expect(screen.late).toHaveText(
+      [DOOR, ROOF].map(
+        (title) => `${(title === unanswered ? mayNotBeIn : notIn)(title)} Try again`,
+      ),
+    );
+  });
+}
+
+test("a Task whose first move into its Project had no answer may have been put in it, as said once its Try again is refused after a switch of Context", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await notPutIn(screen, [unreached, refuse()]);
+  const door = await pressed(screen, "Try again", "move_task");
+  await screen.leave();
+  await routeOnce(page, MOVE, refuse());
+  await answered(page, "move_task", door);
+  await screen.comeBack();
+  await expect(screen.late).toHaveText([
+    `${mayNotBeIn(DOOR)} Try again`,
+    `${notIn(ROOF)} Try again`,
+  ]);
+});
+
+test("a Task put in another Project from its page, while a Try again to put it in the first is on its way, is not offered it again once that is refused", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await notPutIn(screen);
+  const door = await pressed(screen, "Try again", "move_task", unreached);
+  await screen.leave();
+  await screen.comeBack();
+  await putIn(screen, DOOR, LIGHTS);
+  await expect(screen.row(LIGHTS)).toContainText("2 actionable");
+  await button(screen.pageOf(DOOR), "Back to Attention").click();
+  await routeOnce(page, MOVE, refuse());
+  await answered(page, "move_task", door);
+  await expect(screen.late).toHaveText([mayNotBeIn(DOOR, UNREACHED), `${notIn(ROOF)} Try again`]);
+});
+
+test("a Task not put in its Project by a Try again, then sent to another from its page before a switch of Context, is said on coming back with no Try again", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await notPutIn(screen);
+  await neitherAgain(screen);
+  await routeOnce(page, MOVE, refuse(AGAIN));
+  await putIn(screen, DOOR, LIGHTS);
+  await expect(screen.pageOf(DOOR).getByRole("alert")).toHaveText(AGAIN);
+  await screen.leave();
+  await screen.comeBack();
+  await expect(screen.late).toHaveText([notIn(DOOR), `${notIn(ROOF)} Try again`]);
+});
+
+/** Put a Task in a Project from its page. */
+async function putIn({ open, pageOf }: Screen, title: string, project: string) {
+  await open(title);
+  await pageOf(title)
+    .getByRole("button", { name: /^Project / })
+    .click();
+  await pageOf(title).getByRole("combobox", { name: "Find a Project" }).fill(project);
+  await pageOf(title).getByRole("option", { name: project, exact: true }).click();
+}
+
+/** Changes made from a page while the line says what another was refused. */
+const UNDER: { named: string; of: string; tool: string; make: Offered["make"]; says: RegExp }[] = [
+  {
+    named: "a Task's Drop",
+    of: LOCK,
+    tool: "drop_task",
+    make: onPage(LOCK, /^Drop/),
+    says: new RegExp(`^Dropped “${LOCK}”. Reopen$`),
+  },
+  {
+    named: "a finish by a Task's round control",
+    of: LOCK,
+    tool: "finish_task",
+    async make(screen) {
+      await screen.open(LOCK);
+      await screen.pageOf(LOCK).getByRole("checkbox", { name: LOCK, exact: true }).click();
+    },
+    says: /^$/,
+  },
+  {
+    named: "a Project's move",
+    of: LIGHTS,
+    tool: "move_record",
+    async make(screen) {
+      const { home, pageOf } = screen;
+      const from = pageOf(LIGHTS);
+      await onPage(LIGHTS, /^Move to another Context/)(screen);
+      await from.getByRole("combobox", { name: "Move to" }).selectOption({ label: home });
+      await expect(from.getByRole("list", { name: "What moves" })).toBeVisible();
+      await button(from, "Move it").click();
+    },
+    says: new RegExp(`^“${LIGHTS}” moved to `),
+  },
+];
+
+for (const { named, of, tool, make, says } of UNDER) {
+  for (const back of [false, true]) {
+    test(`a refusal on the line as ${named} is sent goes once that is made, ${back ? "the person having switched away and come back" : "after a switch of Context"}`, async ({
+      page,
+    }, testInfo) => {
+      const screen = await overAttention(page, testInfo);
+      // Of another Entry, so a Project's move leaves Attention a row to come back to.
+      await screen.elsewhere("record_entry", { words: "Gates", tasks: [{ title: LATCH }] });
+      await expect(screen.row(LATCH)).toBeVisible();
+      await offered(screen, FINISHED);
+      await refusedOnLine(screen, FINISHED);
+      const call = await holdCall(page, callOf(tool));
+      await make(screen);
+      await call.asked();
+      await screen.leave();
+      if (back) {
+        await screen.comeBack();
+        await expect(screen.row(LATCH)).toBeVisible();
+        await expect(screen.line).toHaveText(`${FINISHED.was} ${REASON} Try again`);
+      }
+      await answered(page, tool, call);
+      if (!back) {
+        await saidNowhere(page, of);
+        await screen.comeBack();
+      }
+      await expect(screen.row(LATCH)).toBeVisible();
+      await expect(screen.line).toHaveText(says);
+      await expect(screen.late).toHaveCount(0);
+    });
+  }
+}
+
+test("a refusal on the line as a Task's Drop is sent stays, by name, where that is refused too after a switch of Context", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await offered(screen, DROPPED);
+  await refusedOnLine(screen, DROPPED);
+  const call = await holdCall(page, callOf("drop_task"), refuse(AGAIN));
+  await onPage(LOCK, /^Drop/)(screen);
+  await call.asked();
+  await screen.leave();
+  await answered(page, "drop_task", call);
+  await screen.comeBack();
+  await expect(screen.late).toHaveText([
+    `${DROPPED.was} ${REASON} Try again`,
+    `“${LOCK}” was not dropped. ${AGAIN} Try again`,
+  ]);
+});
+
+test("a refusal gone late, tried again and refused since a Task's Drop was sent, stays once that is made", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await offered(screen, DROPPED);
+  await refusedOnLine(screen, DROPPED);
+  const call = await holdCall(page, callOf("drop_task"));
+  await onPage(LOCK, /^Drop/)(screen);
+  await call.asked();
+  await screen.leave();
+  await screen.comeBack();
+  await routeOnce(page, callOf(DROPPED.tool), refuse(AGAIN));
+  await press(button(screen.late, "Try again"));
+  await expect(screen.line).toHaveText(`${DROPPED.was} ${AGAIN} Try again`);
+  await answered(page, "drop_task", call);
+  await expect(screen.said).toHaveText(`Dropped “${LOCK}”. Reopen`);
+  await expect(screen.late).toHaveText(`${DROPPED.was} ${AGAIN} Try again`);
+});
+
+for (const made of [false, true]) {
+  test(`the line's Try again of a Reopen, its refusal ended by another change while it is on its way, says ${made ? "it is made" : "why it is refused again"}`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overAttention(page, testInfo);
+    await offered(screen, DROPPED);
+    await refusedOnLine(screen, DROPPED);
+    const call = await pressed(screen, "Try again", DROPPED.tool, made ? goesOn : refuse(AGAIN));
+    await screen.open(LOCK);
+    const day = screen.pageOf(LOCK).getByLabel("Due Date", { exact: true });
+    await day.fill("2098-03-05");
+    await day.blur();
+    await button(screen.pageOf(LOCK), "Back to Attention").click();
+    await expect(screen.line).toHaveText("");
+    await answered(page, DROPPED.tool, call);
+    await expect(screen.line).toHaveText(made ? DROPPED.made : `${AGAIN} Try again`);
+  });
+}
