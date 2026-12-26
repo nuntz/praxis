@@ -90,6 +90,10 @@ export type PageChanges = {
   holds: (of: Opened) => boolean;
   /** A change is sent: this record's pages are held until what this returns is called. */
   hold: (of: Opened) => () => void;
+  /** The answer to a change is in that had this record leave Attention, and says where it went. */
+  left: (of: Opened) => void;
+  /** How many such answers have come: one more since a read was sent, that read has none to say. */
+  timesLeft: (of: Opened) => number;
   /** The panel shown now, or null while no page is. */
   panel: () => ShownPanel | null;
   /** Called in a panel's setup: it is the one shown until it is disposed. */
@@ -99,6 +103,9 @@ export type PageChanges = {
 export function createPageChanges(): PageChanges {
   // The records whose pages are held, by their own keys.
   const [held, setHeld] = createSignal<ReadonlySet<string>>(new Set());
+  // How many times each record has left by a change's answer, by its key.
+  const lefts = new Map<string, number>();
+  const timesLeft = (of: Opened) => lefts.get(openKey(of)) ?? 0;
   let shown: ShownPanel | null = null;
   return {
     holds: (of) => held().has(openKey(of)),
@@ -107,6 +114,8 @@ export function createPageChanges(): PageChanges {
       setHeld((records) => new Set(records).add(key));
       return () => setHeld((records) => new Set([...records].filter((each) => each !== key)));
     },
+    left: (of) => void lefts.set(openKey(of), timesLeft(of) + 1),
+    timesLeft,
     panel: () => shown,
     shows(panel) {
       shown = panel;

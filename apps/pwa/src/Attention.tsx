@@ -525,7 +525,10 @@ export function Attention(props: {
   function landed(of: Opened, done: Landed) {
     if (done.shows) pageChanges.panel()?.place(done.shows);
     if (done.says) say(done.says);
-    if (done.leaves) pageChanges.panel()?.leave(of);
+    if (done.leaves) {
+      pageChanges.left(of);
+      pageChanges.panel()?.leave(of);
+    }
   }
 
   /**

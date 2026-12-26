@@ -278,7 +278,8 @@ export function Inspector(props: {
    * deleted, it is in the Trash, with Restore, as a delete made from it says; else it is no longer
    * in this Context, as when it moved with its Entry or by itself to another. Not while a change that
    * holds the record's pages is out, whose own answer says what became of it. Gone, the page says
-   * nothing of it. The person having gone back meanwhile, it is said all the same.
+   * nothing of it. Nor once such an answer, in while the Trash was read, has said so: a move left
+   * with no answer, then made again. The person having gone back meanwhile, it is said all the same.
    */
   async function unread(
     of: Opened,
@@ -291,8 +292,10 @@ export function Inspector(props: {
     if (props.changes.holds(of)) return leftToAnswer(of);
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (named === undefined) return failed;
+    const before = props.changes.timesLeft(of);
     const trashed = await inTrash(current, callTool, of.id);
-    if (!current()) return asHeld();
+    // What the answer said stays said.
+    if (!current() || props.changes.timesLeft(of) !== before) return asHeld();
     if (props.changes.holds(of)) return leftToAnswer(of);
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.

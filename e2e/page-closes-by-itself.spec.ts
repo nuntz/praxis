@@ -1,4 +1,4 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { APIResponse, Locator, Page, TestInfo } from "@playwright/test";
 import {
   attentionTab,
   callContextTool,
@@ -515,6 +515,35 @@ test("a Project's move made, its answer lost, closes its page, and the line says
   await moveIt.click();
   await expect(pages).toHaveCount(0);
   await says(`${LIGHTS} is no longer in this Context.`);
+});
+
+test("a Project's move whose answer was lost, made again while its page reads the Trash, stays said once that read is in", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { pages, offerMove } = await besideTheJournal(page, testInfo);
+  const { moveIt, movedSaid } = await offerMove(away);
+  const trash = await holdAnswers(page, "list_trash");
+  // Asked again while the Project is on its way still, a move is answered as it was: its first
+  // answer, lost, stands in for that, since here the Project has arrived by then.
+  let made: APIResponse | undefined;
+  await page.route(/\/tools\/move_record$/, async (route) => {
+    if (made) return route.fulfill({ response: made });
+    made = await route.fetch();
+    await route.abort();
+  });
+  await moveIt.click();
+  // Held no more, the page finds its Project gone and asks the Trash.
+  await trash.sent({});
+  await expect(moveIt).not.toHaveAttribute("aria-disabled");
+  await moveIt.click();
+  await expect(pages).toHaveCount(0);
+  await expect(movedSaid).toBeAttached();
+  const trashRead = page.waitForResponse(/\/tools\/list_trash$/);
+  await trash.stop();
+  await (await trashRead).finished();
+  await drawn(page);
+  await expect(movedSaid).toBeAttached();
 });
 
 test("a Project's move answered once a Task's page is opened from the Journal in the place of its own leaves that page open and its focus in it", async ({
