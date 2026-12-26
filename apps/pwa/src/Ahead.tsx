@@ -7,7 +7,7 @@ import { todayIn } from "./days.tsx";
 import { AHEAD, openKey } from "./open-key.ts";
 import { ReadFailed } from "./ReadFailed.tsx";
 import { shortDay } from "./short-day.ts";
-import { dueMark, type OnFinished, type SendAgain } from "./TaskItem.tsx";
+import { dueMark, type FinishRefused, type OnFinished } from "./TaskItem.tsx";
 
 /**
  * How far the weeks ahead reach, from the days they cover, both ends included: "the next 4 weeks"
@@ -44,11 +44,8 @@ export function WeeksAhead(props: {
   ) => void;
   /** A change made from them is in: the column ends what a change from it was refused. */
   onChange: () => void;
-  /**
-   * A change from a row refused, said on Attention's line, with how to send it again and the row's
-   * key (section 8.3).
-   */
-  onRefused: (message: string, again: SendAgain | undefined, key: string) => void;
+  /** A change from a row refused, said on Attention's line, with the row's key (section 8.3). */
+  onRefused: (refused: FinishRefused, key: string) => void;
   /** A change sent from a row, by its key, before its answer. */
   onSending: (key: string) => void;
   /** The list they are drawn in, which takes the focus their read's Try again had once one is shown. */
@@ -160,7 +157,7 @@ function AheadEntry(props: {
   onFinished: OnFinished;
   onOpenProject: (project: Project, key: string) => void;
   flagged: (projectId: string) => boolean;
-  onRefused: (message: string, again: SendAgain | undefined, key: string) => void;
+  onRefused: (refused: FinishRefused, key: string) => void;
   onSending: (key: string) => void;
 }) {
   const item = props.item;
@@ -175,7 +172,7 @@ function AheadEntry(props: {
         openKey={key}
         onTask={props.onTask}
         onFinished={props.onFinished}
-        onProblem={(message, { again }) => props.onRefused(message, again, key)}
+        onProblem={(_, refused) => props.onRefused(refused, key)}
         onSending={() => props.onSending(key)}
       />
     );

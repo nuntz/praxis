@@ -139,7 +139,7 @@ export type SendAgain = LineAction;
 
 /** A round control's change refused: which, why, and how to send it again from the control. */
 export type FinishRefused = {
-  task: Pick<Task, "id" | "title">;
+  task: Finish["task"];
   /** A finish, or else a Reopen. */
   finish: boolean;
   why: NotMade;
@@ -254,7 +254,7 @@ export async function finishAgain(
   callTool: CallTool,
   task: Pick<Task, "id" | "title">,
   finish: boolean,
-): Promise<{ made: Task | null } | { notMade: NotMade }> {
+): ReturnType<typeof sendFinish> {
   const unsent = unsentFinishOf(task.id);
   if (unsent) {
     if (finish) return { made: null };
@@ -266,8 +266,7 @@ export async function finishAgain(
   }
   const answered = markOut(task.id, finish);
   try {
-    const answer = await sendFinish(contextId, callTool, task, finish);
-    return "notMade" in answer ? answer : { made: answer.made?.task ?? null };
+    return await sendFinish(contextId, callTool, task, finish);
   } finally {
     answered();
   }

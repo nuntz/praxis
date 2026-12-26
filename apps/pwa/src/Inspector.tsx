@@ -68,6 +68,7 @@ import {
   waitTargetsOffered,
 } from "./Pickers.tsx";
 import {
+  finishChange,
   type Landed,
   type PageChange,
   type PageChanges,
@@ -85,7 +86,6 @@ import { SettlingField } from "./SettlingField.tsx";
 import {
   createFinishing,
   type FinishRefused,
-  finishAgain,
   Marks,
   projectMarks,
   TaskMarks,
@@ -753,19 +753,8 @@ export function Inspector(props: {
    * A finish or a Reopen from a round control was refused, on the Task's own page or on a row of
    * the page of `from`, as its Project's: said there or late, as any change made from a page is.
    */
-  function finishRefused({ task, finish, why }: FinishRefused, from: Opened) {
-    const { id, title } = task;
-    const of: Opened = { kind: "task", id };
-    const change = pageChange({
-      sent: { of, named: title, tool: finish ? "finish_task" : "reopen_task", input: { id } },
-      holds: false,
-      async send(call) {
-        const answer = await finishAgain(contextId, call, { id, title }, finish);
-        if ("notMade" in answer) return answer;
-        return { landed: answer.made ? { shows: { task: answer.made } } : {} };
-      },
-    });
-    props.late.refused(change, from, why);
+  function finishRefused(refused: FinishRefused, from: Opened) {
+    props.late.refused(finishChange(contextId, refused), from, refused.why);
   }
 
   // Each Project's.

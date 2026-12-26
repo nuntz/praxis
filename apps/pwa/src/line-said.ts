@@ -3,6 +3,7 @@ import { madeOrNot, type NotMade } from "./late-words.ts";
 import { latestRead } from "./latest-read.ts";
 import { type NotPutIn, putTasksIn } from "./next-task.ts";
 import { type Opened, openKey } from "./open-key.ts";
+import type { PageChange } from "./page-changes.ts";
 import {
   FINISH_ON_ITS_WAY,
   type Finish,
@@ -26,9 +27,10 @@ export type Said = {
   text: string;
   /**
    * Undoes the change, or tries again what it could not do: null once that is done, or why it was
-   * refused.
+   * refused. `change` is the one it sends, by which it is named as refused late: once the column is
+   * gone, or, where these words are a refusal's, from when it goes.
    */
-  undo?: { label: string; run: LineAction };
+  undo?: { label: string; run: LineAction; change?: PageChange };
   /** The row an undo brings back, by its `data-open-key`, which the focus then goes to. */
   returnsTo?: string;
   /** What the line says once the undo is done: a Reopen is said, until another change. */

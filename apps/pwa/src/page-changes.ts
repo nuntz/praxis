@@ -4,6 +4,7 @@ import { keptByContext } from "./by-context.ts";
 import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
 import type { Said } from "./line-said.ts";
 import { type Opened, openKey } from "./open-key.ts";
+import { type Finish, type FinishRefused, finishAgain } from "./TaskItem.tsx";
 import type { CallTool } from "./tools.ts";
 
 /** What a change made from a page does on the screen once it is in. */
@@ -12,6 +13,8 @@ export type Landed = {
   shows?: { task: Task } | { project: Project };
   /** What the line at Attention's top says, where the change says anything. */
   says?: Said;
+  /** A Task finished as from its row, which that line says. */
+  finished?: Finish;
   /** The record has left Attention: every page of it closes. */
   leaves?: true;
   /** The Project a Task was turned into, whose page takes the Task's place. */
@@ -19,8 +22,9 @@ export type Landed = {
 };
 
 /**
- * A change made from a Task's or a Project's page, whole: refused once its page is gone, it is
- * named and sent again from here, by whatever column is then drawn for its Context (section 8.3).
+ * A change made from a Task's or a Project's page, or from a row, whole: refused once its page is
+ * gone, or its row's column, it is named and sent again from here, by whatever column is then drawn
+ * for its Context (section 8.3).
  */
 export type PageChange = {
   /** What was asked, as its words name it. */
@@ -64,6 +68,37 @@ export function toolChange<N extends ToolName>(
       ) => Promise<ToolResult<ToolOutput[N]>>;
       const answer = await madeOrNot(call(tool, input));
       return "made" in answer ? { landed: lands(answer.made) } : answer;
+    },
+  });
+}
+
+/**
+ * A round control's finish or Reopen, refused, as the change to send again with its control gone.
+ * A finish `fromRow`, of Attention or the weeks ahead, is said once made as one from its row is.
+ */
+export function finishChange(
+  contextId: string,
+  { task, finish }: FinishRefused,
+  { fromRow = false } = {},
+): PageChange {
+  const { id, title } = task;
+  return pageChange({
+    sent: {
+      of: { kind: "task", id },
+      named: title,
+      tool: finish ? "finish_task" : "reopen_task",
+      input: { id },
+    },
+    holds: false,
+    async send(callTool) {
+      const answer = await finishAgain(contextId, callTool, task, finish);
+      if ("notMade" in answer) return answer;
+      const { made } = answer;
+      const landed: Landed = made ? { shows: { task: made.task } } : {};
+      if (finish && fromRow) {
+        landed.finished = { task, finished: made?.task ?? null, changed: made?.changed ?? false };
+      }
+      return { landed };
     },
   });
 }
