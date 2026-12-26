@@ -1,4 +1,5 @@
 import type { ToolResult } from "@praxis/domain";
+import { answeredAs } from "./answers.ts";
 import type { LateRefusals, RefusedChange } from "./late-refusals.ts";
 import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
 import { readAlone } from "./latest-read.ts";
@@ -101,7 +102,7 @@ export function reopening(
   const undone = task ? reopenedSaid(named) : `Reopened ${named}.`;
   const sent: ChangeSent = { of, named, tool: task ? "reopen_task" : "reopen_project", input };
   const reopen: LineAction = (call) =>
-    refusal(task ? call("reopen_task", input) : call("reopen_project", input));
+    task ? reopenTask(call, of.id) : refusal(call("reopen_project", input));
   return { undone, undo: offers("Reopen", sent, run ?? reopen, undone) };
 }
 
@@ -109,6 +110,14 @@ export function reopening(
 async function refusal(answer: Promise<ToolResult<unknown>>): Promise<NotMade | null> {
   const result = await madeOrNot(answer);
   return "notMade" in result ? result.notMade : null;
+}
+
+/** Reopen a Task from the line, its rows showing it so before their list is read again. */
+async function reopenTask(callTool: CallTool, id: string): Promise<NotMade | null> {
+  const result = await madeOrNot(callTool("reopen_task", { id }));
+  if ("notMade" in result) return result.notMade;
+  answeredAs(result.made.record);
+  return null;
 }
 
 /**
@@ -158,7 +167,7 @@ export function finishSaid(finish: Finish, timeZone: string): Said {
     returnsTo: openKey(of),
     ...reopening(of, task.title, async (call, sending) => {
       const unsent = unsentFinishOf(task.id);
-      if (unsent === null) return refusal(call("reopen_task", { id: task.id }));
+      if (unsent === null) return reopenTask(call, task.id);
       if (beingSent() === unsent.id) return { kind: "not sent", message: FINISH_ON_ITS_WAY };
       sending();
       discardUnsent(unsent.id);

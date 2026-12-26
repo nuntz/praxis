@@ -1,6 +1,7 @@
 import type { Task, ToolOutput, ToolResult } from "@praxis/domain";
-import { type Accessor, createComputed, onCleanup } from "solid-js";
+import { type Accessor, createComputed, createEffect, on, onCleanup, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
+import { answersSoFar } from "./answers.ts";
 import { type FollowedRead, followedRead } from "./followed-read.ts";
 import { useCallTool, useContextId } from "./tools.ts";
 import { onSent, toSend, unsent, unsentFinishOf } from "./unsent.ts";
@@ -8,12 +9,17 @@ import { onSent, toSend, unsent, unsentFinishOf } from "./unsent.ts";
 /** The views Attention shows: its own sections, and the weeks ahead opened from its Due section. */
 type AttentionTool = "view_attention" | "view_ahead";
 
-export type FollowedView<V> = FollowedRead<V> & {
+/** A view as read, and how many finishes and Reopens were answered as that read was sent. */
+type ReadView<V> = { view: V; answersIn: number };
+
+export type FollowedView<V> = FollowedRead<ReadView<V>> & {
   /**
    * The view as last read, without the Tasks finished Unsent on this Device: a store, each read
    * placed in it by id, so what a read leaves unchanged keeps its place on the screen.
    */
   view: Accessor<V | null>;
+  /** How many answers the view shown can hold: a Task answered since is as its answer said. */
+  answersIn: Accessor<number>;
 };
 
 /**
@@ -21,7 +27,9 @@ export type FollowedView<V> = FollowedRead<V> & {
  * what is Attention's own:
  *
  * - It reads again on any change whose Effects are not all on Entries, since an Entry's words move
- *   nothing in it, and once a finish this Device sent for its Context is in.
+ *   nothing in it, and once a finish this Device sent for its Context is in. So it does once any
+ *   round control's finish or Reopen is answered, wherever it was pressed: until then its rows show
+ *   the Task as answered (`answersIn`), and a read sent after the answer always follows to settle it.
  * - A Task finished Unsent leaves it at the tap, before the server has heard (section 8.8), with
  *   nothing read.
  * - A read that fails but for want of the network says so in the view's words (`failedSaid`). A
@@ -52,19 +60,28 @@ export function followAttentionView<N extends AttentionTool>(options: {
   type V = ToolOutput[N];
   const callTool = useCallTool();
   const contextId = useContextId();
-  const followed = followedRead<V>({
-    async read(): Promise<ToolResult<V>> {
+  // How many answers were in as the last read was sent, shown yet or not.
+  let sentWith = 0;
+  const followed = followedRead<ReadView<V>>({
+    async read(): Promise<ToolResult<ReadView<V>>> {
+      const answersIn = untrack(answersSoFar);
+      sentWith = answersIn;
       // Neither view takes anything but its defaults, and `N` is the tool called, so its answer
       // is its view.
       const result = await callTool<AttentionTool>(options.tool, {});
-      return result.ok ? { ok: true, value: options.keyed(result.value as V) } : result;
+      if (!result.ok) return result;
+      return { ok: true, value: { view: options.keyed(result.value as V), answersIn } };
     },
     // A change to a Task, a Project, a Person a Task is Delegated to, or the Context, whose time
     // zone moves today, moves the view. An Entry's words move nothing in it.
     readAgainOn: (change) => change.effects.some((effect) => effect.kind !== "entry"),
-    offline(): V | null {
+    offline(): ReadView<V> | null {
       const held = options.offline?.() ?? null;
-      return held && options.keyed(held);
+      if (held === null) return null;
+      // Shown for a read that failed, it holds no answer in since the last one shown; shown first,
+      // as on coming back to its Context, it is all there is to go by.
+      const answersIn = untrack(followed.answered)?.answersIn ?? untrack(answersSoFar);
+      return { view: options.keyed(held), answersIn };
     },
     failedSaid: options.failedSaid,
     onShown: (offline) => options.onShown?.(offline),
@@ -72,7 +89,7 @@ export function followAttentionView<N extends AttentionTool>(options: {
 
   const [shown, setShown] = createStore<{ view: V | null }>({ view: null });
   createComputed(() => {
-    const last = followed.answered();
+    const last = followed.answered()?.view ?? null;
     const finishesToSend = unsent().some((write) => write.kind === "finish" && toSend(write));
     const view =
       last && finishesToSend
@@ -89,8 +106,26 @@ export function followAttentionView<N extends AttentionTool>(options: {
       if (sent.context === contextId && sent.kind === "finish") void followed.read();
     }),
   );
+  // So does a finish or a Reopen answered, unless what sent it reads the view itself, as the said
+  // line's Reopen does once its answer is in: looked at once that has had its turn, so one is sent.
+  createEffect(
+    on(
+      answersSoFar,
+      (answered) => {
+        const turn = setTimeout(() => {
+          if (sentWith < answered) void followed.read();
+        });
+        onCleanup(() => clearTimeout(turn));
+      },
+      { defer: true },
+    ),
+  );
 
-  return { ...followed, view: () => shown.view };
+  return {
+    ...followed,
+    view: () => shown.view,
+    answersIn: () => followed.answered()?.answersIn ?? 0,
+  };
 }
 
 /**

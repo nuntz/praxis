@@ -33,6 +33,7 @@ import X from "lucide-solid/icons/x";
 import {
   createComputed,
   createEffect,
+  createMemo,
   createSignal,
   For,
   type JSX,
@@ -44,6 +45,7 @@ import {
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { type CameUpSaid, cameUpWords, TaskRow } from "./AttentionRows.tsx";
+import { answeredAs, answersSoFar, asAnswered, tasksAsAnswered } from "./answers.ts";
 import { showCut } from "./cut.ts";
 import { todayIn } from "./days.tsx";
 import { createScrolledAway } from "./design/Peer.tsx";
@@ -114,8 +116,18 @@ function recordOf(page: Page): Opened {
   return { kind: "task", id: page.task };
 }
 
-/** The Task and the Project the pages show, each as last read or as a write's answer gave it. */
-type Held = { task: Task | null; project: Project | null };
+/**
+ * The Task and the Project the pages show, each as last read or as a write's answer gave it, with
+ * how many finishes and Reopens had been answered as that read was sent or that answer came.
+ */
+type Held = {
+  task: Task | null;
+  taskAnswersIn: number;
+  project: Project | null;
+  projectAnswersIn: number;
+};
+
+const NONE_HELD: Held = { task: null, taskAnswersIn: 0, project: null, projectAnswersIn: 0 };
 
 const CHOICE_TITLES = {
   recurrence: "Recurrence",
@@ -199,14 +211,17 @@ export function Inspector(props: {
     async read(current) {
       const of = untrack(subject);
       if (!of) return asHeld();
+      const answersIn = untrack(answersSoFar);
       if (of.kind === "task") {
         const result = await callTool("get_task", { id: of.id });
         if (!result.ok) return await unread(of, result, current);
-        return { ok: true, value: { ...untrack(held), task: result.value } };
+        const read = { task: result.value, taskAnswersIn: answersIn };
+        return { ok: true, value: { ...untrack(held), ...read } };
       }
       const result = await callTool("get_project", { id: of.id });
       if (!result.ok) return await unread(of, result, current);
-      return { ok: true, value: { ...untrack(held), project: result.value } };
+      const read = { project: result.value, projectAnswersIn: answersIn };
+      return { ok: true, value: { ...untrack(held), ...read } };
     },
     followsLive: false,
     // With no network the page shows the record as Attention holds it, from the Offline Copy
@@ -217,14 +232,24 @@ export function Inspector(props: {
       return shown === null ? null : held();
     },
   });
-  const held = () => records.answered() ?? { task: null, project: null };
-  const task = () => held().task;
-  const project = () => held().project;
+  const held = () => records.answered() ?? NONE_HELD;
+  // A Task finished or reopened since, from its page, a row or the said line, is as its answer gave
+  // it, on its own page and in its place on its Project's, until either is read again.
+  const task = () => {
+    const { task, taskAnswersIn } = held();
+    return task && asAnswered(task, taskAnswersIn);
+  };
+  const project = createMemo(() => {
+    const { project, projectAnswersIn } = held();
+    return project && tasksAsAnswered(project, projectAnswersIn);
+  });
   // The records the pages were opened with, as their rows held them, until read afresh: the first
   // page's, or each page's, as a reload into a Release opens them again (section 8.8).
   records.amend(() => ({
     task: props.pages.findLast((page) => page.kind === "task")?.held ?? null,
+    taskAnswersIn: untrack(answersSoFar),
     project: props.pages.findLast((page) => page.kind === "project")?.held ?? null,
+    projectAnswersIn: untrack(answersSoFar),
   }));
   // Each record the pages have shown, by its key, as last named: a day still settling as its page
   // goes is sent once the page has gone, and names its record all the same.
@@ -331,17 +356,12 @@ export function Inspector(props: {
 
   /** A Task or a Project shown as a write's answer or its row gave it, a read still out sent again. */
   function hold(record: { task: Task } | { project: Project }) {
-    records.amend((shown) => ({ task: null, project: null, ...shown, ...record }));
-  }
-
-  /**
-   * The person made a change from the pages: what one was refused is said no more (section 8.3), and
-   * the view under them is told. A finish kept Unsent ends that refusal too, and nothing is read, as
-   * Attention leaves it out itself.
-   */
-  function changedHere() {
-    records.endRefusal();
-    props.onChanged();
+    const answersIn = untrack(answersSoFar);
+    const placed =
+      "task" in record
+        ? { task: record.task, taskAnswersIn: answersIn }
+        : { project: record.project, projectAnswersIn: answersIn };
+    records.amend((shown) => ({ ...(shown ?? NONE_HELD), ...placed }));
   }
 
   // While a change is out, the pages of its record stay as they were when it was sent: nothing on
@@ -741,7 +761,12 @@ export function Inspector(props: {
   async function reopenTask() {
     const id = shownTask()?.id;
     if (id === undefined) return;
-    await make(toolChange(taskNamed(id), "reopen_task", { id }, showsTask, FREE));
+    const reopened = (answer: { record: Task }) => {
+      // Its Project's page under it, and its rows, show it open too, as after a round control's.
+      answeredAs(answer.record);
+      return showsTask(answer);
+    };
+    await make(toolChange(taskNamed(id), "reopen_task", { id }, reopened, FREE));
   }
 
   /**
@@ -946,11 +971,7 @@ export function Inspector(props: {
                   onReopen={() => void reopenTask()}
                   onDelete={() => void deleteTask()}
                   onOpenEntry={props.toJournalEntry}
-                  onTask={(changedTask) => {
-                    placeTask(changedTask);
-                    changedHere();
-                  }}
-                  onKept={() => records.endRefusal()}
+                  onFinishIn={() => records.endRefusal()}
                   onSending={props.onSending}
                   onRefused={(refused) => finishRefused(refused, recordOf(page))}
                 />
@@ -974,8 +995,7 @@ export function Inspector(props: {
                   onEnd={(end) => void endProject(end)}
                   onReopen={() => void reopenProject()}
                   onDelete={() => void deleteProject()}
-                  onChanged={changedHere}
-                  onKept={() => records.endRefusal()}
+                  onFinishIn={() => records.endRefusal()}
                   onSending={props.onSending}
                   onRefused={(refused) => finishRefused(refused, recordOf(page))}
                 />
@@ -1305,9 +1325,11 @@ function TaskPage(props: {
   onDelete: () => void;
   /** Open its Entry in the Journal; the page stays as it is. */
   onOpenEntry: (id: string) => void;
-  onTask: (task: Task) => void;
-  /** Its finish kept Unsent on this Device: what a finish sent gives `onTask` instead. */
-  onKept: () => void;
+  /**
+   * A finish or Reopen from its round control is in, or its finish kept Unsent: what a change was
+   * refused is said no more (section 8.3). Attention reads itself again, as on any such answer.
+   */
+  onFinishIn: () => void;
   /** A finish or Reopen sent from its round control: what it gives is called once it is in. */
   onSending: () => () => void;
   onRefused: (refused: FinishRefused) => void;
@@ -1315,10 +1337,9 @@ function TaskPage(props: {
   const callTool = useCallTool();
   const finishing = createFinishing({
     task: () => props.task,
-    onTask: props.onTask,
-    onFinished: (finish) => {
-      if (finish.finished === null) props.onKept();
-    },
+    onTask: () => props.onFinishIn(),
+    // Kept Unsent, a finish gives `onTask` nothing.
+    onFinished: () => props.onFinishIn(),
     onSending: props.onSending,
     onProblem: props.onRefused,
   });
@@ -1538,9 +1559,8 @@ function ProjectPage(props: {
   onEnd: (end: "finish_project" | "drop_project") => void;
   onReopen: () => void;
   onDelete: () => void;
-  onChanged: () => void;
-  /** A finish of one of its Tasks kept Unsent on this Device. */
-  onKept: () => void;
+  /** A finish or Reopen of one of its Tasks from its row, as its Task's page has it. */
+  onFinishIn: () => void;
   /** A finish or Reopen of one of its Tasks sent from its row: what it gives is called once in. */
   onSending: () => () => void;
   onRefused: (refused: FinishRefused) => void;
@@ -1600,11 +1620,9 @@ function ProjectPage(props: {
                     timeZone={props.timeZone}
                     openKey={openKey({ kind: "task", id })}
                     onOpen={() => props.onOpenTask(task())}
-                    onTask={() => props.onChanged()}
-                    // Kept Unsent, a finish is a change made too; one sent gives `onTask`.
-                    onFinished={(finish) => {
-                      if (finish.finished === null) props.onKept();
-                    }}
+                    onTask={() => props.onFinishIn()}
+                    // Kept Unsent, a finish is a change made too, and gives `onTask` nothing.
+                    onFinished={() => props.onFinishIn()}
                     onSending={props.onSending}
                     onProblem={props.onRefused}
                   />

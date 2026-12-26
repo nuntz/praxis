@@ -2,6 +2,7 @@ import {
   type Attention as AttentionView,
   type CameUp,
   dayIn,
+  type Project,
   type Task,
   type ToolResult,
 } from "@praxis/domain";
@@ -16,6 +17,7 @@ import UserRound from "lucide-solid/icons/user-round";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { WeeksAhead } from "./Ahead.tsx";
 import { type CameUpSaid, followText, ProjectRow, TaskRow } from "./AttentionRows.tsx";
+import { asAnswered, tasksAsAnswered } from "./answers.ts";
 import { createArrowList } from "./arrow-list.ts";
 import {
   attentionLineIn,
@@ -92,7 +94,7 @@ export function Attention(props: {
   const callTool = useCallTool();
   const heldChanges = useHeldChanges();
   // A Task finished Unsent leaves Attention at once, before the server has heard (section 8.8).
-  const { view, answered, problem, failures, read } = followAttentionView({
+  const { view, answered, answersIn, problem, failures, read } = followAttentionView({
     tool: "view_attention",
     failedSaid: "Attention could not be read.",
     without: withoutUnsentFinishes,
@@ -287,6 +289,9 @@ export function Attention(props: {
     focusKeeper.opened(key, openKey(page));
     setPages([page]);
   }
+  /** A Project's page, opened from its row with the Project as its list holds it. */
+  const openProject = (project: Project, key: string) =>
+    open({ kind: "project", id: project.id, held: project }, key);
   // Opened from a Run's fold or the Journal, a page is opened as from its row, wherever that row is.
   props.giveToPage((record) => open(record, openKey(record)));
 
@@ -512,11 +517,11 @@ export function Attention(props: {
       // Why it came up goes with it to its page, which says it among its marks (section 8.3).
       onOpen={() =>
         open(
-          { kind: "task", id: task.id, held: task, cameUp: place },
+          { kind: "task", id: task.id, held: asAnswered(task, answersIn()), cameUp: place },
           openKey({ kind: "task", id: task.id }),
         )
       }
-      onTask={() => void read()}
+      answersIn={answersIn()}
       onFinished={finishedFromRow}
       onProblem={(refused) => rowRefused(refused, openKey({ kind: "task", id: task.id }))}
       onSending={() => {
@@ -670,9 +675,7 @@ export function Attention(props: {
                             });
                           }}
                           flagged={flagged}
-                          onOpenProject={(project, key) =>
-                            open({ kind: "project", id: project.id, held: project }, key)
-                          }
+                          onOpenProject={openProject}
                           onHide={() => {
                             // Given before they go, so the focus is never left on nothing, and
                             // scrolled to, since what was under them now starts at the toggle.
@@ -694,8 +697,8 @@ export function Attention(props: {
                           noOpenTask={flagged(item.project.id)}
                           openKey={openKey({ kind: "project", id: item.project.id }, "due")}
                           onOpen={() =>
-                            open(
-                              { kind: "project", id: item.project.id, held: item.project },
+                            openProject(
+                              tasksAsAnswered(item.project, answersIn()),
                               openKey({ kind: "project", id: item.project.id }, "due"),
                             )
                           }
@@ -728,8 +731,8 @@ export function Attention(props: {
                         noOpenTask={item.no_open_task}
                         openKey={openKey({ kind: "project", id: item.project.id })}
                         onOpen={() =>
-                          open(
-                            { kind: "project", id: item.project.id, held: item.project },
+                          openProject(
+                            tasksAsAnswered(item.project, answersIn()),
                             openKey({ kind: "project", id: item.project.id }),
                           )
                         }

@@ -90,11 +90,17 @@ jobs:
         run: bash scripts/install-chromium.sh
       - name: Browser journeys (Playwright, desktop and phone)
         run: bun run test:e2e
+      # Whenever a journey failed, one that then passed on its retry too, whose job is green: its
+      # trace is what a flaky one is worked from. Only a failure's output is kept
+      # (playwright.config.ts), so a run with none has nothing to upload.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ !cancelled() }}
+        # An upload that fails turns no green run red, which would be filed below as journeys red.
+        continue-on-error: true
         with:
           name: playwright-traces
           path: test-results/
+          if-no-files-found: ignore
           retention-days: 7
       # One open issue gathers every red run on master, a comment each, so a red day files one
       # issue; it is closed once the journeys it names are mended (docs/flaky-journeys.md). A run by

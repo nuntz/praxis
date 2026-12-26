@@ -15,6 +15,7 @@ import {
   onMount,
   Show,
 } from "solid-js";
+import { asAnswered } from "./answers.ts";
 import { todayIn } from "./days.tsx";
 import { openKey } from "./open-key.ts";
 import { taskRowKey } from "./row-keys.ts";
@@ -163,7 +164,13 @@ export function TaskRow(props: {
   openKey: string;
   /** Opens its page. A row with none, as the weeks ahead draws a Task, has no chevron either. */
   onOpen?: (() => void) | undefined;
-  onTask: (task: Task) => void;
+  /** Its finish or Reopen is answered, for a page: Attention's lists read again on any answer. */
+  onTask?: ((task: Task) => void) | undefined;
+  /**
+   * In Attention's lists, how many answers the list as read can hold (`answersIn`): its Task
+   * answered since, its round control shows it as answered until the list is read again.
+   */
+  answersIn?: number | undefined;
   onFinished?: OnFinished;
   /** A change from its round control refused, with how to send it again. */
   onProblem: (refused: FinishRefused) => void;
@@ -171,12 +178,19 @@ export function TaskRow(props: {
   onSending?: (() => (() => void) | undefined) | undefined;
 }) {
   const marks = createUniqueId();
+  const answered = () =>
+    props.answersIn === undefined ? props.task : asAnswered(props.task, props.answersIn);
   const finishing = createFinishing({
-    task: () => props.task,
-    onTask: props.onTask,
+    task: answered,
+    onTask: (task) => props.onTask?.(task),
     onFinished: props.onFinished,
     onProblem: props.onProblem,
     onSending: props.onSending,
+    // Its next Occurrence is made, so a Reopen would leave two open, as the said line has it.
+    leaving: () =>
+      props.task.recurrence !== null &&
+      answered() !== props.task &&
+      answered().state.is === "finished",
   });
   const lead = () => taskLead(props.task, props.timeZone, props.place, props.listedOn);
   const open = () => (props.task.state.is === "open" ? props.task.state : null);

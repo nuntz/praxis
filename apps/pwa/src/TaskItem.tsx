@@ -12,6 +12,7 @@ import {
 } from "@praxis/domain";
 import Calendar from "lucide-solid/icons/calendar";
 import { createSignal, Index, Show } from "solid-js";
+import { answeredAs } from "./answers.ts";
 import { todayIn } from "./days.tsx";
 import { madeOrNot, type NotMade, refusedBy, unanswered } from "./late-words.ts";
 import type { LineAction } from "./line-said.ts";
@@ -230,6 +231,7 @@ async function sendFinish(
   if (!finish) {
     const answer = await madeOrNot(callTool("reopen_task", { id: task.id }));
     if ("notMade" in answer) return answer;
+    answeredAs(answer.made.record);
     return { made: { task: answer.made.record, changed: answer.made.changed } };
   }
   try {
@@ -237,6 +239,7 @@ async function sendFinish(
     const outcome = await finishTask(contextId, task);
     if (outcome.kind === "refused") return { notMade: refusedBy(outcome) };
     if (outcome.kind === "unsent") return { made: null };
+    answeredAs(outcome.value);
     return { made: { task: outcome.value, changed: outcome.changed } };
   } catch (error) {
     return { notMade: unanswered(error) };
@@ -290,6 +293,11 @@ export function createFinishing(props: {
    * kept Unsent.
    */
   onSending?: (() => (() => void) | undefined) | undefined;
+  /**
+   * Whether the Task was finished with its next Occurrence made and its row, to leave its list, is
+   * still there: a press then sends nothing, since a Reopen would leave two open (section 3.5).
+   */
+  leaving?: (() => boolean) | undefined;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
@@ -384,9 +392,12 @@ export function createFinishing(props: {
 
   const dropped = () => props.task().state.is === "dropped";
 
-  /** A press on the round control while its finish or Reopen is on its way changes nothing. */
+  /**
+   * A press on the round control while its finish or Reopen is on its way changes nothing, nor one
+   * on a row that is leaving (`leaving`).
+   */
   function cancelPressWhileSending(event: MouseEvent) {
-    if (sending()) event.preventDefault();
+    if (sending() || props.leaving?.()) event.preventDefault();
   }
 
   return {
