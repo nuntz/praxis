@@ -53,10 +53,10 @@ import { inTrash } from "./in-trash.ts";
 import { recordAnchor } from "./Journal.tsx";
 import { EDITED_FIELD, LateRefusalsSaid } from "./LateRefusals.tsx";
 import type { LateRefusal, LateRefusals } from "./late-refusals.ts";
-import type { ChangeSent, NotMade } from "./late-words.ts";
+import type { ChangeSent } from "./late-words.ts";
 import { type Current, latestRead } from "./latest-read.ts";
 import type { Said } from "./line-said.ts";
-import { type ConfirmedMove, MoveRecord, moveInput, sendMove } from "./Move.tsx";
+import { type ConfirmedMove, type MoveOut, MoveRecord, moveInput, sendMove } from "./Move.tsx";
 import type { Aim } from "./next-task.ts";
 import { online } from "./online.ts";
 import { type Opened, openKey } from "./open-key.ts";
@@ -248,16 +248,37 @@ export function Inspector(props: {
     return subject()?.kind === "project" && shown?.id === subject()?.id ? shown : null;
   };
 
-  // The Project whose move, made from this panel, is in and said (`projectMoved`).
-  let movedAway: string | null = null;
+  // The record a read found gone while its pages were held, by its key, until they are held no more.
+  let goneWhileHeld: string | null = null;
+  /** A read found the record gone, its pages held: the answer they wait for says where it went. */
+  function leftToAnswer(of: Opened) {
+    goneWhileHeld = openKey(of);
+    return asHeld();
+  }
+  // Held no more, its page is read again if it is open still: an answer lost said nothing of where
+  // the record went, and one that made the change closes the page first.
+  createEffect(
+    on(
+      sending,
+      (held) => {
+        if (held || goneWhileHeld === null) return;
+        const found = goneWhileHeld;
+        goneWhileHeld = null;
+        queueMicrotask(() => {
+          const of = subject();
+          if (of && openKey(of) === found) void records.read();
+        });
+      },
+      { defer: true },
+    ),
+  );
 
   /**
    * The page's read was refused. A record gone elsewhere has its page close and say where it went:
    * deleted, it is in the Trash, with Restore, as a delete made from it says; else it is no longer
    * in this Context, as when it moved with its Entry or by itself to another. Not while a change that
    * holds the record's pages is out, whose own answer says what became of it. Gone, the page says
-   * nothing of it. Nor once the answer to a Project's move, in while the Trash was read, has said
-   * where it went. The person having gone back meanwhile, it is said all the same.
+   * nothing of it. The person having gone back meanwhile, it is said all the same.
    */
   async function unread(
     of: Opened,
@@ -267,11 +288,10 @@ export function Inspector(props: {
     if (!current()) return failed;
     const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
     if (failed.error.code !== "not_found" || named === undefined) return failed;
-    if (props.changes.holds(of)) return asHeld();
+    if (props.changes.holds(of)) return leftToAnswer(of);
     const trashed = await inTrash(current, callTool, of.id);
-    if (!current() || props.changes.holds(of)) return asHeld();
-    // What the move's answer said stays said.
-    if (movedAway === of.id) return asHeld();
+    if (!current()) return asHeld();
+    if (props.changes.holds(of)) return leftToAnswer(of);
     // The Trash could not be read: where the record went is not known, so the page says what its
     // read was told and stays, rather than say it left the Context with no Restore.
     if (trashed === null) return failed;
@@ -456,22 +476,10 @@ export function Inspector(props: {
   });
 
   /**
-   * A Project moved to another Context from its page is said, and its pages close. The person can go
-   * back while the move is out, so its answer can come once they are gone: a page opened since, of
-   * another record, stays.
-   */
-  function projectMoved(id: string, said: string) {
-    movedAway = id;
-    props.onSaid({ text: said });
-    const shown = props.pages.some((page) => page.kind === "project" && page.id === id);
-    if (shown) closeTo([]);
-  }
-
-  /**
-   * The pages over `rest` close with nobody going back. A read or a move of this panel's answered
-   * once it has gone closes nothing: a page opened since is another panel's, whose own read tells
-   * what became of its record, and a focus on nothing is no longer this one's. The answer
-   * to a Delete, a Drop or a Finish closes through the panel then shown (`changes.panel()`).
+   * The pages over `rest` close with nobody going back. A read of this panel's answered once it has
+   * gone closes nothing: a page opened since is another panel's, whose own read tells what became of
+   * its record, and a focus on nothing is no longer this one's. The answer to a Delete, a Drop, a
+   * Finish or a move closes through the panel then shown (`changes.panel()`).
    */
   function closeTo(rest: Page[]) {
     if (gone) return;
@@ -810,11 +818,15 @@ export function Inspector(props: {
     );
   }
 
+  /** What a Project's move does once it is in: it has left this Context, and the line says where to. */
+  const movedAway = (text: string): Landed => ({ says: { text }, leaves: true });
+
   /**
-   * A Project's move is sent. Not made, its page gone back from meanwhile, it is said on the
-   * Project's own page if that is the one shown, or late, naming it as its page did.
+   * A Project's move is sent by its form, which says why where it is not made: it holds the Project's
+   * pages until it is answered, as `make` holds a record's. Not made with the form gone, it is said
+   * on the Project's own page if that is the one shown, or late, naming it as its page did.
    */
-  function moveSent(move: ConfirmedMove): (why: NotMade) => void {
+  function moveSent(move: ConfirmedMove): MoveOut {
     props.onSending();
     const of: Opened = { kind: "project", id: move.record.id };
     const change = pageChange({
@@ -823,16 +835,17 @@ export function Inspector(props: {
         tool: "move_record",
         input: moveInput(move),
       },
-      holds: false,
+      holds: true,
       async send() {
         const answer = await sendMove(move);
-        return "made" in answer
-          ? { landed: { says: { text: answer.made }, leaves: true as const } }
-          : answer;
+        return "made" in answer ? { landed: movedAway(answer.made) } : answer;
       },
     });
     props.late.sent(change);
-    return (why) => props.late.refused(change, of, why);
+    return {
+      answered: props.changes.hold(of),
+      refusedSince: (why) => props.late.refused(change, of, why),
+    };
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -1073,9 +1086,10 @@ export function Inspector(props: {
               {(shown) => (
                 <MoveRecord
                   record={{ kind: "project", id: shown().id }}
-                  onMoved={(said) => page.kind === "move" && projectMoved(page.project, said)}
+                  onMoved={(said) => props.onLanded(recordOf(page), movedAway(said))}
                   onClose={back}
                   onSending={moveSent}
+                  held={sending()}
                 />
               )}
             </Show>

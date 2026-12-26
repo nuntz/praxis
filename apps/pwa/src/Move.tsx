@@ -36,6 +36,14 @@ export function moveInput({ from, to, record, unit }: ConfirmedMove) {
   return { from, to: to.id, record, unit: unit.unit.map(({ id }) => id) };
 }
 
+/** What is told of a move on its way, where it was sent from. */
+export type MoveOut = {
+  /** It is answered, made or not: called first, before anything is said of it. */
+  answered: () => void;
+  /** It was not made, and its form has gone by then, as with another page opened in its place. */
+  refusedSince: (why: NotMade) => void;
+};
+
 /** Send a move, or send it again: what it says once it is in, or why it was not made. */
 export async function sendMove(
   move: ConfirmedMove,
@@ -62,11 +70,10 @@ export function MoveRecord(props: {
   record: { kind: MoveKind; id: string };
   onMoved: (said: string) => void;
   onClose: () => void;
-  /**
-   * A move is sent. Gives where it is said if it is not made and this has gone by then, as its page
-   * gone back from. Given none, it is said nowhere.
-   */
-  onSending?: (move: ConfirmedMove) => (why: NotMade) => void;
+  /** A move is sent. Given none, one not made once this has gone is said nowhere. */
+  onSending?: (move: ConfirmedMove) => MoveOut;
+  /** Another change holds the page this is on: no move is sent, and it stays open. */
+  held?: boolean;
 }) {
   const callTool = useCallTool();
   const targets = useContext(CurrentMoveTargets);
@@ -75,6 +82,7 @@ export function MoveRecord(props: {
   const [to, setTo] = createSignal<string>(others()[0]?.id ?? "");
   const [problem, setProblem] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
+  const waits = () => sending() || props.held === true;
 
   // The last read wins, so a unit read again after a refusal never gives way to an earlier answer.
   const { read: readUnit } = latestRead(async (current) => {
@@ -97,10 +105,7 @@ export function MoveRecord(props: {
   // Whether Move it can be confirmed now: said on it, never by turning it off, so a press made while
   // a move or a read is out keeps the focus on it.
   const confirmable = () =>
-    !sending() &&
-    unit() !== null &&
-    (unit()?.in_the_trash.length ?? 0) === 0 &&
-    others().length > 0;
+    !waits() && unit() !== null && (unit()?.in_the_trash.length ?? 0) === 0 && others().length > 0;
 
   async function move(event: SubmitEvent) {
     event.preventDefault();
@@ -114,12 +119,17 @@ export function MoveRecord(props: {
       unit: shown,
     };
     setSending(true);
-    const refusedSince = props.onSending?.(confirmed);
+    const out = props.onSending?.(confirmed);
     try {
-      const answer = await sendMove(confirmed);
+      let answer: Awaited<ReturnType<typeof sendMove>>;
+      try {
+        answer = await sendMove(confirmed);
+      } finally {
+        out?.answered();
+      }
       if ("made" in answer) return props.onMoved(answer.made);
       const { notMade: why } = answer;
-      if (gone) return refusedSince?.(why);
+      if (gone) return out?.refusedSince(why);
       setProblem(why.message);
       // What was shown is not what would move: it cannot be confirmed until read again.
       if (why.kind === "refused" && why.code === "refused") {
@@ -144,7 +154,7 @@ export function MoveRecord(props: {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!sending()) props.onClose();
+        if (!waits()) props.onClose();
       }}
     >
       <Show
@@ -193,9 +203,9 @@ export function MoveRecord(props: {
         <button
           type="button"
           class="quiet"
-          aria-disabled={sending() ? "true" : undefined}
+          aria-disabled={waits() ? "true" : undefined}
           onClick={() => {
-            if (!sending()) props.onClose();
+            if (!waits()) props.onClose();
           }}
         >
           Keep it here
