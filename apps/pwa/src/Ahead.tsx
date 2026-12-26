@@ -1,6 +1,7 @@
-import { type AheadItem, type Day, daysBetween, type Project, type Task } from "@praxis/domain";
+import { type AheadItem, type Day, daysBetween, type Project } from "@praxis/domain";
 import { type Accessor, For, Show } from "solid-js";
 import { OccurrenceRow, ProjectRow, TaskRow } from "./AttentionRows.tsx";
+import { tasksAsAnswered } from "./answers.ts";
 import { followAttentionView, keyedBy } from "./attention-read.ts";
 import { datedDay } from "./day-names.ts";
 import { todayIn } from "./days.tsx";
@@ -58,7 +59,7 @@ export function WeeksAhead(props: {
   // A Task finished Unsent leaves it at once, as it leaves the rest of Attention (section 8.8).
   // It is not in the Offline Copy: with no network it says so, and a read that fails otherwise, in
   // their words.
-  const { view, answered, problem, failures, read } = followAttentionView({
+  const { view, answered, answersIn, problem, failures, read } = followAttentionView({
     tool: "view_ahead",
     failedSaid: "The weeks ahead could not be read.",
     without: (shown, finishedUnsent) => ({
@@ -112,10 +113,11 @@ export function WeeksAhead(props: {
                         <AheadEntry
                           item={item}
                           timeZone={props.timeZone}
-                          onTask={() => void read()}
-                          reads={answered}
+                          answersIn={answersIn()}
                           onFinished={props.onFinished}
-                          onOpenProject={props.onOpenProject}
+                          onOpenProject={(project, key) =>
+                            props.onOpenProject(tasksAsAnswered(project, answersIn()), key)
+                          }
                           flagged={props.flagged}
                           onRefused={props.onRefused}
                           onSending={props.onSending}
@@ -149,9 +151,8 @@ export function WeeksAhead(props: {
 function AheadEntry(props: {
   item: AheadItem;
   timeZone: string;
-  onTask: (task: Task) => void;
-  /** Each read shown of the weeks ahead. */
-  reads: Accessor<unknown>;
+  /** How many answers the weeks ahead as read can hold, as `TaskRow` takes it. */
+  answersIn: number;
   onFinished: OnFinished;
   onOpenProject: (project: Project, key: string) => void;
   flagged: (projectId: string) => boolean;
@@ -168,8 +169,7 @@ function AheadEntry(props: {
         timeZone={props.timeZone}
         listedOn={item.which}
         openKey={key}
-        onTask={props.onTask}
-        reads={props.reads}
+        answersIn={props.answersIn}
         onFinished={props.onFinished}
         onProblem={(refused) => props.onRefused(refused, key)}
         onSending={() => {

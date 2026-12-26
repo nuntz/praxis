@@ -1,4 +1,5 @@
 import type { ToolResult } from "@praxis/domain";
+import { answeredAs } from "./answers.ts";
 import type { LateRefusals, RefusedChange } from "./late-refusals.ts";
 import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
 import { readAlone } from "./latest-read.ts";
@@ -6,7 +7,6 @@ import { type NotPutIn, putTasksIn } from "./next-task.ts";
 import { type Opened, openKey } from "./open-key.ts";
 import { type ChangeToSend, type PageChange, toolChange } from "./page-changes.ts";
 import {
-  answeredAs,
   FINISH_ON_ITS_WAY,
   type Finish,
   finishedSaid,

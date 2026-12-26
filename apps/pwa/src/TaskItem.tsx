@@ -11,7 +11,8 @@ import {
   waitedOnName,
 } from "@praxis/domain";
 import Calendar from "lucide-solid/icons/calendar";
-import { type Accessor, createComputed, createSignal, Index, on, Show } from "solid-js";
+import { createSignal, Index, Show } from "solid-js";
+import { answeredAs } from "./answers.ts";
 import { todayIn } from "./days.tsx";
 import { madeOrNot, type NotMade, refusedBy, unanswered } from "./late-words.ts";
 import type { LineAction } from "./line-said.ts";
@@ -218,23 +219,6 @@ function markOut(id: string, finish: boolean): () => void {
 }
 
 /**
- * What the last answer to a finish or Reopen of each Task said of it, by the Task's id, and which
- * answer it was, counted from the first. Kept by Task as what is on its way is, so every round
- * control showing the Task goes from pressed to answered, until its own place is read again.
- */
-let answersCounted = 0;
-const [answers, setAnswers] = createSignal<ReadonlyMap<string, { finished: boolean; at: number }>>(
-  new Map(),
-);
-
-/** A finish or Reopen of this Task is answered: the Task as the server then said it is. */
-export function answeredAs(task: Task) {
-  answersCounted += 1;
-  const answer = { finished: task.state.is === "finished", at: answersCounted };
-  setAnswers((before) => new Map(before).set(task.id, answer));
-}
-
-/**
  * A finish or a Reopen, as a round control sends either: the Task as the server then said it is,
  * with whether this changed it, or null once a finish is kept Unsent; or why it was not made.
  */
@@ -310,26 +294,17 @@ export function createFinishing(props: {
    */
   onSending?: (() => (() => void) | undefined) | undefined;
   /**
-   * Each read shown of the place it is in, for one that does not show an answer at once: from an
-   * answer until the next read, the round control shows the Task as the answer said it is.
+   * Whether the Task was finished with its next Occurrence made and its row, to leave its list, is
+   * still there: a press then sends nothing, since a Reopen would leave two open (section 3.5).
    */
-  reads?: Accessor<unknown> | undefined;
+  leaving?: (() => boolean) | undefined;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();
-  // How many answers were in as its place was last read. What the place holds of a Task answered
-  // since is from before the change, so the answer says whether it is finished; else null.
-  const [readAt, setReadAt] = createSignal(answersCounted);
-  const { reads } = props;
-  if (reads) createComputed(on(reads, () => setReadAt(answersCounted), { defer: true }));
-  const answeredFinished = () => {
-    const answer = reads && answers().get(props.task().id);
-    return answer && answer.at > readAt() ? answer.finished : null;
-  };
   // What a press asked for, on this row or another showing the Task, until its answer is in.
   const asked = () => changesOut().get(props.task().id);
   const sending = () => asked() !== undefined;
-  const finished = () => answeredFinished() ?? props.task().state.is === "finished";
+  const finished = () => props.task().state.is === "finished";
   // Finished on this Device and not yet sent; one the server refused is shown in Attention instead.
   const unsentFinish = () => unsentFinishOf(props.task().id);
   const shownFinished = () => finished() || unsentFinish() !== null;
@@ -417,9 +392,12 @@ export function createFinishing(props: {
 
   const dropped = () => props.task().state.is === "dropped";
 
-  /** A press on the round control while its finish or Reopen is on its way changes nothing. */
+  /**
+   * A press on the round control while its finish or Reopen is on its way changes nothing, nor one
+   * on a row that is leaving (`leaving`).
+   */
   function cancelPressWhileSending(event: MouseEvent) {
-    if (sending()) event.preventDefault();
+    if (sending() || props.leaving?.()) event.preventDefault();
   }
 
   return {
