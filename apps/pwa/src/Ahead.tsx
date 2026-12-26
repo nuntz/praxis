@@ -113,6 +113,7 @@ export function WeeksAhead(props: {
                           item={item}
                           timeZone={props.timeZone}
                           onTask={() => void read()}
+                          reads={answered}
                           onFinished={props.onFinished}
                           onOpenProject={props.onOpenProject}
                           flagged={props.flagged}
@@ -149,6 +150,8 @@ function AheadEntry(props: {
   item: AheadItem;
   timeZone: string;
   onTask: (task: Task) => void;
+  /** Each read shown of the weeks ahead. */
+  reads: Accessor<unknown>;
   onFinished: OnFinished;
   onOpenProject: (project: Project, key: string) => void;
   flagged: (projectId: string) => boolean;
@@ -166,6 +169,7 @@ function AheadEntry(props: {
         listedOn={item.which}
         openKey={key}
         onTask={props.onTask}
+        reads={props.reads}
         onFinished={props.onFinished}
         onProblem={(refused) => props.onRefused(refused, key)}
         onSending={() => {

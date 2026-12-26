@@ -517,6 +517,7 @@ export function Attention(props: {
         )
       }
       onTask={() => void read()}
+      reads={answered}
       onFinished={finishedFromRow}
       onProblem={(refused) => rowRefused(refused, openKey({ kind: "task", id: task.id }))}
       onSending={() => {

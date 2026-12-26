@@ -88,7 +88,7 @@ test("a Brief says so once Tasks it names have been finished since, and a Task f
     // A change to a Task reads the newest page again while a Brief is shown.
     const readAgain = page.waitForRequest(readsNewest);
     await accepted(page, "finish_task", () =>
-      attention.getByRole("checkbox", { name: title, exact: true }).check(),
+      attention.getByRole("checkbox", { name: title, exact: true }).click(),
     );
     await readAgain;
     await showTab(page, testInfo, "Agent");

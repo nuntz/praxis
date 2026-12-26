@@ -294,7 +294,7 @@ test("a recurring Task finished from its round control in Attention is said with
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const said = (title: string) => attention.getByRole("status").filter({ hasText: title });
   await accepted(page, "finish_task", () =>
-    attention.getByRole("checkbox", { name: gutters, exact: true }).check(),
+    attention.getByRole("checkbox", { name: gutters, exact: true }).click(),
   );
   await expect(said(gutters)).toHaveText(`Finished “${gutters}”. Next due ${day(10)}.`);
 
@@ -351,7 +351,7 @@ test("the line said of a recurring Task finished in Attention keeps each day who
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   await accepted(page, "finish_task", () =>
-    attention.getByRole("checkbox", { name: title, exact: true }).check(),
+    attention.getByRole("checkbox", { name: title, exact: true }).click(),
   );
   const said = attention.getByRole("status").filter({ hasText: title });
   await expect(said).toContainText("Deferred until");

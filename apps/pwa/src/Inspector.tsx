@@ -31,6 +31,7 @@ import Undo from "lucide-solid/icons/undo-2";
 import UserRound from "lucide-solid/icons/user-round";
 import X from "lucide-solid/icons/x";
 import {
+  type Accessor,
   createComputed,
   createEffect,
   createSignal,
@@ -556,6 +557,18 @@ export function Inspector(props: {
     if (of?.kind === "task" && of.id === answered.id) hold({ task: answered });
   }
 
+  /**
+   * A Task as the answer to its round control gave it, on its own page and in its place on its
+   * Project's, whichever it was pressed on: the other may be under it, or opened meanwhile.
+   */
+  function placeFinished(answered: Task) {
+    placeTask(answered);
+    const shown = project();
+    if (!shown?.tasks.some((task) => task.id === answered.id)) return;
+    const tasks = shown.tasks.map((task) => (task.id === answered.id ? answered : task));
+    hold({ project: { ...shown, tasks } });
+  }
+
   function placeProject(answered: Project) {
     const of = subject();
     if (of?.kind === "project" && of.id === answered.id) hold({ project: answered });
@@ -947,9 +960,10 @@ export function Inspector(props: {
                   onDelete={() => void deleteTask()}
                   onOpenEntry={props.toJournalEntry}
                   onTask={(changedTask) => {
-                    placeTask(changedTask);
+                    placeFinished(changedTask);
                     changedHere();
                   }}
+                  reads={records.answered}
                   onKept={() => records.endRefusal()}
                   onSending={props.onSending}
                   onRefused={(refused) => finishRefused(refused, recordOf(page))}
@@ -974,7 +988,11 @@ export function Inspector(props: {
                   onEnd={(end) => void endProject(end)}
                   onReopen={() => void reopenProject()}
                   onDelete={() => void deleteProject()}
-                  onChanged={changedHere}
+                  onTask={(changedTask) => {
+                    placeFinished(changedTask);
+                    changedHere();
+                  }}
+                  reads={records.answered}
                   onKept={() => records.endRefusal()}
                   onSending={props.onSending}
                   onRefused={(refused) => finishRefused(refused, recordOf(page))}
@@ -1306,6 +1324,8 @@ function TaskPage(props: {
   /** Open its Entry in the Journal; the page stays as it is. */
   onOpenEntry: (id: string) => void;
   onTask: (task: Task) => void;
+  /** Each time what the pages show is read, or placed from an answer. */
+  reads: Accessor<unknown>;
   /** Its finish kept Unsent on this Device: what a finish sent gives `onTask` instead. */
   onKept: () => void;
   /** A finish or Reopen sent from its round control: what it gives is called once it is in. */
@@ -1321,6 +1341,7 @@ function TaskPage(props: {
     },
     onSending: props.onSending,
     onProblem: props.onRefused,
+    reads: props.reads,
   });
   const open = () => openState(props.task);
   // The Entry it came from, which says what there is to say about it (section 3.3), read as the
@@ -1538,7 +1559,10 @@ function ProjectPage(props: {
   onEnd: (end: "finish_project" | "drop_project") => void;
   onReopen: () => void;
   onDelete: () => void;
-  onChanged: () => void;
+  /** One of its Tasks as the answer to a finish or Reopen from its row gave it. */
+  onTask: (task: Task) => void;
+  /** Each time what the pages show is read, or placed from an answer. */
+  reads: Accessor<unknown>;
   /** A finish of one of its Tasks kept Unsent on this Device. */
   onKept: () => void;
   /** A finish or Reopen of one of its Tasks sent from its row: what it gives is called once in. */
@@ -1600,7 +1624,8 @@ function ProjectPage(props: {
                     timeZone={props.timeZone}
                     openKey={openKey({ kind: "task", id })}
                     onOpen={() => props.onOpenTask(task())}
-                    onTask={() => props.onChanged()}
+                    onTask={props.onTask}
+                    reads={props.reads}
                     // Kept Unsent, a finish is a change made too; one sent gives `onTask`.
                     onFinished={(finish) => {
                       if (finish.finished === null) props.onKept();

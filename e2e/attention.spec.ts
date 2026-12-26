@@ -64,7 +64,7 @@ test("the person finishes a Task from Attention, and it leaves Due and the count
   await expect(attention.getByRole("textbox")).toHaveCount(0);
 
   const finished = page.waitForResponse(/\/tools\/finish_task$/);
-  await task.getByRole("checkbox", { name: overdue, exact: true }).check();
+  await task.getByRole("checkbox", { name: overdue, exact: true }).click();
   expect((await (await finished).json()).ok).toBe(true);
 
   await expect(due.getByRole("listitem")).toHaveCount(1);
@@ -1148,7 +1148,7 @@ test("with nothing due, Due says so under its heading, and with nothing at all o
   await expect(attention.getByText("Nothing is open to act on.")).toHaveCount(0);
 
   await accepted(page, "finish_task", () =>
-    attention.getByRole("checkbox", { name: title, exact: true }).check(),
+    attention.getByRole("checkbox", { name: title, exact: true }).click(),
   );
   await expect(attention.getByText("Nothing is open to act on.", { exact: true })).toBeVisible();
   await expect(attention.getByText("Nothing due today.")).toHaveCount(0);
@@ -1167,7 +1167,7 @@ test("a Task finished from its row is said with Reopen, which has the focus, and
   await expect(rows).toHaveText(titles.map((title) => new RegExp(`^${title}`)));
 
   await accepted(page, "finish_task", () =>
-    loose.getByRole("checkbox", { name: "Fix the gate", exact: true }).check(),
+    loose.getByRole("checkbox", { name: "Fix the gate", exact: true }).click(),
   );
   const said = attention.getByRole("status").filter({ hasText: "Fix the gate" });
   await expect(said).toHaveText("Finished “Fix the gate”. Reopen");
@@ -1205,7 +1205,7 @@ test("a row finished with Attention scrolled leaves it where it was, the line at
   const aboveAt = (await boxOf(above)).y;
 
   changes.hold();
-  await accepted(page, "finish_task", () => errand.check());
+  await accepted(page, "finish_task", () => errand.click());
   await expect(said).toHaveText("Finished “Errand 20”. Reopen");
   const reopen = said.getByRole("button", { name: "Reopen" });
   await expect(reopen).toBeFocused();
@@ -1535,7 +1535,7 @@ test("on a 320px phone the said line takes no room at rest, and long said lines,
   const topAt = await boxOf(top);
 
   await accepted(page, "finish_task", () =>
-    attention.getByRole("checkbox", { name: books, exact: true }).check(),
+    attention.getByRole("checkbox", { name: books, exact: true }).click(),
   );
   await expect(said).toHaveText(`Finished “${books}”. Reopen`);
   expect(await linesOf(said)).toBe(2);
@@ -1544,7 +1544,7 @@ test("on a 320px phone the said line takes no room at rest, and long said lines,
   await expect(attention.getByRole("checkbox", { name: books, exact: true })).toHaveCount(0);
 
   await accepted(page, "finish_task", () =>
-    attention.getByRole("checkbox", { name: bins, exact: true }).check(),
+    attention.getByRole("checkbox", { name: bins, exact: true }).click(),
   );
   const [due, deferred] = [11, 10].map((days) => markDay(dayAfter(today, days), today));
   await expect(said).toHaveText(`Finished “${bins}”. Next due ${due}, Deferred until ${deferred}.`);
@@ -1593,7 +1593,7 @@ test("on a 320px phone each row the arrows reach is clear of a said line of four
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const finished = attention.getByRole("checkbox", { name: insurance, exact: true });
-  await accepted(page, "finish_task", () => finished.check());
+  await accepted(page, "finish_task", () => finished.click());
   await expect(finished).toHaveCount(0);
   const said = attention.getByRole("status").filter({ hasText: insurance });
   expect(await linesOf(said)).toBeGreaterThanOrEqual(4);
@@ -1625,7 +1625,7 @@ test("on a phone a said line rewrapped onto a second line by a narrower screen h
   await expect(row).toBeVisible();
   const atRest = await firstSectionAt(attention);
   await accepted(page, "finish_task", () =>
-    attention.getByRole("checkbox", { name: books, exact: true }).check(),
+    attention.getByRole("checkbox", { name: books, exact: true }).click(),
   );
   await expect(said).toHaveText(`Finished “${books}”. Reopen`);
   await expect(attention.getByRole("button", { name: opensPage(books) })).toHaveCount(0);
@@ -1693,7 +1693,7 @@ test("a finish still Unsent is undone by Reopen with nothing sent, and a recurri
   // same at once, the focus on the line.
   const loose = attention.getByRole("region", { name: "Loose", exact: true });
   await accepted(page, "finish_task", () =>
-    loose.getByRole("checkbox", { name: plants, exact: true }).check(),
+    loose.getByRole("checkbox", { name: plants, exact: true }).click(),
   );
   await expect(plantsSaid).toHaveText(
     `Finished “${plants}”. Next due ${markDay(dayAfter(today, 14), today)}.`,

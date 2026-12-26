@@ -5,6 +5,7 @@ import Hourglass from "lucide-solid/icons/hourglass";
 import Repeat from "lucide-solid/icons/repeat";
 import UserRound from "lucide-solid/icons/user-round";
 import {
+  type Accessor,
   createEffect,
   createSignal,
   createUniqueId,
@@ -164,6 +165,8 @@ export function TaskRow(props: {
   /** Opens its page. A row with none, as the weeks ahead draws a Task, has no chevron either. */
   onOpen?: (() => void) | undefined;
   onTask: (task: Task) => void;
+  /** Each read shown of the view or the page it is in. */
+  reads: Accessor<unknown>;
   onFinished?: OnFinished;
   /** A change from its round control refused, with how to send it again. */
   onProblem: (refused: FinishRefused) => void;
@@ -177,6 +180,7 @@ export function TaskRow(props: {
     onFinished: props.onFinished,
     onProblem: props.onProblem,
     onSending: props.onSending,
+    reads: props.reads,
   });
   const lead = () => taskLead(props.task, props.timeZone, props.place, props.listedOn);
   const open = () => (props.task.state.is === "open" ? props.task.state : null);
