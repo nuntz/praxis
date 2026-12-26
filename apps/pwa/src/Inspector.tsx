@@ -128,7 +128,7 @@ const CHOICE_TITLES = {
 export function Inspector(props: {
   pages: Page[];
   setPages: (pages: Page[]) => void;
-  /** The changes made from the pages whose answer is out, kept by the column. */
+  /** The changes made from the pages whose answer is out, kept by Context. */
   changes: PageChanges;
   /** The late refusals of the Context, said on the page shown, under what it says already. */
   late: LateRefusals;

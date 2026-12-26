@@ -1082,6 +1082,26 @@ export async function switchTo(page: Page, name: string) {
   await expect(switcher).toHaveAccessibleName(`Context: ${name}`);
 }
 
+/**
+ * Another Context to switch to from the journey's own, this one, holding one Task: the ways there
+ * and back, each until Attention shows that Task's row, or the row of `stays`, one of the own's.
+ */
+export async function awayAndBack(page: Page, testInfo: TestInfo, id: string, stays: string) {
+  const { items } = await callDeploymentTool(page, "list_contexts", {});
+  const own = items.find((context: { id: string }) => context.id === id).name as string;
+  const home = `Home ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
+  const other = await makeContext(page, { name: home, time_zone: "UTC", accent: "plum" });
+  const rug = "Beat the rug";
+  await callContextTool(page, other.id, "record_entry", { words: "Rugs", tasks: [{ title: rug }] });
+  const show = async (context: string, title: string) => {
+    await switchTo(page, context);
+    await showTab(page, testInfo, "Attention");
+    const attention = page.getByRole("region", { name: "Attention", exact: true });
+    await expect(attention.getByRole("button", { name: opensPage(title) }).first()).toBeVisible();
+  };
+  return { home, leave: () => show(home, rug), comeBack: () => show(own, stays) };
+}
+
 /** Where a Deployment tool is called. */
 const deploymentToolPath = (tool: string) => `/api/deployment/tools/${tool}`;
 

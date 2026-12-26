@@ -1,21 +1,19 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import {
   attentionTab,
+  awayAndBack,
   callContextTool,
-  callDeploymentTool,
   contextWith,
   dayAfter,
   drawn,
   expect,
   heard,
   holdCall,
-  makeContext,
   markDay,
   opensPage,
   routeOnce,
   settled,
   showTab,
-  switchTo,
   test,
   timesSaid,
   todayOf,
@@ -34,8 +32,6 @@ const GATE = "Paint the gate";
 /** A Project with no open Task, so its page offers to write its next one. */
 const SHED = "Shed";
 const DOOR = "Plane the shed door";
-/** The one Task of the Context switched to. */
-const RUG = "Beat the rug";
 
 const REASON = "Not now, for this journey.";
 const refuse = (route: Route) =>
@@ -51,21 +47,12 @@ async function overAttention(page: Page, testInfo: TestInfo) {
     name: SHED,
     holds: [],
   });
-  const { items } = await callDeploymentTool(page, "list_contexts", {});
-  const own = items.find((context: { id: string }) => context.id === id).name as string;
-  const home = `Home ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
-  const other = await makeContext(page, { name: home, time_zone: "UTC", accent: "plum" });
-  await callContextTool(page, other.id, "record_entry", { words: "Rugs", tasks: [{ title: RUG }] });
+  const { leave, comeBack } = await awayAndBack(page, testInfo, id, SHED);
   await page.goto("/");
   const attention = page.getByRole("region", { name: "Attention", exact: true });
   const row = (title: string) => attention.getByRole("button", { name: opensPage(title) }).first();
   await showTab(page, testInfo, "Attention");
   await expect(row(GATE)).toBeVisible();
-  const show = async (context: string, title: string) => {
-    await switchTo(page, context);
-    await showTab(page, testInfo, "Attention");
-    await expect(row(title)).toBeVisible();
-  };
   return {
     page,
     id,
@@ -75,10 +62,8 @@ async function overAttention(page: Page, testInfo: TestInfo) {
     line: attention.locator(".attention-said"),
     row,
     round: (title: string) => attention.getByRole("checkbox", { name: title, exact: true }),
-    /** Switch to the other Context, until Attention shows it. */
-    leave: () => show(home, RUG),
-    /** Switch back, until Attention shows its rows again. */
-    comeBack: () => show(own, SHED),
+    leave,
+    comeBack,
   };
 }
 

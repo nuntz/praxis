@@ -576,7 +576,8 @@ test("a recurring finish kept Unsent through a switch of Context and back says i
   const id = screen.idOf(LAMP);
   await screen.elsewhere("set_task_dates", { id, due_date: today });
   await screen.elsewhere("set_recurrence", { id, recurrence: { kind: "days", every: 7 } });
-  await expect(screen.row(LAMP)).toHaveAccessibleName(/Due today/);
+  // The Recurrence comes with a read of its own: finished before it, the row's Task has none.
+  await expect(screen.row(LAMP)).toHaveAccessibleDescription(/Recurring/);
   // Never reaching Praxis until the person is back, each try of it too.
   const finish = /\/tools\/finish_task$/;
   await page.route(finish, (route) => route.abort());

@@ -35,7 +35,7 @@ import { anyStandingNotice, StandingNotices } from "./Notices.tsx";
 import type { Aim } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
-import { createPageChanges, type Landed } from "./page-changes.ts";
+import { type Landed, pageChangesIn } from "./page-changes.ts";
 import { keepInStep } from "./place.ts";
 import { ReadFailed } from "./ReadFailed.tsx";
 import { holdPlace, takeLanded } from "./reload-place.ts";
@@ -174,9 +174,9 @@ export function Attention(props: {
   }
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
-  // The changes made from them whose answer is out, each holding only its own record's pages.
-  // #672: the column's own, so a switch of Context and back holds them no more.
-  const pageChanges = createPageChanges();
+  // The changes made from them whose answer is out, each holding only its own record's pages, in a
+  // column drawn since too.
+  const pageChanges = pageChangesIn(contextId);
   const saidOnLine = () => pages().length === 0;
   let list: HTMLDivElement | undefined;
   // The line that says what a change did, over the list.

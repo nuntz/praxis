@@ -1,5 +1,6 @@
 import type { Project, Task, ToolInput, ToolName, ToolOutput, ToolResult } from "@praxis/domain";
 import { createSignal, onCleanup } from "solid-js";
+import { keptByContext } from "./by-context.ts";
 import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
 import type { Said } from "./line-said.ts";
 import { type Opened, openKey } from "./open-key.ts";
@@ -82,8 +83,10 @@ export type ShownPanel = {
 
 /**
  * The changes made from the pages over Attention whose answer is out, by the record each was sent
- * for, and the panel now shown. The column keeps them, not the panel: the person can open another
- * record's page meanwhile and close it, which disposes the panel, then open the first again.
+ * for, and the panel now shown. Kept here, by Context, and not by the panel or the column: the
+ * person can open another record's page meanwhile and close it, which disposes the panel, or switch
+ * to another Context and back, which disposes the column too, as a new time zone does, then open
+ * the first again.
  */
 export type PageChanges = {
   /** Whether this record's pages are held, a change made from one of them on its way. */
@@ -100,7 +103,10 @@ export type PageChanges = {
   shows: (panel: ShownPanel) => void;
 };
 
-export function createPageChanges(): PageChanges {
+/** A Context's changes on their way, the same for each column drawn for it. */
+export const pageChangesIn = keptByContext(createPageChanges);
+
+function createPageChanges(): PageChanges {
   // The records whose pages are held, by their own keys.
   const [held, setHeld] = createSignal<ReadonlySet<string>>(new Set());
   // How many times each record has left by a change's answer, by its key.
