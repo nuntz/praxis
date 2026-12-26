@@ -1,9 +1,9 @@
 import type { ToolResult } from "@praxis/domain";
-import { madeOrNot, type NotMade } from "./late-words.ts";
+import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
 import { latestRead } from "./latest-read.ts";
 import { type NotPutIn, putTasksIn } from "./next-task.ts";
 import { type Opened, openKey } from "./open-key.ts";
-import type { PageChange } from "./page-changes.ts";
+import { type ChangeToSend, type PageChange, toolChange } from "./page-changes.ts";
 import {
   FINISH_ON_ITS_WAY,
   type Finish,
@@ -20,7 +20,10 @@ import { isInContext } from "./where-now.ts";
  * Its first call through `callTool` is the person's next change sent; one that makes its change
  * otherwise, as on this Device, says so with `sending`, and one that waits for an answer says none.
  */
-export type LineAction = (callTool: CallTool, sending: () => void) => Promise<NotMade | null>;
+export type LineAction = (callTool: CallTool, sending: () => void) => Promise<LineRefused | null>;
+
+/** Why a line's action was refused, and where it sent several changes, each one refused with why. */
+export type LineRefused = NotMade & { each?: { change: PageChange; why: NotMade }[] };
 
 /** What a change said in Attention's status line, and how to undo it, where it can be. */
 export type Said = {
@@ -28,19 +31,57 @@ export type Said = {
   /**
    * Undoes the change, or tries again what it could not do: null once that is done, or why it was
    * refused. `change` is the one it sends, by which it is named as refused late: once the column is
-   * gone, or, where these words are a refusal's, from when it goes.
+   * gone, or, where these words are a refusal's, from when it goes. One that sends several has none:
+   * its words name what each is of, and it gives those refused itself.
    */
-  undo?: { label: string; run: LineAction; change?: PageChange };
+  undo?: LineUndo;
   /** The row an undo brings back, by its `data-open-key`, which the focus then goes to. */
   returnsTo?: string;
   /** What the line says once the undo is done: a Reopen is said, until another change. */
   undone?: string;
   /** The record it says is in the Trash, where it says so. */
   inTrash?: Opened;
+  /** Said of a refusal, one of whose tries had no answer: it may have been made, whatever it says. */
+  mayBeMade?: boolean;
 };
 
+/** What the line offers of what it said. */
+export type LineUndo = { label: string; run: LineAction; change?: ChangeToSend };
+
+/** What the line offers by one change: refused late, its Try again runs the same, and says as much. */
+function offers(label: string, sent: ChangeSent, run: LineAction, undone?: string): LineUndo {
+  return {
+    label,
+    run,
+    change: {
+      sent,
+      holds: false,
+      async send(callTool) {
+        const notMade = await run(callTool, () => {});
+        if (notMade) return { notMade };
+        return { landed: undone === undefined ? {} : { says: { text: undone } } };
+      },
+    },
+  };
+}
+
+/** The Reopen of a Task or a Project at its end, by its title or name, and what it says once made. */
+export function reopening(
+  of: Opened,
+  named: string,
+  run?: LineAction,
+): { undone: string; undo: LineUndo } {
+  const input = { id: of.id };
+  const task = of.kind === "task";
+  const undone = task ? reopenedSaid(named) : `Reopened ${named}.`;
+  const sent: ChangeSent = { of, named, tool: task ? "reopen_task" : "reopen_project", input };
+  const reopen: LineAction = (call) =>
+    refusal(task ? call("reopen_task", input) : call("reopen_project", input));
+  return { undone, undo: offers("Reopen", sent, run ?? reopen, undone) };
+}
+
 /** A write sent from the line: null once it is made, or why it was not. */
-export async function refusal(answer: Promise<ToolResult<unknown>>): Promise<NotMade | null> {
+async function refusal(answer: Promise<ToolResult<unknown>>): Promise<NotMade | null> {
   const result = await madeOrNot(answer);
   return "notMade" in result ? result.notMade : null;
 }
@@ -58,7 +99,9 @@ export function goneSaid(of: Opened, named: string, trashed: boolean): Said {
       of.kind === "task"
         ? `${shown} is in the Trash.`
         : `${shown} is in the Trash. Its Tasks stay, in no Project.`,
-    undo: { label: "Restore", run: (call) => restore(call, of) },
+    undo: offers("Restore", { of, named, tool: "restore", input: { id: of.id } }, (call) =>
+      restore(call, of),
+    ),
     inTrash: of,
   };
 }
@@ -87,27 +130,25 @@ export function finishSaid(finish: Finish, timeZone: string): Said {
   const { task } = finish;
   const text = finishedSaid(finish, timeZone);
   if (madeNextOccurrence(finish)) return { text };
+  const of: Opened = { kind: "task", id: task.id };
   return {
     text,
-    returnsTo: openKey({ kind: "task", id: task.id }),
-    undone: reopenedSaid(task.title),
-    undo: {
-      label: "Reopen",
-      run: async (call, sending) => {
-        const unsent = unsentFinishOf(task.id);
-        if (unsent === null) return refusal(call("reopen_task", { id: task.id }));
-        if (beingSent() === unsent.id) return { kind: "not sent", message: FINISH_ON_ITS_WAY };
-        sending();
-        discardUnsent(unsent.id);
-        return null;
-      },
-    },
+    returnsTo: openKey(of),
+    ...reopening(of, task.title, async (call, sending) => {
+      const unsent = unsentFinishOf(task.id);
+      if (unsent === null) return refusal(call("reopen_task", { id: task.id }));
+      if (beingSent() === unsent.id) return { kind: "not sent", message: FINISH_ON_ITS_WAY };
+      sending();
+      discardUnsent(unsent.id);
+      return null;
+    }),
   };
 }
 
 /**
  * What Tasks made but not put in their Project say, and how to try again to put them there. A
- * try refused is said in its place, naming those still not put in, and its Try again tries them.
+ * try refused is said in its place, naming those still not put in, and its Try again tries them;
+ * refused late, each of those is a refusal of its own.
  */
 export function notPutInSaid({ project, tasks: left }: NotPutIn): Said {
   // Those still not put in, as each try leaves them.
@@ -121,10 +162,28 @@ export function notPutInSaid({ project, tasks: left }: NotPutIn): Said {
         tasks = still.map(({ task }) => task);
         const last = still.at(-1)?.why;
         if (last === undefined) return null;
-        return { ...last, message: `${notPutInWords(tasks, project.name)} ${last.message}` };
+        return {
+          ...last,
+          message: `${notPutInWords(tasks, project.name)} ${last.message}`,
+          each: still.map(({ task, why }) => ({ change: putIn(project, task), why })),
+        };
       },
     },
   };
+}
+
+/** A Task put in a Project, as its page puts it there. */
+function putIn(project: NotPutIn["project"], { id, title }: NotPutIn["tasks"][number]): PageChange {
+  return toolChange(
+    {
+      of: { kind: "task", id },
+      named: title,
+      other: { kind: "project", name: project.name },
+    },
+    "move_task",
+    { id, project_id: project.id },
+    ({ record }) => ({ shows: { task: record } }),
+  );
 }
 
 /** What Tasks made but not put in their Project say: "“<title>” was made but not put in <Project>." */

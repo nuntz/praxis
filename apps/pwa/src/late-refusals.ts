@@ -7,7 +7,7 @@ import type { PageChange } from "./page-changes.ts";
 /**
  * The late refusals of each Context (section 8.3): a change made from a Task's or a Project's page,
  * refused or left with no answer once neither a page of its record nor the page it was made from
- * is the one shown, or from a row, once its column is gone. Kept here, by Context, and not by the
+ * is the one shown, or from the column, by a row or its line, once that is gone. Kept here, by Context, and not by the
  * pages or the column: a refusal can come once either has gone, as after a switch of Context, and
  * is said on coming back. A reload loses them.
  */
@@ -68,14 +68,21 @@ export type LateRefusals = {
    * tried again, it would put the older over the newer.
    */
   overtaken: (change: PageChange) => boolean;
-  /** A change made from the page of `from` was refused: said on that page or its record's, or late. */
-  refused: (change: PageChange, from: Opened, why: NotMade) => void;
+  /**
+   * A change made from the page of `from` was refused: said on that page or its record's, or late.
+   * With `mayBeMade`, an earlier try of it had no answer.
+   */
+  refused: (change: PageChange, from: Opened, why: NotMade, mayBeMade?: boolean) => void;
   /**
    * A change from the column was refused, and the line says so by its reason alone. Returns what to
    * call as the column goes with the line saying it still: it is late from then on, its Try again on
    * its way or not (`out`), and marked and read out only if it was not seen meanwhile.
    */
-  saidOnLine: (change: PageChange, why: NotMade) => (out: boolean) => LateRefusal;
+  saidOnLine: (
+    change: PageChange,
+    why: NotMade,
+    mayBeMade: boolean,
+  ) => (out: boolean) => LateRefusal;
   /** The person's next change is sent from the column: every one said until now has been heard. */
   end: () => void;
   /** Its Try again is sent, or its answer is in. */
@@ -186,9 +193,10 @@ function createLateRefusals(): LateRefusals {
     },
     sent: (change) => void lastSent.set(changeKey(change.sent), change.order),
     overtaken,
-    refused: (change, from, why) => refused(change, from, why, why.kind === "no answer"),
-    saidOnLine(change, why) {
-      const refusal = newlyRefused(change, why, why.kind === "no answer");
+    refused: (change, from, why, mayBeMade = false) =>
+      refused(change, from, why, mayBeMade || why.kind === "no answer"),
+    saidOnLine(change, why, mayBeMade) {
+      const refusal = newlyRefused(change, why, mayBeMade);
       onLine = refusal;
       return (out) => {
         if (onLine === refusal) onLine = null;

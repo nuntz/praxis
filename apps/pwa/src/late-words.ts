@@ -10,8 +10,8 @@ import { SignInLapsed, unreachableMessage } from "./tools.ts";
 
 /**
  * What a late refusal says: a change made from a Task's or a Project's page, refused once neither
- * a page of its record nor the page it was made from is the one shown, so it names both (section
- * 8.3). Why it was not made is said after, in the words its answer, or the lack of one, gave.
+ * a page of its record nor the page it was made from is the one shown, or from the column, refused
+ * once that has gone, so it names both (section 8.3). Why it was not made is said after, in the words its answer, or the lack of one, gave.
  */
 
 /** Why a change was not made, or may not have been. */
@@ -51,7 +51,7 @@ type Asked =
   | { [N in ToolName]: { tool: N; input: ToolInput<N> } }[ToolName]
   | { tool: "move_record"; input: DeploymentToolInput<"move_record"> };
 
-/** A change sent from a Task's or a Project's page, as its words need it. */
+/** A change sent from a Task's or a Project's page, or from the column, as its words need it. */
 export type ChangeSent = Asked & {
   /** The Task or Project it changes. */
   of: Opened;
@@ -98,6 +98,8 @@ export function notDoneWords(change: ChangeSent, maybe: boolean): string {
     case "reopen_task":
     case "reopen_project":
       return `${it} ${was} reopened.`;
+    case "restore":
+      return `${it} ${was} restored.`;
     case "rename_task":
       return `“${cutTitle(change.named)}” ${was} renamed “${change.input.title}”.`;
     case "rename_project":

@@ -7,8 +7,8 @@ import {
   sameChange,
 } from "../src/late-words.ts";
 
-// What a late refusal says of the change a page made, and whether it offers Try again (section 8.3):
-// the words of the spec's table, for each tool a Task's or a Project's page calls.
+// What a late refusal says of the change a page or Attention's line made, and whether it offers Try
+// again (section 8.3): the words of the spec's table, for each tool either calls.
 
 const LAMP = { of: { kind: "task", id: "lamp" }, named: "Mend the lamp" } as const;
 const LIGHTS = { of: { kind: "project", id: "lights" }, named: "Lights" } as const;
@@ -73,6 +73,16 @@ const CASES: Case[] = [
     change: { ...LIGHTS, tool: "reopen_project", input: { id: "lights" } },
     was: "Lights was not reopened.",
     mayHave: "Lights may not have been reopened.",
+  },
+  {
+    change: { ...LAMP, tool: "restore", input: { id: "lamp" } },
+    was: "“Mend the lamp” was not restored.",
+    mayHave: "“Mend the lamp” may not have been restored.",
+  },
+  {
+    change: { ...LIGHTS, tool: "restore", input: { id: "lights" } },
+    was: "Lights was not restored.",
+    mayHave: "Lights may not have been restored.",
   },
   {
     change: { ...LAMP, tool: "rename_task", input: { id: "lamp", title: "Mend both lamps" } },
@@ -195,12 +205,12 @@ const CASES: Case[] = [
   },
   {
     // A tool no words are given for, as one added later.
-    change: { ...LAMP, tool: "restore", input: { id: "lamp" } },
+    change: { ...LAMP, tool: "remove_for_good", input: { id: "lamp" } },
     was: "“Mend the lamp” was not changed.",
     mayHave: "“Mend the lamp” may not have been changed.",
   },
   {
-    change: { ...LIGHTS, tool: "restore", input: { id: "lights" } },
+    change: { ...LIGHTS, tool: "remove_for_good", input: { id: "lights" } },
     was: "Lights was not changed.",
     mayHave: "Lights may not have been changed.",
   },

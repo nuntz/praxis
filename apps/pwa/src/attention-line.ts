@@ -53,9 +53,11 @@ export type AttentionLine = {
   /**
    * A change from the column was refused, in place of what the line said (`over`) to offer it. Said
    * still as the column goes, it is a late refusal from then on, by `goesLate`, its Try again on its
-   * way or not.
+   * way or not; with none, as its words name what they are of already, it stays as it is.
    */
   sayRefused: (shown: Said, over?: Said, goesLate?: (out: boolean) => LateRefusal) => void;
+  /** The words that offered an action refused late go, that refusal in their place. */
+  givesWay: (shown: Said) => void;
   /** The refusal last said, unless it was ended. */
   refusal: () => Said | null;
   /** The person made another change from the column: what one was refused is said no more. */
@@ -114,7 +116,7 @@ function createAttentionLine(): AttentionLine {
     endedOut = null;
     setSaid(shown);
   }
-  function replace(shown: Said) {
+  function replace(shown: Said | null) {
     if (column) column.focusKeeper.replaceLine(() => set(shown));
     else set(shown);
   }
@@ -157,6 +159,9 @@ function createAttentionLine(): AttentionLine {
       refusal = { said: shown, goesLate };
       replace(shown);
     },
+    givesWay(shown) {
+      if (said() === shown) replace(null);
+    },
     refusal: () => refusal?.said ?? null,
     endRefusal,
     undoSent(shown) {
@@ -183,15 +188,18 @@ function createAttentionLine(): AttentionLine {
         if (column !== drawn) return;
         column = null;
         // Said by its reason alone, a refusal is a late one from now on.
-        // #675: one of the line's own actions gives no `goesLate`, and ends with its column.
-        const ended = refusal !== null && said() === refusal.said ? refusal : null;
+        const goesLate = refusal?.goesLate;
+        if (refusal === null || goesLate === undefined || said() !== refusal.said) return;
+        const ended = refusal.said;
+        // A recurring finish's Reopen refused while the finish is on its way is still that finish's
+        // line, as in `sayRefused`: offered late, it would reopen it once in, and leave two open.
+        if (saidFinish?.said === ended && saidFinish.finish.task.recurrence !== null) return;
         endRefusal();
-        if (ended === null) return;
-        const out = undoOut?.said === ended.said ? undoOut : null;
-        const late = ended.goesLate?.(out !== null) ?? null;
+        const out = undoOut?.said === ended ? undoOut : null;
+        const late = goesLate(out !== null);
         if (out === null) return;
         out.late = late;
-        endedOut = ended.said;
+        endedOut = ended;
       });
     },
   };

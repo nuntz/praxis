@@ -22,9 +22,9 @@ export type Landed = {
 };
 
 /**
- * A change made from a Task's or a Project's page, or from a row, whole: refused once its page is
- * gone, or its row's column, it is named and sent again from here, by whatever column is then drawn
- * for its Context (section 8.3).
+ * A change made from a Task's or a Project's page, or from the column, by a row or its line, whole:
+ * refused once its page is gone, or its column, it is named and sent again from here, by whatever
+ * column is then drawn for its Context (section 8.3).
  */
 export type PageChange = {
   /** What was asked, as its words name it. */
@@ -37,10 +37,13 @@ export type PageChange = {
   send: (callTool: CallTool) => Promise<{ landed: Landed } | { notMade: NotMade }>;
 };
 
+/** A change that takes its place in the order as it is sent. */
+export type ChangeToSend = Omit<PageChange, "order">;
+
 let changesMade = 0;
 
 /** A change with its place in the order they were sent. */
-export function pageChange(change: Omit<PageChange, "order">): PageChange {
+export function pageChange(change: ChangeToSend): PageChange {
   changesMade += 1;
   return { ...change, order: changesMade };
 }

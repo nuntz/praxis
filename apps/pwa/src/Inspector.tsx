@@ -55,7 +55,7 @@ import { EDITED_FIELD, LateRefusalsSaid } from "./LateRefusals.tsx";
 import type { LateRefusal, LateRefusals } from "./late-refusals.ts";
 import type { ChangeSent } from "./late-words.ts";
 import { type Current, latestRead } from "./latest-read.ts";
-import { goneSaid, refusal, type Said } from "./line-said.ts";
+import { goneSaid, reopening, type Said } from "./line-said.ts";
 import { type ConfirmedMove, type MoveOut, MoveRecord, moveInput, sendMove } from "./Move.tsx";
 import type { Aim } from "./next-task.ts";
 import { online } from "./online.ts";
@@ -721,9 +721,8 @@ export function Inspector(props: {
         shows: { task: dropped },
         says: {
           text: `Dropped “${dropped.title}”.`,
-          undone: `Reopened “${dropped.title}”.`,
           returnsTo: openKey({ kind: "task", id }),
-          undo: { label: "Reopen", run: (call) => refusal(call("reopen_task", { id })) },
+          ...reopening({ kind: "task", id }, dropped.title),
         },
         leaves: true,
       })),
@@ -784,8 +783,7 @@ export function Inspector(props: {
           shows: { project: ended },
           says: {
             text: `${end === "finish_project" ? "Finished" : "Dropped"} ${ended.name}.${dropped}`,
-            undone: `Reopened ${ended.name}.`,
-            undo: { label: "Reopen", run: (call) => refusal(call("reopen_project", { id })) },
+            ...reopening({ kind: "project", id }, ended.name),
           },
           leaves: true,
         };

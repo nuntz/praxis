@@ -30,12 +30,18 @@ import { LateRefusalsSaid } from "./LateRefusals.tsx";
 import { type LateRefusal, lateRefusalsIn } from "./late-refusals.ts";
 import type { NotMade } from "./late-words.ts";
 import { type Current, latestRead } from "./latest-read.ts";
-import { goneSaid, type Said } from "./line-said.ts";
+import { goneSaid, type LineRefused, type LineUndo, type Said } from "./line-said.ts";
 import { anyStandingNotice, StandingNotices } from "./Notices.tsx";
 import type { Aim } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
-import { finishChange, type Landed, pageChangesIn } from "./page-changes.ts";
+import {
+  finishChange,
+  type Landed,
+  type PageChange,
+  pageChange,
+  pageChangesIn,
+} from "./page-changes.ts";
 import { keepInStep } from "./place.ts";
 import { ReadFailed } from "./ReadFailed.tsx";
 import { holdPlace, takeLanded } from "./reload-place.ts";
@@ -137,16 +143,17 @@ export function Attention(props: {
    */
   function sayRefused(
     why: NotMade,
-    again: Pick<NonNullable<Said["undo"]>, "run" | "change"> | undefined,
+    again: Pick<LineUndo, "run" | "change"> | undefined,
     after: { returnsTo?: string | undefined; undone?: string | undefined },
+    change?: PageChange,
     over?: Said,
   ) {
-    const shown: Said = { text: why.message };
+    const mayBeMade = why.kind === "no answer" || (over?.mayBeMade ?? false);
+    const shown: Said = { text: why.message, mayBeMade };
     if (again !== undefined) shown.undo = { ...again, label: "Try again" };
     if (after.returnsTo !== undefined) shown.returnsTo = after.returnsTo;
     if (after.undone !== undefined) shown.undone = after.undone;
-    const change = again?.change;
-    line.sayRefused(shown, over, change && late.saidOnLine(change, why));
+    line.sayRefused(shown, over, change && late.saidOnLine(change, why, mayBeMade));
   }
 
   // What the line said as each row's change was sent, by the row's key, until its answer.
@@ -171,7 +178,7 @@ export function Attention(props: {
     const change = finishChange(contextId, refused, { fromRow: true });
     if (gone()) return late.refused(change, change.sent.of, why);
     if (sentUnder !== undefined && said() !== sentUnder) return;
-    sayRefused(why, again && { run: again, change }, { returnsTo: key });
+    sayRefused(why, again && { run: again, change }, { returnsTo: key }, change);
   }
   // The pages open over the column, the first opened from a row; none while it is shut.
   const [pages, setPages] = createSignal<Page[]>([]);
@@ -391,6 +398,7 @@ export function Attention(props: {
   }
 
   async function undoing(shown: Undoable, sent: UndoSent) {
+    const change = shown.undo.change && pageChange(shown.undo.change);
     // The person's next change once it is sent, by its first call: one that has to wait for
     // another answer sends nothing, and leaves the late refusals said.
     let isSent = false;
@@ -403,7 +411,7 @@ export function Attention(props: {
       return callTool(...asked);
     }) as typeof callTool;
     const why = await shown.undo.run(call, sending);
-    if (why !== null) return undoRefused(why, shown, sent);
+    if (why !== null) return undoRefused(why, shown, sent, change);
     const refusal = sent.late();
     if (refusal) late.goes(refusal);
     // Its change is in: each view shown reads it, counted from here, since a read of it can land
@@ -420,19 +428,21 @@ export function Attention(props: {
   /**
    * An undo, or a try again, refused: said on the line in place of it, its Try again sending the
    * same again, and the line takes the focus its pressed button had. A change said meanwhile stays
-   * said, its way back with it. Refused with this column gone, it is late.
+   * said, its way back with it. Refused with this column gone, each change it sent (`change`, or
+   * those of several refused) is late, in place of the line's words.
    */
-  function undoRefused(why: NotMade, shown: Undoable, sent: UndoSent) {
+  function undoRefused(why: LineRefused, shown: Undoable, sent: UndoSent, change?: PageChange) {
     const refusal = sent.late();
     if (refusal) return refusedAgain(refusal, why);
-    const { change } = shown.undo;
     if (gone()) {
-      // #675: the line's own actions give no change, and its words stay, offering it still.
-      if (change) late.refused(change, change.sent.of, why);
+      for (const each of why.each ?? (change ? [{ change, why }] : [])) {
+        late.refused(each.change, each.change.sent.of, each.why, shown.mayBeMade);
+      }
+      line.givesWay(shown);
       return;
     }
     if (said() !== shown) return;
-    sayRefused(why, shown.undo, shown, shown);
+    sayRefused(why, shown.undo, shown, change, shown);
     focusKeeper.refused();
   }
 
@@ -795,7 +805,7 @@ export function Attention(props: {
 }
 
 /** A line said with a way back, or a way to try again. */
-type Undoable = Said & { undo: NonNullable<Said["undo"]> };
+type Undoable = Said & { undo: LineUndo };
 
 function hasUndo(shown: Said): shown is Undoable {
   return shown.undo !== undefined;
