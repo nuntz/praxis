@@ -35,6 +35,8 @@ export type Said = {
   returnsTo?: string;
   /** What the line says once the undo is done: a Reopen is said, until another change. */
   undone?: string;
+  /** The record it says is in the Trash, where it says so. */
+  inTrash?: Opened;
 };
 
 /** A write sent from the line: null once it is made, or why it was not. */
@@ -57,6 +59,7 @@ export function goneSaid(of: Opened, named: string, trashed: boolean): Said {
         ? `${shown} is in the Trash.`
         : `${shown} is in the Trash. Its Tasks stay, in no Project.`,
     undo: { label: "Restore", run: (call) => restore(call, of) },
+    inTrash: of,
   };
 }
 

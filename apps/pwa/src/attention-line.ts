@@ -3,10 +3,13 @@ import { type Accessor, createSignal, onCleanup } from "solid-js";
 import { keptByContext } from "./by-context.ts";
 import type { FocusKeeper } from "./focus-keeper.ts";
 import type { LateRefusal } from "./late-refusals.ts";
+import { latestRead } from "./latest-read.ts";
 import { finishSaid, notPutInSaid, type Said } from "./line-said.ts";
 import { onNotPutIn } from "./next-task.ts";
 import type { Finish } from "./TaskItem.tsx";
+import type { CallTool } from "./tools.ts";
 import { onSent } from "./unsent.ts";
+import { isInContext } from "./where-now.ts";
 
 /**
  * What the line at Attention's top says of a change, apart from the late refusals under it
@@ -19,7 +22,7 @@ import { onSent } from "./unsent.ts";
 /** The column now drawn for a Context, for what an answer does there besides the line's words. */
 export type ColumnDrawn = {
   /** Its focus moves, in its list and its line. */
-  focusKeeper: Pick<FocusKeeper, "replaceLine" | "undoing" | "undone">;
+  focusKeeper: Pick<FocusKeeper, "replaceLine" | "emptyLine" | "undoing" | "undone">;
   /** The Context's time zone, for the days the line says. */
   timeZone: string;
   /** Read each of its views afresh: settled once Attention's own is read. */
@@ -67,6 +70,13 @@ export type AttentionLine = {
    * Reopen. A change said meanwhile stays said.
    */
   undone: (shown: Said) => void;
+  /**
+   * The Context is shown, as the person comes back to it: where the line says a record is in the
+   * Trash, the record is read, and found back, as restored elsewhere, those words and their Restore
+   * go. Not where it cannot be read, nor once another change is said, nor while that Restore is on
+   * its way, whose answer says what became of it.
+   */
+  cameBack: (callTool: CallTool) => Promise<void>;
   /** The column drawn for the Context now, or null while another is shown. */
   column: () => ColumnDrawn | null;
   /** Called in a column's setup: it is the one drawn until it is disposed. */
@@ -108,6 +118,16 @@ function createAttentionLine(): AttentionLine {
     if (column) column.focusKeeper.replaceLine(() => set(shown));
     else set(shown);
   }
+  function empty() {
+    if (column) column.focusKeeper.emptyLine(() => set(null));
+    else set(null);
+  }
+  const cameBack = latestRead(async (current, callTool: CallTool) => {
+    const shown = said();
+    if (!shown?.inTrash) return;
+    const back = await isInContext(current, callTool, shown.inTrash);
+    if (back && said() === shown && undoOut?.said !== shown) empty();
+  });
   function sayFinish(finish: Finish, timeZone: string) {
     const shown = finishSaid(finish, timeZone);
     saidFinish = { said: shown, finish, timeZone };
@@ -154,6 +174,7 @@ function createAttentionLine(): AttentionLine {
       if (said() !== shown && endedOut !== shown) return;
       set(shown.undone === undefined ? null : { text: shown.undone });
     },
+    cameBack: cameBack.read,
     column: () => column,
     shows(drawn) {
       column = drawn;

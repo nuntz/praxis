@@ -115,7 +115,6 @@ export function Attention(props: {
   // by Context and not by the column, so what came after a switch of Context, or before a new time
   // zone, is said here still. What was refused late is said on the page open, which covers the
   // line, or on the line with none.
-  // #673: "is in the Trash", said as the person comes back, stays though its record was restored.
   const line = attentionLineIn(contextId);
   const { said } = line;
   const late = lateRefusalsIn(contextId);

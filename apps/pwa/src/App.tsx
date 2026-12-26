@@ -18,6 +18,7 @@ import {
 } from "solid-js";
 import { Attention, type AttentionRowsWay } from "./Attention.tsx";
 import { plainKey } from "./arrow-list.ts";
+import { attentionLineIn } from "./attention-line.ts";
 import { keepOnly } from "./by-context.ts";
 import { ContextSwitcher } from "./ContextSwitcher.tsx";
 import { NewContext } from "./Contexts.tsx";
@@ -951,6 +952,9 @@ export function App() {
           const live = openLive(id);
           const heldChanges = followHeldChanges(contextTools(id), live);
           onCleanup(followNotices(contextTools(id)));
+          // Run as the Context is shown and not as its column is drawn, which a new time zone does
+          // afresh.
+          void attentionLineIn(id).cameBack(contextTools(id));
           createEffect(() => setHeldCount(heldChanges.all().length));
           return (
             <CurrentContextId.Provider value={id}>
