@@ -55,7 +55,7 @@ import { EDITED_FIELD, LateRefusalsSaid } from "./LateRefusals.tsx";
 import type { LateRefusal, LateRefusals } from "./late-refusals.ts";
 import type { ChangeSent } from "./late-words.ts";
 import { type Current, latestRead } from "./latest-read.ts";
-import type { Said } from "./line-said.ts";
+import { goneSaid, refusal, type Said } from "./line-said.ts";
 import { type ConfirmedMove, type MoveOut, MoveRecord, moveInput, sendMove } from "./Move.tsx";
 import type { Aim } from "./next-task.ts";
 import { online } from "./online.ts";
@@ -1103,31 +1103,6 @@ export function Inspector(props: {
       </Show>
     </div>
   );
-}
-
-/**
- * What a Task or a Project gone from its page says, `named` by its title or name: deleted from its
- * page or elsewhere while it was shown, it is in the Trash, with Restore; gone any other way, as
- * moved to another Context, it is no longer in this one, with nothing to undo here.
- */
-export function goneSaid(of: Opened, named: string, trashed: boolean): Said {
-  const shown = of.kind === "task" ? `“${named}”` : named;
-  if (!trashed) return { text: `${shown} is no longer in this Context.` };
-  return {
-    text:
-      of.kind === "task"
-        ? `${shown} is in the Trash.`
-        : `${shown} is in the Trash. Its Tasks stay, in no Project.`,
-    undo: { label: "Restore", run: (call) => refusal(call("restore", { id: of.id })) },
-  };
-}
-
-/** A write sent from the status line: null once it is made, or why it was refused. */
-export async function refusal(
-  answer: Promise<{ ok: boolean; error?: { message: string } }>,
-): Promise<string | null> {
-  const result = await answer;
-  return result.ok ? null : (result.error?.message ?? "Praxis refused it.");
 }
 
 /**

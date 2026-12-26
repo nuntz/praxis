@@ -374,17 +374,17 @@ export function createFinishing(props: {
     box: HTMLInputElement,
     from: HTMLElement,
     sent: () => void,
-  ): Promise<string | null> {
+  ): Promise<NotMade | null> {
     // Pressed meanwhile on another row showing the Task, whose answer says how it stands.
-    if (sending()) return anotherOnItsWay("Task");
+    if (sending()) return { kind: "not sent", message: anotherOnItsWay("Task") };
     // Finished since from another row and kept Unsent, as was asked: sent on, it would be undone.
     if (finish && unsentFinish()) return null;
     sent();
-    let refusal: string | null = null;
-    await change(finish, box, from, (message) => {
-      refusal = message;
+    let notMade: NotMade | null = null;
+    await change(finish, box, from, (_, { why }) => {
+      notMade = why;
     });
-    return refusal;
+    return notMade;
   }
 
   const dropped = () => props.task().state.is === "dropped";

@@ -20,7 +20,7 @@ export type NotMade =
   | { kind: "refused"; code: ErrorCode; message: string }
   /** The network gone, or Praxis answering with no tool's answer: it may have been made. */
   | { kind: "no answer"; message: string }
-  /** The sign-in had lapsed, which let nothing through. */
+  /** Nothing went through: the sign-in had lapsed, or it waits for another change's answer. */
   | { kind: "not sent"; message: string };
 
 /** What a tool's refusal says of the change it was asked for. */

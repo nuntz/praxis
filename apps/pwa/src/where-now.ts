@@ -46,6 +46,24 @@ export async function whereNow(
   }
 }
 
+/**
+ * Whether the Context holds a record, out of the Trash, read once of the record itself, since
+ * Attention lists not every Task: false too where that cannot be read, or was overtaken.
+ */
+export async function isInContext(
+  current: Current,
+  callTool: CallTool,
+  record: { kind: RecordKind; id: string },
+): Promise<boolean> {
+  try {
+    const found = await inContext(current, callTool, record);
+    return typeof found === "object";
+  } catch (error) {
+    if (error instanceof Unreachable || error instanceof SignInLapsed) return false;
+    throw error;
+  }
+}
+
 /** Where the Context shows a record: `neither` when it holds none of that id out of the Trash. */
 async function inContext(
   current: Current,
