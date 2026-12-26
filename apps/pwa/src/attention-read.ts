@@ -60,9 +60,12 @@ export function followAttentionView<N extends AttentionTool>(options: {
   type V = ToolOutput[N];
   const callTool = useCallTool();
   const contextId = useContextId();
+  // How many answers were in as the last read was sent, shown yet or not.
+  let sentWith = 0;
   const followed = followedRead<ReadView<V>>({
     async read(): Promise<ToolResult<ReadView<V>>> {
       const answersIn = untrack(answersSoFar);
+      sentWith = answersIn;
       // Neither view takes anything but its defaults, and `N` is the tool called, so its answer
       // is its view.
       const result = await callTool<AttentionTool>(options.tool, {});
@@ -103,8 +106,20 @@ export function followAttentionView<N extends AttentionTool>(options: {
       if (sent.context === contextId && sent.kind === "finish") void followed.read();
     }),
   );
-  // So does a finish or a Reopen answered, read at once: a read out was sent before the answer.
-  createEffect(on(answersSoFar, () => void followed.read(), { defer: true }));
+  // So does a finish or a Reopen answered, unless what sent it reads the view itself, as the said
+  // line's Reopen does once its answer is in: looked at once that has had its turn, so one is sent.
+  createEffect(
+    on(
+      answersSoFar,
+      (answered) => {
+        const turn = setTimeout(() => {
+          if (sentWith < answered) void followed.read();
+        });
+        onCleanup(() => clearTimeout(turn));
+      },
+      { defer: true },
+    ),
+  );
 
   return {
     ...followed,
