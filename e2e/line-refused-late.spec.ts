@@ -754,22 +754,6 @@ test("a Task's move from its page, left with no answer once a Try again has put 
   );
 });
 
-test("a Task put in another Project from its page, while a Try again is on the Task before it, is left there and named no more", async ({
-  page,
-}, testInfo) => {
-  const screen = await overAttention(page, testInfo);
-  await notPutIn(screen);
-  const door = await pressed(screen, "Try again", "move_task");
-  await putIn(screen, ROOF, LIGHTS);
-  await expect(screen.row(LIGHTS)).toContainText("2 actionable");
-  await button(screen.pageOf(ROOF), "Back to Attention").click();
-  await answered(page, "move_task", door);
-  await expect(screen.line).toHaveText(
-    `“${DOOR}” was made but not put in ${SHED}. ${REASON} Try again`,
-  );
-  await expect(screen.row(LIGHTS)).toContainText("2 actionable");
-});
-
 /** Put a Task in a Project from its page. */
 async function putIn({ open, pageOf }: Screen, title: string, project: string) {
   await open(title);

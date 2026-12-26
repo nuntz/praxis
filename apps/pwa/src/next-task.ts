@@ -61,17 +61,15 @@ export async function putTasksMadeIn(callTool: CallTool, aim: Aim, entry: Entry)
 
 /**
  * Put each Task in a Project, with `move_task`, one after another: those still not in it, each with
- * why. One not `wanted` there any more as its turn comes is left where it is, and is not among them.
+ * why.
  */
 export async function putTasksIn<T extends TaskTitled & Partial<TaskLeft>>(
   callTool: CallTool,
   projectId: string,
   tasks: T[],
-  wanted: (task: T) => boolean = () => true,
 ): Promise<{ task: T & TaskLeft; why: NotMade }[]> {
   const left: { task: T & TaskLeft; why: NotMade }[] = [];
   for (const task of tasks) {
-    if (!wanted(task)) continue;
     const answer = await madeOrNot(callTool("move_task", { id: task.id, project_id: projectId }));
     if (!("notMade" in answer)) continue;
     const why = answer.notMade;

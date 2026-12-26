@@ -174,7 +174,7 @@ export function finishSaid(finish: Finish, timeZone: string): Said {
  */
 export function notPutInSaid(
   { project, tasks: left }: NotPutIn,
-  late: Pick<LateRefusals, "sentByLine" | "overtaken">,
+  late: Pick<LateRefusals, "sentByLine">,
 ): Said {
   // Those still not put in, as each try leaves them, and whether one of its tries had no answer.
   let tasks = left;
@@ -184,11 +184,10 @@ export function notPutInSaid(
       label: "Try again",
       run: async (call) => {
         // Each takes its place in the order as this is pressed, though they are sent one after
-        // another: one put elsewhere from its page meanwhile, before its turn, is left there.
+        // another: one put elsewhere from its page before its turn is put here all the same.
         const tries = tasks.map((task) => ({ ...task, change: putIn(project, task) }));
         late.sentByLine(tries.map(({ change }) => change));
-        const wanted = ({ change }: (typeof tries)[number]) => !late.overtaken(change);
-        const still = await putTasksIn(call, project.id, tries, wanted);
+        const still = await putTasksIn(call, project.id, tries);
         tasks = still.map(({ task }) => task);
         const last = still.at(-1)?.why;
         if (last === undefined) return null;
