@@ -18,6 +18,7 @@ import {
 } from "solid-js";
 import { Attention, type AttentionRowsWay } from "./Attention.tsx";
 import { plainKey } from "./arrow-list.ts";
+import { keepOnly } from "./by-context.ts";
 import { ContextSwitcher } from "./ContextSwitcher.tsx";
 import { NewContext } from "./Contexts.tsx";
 import {
@@ -47,7 +48,7 @@ import {
   SkipLinks,
 } from "./keys.tsx";
 import { LateRefusalsReadOut } from "./LateRefusals.tsx";
-import { forgetLateRefusals, lateRefusalsIn } from "./late-refusals.ts";
+import { lateRefusalsIn } from "./late-refusals.ts";
 import { Live, socketOpener } from "./live.ts";
 import { CurrentContextLive, type CurrentLive, liveAddress } from "./live-context.ts";
 import { CurrentMoveTargets } from "./Move.tsx";
@@ -642,10 +643,10 @@ export function App() {
     const listed = contexts();
     if (listed) knowShownContexts(listed.filter((each) => !each.retired).map((each) => each.id));
   });
-  // What was refused late in a Context since deleted goes with it.
+  // What Attention says of a Context's changes goes with it once it is deleted.
   createEffect(() => {
     const listed = contexts();
-    if (listed) forgetLateRefusals(listed.map((each) => each.id));
+    if (listed) keepOnly(listed.map((each) => each.id));
   });
   // One release watch for the whole screen, while it is open (section 8.8).
   onMount(() => onCleanup(followRelease()));

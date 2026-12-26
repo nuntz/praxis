@@ -1163,7 +1163,7 @@ async function nameOf(screen: Screen): Promise<string> {
   return items.find((context: { id: string }) => context.id === screen.id).name;
 }
 
-test("a Delete's Try again answered after a switch of Context says where the Task went once pressed on coming back", async ({
+test("a Delete's Try again answered after a switch of Context says where the Task went on coming back", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
@@ -1180,11 +1180,8 @@ test("a Delete's Try again answered after a switch of Context says where the Tas
   await drawn(page);
   await switchTo(page, own);
   await showTab(page, testInfo, "Attention");
-  await expect(screen.late).toHaveText([
-    `“${LAMP}” may not have been deleted. ${UNREACHED} Try again`,
-  ]);
-  await tryAgain(screen.line).click();
   await expect(screen.line).toHaveText(`“${LAMP}” is in the Trash. Restore`);
+  await expect(screen.late).toHaveCount(0);
 });
 
 test("a Delegate's Try again refused after a switch of Context, its Task still here, says the new reason on coming back, with no Try again", async ({
@@ -1469,6 +1466,9 @@ test("the dot of one not yet seen follows the Attention tab across 720px, either
   await page.setViewportSize(own);
   await marked(page);
   await page.setViewportSize({ width: 1800, height: 900 });
+  // Hidden too, the line has its words: seen, it is drawn.
+  await expect(screen.attention).toBeVisible();
+  await drawn(page);
   await expect(screen.line).toHaveText(words(screen, DROP));
   await page.setViewportSize(own);
   await expect(screen.attention).toBeHidden();

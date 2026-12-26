@@ -1,4 +1,5 @@
 import { type Accessor, batch, createSignal, onCleanup } from "solid-js";
+import { keptByContext } from "./by-context.ts";
 import { changeKey, type NotMade, notDoneWords, offersAgain, sameChange } from "./late-words.ts";
 import type { Opened } from "./open-key.ts";
 import type { PageChange } from "./page-changes.ts";
@@ -91,23 +92,8 @@ type Kept = LateRefusal & {
   setReadOut: (readOut: boolean) => void;
 };
 
-const byContext = new Map<string, LateRefusals>();
-
 /** A Context's late refusals, the same for each column drawn for it. */
-export function lateRefusalsIn(context: string): LateRefusals {
-  const known = byContext.get(context);
-  if (known) return known;
-  const made = createLateRefusals();
-  byContext.set(context, made);
-  return made;
-}
-
-/** The refusals of a Context no longer listed, as one deleted, go with it. */
-export function forgetLateRefusals(listed: string[]): void {
-  for (const context of byContext.keys()) {
-    if (!listed.includes(context)) byContext.delete(context);
-  }
-}
+export const lateRefusalsIn = keptByContext(createLateRefusals);
 
 function createLateRefusals(): LateRefusals {
   const [standing, setStanding] = createSignal<Kept[]>([]);
