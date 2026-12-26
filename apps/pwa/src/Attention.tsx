@@ -517,7 +517,8 @@ export function Attention(props: {
     focusKeeper.refused();
   }
 
-  // Said by an answer that comes once the person has gone back, the line may have the focus.
+  // Said by an answer that comes once another record's page took its page's place and was closed,
+  // the line may have the focus.
   const say = (shown: Said) => focusKeeper.replaceLine(() => setSaid(shown));
 
   /** A change made from a page is in, sent as first or again. */

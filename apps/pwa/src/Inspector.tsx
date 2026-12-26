@@ -256,7 +256,7 @@ export function Inspector(props: {
     return asHeld();
   }
   // Held no more, its page is read again if it is open still: an answer lost said nothing of where
-  // the record went, and one that made the change closes the page first.
+  // the record went. One that made the change closes the page, whatever this read finds.
   createEffect(
     on(
       sending,
@@ -286,9 +286,11 @@ export function Inspector(props: {
     current: Current,
   ): Promise<ToolResult<Held>> {
     if (!current()) return failed;
-    const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
-    if (failed.error.code !== "not_found" || named === undefined) return failed;
+    if (failed.error.code !== "not_found") return failed;
+    // Asked first: a page opened with no record, as from a Run's fold, has no name to say yet.
     if (props.changes.holds(of)) return leftToAnswer(of);
+    const named = of.kind === "task" ? shownTask()?.title : shownProject()?.name;
+    if (named === undefined) return failed;
     const trashed = await inTrash(current, callTool, of.id);
     if (!current()) return asHeld();
     if (props.changes.holds(of)) return leftToAnswer(of);
