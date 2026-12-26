@@ -41,6 +41,8 @@ const FINISH = /\/tools\/finish_task$/;
 
 /** What a late refusal of the lamp's finish says, as it is read out. */
 const named = (why = REASON) => `“${LAMP}” was not finished. ${why}`;
+/** Why a Try again sends nothing yet. */
+const WAITS = "Another change to this Task is on its way to Praxis: try again once it is in.";
 const FINISHED = `Finished “${LAMP}”. Reopen`;
 
 type Screen = Awaited<ReturnType<typeof overAttention>>;
@@ -388,6 +390,46 @@ test("the line's Try again of a row's finish, another change said on the line si
   await screen.comeBack();
   await expect(screen.said).toHaveText(`Finished “${GATE}”. Reopen`);
   await expect(screen.late).toHaveText(`${named(AGAIN)} Try again`);
+});
+
+test("a finish refused on the line, its Try again waiting on another finish of its Task from its page, is said no more once that is made", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await refusedOnLine(screen);
+  await screen.row(LAMP).click();
+  const lamp = screen.pageOf(LAMP);
+  await settled(lamp);
+  const call = await finishOut(
+    screen,
+    (route) => route.continue(),
+    lamp.getByRole("checkbox", { name: LAMP, exact: true }),
+  );
+  await lamp.getByRole("button", { name: "Back to Attention", exact: true }).click();
+  await tryAgain(screen.said).click();
+  await expect(screen.line).toHaveText(`${WAITS} Try again`);
+  await answered(page, "finish_task", call);
+  await expect(screen.row(LAMP)).toHaveCount(0);
+  await expect(screen.line).toHaveText("");
+});
+
+test("a finish refused before a switch of Context, its Try again waiting on a Drop sent under it, is said no more once that is made", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await refusedOnLine(screen);
+  await screen.row(LAMP).click();
+  await settled(screen.pageOf(LAMP));
+  const call = await holdCall(page, /\/tools\/drop_task$/);
+  await screen.pageOf(LAMP).getByRole("button", { name: /^Drop/ }).click();
+  await call.asked();
+  await screen.leave();
+  await screen.comeBack();
+  await tryAgain(screen.late).click();
+  await expect(screen.line).toHaveText(`${named(WAITS)} Try again`);
+  await answered(page, "drop_task", call);
+  await expect(screen.line).toHaveText(`Dropped “${LAMP}”. Reopen`);
+  await expect(screen.late).toHaveCount(0);
 });
 
 for (const held of [false, true]) {

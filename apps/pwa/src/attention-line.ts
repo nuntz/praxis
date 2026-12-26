@@ -2,7 +2,7 @@ import type { Task } from "@praxis/domain";
 import { type Accessor, createSignal, onCleanup } from "solid-js";
 import { keptByContext } from "./by-context.ts";
 import type { FocusKeeper } from "./focus-keeper.ts";
-import type { GoneLate, LateRefusal } from "./late-refusals.ts";
+import { type GoneLate, type LateRefusal, lateRefusalsIn } from "./late-refusals.ts";
 import { latestRead } from "./latest-read.ts";
 import { finishSaid, notPutInSaid, type Said } from "./line-said.ts";
 import { onNotPutIn } from "./next-task.ts";
@@ -37,8 +37,8 @@ export type ChangeOut = {
    */
   accepted: () => void;
   /**
-   * Whether the line has said another change made since. A refusal is none, nor are its words gone,
-   * as those of a record found out of the Trash.
+   * Whether the line says another change made since. A refusal is none, and one whose words have
+   * gone, as those of a record out of the Trash, is said no more.
    */
   saidSince: () => boolean;
 };
@@ -72,9 +72,14 @@ export type AttentionLine = {
   /**
    * A change from the column was refused, in place of what the line said (`over`) to offer it. Said
    * still as the column goes, it is a late refusal from then on, by `goesLate`, its Try again on its
-   * way or not.
+   * way or not. A Try again not sent (`isSent`) is no newer a refusal than the one it was to try
+   * again, which a change sent under that one ends.
    */
-  sayRefused: (shown: Said, goesLate: (out: boolean) => GoneLate, over?: Said) => void;
+  sayRefused: (
+    shown: Said,
+    goesLate: (out: boolean) => GoneLate,
+    over?: { said: Said; isSent: boolean },
+  ) => void;
   /** The words that offered an action refused late go, that refusal in their place. */
   givesWay: (shown: Said) => void;
   /** A change is sent from the column. */
@@ -107,7 +112,9 @@ onSent((sent) => {
 
 // Tasks an Entry aimed at a Project made and could not put in it, said as a change made from a page
 // is, with Try again. Nothing is undone: they stay made, where they are (section 8.3).
-onNotPutIn((left) => attentionLineIn(left.context).say(notPutInSaid(left)));
+onNotPutIn((left) =>
+  attentionLineIn(left.context).say(notPutInSaid(left, lateRefusalsIn(left.context))),
+);
 
 /** What a change refused says on the line, and once its column has gone, what it says late. */
 type LineRefusal = { said: Said; goesLate: (out: boolean) => GoneLate; late?: GoneLate };
@@ -125,12 +132,18 @@ function createAttentionLine(): AttentionLine {
   let refusal: LineRefusal | null = null;
   // What the line said whose undo, or Try again, is on its way.
   let undoOut: Said | null = null;
-  // How many changes made the line has said.
+  // How many changes made the line has said, and which of them it says now: 0 for none.
   let changesSaid = 0;
+  let saysChange = 0;
 
   function set(shown: Said | null) {
     refusal = null;
+    saysChange = 0;
     setSaid(shown);
+  }
+  function changeSaid() {
+    changesSaid += 1;
+    saysChange = changesSaid;
   }
   function replace(shown: Said | null) {
     if (column) column.focusKeeper.replaceLine(() => set(shown));
@@ -160,34 +173,43 @@ function createAttentionLine(): AttentionLine {
         if (refusal === stood) set(null);
         stood.late?.end();
       },
-      saidSince: () => changesSaid !== before,
+      saidSince: () => saysChange > before,
     };
   }
 
   return {
     said,
     say(shown) {
-      changesSaid += 1;
       replace(shown);
+      changeSaid();
     },
     sayFinish(finish) {
-      changesSaid += 1;
       sayFinish(finish);
+      changeSaid();
     },
     finishSent(finished, changed) {
       if (saidFinish === null || said() !== saidFinish.said) return;
       const { finish } = saidFinish;
       if (finish.task.id !== finished.id || finish.task.recurrence === null) return;
+      const same = saysChange;
       sayFinish({ ...finish, finished, changed });
+      saysChange = same;
     },
     sayRefused(shown, goesLate, over) {
-      // A recurring finish's Reopen refused while the finish is on its way is still that finish's
-      // line: once it is in, it says the next Occurrence, with no Try again to reopen it.
-      if (over !== undefined && saidFinish?.said === over) {
-        saidFinish = { ...saidFinish, said: shown };
-      }
+      const was = { refusal, saysChange };
       replace(shown);
       refusal = { said: shown, goesLate };
+      if (over === undefined) return;
+      // A recurring finish's Reopen refused while the finish is on its way is still that finish's
+      // line: once it is in, it says the next Occurrence, with no Try again to reopen it.
+      if (saidFinish?.said === over.said && saidFinish.finish.task.recurrence !== null) {
+        saidFinish = { ...saidFinish, said: shown };
+        saysChange = was.saysChange;
+      }
+      // Not sent, it is the refusal it was to try again, in other words.
+      if (!over.isSent && was.refusal?.said === over.said) {
+        refusal = Object.assign(was.refusal, refusal);
+      }
     },
     givesWay(shown) {
       if (said() === shown) replace(null);
@@ -203,10 +225,10 @@ function createAttentionLine(): AttentionLine {
         late: () => stood?.late?.refusals ?? [],
         undone() {
           // Its words gone meanwhile, as ended by another change, it is said all the same.
-          if (said() !== shown && (said() !== null || out.saidSince())) return;
+          if (said() !== shown && said() !== null) return;
           if (shown.undone === undefined) return set(null);
-          changesSaid += 1;
           set({ text: shown.undone });
+          changeSaid();
         },
         answered() {
           if (undoOut === shown) undoOut = null;

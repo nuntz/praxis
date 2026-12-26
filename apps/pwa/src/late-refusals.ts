@@ -78,6 +78,11 @@ export type LateRefusals = {
   /** A change is sent from a page. */
   sent: (change: PageChange) => void;
   /**
+   * Changes are sent by the line, as an undo or as the Try again of what it says was refused, which
+   * is of these from now on, so that it is not overtaken by its own Try again.
+   */
+  sentByLine: (changes: PageChange[]) => void;
+  /**
    * Whether the same change to the same record was sent again since this one, as a title typed anew:
    * tried again, it would put the older over the newer.
    */
@@ -108,6 +113,8 @@ export type LateRefusals = {
 
 /** A late refusal, and what changes it: the store's alone. */
 type Kept = LateRefusal & {
+  /** How many times it was sent and refused, not counting a Try again that could not be sent. */
+  timesRefused: number;
   setSays: (says: LateSaid) => void;
   setAgain: (again: boolean) => void;
   setOut: (out: boolean) => void;
@@ -130,6 +137,7 @@ function createLateRefusals(): LateRefusals {
   let onLine: Kept[] = [];
   // The last sent of each change to each record, by its place in the order they were sent.
   const lastSent = new Map<string, number>();
+  const sent = (change: PageChange) => void lastSent.set(changeKey(change.sent), change.order);
   const overtaken = (change: PageChange) =>
     (lastSent.get(changeKey(change.sent)) ?? 0) > change.order;
   const offered = (change: PageChange, why: NotMade) =>
@@ -206,7 +214,14 @@ function createLateRefusals(): LateRefusals {
       });
       return unsaid.map((each) => each.says());
     },
-    sent: (change) => void lastSent.set(changeKey(change.sent), change.order),
+    sent,
+    sentByLine(changes) {
+      for (const change of changes) {
+        sent(change);
+        const tried = onLine.find((each) => sameChange(each.change.sent, change.sent));
+        if (tried) tried.change = change;
+      }
+    },
     overtaken,
     refused,
     saidOnLine(each) {
@@ -223,12 +238,12 @@ function createLateRefusals(): LateRefusals {
             stand(refusal);
           }
         });
-        const says = refusals.map((refusal) => refusal.says());
+        const times = refusals.map((refusal) => refusal.timesRefused);
         return {
           refusals,
           end() {
-            const asSaid = refusals.filter((refusal, at) => refusal.says() === says[at]);
-            batch(() => asSaid.forEach(goes));
+            const notSince = refusals.filter((each, at) => each.timesRefused === times[at]);
+            batch(() => notSince.forEach(goes));
           },
         };
       };
@@ -243,6 +258,7 @@ function createLateRefusals(): LateRefusals {
       // Ended by the person's next change, or replaced, while its Try again was out: refused since,
       // it is said as any refusal that comes now.
       if (!said) return refused(refusal.change, refusal.change.sent.of, why, mayBeMade);
+      if (why.kind !== "not sent") said.timesRefused += 1;
       batch(() => {
         said.setMayBeMade(mayBeMade);
         said.setSays({ what: notDoneWords(said.change.sent, mayBeMade), why: why.message });
@@ -276,6 +292,7 @@ function lateRefusal(change: PageChange, why: NotMade, maybe: boolean, offers: b
   const [readOut, setReadOut] = createSignal(false);
   return {
     change,
+    timesRefused: 1,
     says,
     setSays,
     mayBeMade,

@@ -1,5 +1,6 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { conversationAddress } from "@praxis/domain";
+import { newTimeZone } from "./coming-back.ts";
 import {
   atTextSize,
   attentionTab,
@@ -1256,12 +1257,8 @@ test("a new time zone, which draws the column afresh, loses no late refusal", as
   const screen = await overAttention(page, testInfo);
   await refusedLate(screen, DROP);
   const { time_zone } = await callContextTool(page, screen.id, "get_settings", {});
-  // Marked, so what is looked at after is the column drawn afresh.
-  await screen.line.evaluate((line) => line.setAttribute("data-before", ""));
-  await screen.elsewhere("set_time_zone", {
-    time_zone: time_zone === "Asia/Tokyo" ? "UTC" : "Asia/Tokyo",
-  });
-  await expect(screen.attention.locator("[data-before]")).toHaveCount(0);
+  const other = time_zone === "Asia/Tokyo" ? "UTC" : "Asia/Tokyo";
+  await newTimeZone(page, screen.id, other, screen.line);
   await expect(screen.line).toHaveText(words(screen, DROP));
 });
 

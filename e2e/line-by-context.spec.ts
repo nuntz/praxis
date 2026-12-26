@@ -472,6 +472,19 @@ for (const kept of [false, true]) {
   });
 }
 
+test("a finish from a row, refused once another change said meanwhile is undone and the line empty, is said on it", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const call = await holdCall(page, /\/tools\/finish_task$/, refuse);
+  await screen.round(LOCK).click();
+  await call.asked();
+  await changeMade(screen, DELETE);
+  await wayBackWorks(screen, DELETE);
+  await answered(page, "finish_task", call);
+  await expect(screen.line).toHaveText(`${REASON} Try again`);
+});
+
 test("of two finishes from rows, both refused, the line says the last refusal to come", async ({
   page,
 }, testInfo) => {

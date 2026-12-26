@@ -289,7 +289,7 @@ export function createFinishing(props: {
    * Attention's line counts it (section 8.3). What it gives is called once that change is in, or
    * kept Unsent.
    */
-  onSending?: (() => () => void) | undefined;
+  onSending?: (() => (() => void) | undefined) | undefined;
 }) {
   const callTool = useCallTool();
   const contextId = useContextId();

@@ -139,7 +139,6 @@ export function Attention(props: {
     // What another was refused gives way at once: this one's answer has the line next.
     sent.accepted();
     rowsOut.set(key, sent);
-    return sent.accepted;
   }
 
   /**
@@ -380,7 +379,10 @@ export function Attention(props: {
     // another answer sends nothing, and leaves the late refusals said.
     let isSent = false;
     const sending = () => {
-      if (!isSent) late.end();
+      if (!isSent) {
+        late.end();
+        if (change) late.sentByLine([change]);
+      }
       isSent = true;
     };
     const call = ((...asked: Parameters<typeof callTool>) => {
@@ -429,7 +431,10 @@ export function Attention(props: {
       return line.givesWay(shown);
     }
     if (sent.saidSince()) return;
-    line.sayRefused(refusedSaid(why, shown), late.saidOnLine(each), shown);
+    line.sayRefused(refusedSaid(why, shown), late.saidOnLine(each), {
+      said: shown,
+      isSent: why.kind !== "not sent",
+    });
     focusKeeper.refused();
   }
 
@@ -514,7 +519,9 @@ export function Attention(props: {
       onTask={() => void read()}
       onFinished={finishedFromRow}
       onProblem={(refused) => rowRefused(refused, openKey({ kind: "task", id: task.id }))}
-      onSending={() => rowSending(openKey({ kind: "task", id: task.id }))}
+      onSending={() => {
+        rowSending(openKey({ kind: "task", id: task.id }));
+      }}
     />
   );
 

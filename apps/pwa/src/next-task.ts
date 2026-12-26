@@ -59,18 +59,24 @@ export async function putTasksMadeIn(callTool: CallTool, aim: Aim, entry: Entry)
   for (const listener of listeners) listener({ ...aim, tasks });
 }
 
-/** Put each Task in a Project, with `move_task`: those still not in it, each with why. */
-export async function putTasksIn(
+/**
+ * Put each Task in a Project, with `move_task`, one after another: those still not in it, each with
+ * why. One not `wanted` there any more as its turn comes is left where it is, and is not among them.
+ */
+export async function putTasksIn<T extends TaskTitled & Partial<TaskLeft>>(
   callTool: CallTool,
   projectId: string,
-  tasks: (TaskTitled & Partial<TaskLeft>)[],
-): Promise<{ task: TaskLeft; why: NotMade }[]> {
-  const left: { task: TaskLeft; why: NotMade }[] = [];
-  for (const { id, title, mayBeIn = false } of tasks) {
-    const answer = await madeOrNot(callTool("move_task", { id, project_id: projectId }));
+  tasks: T[],
+  wanted: (task: T) => boolean = () => true,
+): Promise<{ task: T & TaskLeft; why: NotMade }[]> {
+  const left: { task: T & TaskLeft; why: NotMade }[] = [];
+  for (const task of tasks) {
+    if (!wanted(task)) continue;
+    const answer = await madeOrNot(callTool("move_task", { id: task.id, project_id: projectId }));
     if (!("notMade" in answer)) continue;
     const why = answer.notMade;
-    left.push({ task: { id, title, mayBeIn: mayBeIn || why.kind === "no answer" }, why });
+    const mayBeIn = (task.mayBeIn ?? false) || why.kind === "no answer";
+    left.push({ task: { ...task, mayBeIn }, why });
   }
   return left;
 }

@@ -1,5 +1,5 @@
 import type { ToolResult } from "@praxis/domain";
-import type { RefusedChange } from "./late-refusals.ts";
+import type { LateRefusals, RefusedChange } from "./late-refusals.ts";
 import { type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
 import { readAlone } from "./latest-read.ts";
 import { type NotPutIn, putTasksIn } from "./next-task.ts";
@@ -172,7 +172,10 @@ export function finishSaid(finish: Finish, timeZone: string): Said {
  * try refused is said in its place, naming those still not put in, and its Try again tries them;
  * refused late, each of those is a refusal of its own.
  */
-export function notPutInSaid({ project, tasks: left }: NotPutIn): Said {
+export function notPutInSaid(
+  { project, tasks: left }: NotPutIn,
+  late: Pick<LateRefusals, "sentByLine" | "overtaken">,
+): Said {
   // Those still not put in, as each try leaves them, and whether one of its tries had no answer.
   let tasks = left;
   return {
@@ -180,19 +183,22 @@ export function notPutInSaid({ project, tasks: left }: NotPutIn): Said {
     undo: {
       label: "Try again",
       run: async (call) => {
-        // Each takes its place in the order as the try is sent, before a change made meanwhile.
-        const changes = new Map(tasks.map((task) => [task.id, putIn(project, task)]));
-        const still = await putTasksIn(call, project.id, tasks);
+        // Each takes its place in the order as this is pressed, though they are sent one after
+        // another: one put elsewhere from its page meanwhile, before its turn, is left there.
+        const tries = tasks.map((task) => ({ ...task, change: putIn(project, task) }));
+        late.sentByLine(tries.map(({ change }) => change));
+        const wanted = ({ change }: (typeof tries)[number]) => !late.overtaken(change);
+        const still = await putTasksIn(call, project.id, tries, wanted);
         tasks = still.map(({ task }) => task);
         const last = still.at(-1)?.why;
         if (last === undefined) return null;
         return {
           ...last,
           message: `${notPutInWords(tasks, project.name)} ${last.message}`,
-          each: still.map(({ task, why }) => ({
-            change: changes.get(task.id) as PageChange,
+          each: still.map(({ task: { change, mayBeIn }, why }) => ({
+            change,
             why,
-            mayBeMade: task.mayBeIn,
+            mayBeMade: mayBeIn,
           })),
         };
       },
