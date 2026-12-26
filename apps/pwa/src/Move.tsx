@@ -82,7 +82,8 @@ export function MoveRecord(props: {
   const [to, setTo] = createSignal<string>(others()[0]?.id ?? "");
   const [problem, setProblem] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
-  const waits = () => sending() || props.held === true;
+  // Whether a move, or another change to the record, is out: it stays open, and sends nothing.
+  const stays = () => sending() || props.held === true;
 
   // The last read wins, so a unit read again after a refusal never gives way to an earlier answer.
   const { read: readUnit } = latestRead(async (current) => {
@@ -105,7 +106,7 @@ export function MoveRecord(props: {
   // Whether Move it can be confirmed now: said on it, never by turning it off, so a press made while
   // a move or a read is out keeps the focus on it.
   const confirmable = () =>
-    !waits() && unit() !== null && (unit()?.in_the_trash.length ?? 0) === 0 && others().length > 0;
+    !stays() && unit() !== null && (unit()?.in_the_trash.length ?? 0) === 0 && others().length > 0;
 
   async function move(event: SubmitEvent) {
     event.preventDefault();
@@ -154,7 +155,7 @@ export function MoveRecord(props: {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!waits()) props.onClose();
+        if (!stays()) props.onClose();
       }}
     >
       <Show
@@ -203,9 +204,9 @@ export function MoveRecord(props: {
         <button
           type="button"
           class="quiet"
-          aria-disabled={waits() ? "true" : undefined}
+          aria-disabled={stays() ? "true" : undefined}
           onClick={() => {
-            if (!waits()) props.onClose();
+            if (!stays()) props.onClose();
           }}
         >
           Keep it here

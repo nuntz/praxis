@@ -1106,7 +1106,16 @@ test("a Project's move confirmed while a Try again holds its pages sends nothing
   const moveIt = project.getByRole("button", { name: "Move it", exact: true });
   await expect(moveIt).toHaveAttribute("aria-disabled", "true");
   // As the person presses it: Playwright's own click waits for what is not aria-disabled.
+  const submitted = project
+    .getByRole("form", { name: "Move this Project to another Context" })
+    .evaluate(
+      (form) =>
+        new Promise<boolean>((resolve) => {
+          form.addEventListener("submit", () => resolve(true), { once: true });
+        }),
+    );
   await moveIt.click({ force: true });
+  expect(await submitted).toBe(true);
   drop.letGo();
   await expect(moveIt).not.toHaveAttribute("aria-disabled");
   expect(moves).toEqual([]);

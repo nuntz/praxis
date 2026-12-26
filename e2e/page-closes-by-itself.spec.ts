@@ -1,5 +1,6 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import {
+  attentionTab,
   callContextTool,
   callDeploymentTool,
   contextWith,
@@ -8,7 +9,6 @@ import {
   holdAnswers,
   holdCall,
   makeContext,
-  onPhone,
   openJournal,
   opensPage,
   routeOnce,
@@ -90,12 +90,6 @@ async function besideTheJournal(page: Page, testInfo: TestInfo) {
       await pageOf(LOCK).getByRole("button", { name: "Back to Attention", exact: true }).click();
       await expect(pages).toHaveCount(0);
     },
-    /** Press the Attention tab, shown already. */
-    pressTheTab: () =>
-      page
-        .getByRole("navigation", { name: onPhone(testInfo) ? "Tabs" : "Side panel" })
-        .getByRole("button", { name: /^Attention/ })
-        .click(),
     /** Call one of the Context's tools from elsewhere, as another tab does. */
     elsewhere: (tool: string, input: unknown) => callContextTool(page, id, tool, input),
     /** Open the page of a Task or a Project from its row, and wait until it is read. */
@@ -450,11 +444,30 @@ test("while a Project's move is on its way its page stays though the Project has
   expect(trashAsked).toEqual([]);
 });
 
+test("a Task deleted elsewhere, dropped from its page while that reads the Trash, is said to be there once the Drop is refused", async ({
+  page,
+}, testInfo) => {
+  const { open, pageOf, pages, elsewhere, lamp, says } = await besideTheJournal(page, testInfo);
+  await open(LAMP);
+  const trash = await holdAnswers(page, "list_trash");
+  await elsewhere("delete_task", { id: lamp });
+  await trash.sent({});
+  const drop = await holdAnswers(page, "drop_task");
+  await pageOf(LAMP).getByRole("button", { name: /^Drop/ }).click();
+  await drop.sent({});
+  // The Trash is read with the page held by its Drop, whose answer says nothing of where it went.
+  await trash.stop();
+  await expect(pageOf(LAMP)).toBeVisible();
+  await drop.stop();
+  await expect(pages).toHaveCount(0);
+  await says(`“${LAMP}” is in the Trash. Restore`);
+});
+
 test("while a Project's move is on its way, its page's Back, Escape, the browser's Back and the Attention tab leave it open, and the browser's history as it was", async ({
   page,
 }, testInfo) => {
   const away = await otherContext(page, testInfo);
-  const { pageOf, pages, offerMove, pressTheTab } = await besideTheJournal(page, testInfo);
+  const { pageOf, pages, offerMove } = await besideTheJournal(page, testInfo);
   const { moveIt, movedSaid } = await offerMove(away);
   const entries = () => page.evaluate(() => [history.length, history.state?.pages]);
   const before = await entries();
@@ -473,7 +486,7 @@ test("while a Project's move is on its way, its page's Back, Escape, the browser
   await onNothing(page);
   await page.keyboard.press("Escape");
   await expect(moveIt).toBeVisible();
-  await pressTheTab();
+  await attentionTab(page).click();
   await expect(moveIt).toBeVisible();
   await page.goBack();
   // The browser goes forward to the page's entry again.
@@ -648,10 +661,7 @@ test("the browser's Back and the Attention tab, from a caret in the Journal's co
   await showTab(page, testInfo, "Journal");
   await composer.click();
   await showTab(page, testInfo, "Attention");
-  await page
-    .getByRole("navigation", { name: onPhone(testInfo) ? "Tabs" : "Side panel" })
-    .getByRole("button", { name: /^Attention/ })
-    .click();
+  await attentionTab(page).click();
   await expect(pages).toHaveCount(0);
   await expect(row(LAMP)).toBeFocused();
 });

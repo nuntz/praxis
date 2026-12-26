@@ -260,8 +260,8 @@ export function Inspector(props: {
   createEffect(
     on(
       sending,
-      (held) => {
-        if (held || goneWhileHeld === null) return;
+      (isHeld) => {
+        if (isHeld || goneWhileHeld === null) return;
         const found = goneWhileHeld;
         goneWhileHeld = null;
         queueMicrotask(() => {
