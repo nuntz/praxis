@@ -1,15 +1,18 @@
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { APIResponse, Locator, Page, TestInfo } from "@playwright/test";
 import {
+  attentionTab,
   callContextTool,
   callDeploymentTool,
   contextWith,
   drawn,
   expect,
   holdAnswers,
+  holdCall,
   makeContext,
-  onPhone,
   openJournal,
   opensPage,
+  routeOnce,
+  sentTo,
   settled,
   showTab,
   test,
@@ -76,11 +79,15 @@ async function besideTheJournal(page: Page, testInfo: TestInfo) {
     pageOf,
     /** Every page over Attention, shown or hidden with its column. */
     pages,
-    /** Back from the move offered on the Project's page, to that page and on to the list. */
-    async backToTheList() {
-      const lights = pageOf(LIGHTS);
-      await lights.getByRole("button", { name: `Back to ${LIGHTS}`, exact: true }).click();
-      await lights.getByRole("button", { name: "Back to Attention", exact: true }).click();
+    /**
+     * Leave the page shown, held or not, for the list: another Task's, opened from the Journal
+     * (`STAYS`), takes its place, and is closed.
+     */
+    async leaveByAnother() {
+      await showTab(page, testInfo, "Journal");
+      await journal.getByRole("button", { name: opensPage(LOCK) }).click();
+      await expect(pageOf(LOCK).getByRole("textbox", { name: "Title" })).toHaveValue(LOCK);
+      await pageOf(LOCK).getByRole("button", { name: "Back to Attention", exact: true }).click();
       await expect(pages).toHaveCount(0);
     },
     /** Call one of the Context's tools from elsewhere, as another tab does. */
@@ -407,19 +414,129 @@ test("a Project moved to another Context from its page leaves the caret in the J
   await goesOnWriting();
 });
 
-test("a Project's move answered while its page reads where the Project went stays said once that read is in", async ({
+/** The page finds its Project gone, as the live channel tells it of the move. */
+const projectFoundGone = (page: Page) =>
+  page.waitForResponse(
+    async (response) =>
+      response.url().endsWith("/tools/get_project") && !(await response.json()).ok,
+  );
+
+test("while a Project's move is on its way its page stays though the Project has gone, asking no Trash and saying nothing, and the answer says where it went, which stays said", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { attention, pages, offerMove } = await besideTheJournal(page, testInfo);
+  const { moveIt, movedSaid } = await offerMove(away);
+  const trashAsked = sentTo(page, "list_trash");
+  const answers = await holdAnswers(page, "move_record");
+  const foundGone = projectFoundGone(page);
+  await moveIt.click();
+  await answers.sent({});
+  await (await foundGone).finished();
+  await drawn(page);
+  await expect(moveIt).toBeVisible();
+  await expect(attention.locator(".attention-said")).toHaveText("");
+  await answers.stop();
+  await expect(pages).toHaveCount(0);
+  await expect(movedSaid).toBeAttached();
+  await drawn(page);
+  await expect(movedSaid).toBeAttached();
+  expect(trashAsked).toEqual([]);
+});
+
+test("a Task deleted elsewhere, dropped from its page while that reads the Trash, is said to be there once the Drop is refused", async ({
+  page,
+}, testInfo) => {
+  const { open, pageOf, pages, elsewhere, lamp, says } = await besideTheJournal(page, testInfo);
+  await open(LAMP);
+  const trash = await holdAnswers(page, "list_trash");
+  await elsewhere("delete_task", { id: lamp });
+  await trash.sent({});
+  const drop = await holdAnswers(page, "drop_task");
+  await pageOf(LAMP).getByRole("button", { name: /^Drop/ }).click();
+  await drop.sent({});
+  // The Trash is read with the page held by its Drop, whose answer says nothing of where it went.
+  await trash.stop();
+  await expect(pageOf(LAMP)).toBeVisible();
+  await drop.stop();
+  await expect(pages).toHaveCount(0);
+  await says(`“${LAMP}” is in the Trash. Restore`);
+});
+
+test("while a Project's move is on its way, its page's Back, Escape, the browser's Back and the Attention tab leave it open, and the browser's history as it was", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { pageOf, pages, offerMove } = await besideTheJournal(page, testInfo);
+  const { moveIt, movedSaid } = await offerMove(away);
+  const entries = () => page.evaluate(() => [history.length, history.state?.pages]);
+  const before = await entries();
+  const call = await holdCall(page, /\/tools\/move_record$/);
+  await moveIt.click();
+  await call.asked();
+
+  const lights = pageOf(LIGHTS);
+  await expect(
+    lights.getByRole("button", { name: `Back to ${LIGHTS}`, exact: true }),
+  ).toBeDisabled();
+  await moveIt.press("Escape");
+  await expect(moveIt).toBeVisible();
+  // From nowhere, the page the last pressed.
+  await lights.getByRole("heading", { name: "Move to another Context", exact: true }).click();
+  await onNothing(page);
+  await page.keyboard.press("Escape");
+  await expect(moveIt).toBeVisible();
+  await attentionTab(page).click();
+  await expect(moveIt).toBeVisible();
+  await page.goBack();
+  // The browser goes forward to the page's entry again.
+  await expect.poll(entries).toEqual(before);
+  await expect(moveIt).toBeVisible();
+
+  call.letGo();
+  await expect(pages).toHaveCount(0);
+  await expect(movedSaid).toBeAttached();
+});
+
+test("a Project's move made, its answer lost, closes its page, and the line says the Project is no longer in this Context", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { pages, offerMove, says } = await besideTheJournal(page, testInfo);
+  const { moveIt } = await offerMove(away);
+  // Lost once the page, held, has found its Project gone: no later change has it read again.
+  const foundGone = projectFoundGone(page);
+  await routeOnce(page, /\/tools\/move_record$/, async (route) => {
+    await route.fetch();
+    await (await foundGone).finished();
+    await drawn(page);
+    await route.abort();
+  });
+  await moveIt.click();
+  await expect(pages).toHaveCount(0);
+  await says(`${LIGHTS} is no longer in this Context.`);
+});
+
+test("a Project's move whose answer was lost, made again while its page reads the Trash, stays said once that read is in", async ({
   page,
 }, testInfo) => {
   const away = await otherContext(page, testInfo);
   const { pages, offerMove } = await besideTheJournal(page, testInfo);
   const { moveIt, movedSaid } = await offerMove(away);
-  // The page finds its Project gone as the live channel tells of the move, and asks the Trash.
   const trash = await holdAnswers(page, "list_trash");
-  const answers = await holdAnswers(page, "move_record");
+  // Asked again while the Project is on its way still, a move is answered as it was: its first
+  // answer, lost, stands in for that, since here the Project has arrived by then.
+  let made: APIResponse | undefined;
+  await page.route(/\/tools\/move_record$/, async (route) => {
+    if (made) return route.fulfill({ response: made });
+    made = await route.fetch();
+    await route.abort();
+  });
   await moveIt.click();
-  await answers.sent({});
+  // Held no more, the page finds its Project gone and asks the Trash.
   await trash.sent({});
-  await answers.stop();
+  await expect(moveIt).not.toHaveAttribute("aria-disabled");
+  await moveIt.click();
   await expect(pages).toHaveCount(0);
   await expect(movedSaid).toBeAttached();
   const trashRead = page.waitForResponse(/\/tools\/list_trash$/);
@@ -427,31 +544,6 @@ test("a Project's move answered while its page reads where the Project went stay
   await (await trashRead).finished();
   await drawn(page);
   await expect(movedSaid).toBeAttached();
-});
-
-test("a Project's move answered once the person has gone back and opened another page leaves that page open and its focus in it", async ({
-  page,
-}, testInfo) => {
-  const away = await otherContext(page, testInfo);
-  const { row, open, pageOf, elsewhere, offerMove, backToTheList } = await besideTheJournal(
-    page,
-    testInfo,
-  );
-  await elsewhere("record_entry", STAYS);
-  const { moveIt, movedSaid } = await offerMove(away);
-  const { reads, pageReads, answers } = await moveUnanswered(page, moveIt);
-  await backToTheList();
-  await open(LOCK);
-  const title = pageOf(LOCK).getByRole("textbox", { name: "Title" });
-  await title.focus();
-  await answers.stop();
-  await expect(movedSaid).toBeAttached();
-  await expect(title).toBeFocused();
-  await pageReads.stop();
-  await reads.stop();
-  await expect(row(LIGHTS)).toHaveCount(0);
-  await expect(title).toBeFocused();
-  await settled(pageOf(LOCK));
 });
 
 test("a Project's move answered once a Task's page is opened from the Journal in the place of its own leaves that page open and its focus in it", async ({
@@ -477,46 +569,48 @@ test("a Project's move answered once a Task's page is opened from the Journal in
   await settled(pageOf(LOCK));
 });
 
-test("a Project's move answered once the person has gone back and opened its page again leaves that page to its own read, which closes it and hands on its focus", async ({
+test("a Project's move answered once another Task's page was opened from the Journal and closed, and the Project's opened again, closes that page, held till then, and hands on its focus", async ({
   page,
 }, testInfo) => {
   const away = await otherContext(page, testInfo);
-  const { open, pages, pageOf, row, offerMove, backToTheList, says } = await besideTheJournal(
-    page,
-    testInfo,
-  );
-  const { moveIt, movedSaid } = await offerMove(away);
-  // The first page's own read, sent as the move's closes, is answered with the second's, and
-  // closes nothing.
-  const { reads, pageReads, answers } = await moveUnanswered(page, moveIt);
-  await backToTheList();
-  await open(LIGHTS);
-  const name = pageOf(LIGHTS).getByRole("textbox").first();
-  await name.focus();
-  await answers.stop();
-  await expect(movedSaid).toBeAttached();
-  await expect(name).toBeFocused();
-
-  await pageReads.stop();
-  await expect(pages).toHaveCount(0);
-  await says(`${LIGHTS} is no longer in this Context.`);
-  await expect(row(LIGHTS)).toBeFocused();
-  await reads.stop();
-  await expect(row(LIGHTS)).toHaveCount(0);
-});
-
-test("a Project's move answered once the person has gone back to the list and pressed in the Journal gives nothing the focus", async ({
-  page,
-}, testInfo) => {
-  const away = await otherContext(page, testInfo);
-  const { row, elsewhere, offerMove, backToTheList, pressTheJournal } = await besideTheJournal(
+  const { open, pages, pageOf, row, elsewhere, offerMove, leaveByAnother } = await besideTheJournal(
     page,
     testInfo,
   );
   await elsewhere("record_entry", STAYS);
   const { moveIt, movedSaid } = await offerMove(away);
   const { reads, pageReads, answers } = await moveUnanswered(page, moveIt);
-  await backToTheList();
+  await leaveByAnother();
+  await open(LIGHTS);
+  const lights = pageOf(LIGHTS);
+  await expect(
+    lights.getByRole("button", { name: "Back to Attention", exact: true }),
+  ).toBeDisabled();
+  await lights.getByRole("textbox").first().press("Escape");
+  await expect(lights).toBeVisible();
+
+  await answers.stop();
+  await expect(pages).toHaveCount(0);
+  await expect(movedSaid).toBeAttached();
+  await expect(row(LIGHTS)).toBeFocused();
+  await pageReads.stop();
+  await reads.stop();
+  await expect(row(LIGHTS)).toHaveCount(0);
+  await expect(movedSaid).toBeAttached();
+});
+
+test("a Project's move answered once another Task's page was opened from the Journal and closed, and the Journal pressed, gives nothing the focus", async ({
+  page,
+}, testInfo) => {
+  const away = await otherContext(page, testInfo);
+  const { row, elsewhere, offerMove, leaveByAnother, pressTheJournal } = await besideTheJournal(
+    page,
+    testInfo,
+  );
+  await elsewhere("record_entry", STAYS);
+  const { moveIt, movedSaid } = await offerMove(away);
+  const { reads, pageReads, answers } = await moveUnanswered(page, moveIt);
+  await leaveByAnother();
   // Back gives the row the focus, and waits for the read since, which takes the row away.
   await expect(row(LIGHTS)).toBeFocused();
   await reads.stop();
@@ -529,18 +623,18 @@ test("a Project's move answered once the person has gone back to the list and pr
   await onNothing(page);
 });
 
-test("a Project's move answered once the person has gone back and finished a Task from its row leaves the focus on the line, which its Reopen had", async ({
+test("a Project's move answered once another Task's page was opened from the Journal and closed, and a Task finished from its row, leaves the focus on the line, which its Reopen had", async ({
   page,
 }, testInfo) => {
   const away = await otherContext(page, testInfo);
-  const { attention, row, elsewhere, offerMove, backToTheList } = await besideTheJournal(
+  const { attention, row, elsewhere, offerMove, leaveByAnother } = await besideTheJournal(
     page,
     testInfo,
   );
   await elsewhere("record_entry", STAYS);
   const { moveIt, movedSaid } = await offerMove(away);
   const { reads, pageReads, answers } = await moveUnanswered(page, moveIt);
-  await backToTheList();
+  await leaveByAnother();
   await reads.stop();
   await expect(row(LIGHTS)).toHaveCount(0);
   await attention.getByRole("checkbox", { name: LOCK, exact: true }).press("Space");
@@ -596,10 +690,7 @@ test("the browser's Back and the Attention tab, from a caret in the Journal's co
   await showTab(page, testInfo, "Journal");
   await composer.click();
   await showTab(page, testInfo, "Attention");
-  await page
-    .getByRole("navigation", { name: onPhone(testInfo) ? "Tabs" : "Side panel" })
-    .getByRole("button", { name: /^Attention/ })
-    .click();
+  await attentionTab(page).click();
   await expect(pages).toHaveCount(0);
   await expect(row(LAMP)).toBeFocused();
 });

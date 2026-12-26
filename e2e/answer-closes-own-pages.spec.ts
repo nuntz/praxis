@@ -3,6 +3,7 @@ import {
   answeredWith,
   callContextTool,
   contextWith,
+  drawn,
   expect,
   holdAnswers,
   holdCall,
@@ -176,6 +177,14 @@ const FINISH: Changed = {
   says: `Finished ${LIGHTS}. Its 1 open Task was dropped, and stays dropped if it is reopened. Reopen`,
 };
 
+const PROJECT_DELETE: Changed = {
+  named: "a Project's Delete",
+  of: LIGHTS,
+  tool: "delete_project",
+  make: (from) => from.getByRole("button", { name: /^Delete/ }).click(),
+  says: `${LIGHTS} is in the Trash. Its Tasks stay, in no Project. Restore`,
+};
+
 /** The changes that end with the record gone from Attention, which close its pages. */
 const ENDS: Changed[] = [
   DELETE,
@@ -188,13 +197,7 @@ const ENDS: Changed[] = [
     make: (from) => from.getByRole("button", { name: /^Drop/ }).click(),
     says: `Dropped ${LIGHTS}. Its 1 open Task was dropped, and stays dropped if it is reopened. Reopen`,
   },
-  {
-    named: "a Project's Delete",
-    of: LIGHTS,
-    tool: "delete_project",
-    make: (from) => from.getByRole("button", { name: /^Delete/ }).click(),
-    says: `${LIGHTS} is in the Trash. Its Tasks stay, in no Project. Restore`,
-  },
+  PROJECT_DELETE,
 ];
 
 /** The choices, and how the Task's page shows what was chosen. */
@@ -385,6 +388,60 @@ test("a Project's page opened again from a Run's fold once another's was closed,
   call.letGo();
   await expect(screen.pages).toHaveCount(0);
   await screen.says(FINISH.says as string);
+});
+
+test("a Project's page opened again from a Run's fold, which finds the Project gone while its Delete is unanswered, says nothing of it and stays until the answer is in", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  let made!: () => void;
+  const isMade = new Promise<void>((resolve) => {
+    made = resolve;
+  });
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let deleteNow!: () => void;
+  const deletes = new Promise<void>((resolve) => {
+    deleteNow = resolve;
+  });
+  const call = await changeOnItsWay(screen, PROJECT_DELETE, async (route) => {
+    await deletes;
+    const response = await route.fetch();
+    made();
+    await answered;
+    await route.fulfill({ response });
+  });
+  call.letGo();
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await expect(screen.pages).toHaveCount(0);
+
+  // The link finds the Project here, and the page it opens reads it once it is gone.
+  let reads = 0;
+  await page.route(/\/tools\/get_project$/, async (route) => {
+    reads += 1;
+    if (reads > 1) {
+      deleteNow();
+      await isMade;
+    }
+    await route.continue();
+  });
+  const foundGone = page.waitForResponse(
+    async (response) =>
+      response.url().endsWith("/tools/get_project") && !(await response.json()).ok,
+  );
+  const fold = await openFold(page, testInfo, "2 tools used");
+  await fold.getByRole("link", { name: LIGHTS, exact: true }).click();
+  await (await foundGone).finished();
+  await drawn(page);
+  await expect(screen.pages).toHaveCount(1);
+  await expect(screen.pages.getByRole("alert")).toHaveCount(0);
+  await expect(screen.pages.getByRole("button", { name: /^Back to / })).toBeDisabled();
+  answer();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.says(PROJECT_DELETE.says as string);
 });
 
 for (const change of CHOICES) {

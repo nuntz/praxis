@@ -222,6 +222,13 @@ const TURN: Change = {
   make: press(/^Turn into a Project/),
   was: `“${LAMP}” was not turned into a Project.`,
 };
+const PROJECT_DROP: Change = {
+  named: "a Project's Drop",
+  of: LIGHTS,
+  tool: "drop_project",
+  make: press(/^Drop/),
+  was: `${LIGHTS} was not dropped.`,
+};
 const MOVE: Change = {
   named: "a Project's move",
   of: LIGHTS,
@@ -331,13 +338,7 @@ const CHANGES: Change[] = [
     make: press(/^Finish/),
     was: `${LIGHTS} was not finished.`,
   },
-  {
-    named: "a Project's Drop",
-    of: LIGHTS,
-    tool: "drop_project",
-    make: press(/^Drop/),
-    was: `${LIGHTS} was not dropped.`,
-  },
+  PROJECT_DROP,
   {
     named: "a Project's Delete",
     of: LIGHTS,
@@ -1031,21 +1032,42 @@ test("a Task turned into a Project by a Try again opens no page, and is said on 
   await expect(screen.pages).toHaveCount(0);
 });
 
-test("a Project's move refused once its page is gone back from is said on the Project's page as its own", async ({
+test("a Project's move refused with its page still shown says why there, and Back works again", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
   await screen.open(LIGHTS);
   const project = screen.pageOf(LIGHTS);
+  const back = project.getByRole("button", { name: `Back to ${LIGHTS}`, exact: true });
   const call = await changeOnItsWay(screen, MOVE);
-  await project.getByRole("button", { name: `Back to ${LIGHTS}`, exact: true }).click();
-  await expect(project.getByRole("textbox").first()).toHaveValue(LIGHTS);
+  await expect(back).toBeDisabled();
   call.letGo();
   await expect(project.getByRole("alert")).toHaveText(REASON);
   await expect(tryAgain(screen.attention)).toHaveCount(0);
+  await back.click();
+  await screen.back(LIGHTS).click();
+  await expect(screen.pages).toHaveCount(0);
 });
 
-test("a Project's move with no answer is tried again with the same unit", async ({
+test("a Project's move refused once another Task's page was opened and closed, and the Project's opened again, is said on it as its own, and holds it no more", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await screen.open(LIGHTS);
+  const call = await changeOnItsWay(screen, MOVE);
+  await screen.openFromJournal(LOCK);
+  await screen.back(LOCK).click();
+  await expect(screen.pages).toHaveCount(0);
+  await screen.open(LIGHTS);
+  await expect(screen.back(LIGHTS)).toBeDisabled();
+  call.letGo();
+  await expect(screen.pageOf(LIGHTS).getByRole("alert")).toHaveText(REASON);
+  await expect(tryAgain(screen.attention)).toHaveCount(0);
+  await screen.back(LIGHTS).click();
+  await expect(screen.pages).toHaveCount(0);
+});
+
+test("a Project's move with no answer is tried again with the same unit, and holds the Project's pages while it is out", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
@@ -1054,12 +1076,50 @@ test("a Project's move with no answer is tried again with the same unit", async 
   await expect(screen.late).toHaveText([
     `${LIGHTS} may not have been moved to ${screen.home}. ${UNREACHED} Try again`,
   ]);
+  const again = await holdCall(page, /\/tools\/move_record$/);
   await tryAgain(screen.line).click();
+  await again.asked();
+  await screen.open(LIGHTS);
+  await expect(screen.back(LIGHTS)).toBeDisabled();
+  again.letGo();
+  await expect(screen.pages).toHaveCount(0);
   await expect(screen.line).toHaveText(
     new RegExp(`^“${LIGHTS}” (moved|is on its way) to ${screen.home}`),
   );
   expect(sent).toHaveLength(2);
   expect(sent[1]).toEqual(sent[0]);
+});
+
+test("a Project's move confirmed while a Try again holds its pages sends nothing until that is in", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  await refusedLate(screen, PROJECT_DROP);
+  await screen.open(LIGHTS);
+  const project = screen.pageOf(LIGHTS);
+  await press(/^Move to another Context/)(project);
+  await expect(project.getByRole("list", { name: "What moves" })).toBeVisible();
+  const moves = sentTo(page, "move_record");
+  const drop = await holdCall(page, /\/tools\/drop_project$/, refuse());
+  await tryAgain(project).click();
+  await drop.asked();
+  const moveIt = project.getByRole("button", { name: "Move it", exact: true });
+  await expect(moveIt).toHaveAttribute("aria-disabled", "true");
+  // As the person presses it: Playwright's own click waits for what is not aria-disabled.
+  const form = await project
+    .getByRole("form", { name: "Move this Project to another Context" })
+    .evaluateHandle((shown) => {
+      const pressed = { submits: 0 };
+      shown.addEventListener("submit", () => {
+        pressed.submits += 1;
+      });
+      return pressed;
+    });
+  await moveIt.click({ force: true });
+  expect(await form.evaluate(({ submits }) => submits)).toBe(1);
+  drop.letGo();
+  await expect(moveIt).not.toHaveAttribute("aria-disabled");
+  expect(moves).toEqual([]);
 });
 
 test("a Delete's Try again that finds the Task gone, and cannot read where to, may still have been made, with no Try again", async ({
@@ -1074,30 +1134,22 @@ test("a Delete's Try again that finds the Task gone, and cannot read where to, m
   ]);
 });
 
-test("of two moves of a Project out at once, the newer's refusal stays though the older's comes last", async ({
+test("of two titles of a Task out at once, the newer's refusal stays though the older's comes last", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
-  const office = `Office ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
-  await makeContext(page, { name: office, time_zone: "UTC", accent: "rust" });
-  // Loaded again, so the move's form lists it.
-  await page.reload();
-  await screen.open(LIGHTS);
-  const project = screen.pageOf(LIGHTS);
-  const back = project.getByRole("button", { name: `Back to ${LIGHTS}`, exact: true });
-  const toHome = await changeOnItsWay(screen, MOVE);
-  await back.click();
-  const toOffice = await holdCall(page, /\/tools\/move_record$/, refuse());
-  await MOVE.make(project, { ...screen, home: office });
-  await toOffice.asked();
-  await back.click();
-  await screen.back(LIGHTS).click();
+  await screen.open(LAMP);
+  const older = await changeOnItsWay(screen, TITLE);
+  const newer = await holdCall(page, /\/tools\/rename_task$/, refuse());
+  await retitle(screen.pageOf(LAMP), "Mend every lamp");
+  await newer.asked();
+  await screen.back(LAMP).click();
   await expect(screen.pages).toHaveCount(0);
-  const said = [`The move of ${LIGHTS} to ${office} did not go through. ${REASON}`];
-  toOffice.letGo();
+  const said = [`“${LAMP}” was not renamed “Mend every lamp”. ${REASON} Try again`];
+  newer.letGo();
   await expect(screen.late).toHaveText(said);
-  const answered = page.waitForResponse(/\/tools\/move_record$/);
-  toHome.letGo();
+  const answered = page.waitForResponse(/\/tools\/rename_task$/);
+  older.letGo();
   await (await answered).finished();
   await drawn(page);
   await expect(screen.late).toHaveText(said);
@@ -1180,6 +1232,25 @@ test("a change refused after a switch of Context is said nowhere there, and on c
   await tryAgain(screen.late).click();
   expect((await again).url()).toContain(`/contexts/${screen.id}/`);
   await expect(screen.late).toHaveCount(0);
+});
+
+test("a Project's move refused after a switch of Context is said nowhere there, and late on coming back", async ({
+  page,
+}, testInfo) => {
+  const screen = await overAttention(page, testInfo);
+  const own = await nameOf(screen);
+  await screen.open(LIGHTS);
+  const call = await changeOnItsWay(screen, MOVE);
+  await switchTo(page, screen.home);
+  const answered = page.waitForResponse(/\/tools\/move_record$/);
+  call.letGo();
+  await (await answered).finished();
+  await drawn(page);
+  await expect(screen.attention.getByText("did not go through")).toHaveCount(0);
+  await expect(screen.line).toHaveText("");
+  await switchTo(page, own);
+  await showTab(page, testInfo, "Attention");
+  await expect(screen.late).toHaveText([words(screen, MOVE)]);
 });
 
 test("a new time zone, which draws the column afresh, loses no late refusal", async ({
