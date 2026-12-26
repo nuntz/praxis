@@ -1,5 +1,6 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { conversationAddress } from "@praxis/domain";
+import { newTimeZone } from "./coming-back.ts";
 import {
   atTextSize,
   attentionTab,
@@ -1163,7 +1164,7 @@ async function nameOf(screen: Screen): Promise<string> {
   return items.find((context: { id: string }) => context.id === screen.id).name;
 }
 
-test("a Delete's Try again answered after a switch of Context says where the Task went once pressed on coming back", async ({
+test("a Delete's Try again answered after a switch of Context says where the Task went on coming back", async ({
   page,
 }, testInfo) => {
   const screen = await overAttention(page, testInfo);
@@ -1180,11 +1181,8 @@ test("a Delete's Try again answered after a switch of Context says where the Tas
   await drawn(page);
   await switchTo(page, own);
   await showTab(page, testInfo, "Attention");
-  await expect(screen.late).toHaveText([
-    `“${LAMP}” may not have been deleted. ${UNREACHED} Try again`,
-  ]);
-  await tryAgain(screen.line).click();
   await expect(screen.line).toHaveText(`“${LAMP}” is in the Trash. Restore`);
+  await expect(screen.late).toHaveCount(0);
 });
 
 test("a Delegate's Try again refused after a switch of Context, its Task still here, says the new reason on coming back, with no Try again", async ({
@@ -1259,12 +1257,8 @@ test("a new time zone, which draws the column afresh, loses no late refusal", as
   const screen = await overAttention(page, testInfo);
   await refusedLate(screen, DROP);
   const { time_zone } = await callContextTool(page, screen.id, "get_settings", {});
-  // Marked, so what is looked at after is the column drawn afresh.
-  await screen.line.evaluate((line) => line.setAttribute("data-before", ""));
-  await screen.elsewhere("set_time_zone", {
-    time_zone: time_zone === "Asia/Tokyo" ? "UTC" : "Asia/Tokyo",
-  });
-  await expect(screen.attention.locator("[data-before]")).toHaveCount(0);
+  const other = time_zone === "Asia/Tokyo" ? "UTC" : "Asia/Tokyo";
+  await newTimeZone(page, screen.id, other, screen.line);
   await expect(screen.line).toHaveText(words(screen, DROP));
 });
 
@@ -1469,6 +1463,9 @@ test("the dot of one not yet seen follows the Attention tab across 720px, either
   await page.setViewportSize(own);
   await marked(page);
   await page.setViewportSize({ width: 1800, height: 900 });
+  // Hidden too, the line has its words: seen, it is drawn.
+  await expect(screen.attention).toBeVisible();
+  await drawn(page);
   await expect(screen.line).toHaveText(words(screen, DROP));
   await page.setViewportSize(own);
   await expect(screen.attention).toBeHidden();

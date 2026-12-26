@@ -42,6 +42,15 @@ export function latestRead<A extends unknown[] = []>(
   };
 }
 
+/** What one read of its own finds, which no other overtakes: for an answer asked for once. */
+export async function readAlone<T>(read: (current: Current) => Promise<T>): Promise<T> {
+  let found!: T;
+  await latestRead(async (current) => {
+    found = await read(current);
+  }).read();
+  return found;
+}
+
 /** Reads of one record at a time, and what tells them a record changed. */
 export type LatestReadEach = ((id: string) => Promise<void>) & {
   /**

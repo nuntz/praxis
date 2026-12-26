@@ -1,6 +1,7 @@
 import type { Entry, Project, Task } from "@praxis/domain";
 import { createSignal } from "solid-js";
-import { type CallTool, unreachableMessage } from "./tools.ts";
+import { madeOrNot, type NotMade } from "./late-words.ts";
+import type { CallTool } from "./tools.ts";
 
 // A Project's page with no open Task offers to write its next Task (section 8.3). A Task is made
 // only with an Entry, and a Project has no Entry of its own, so the page aims the Journal's
@@ -33,8 +34,11 @@ export function takeAim(context: string): Aim | null {
   return aim.context === context ? aim : null;
 }
 
+/** A Task not put in a Project, or that may be in it all the same, a try of it left with no answer. */
+export type TaskLeft = TaskTitled & { mayBeIn: boolean };
+
 /** Tasks an aimed Entry made that were not put in its Project. */
-export type NotPutIn = Aim & { tasks: TaskTitled[] };
+export type NotPutIn = Aim & { tasks: TaskLeft[] };
 
 const listeners = new Set<(left: NotPutIn) => void>();
 
@@ -49,31 +53,28 @@ export function onNotPutIn(listener: (left: NotPutIn) => void): () => void {
  * told to whoever hears, together; nothing is undone.
  */
 export async function putTasksMadeIn(callTool: CallTool, aim: Aim, entry: Entry): Promise<void> {
-  const { tasks } = await putTasksIn(callTool, aim.project.id, entry.tasks);
-  if (tasks.length === 0) return;
+  const left = await putTasksIn(callTool, aim.project.id, entry.tasks);
+  if (left.length === 0) return;
+  const tasks = left.map(({ task }) => task);
   for (const listener of listeners) listener({ ...aim, tasks });
 }
 
 /**
- * Put each Task in a Project, with `move_task`: those still not in it, and the last reason one
- * was not, or none when every one is.
+ * Put each Task in a Project, with `move_task`, one after another: those still not in it, each with
+ * why.
  */
-export async function putTasksIn(
+export async function putTasksIn<T extends TaskTitled & Partial<TaskLeft>>(
   callTool: CallTool,
   projectId: string,
-  tasks: TaskTitled[],
-): Promise<{ tasks: TaskTitled[]; problem: string }> {
-  const left: TaskTitled[] = [];
-  let problem = "";
+  tasks: T[],
+): Promise<{ task: T & TaskLeft; why: NotMade }[]> {
+  const left: { task: T & TaskLeft; why: NotMade }[] = [];
   for (const task of tasks) {
-    try {
-      const result = await callTool("move_task", { id: task.id, project_id: projectId });
-      if (result.ok) continue;
-      problem = result.error.message;
-    } catch (error) {
-      problem = unreachableMessage(error);
-    }
-    left.push({ id: task.id, title: task.title });
+    const answer = await madeOrNot(callTool("move_task", { id: task.id, project_id: projectId }));
+    if (!("notMade" in answer)) continue;
+    const why = answer.notMade;
+    const mayBeIn = (task.mayBeIn ?? false) || why.kind === "no answer";
+    left.push({ task: { ...task, mayBeIn }, why });
   }
-  return { tasks: left, problem };
+  return left;
 }

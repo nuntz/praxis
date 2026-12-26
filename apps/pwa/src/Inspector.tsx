@@ -55,7 +55,7 @@ import { EDITED_FIELD, LateRefusalsSaid } from "./LateRefusals.tsx";
 import type { LateRefusal, LateRefusals } from "./late-refusals.ts";
 import type { ChangeSent } from "./late-words.ts";
 import { type Current, latestRead } from "./latest-read.ts";
-import type { Said } from "./line-said.ts";
+import { goneSaid, reopening, type Said } from "./line-said.ts";
 import { type ConfirmedMove, type MoveOut, MoveRecord, moveInput, sendMove } from "./Move.tsx";
 import type { Aim } from "./next-task.ts";
 import { online } from "./online.ts";
@@ -68,6 +68,7 @@ import {
   waitTargetsOffered,
 } from "./Pickers.tsx";
 import {
+  finishChange,
   type Landed,
   type PageChange,
   type PageChanges,
@@ -85,7 +86,6 @@ import { SettlingField } from "./SettlingField.tsx";
 import {
   createFinishing,
   type FinishRefused,
-  finishAgain,
   Marks,
   projectMarks,
   TaskMarks,
@@ -128,7 +128,7 @@ const CHOICE_TITLES = {
 export function Inspector(props: {
   pages: Page[];
   setPages: (pages: Page[]) => void;
-  /** The changes made from the pages whose answer is out, kept by the column. */
+  /** The changes made from the pages whose answer is out, kept by Context. */
   changes: PageChanges;
   /** The late refusals of the Context, said on the page shown, under what it says already. */
   late: LateRefusals;
@@ -142,13 +142,11 @@ export function Inspector(props: {
   /** A change was made and is in: Attention reads its view again. */
   onChanged: () => void;
   /**
-   * A change is sent; what this gives is called once it is in, as `onChanged` is. What was refused
-   * on Attention's line since it was sent is said still: the person's next change ends it, not one
+   * A change is sent; what this gives is called once it is in, or kept Unsent. What was refused on
+   * Attention's line since it was sent is said still: the person's next change ends it, not one
    * made before it.
    */
   onSending: () => () => void;
-  /** A finish was kept Unsent on this Device: nothing is read, as Attention leaves it out itself. */
-  onKept: () => void;
   /** A change is in: its record is shown, what it did said, and its pages closed where it left. */
   onLanded: (of: Opened, landed: Landed) => void;
   onSaid: (said: Said) => void;
@@ -337,16 +335,13 @@ export function Inspector(props: {
   }
 
   /**
-   * The person made a change from the pages, accepted or kept Unsent: what one was refused is said
-   * no more (section 8.3), and the view under them is told.
+   * The person made a change from the pages: what one was refused is said no more (section 8.3), and
+   * the view under them is told. A finish kept Unsent ends that refusal too, and nothing is read, as
+   * Attention leaves it out itself.
    */
   function changedHere() {
     records.endRefusal();
     props.onChanged();
-  }
-  function keptHere() {
-    records.endRefusal();
-    props.onKept();
   }
 
   // While a change is out, the pages of its record stay as they were when it was sent: nothing on
@@ -545,6 +540,7 @@ export function Inspector(props: {
         return null;
       }
       isIn();
+      props.onChanged();
       landed = answer.landed;
     } finally {
       release?.();
@@ -721,9 +717,8 @@ export function Inspector(props: {
         shows: { task: dropped },
         says: {
           text: `Dropped “${dropped.title}”.`,
-          undone: `Reopened “${dropped.title}”.`,
           returnsTo: openKey({ kind: "task", id }),
-          undo: { label: "Reopen", run: (call) => refusal(call("reopen_task", { id })) },
+          ...reopening({ kind: "task", id }, dropped.title),
         },
         leaves: true,
       })),
@@ -753,19 +748,8 @@ export function Inspector(props: {
    * A finish or a Reopen from a round control was refused, on the Task's own page or on a row of
    * the page of `from`, as its Project's: said there or late, as any change made from a page is.
    */
-  function finishRefused({ task, finish, why }: FinishRefused, from: Opened) {
-    const { id, title } = task;
-    const of: Opened = { kind: "task", id };
-    const change = pageChange({
-      sent: { of, named: title, tool: finish ? "finish_task" : "reopen_task", input: { id } },
-      holds: false,
-      async send(call) {
-        const answer = await finishAgain(contextId, call, { id, title }, finish);
-        if ("notMade" in answer) return answer;
-        return { landed: answer.made ? { shows: { task: answer.made } } : {} };
-      },
-    });
-    props.late.refused(change, from, why);
+  function finishRefused(refused: FinishRefused, from: Opened) {
+    props.late.refused(finishChange(contextId, refused), from, refused.why);
   }
 
   // Each Project's.
@@ -795,8 +779,7 @@ export function Inspector(props: {
           shows: { project: ended },
           says: {
             text: `${end === "finish_project" ? "Finished" : "Dropped"} ${ended.name}.${dropped}`,
-            undone: `Reopened ${ended.name}.`,
-            undo: { label: "Reopen", run: (call) => refusal(call("reopen_project", { id })) },
+            ...reopening({ kind: "project", id }, ended.name),
           },
           leaves: true,
         };
@@ -832,7 +815,7 @@ export function Inspector(props: {
    * on the Project's own page if that is the one shown, or late, naming it as its page did.
    */
   function moveSent(move: ConfirmedMove): MoveOut {
-    props.onSending();
+    const isIn = props.onSending();
     const of: Opened = { kind: "project", id: move.record.id };
     const change = pageChange({
       sent: {
@@ -849,6 +832,7 @@ export function Inspector(props: {
     props.late.sent(change);
     return {
       answered: props.changes.hold(of),
+      made: isIn,
       refusedSince: (why) => props.late.refused(change, of, why),
     };
   }
@@ -966,8 +950,8 @@ export function Inspector(props: {
                     placeTask(changedTask);
                     changedHere();
                   }}
-                  onKept={keptHere}
-                  onSending={() => void props.onSending()}
+                  onKept={() => records.endRefusal()}
+                  onSending={props.onSending}
                   onRefused={(refused) => finishRefused(refused, recordOf(page))}
                 />
               )}
@@ -991,8 +975,8 @@ export function Inspector(props: {
                   onReopen={() => void reopenProject()}
                   onDelete={() => void deleteProject()}
                   onChanged={changedHere}
-                  onKept={keptHere}
-                  onSending={() => void props.onSending()}
+                  onKept={() => records.endRefusal()}
+                  onSending={props.onSending}
                   onRefused={(refused) => finishRefused(refused, recordOf(page))}
                 />
               )}
@@ -1103,31 +1087,6 @@ export function Inspector(props: {
       </Show>
     </div>
   );
-}
-
-/**
- * What a Task or a Project gone from its page says, `named` by its title or name: deleted from its
- * page or elsewhere while it was shown, it is in the Trash, with Restore; gone any other way, as
- * moved to another Context, it is no longer in this one, with nothing to undo here.
- */
-export function goneSaid(of: Opened, named: string, trashed: boolean): Said {
-  const shown = of.kind === "task" ? `“${named}”` : named;
-  if (!trashed) return { text: `${shown} is no longer in this Context.` };
-  return {
-    text:
-      of.kind === "task"
-        ? `${shown} is in the Trash.`
-        : `${shown} is in the Trash. Its Tasks stay, in no Project.`,
-    undo: { label: "Restore", run: (call) => refusal(call("restore", { id: of.id })) },
-  };
-}
-
-/** A write sent from the status line: null once it is made, or why it was refused. */
-export async function refusal(
-  answer: Promise<{ ok: boolean; error?: { message: string } }>,
-): Promise<string | null> {
-  const result = await answer;
-  return result.ok ? null : (result.error?.message ?? "Praxis refused it.");
 }
 
 /**
@@ -1349,8 +1308,8 @@ function TaskPage(props: {
   onTask: (task: Task) => void;
   /** Its finish kept Unsent on this Device: what a finish sent gives `onTask` instead. */
   onKept: () => void;
-  /** A finish or Reopen sent from its round control, before its answer. */
-  onSending: () => void;
+  /** A finish or Reopen sent from its round control: what it gives is called once it is in. */
+  onSending: () => () => void;
   onRefused: (refused: FinishRefused) => void;
 }) {
   const callTool = useCallTool();
@@ -1361,7 +1320,7 @@ function TaskPage(props: {
       if (finish.finished === null) props.onKept();
     },
     onSending: props.onSending,
-    onProblem: (_, refused) => props.onRefused(refused),
+    onProblem: props.onRefused,
   });
   const open = () => openState(props.task);
   // The Entry it came from, which says what there is to say about it (section 3.3), read as the
@@ -1582,8 +1541,8 @@ function ProjectPage(props: {
   onChanged: () => void;
   /** A finish of one of its Tasks kept Unsent on this Device. */
   onKept: () => void;
-  /** A finish or Reopen of one of its Tasks sent from its row, before its answer. */
-  onSending: () => void;
+  /** A finish or Reopen of one of its Tasks sent from its row: what it gives is called once in. */
+  onSending: () => () => void;
   onRefused: (refused: FinishRefused) => void;
 }) {
   const overdue = () => props.project.state.is === "open" && props.project.state.overdue !== null;
@@ -1647,7 +1606,7 @@ function ProjectPage(props: {
                       if (finish.finished === null) props.onKept();
                     }}
                     onSending={props.onSending}
-                    onProblem={(_, refused) => props.onRefused(refused)}
+                    onProblem={props.onRefused}
                   />
                 )}
               </Show>
