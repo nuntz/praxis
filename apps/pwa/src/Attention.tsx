@@ -30,9 +30,9 @@ import { LateRefusalsSaid } from "./LateRefusals.tsx";
 import { type LateRefusal, lateRefusalsIn } from "./late-refusals.ts";
 import type { NotMade } from "./late-words.ts";
 import { type Current, latestRead } from "./latest-read.ts";
-import { goneSaid, type LineAction, notPutInSaid, type Said } from "./line-said.ts";
+import { goneSaid, type LineAction, type Said } from "./line-said.ts";
 import { anyStandingNotice, StandingNotices } from "./Notices.tsx";
-import { type Aim, onNotPutIn } from "./next-task.ts";
+import type { Aim } from "./next-task.ts";
 import { contextCopy, readingCopy } from "./offline-copy.ts";
 import { type Opened, openKey } from "./open-key.ts";
 import { createPageChanges, type Landed } from "./page-changes.ts";
@@ -43,7 +43,6 @@ import { shortDay } from "./short-day.ts";
 import { anotherOnItsWay, type Finish, finishOut, type SendAgain } from "./TaskItem.tsx";
 import { Unreachable, useCallTool, useContextId } from "./tools.ts";
 import { RefusedWrites, refusedIn } from "./Unsent.tsx";
-import { onSent } from "./unsent.ts";
 import { type WhereNow, whereNow } from "./where-now.ts";
 
 /**
@@ -195,6 +194,7 @@ export function Attention(props: {
   // drawn since for the same Context, or none while another is shown.
   const column: ColumnDrawn = {
     focusKeeper,
+    timeZone: props.timeZone,
     read() {
       // The weeks ahead's is not waited for: the row Attention's draws takes the focus at once, and
       // one only theirs draws takes it as their read lands.
@@ -371,28 +371,6 @@ export function Attention(props: {
     line.sayFinish(finish, props.timeZone);
     if (!gone()) focusKeeper.finished(control);
   }
-
-  // A recurring Task's finish, said while Unsent, has made its next Occurrence once it is in: the
-  // line says so in place of Reopen, and keeps the focus it had.
-  // #671: heard by the column drawn alone, one sent while another Context is shown is not said.
-  onCleanup(
-    onSent((sent) => {
-      const finish = line.finish();
-      if (sent.kind !== "finish" || sent.context !== contextId || finish === null) return;
-      if (finish.task.id !== sent.task.id || finish.task.recurrence === null) return;
-      const { task: finished, changed } = sent;
-      line.sayFinish({ ...finish, finished, changed }, props.timeZone);
-    }),
-  );
-
-  // Tasks an Entry aimed at a Project made and could not put in it are said, as a change made from
-  // a page is, with Try again. Nothing is undone: they stay made, where they are (section 8.3).
-  // #671: told while another Context is shown, they are not said.
-  onCleanup(
-    onNotPutIn((left) => {
-      if (left.context === contextId) line.say(notPutInSaid(left));
-    }),
-  );
 
   /**
    * The line's undo, or Try again, pressed: a press on it while it is on its way sends nothing more,

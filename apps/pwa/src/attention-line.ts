@@ -1,8 +1,11 @@
+import type { Task } from "@praxis/domain";
 import { type Accessor, createSignal, onCleanup } from "solid-js";
 import { keptByContext } from "./by-context.ts";
 import type { FocusKeeper } from "./focus-keeper.ts";
-import { finishSaid, type Said } from "./line-said.ts";
+import { finishSaid, notPutInSaid, type Said } from "./line-said.ts";
+import { onNotPutIn } from "./next-task.ts";
 import type { Finish } from "./TaskItem.tsx";
+import { onSent } from "./unsent.ts";
 
 /**
  * What the line at Attention's top says of a change, apart from the late refusals under it
@@ -16,6 +19,8 @@ import type { Finish } from "./TaskItem.tsx";
 export type ColumnDrawn = {
   /** Its focus moves, in its list and its line. */
   focusKeeper: Pick<FocusKeeper, "replaceLine" | "undoing" | "undone">;
+  /** The Context's time zone, for the days the line says. */
+  timeZone: string;
   /** Read each of its views afresh: settled once Attention's own is read. */
   read: () => Promise<void>;
 };
@@ -27,8 +32,12 @@ export type AttentionLine = {
   say: (shown: Said) => void;
   /** A Task was finished from its row, and the line says so, with its days in this time zone. */
   sayFinish: (finish: Finish, timeZone: string) => void;
-  /** The finish the line says, or was refused to undo, while it does. */
-  finish: () => Finish | null;
+  /**
+   * A finish kept Unsent is in, whether it changed the Task given back or found it finished
+   * already. A recurring Task's has made its next Occurrence: where the line still says that
+   * finish, or was refused to undo it, it says the next Occurrence in place of Reopen.
+   */
+  finishSent: (finished: Task, changed: boolean) => void;
   /** A change from the column was refused, in place of what the line said (`over`) to offer it. */
   sayRefused: (shown: Said, over?: Said) => void;
   /** The refusal last said, unless it was ended. */
@@ -54,11 +63,21 @@ export type AttentionLine = {
 /** A Context's line, the same for each column drawn for it. */
 export const attentionLineIn = keptByContext(createAttentionLine);
 
+// Told of a Context, shown or not, and said on its own line.
+onSent((sent) => {
+  if (sent.kind === "finish") attentionLineIn(sent.context).finishSent(sent.task, sent.changed);
+});
+
+// Tasks an Entry aimed at a Project made and could not put in it, said as a change made from a page
+// is, with Try again. Nothing is undone: they stay made, where they are (section 8.3).
+onNotPutIn((left) => attentionLineIn(left.context).say(notPutInSaid(left)));
+
 function createAttentionLine(): AttentionLine {
   const [said, setSaid] = createSignal<Said | null>(null);
   let column: ColumnDrawn | null = null;
-  // The finish the line says, so that one sent later can say what it became.
-  let saidFinish: { said: Said; finish: Finish } | null = null;
+  // The finish the line says, so that one sent later can say what it became, in the time zone of
+  // the column drawn last.
+  let saidFinish: { said: Said; finish: Finish; timeZone: string } | null = null;
   // What a change from the column was refused, while the line says it: until the person's next
   // change from the column, or another said in its place (section 8.3).
   let refusal: Said | null = null;
@@ -76,6 +95,11 @@ function createAttentionLine(): AttentionLine {
     if (column) column.focusKeeper.replaceLine(() => set(shown));
     else set(shown);
   }
+  function sayFinish(finish: Finish, timeZone: string) {
+    const shown = finishSaid(finish, timeZone);
+    saidFinish = { said: shown, finish, timeZone };
+    replace(shown);
+  }
   function endRefusal() {
     if (refusal !== null && said() === refusal) set(null);
     refusal = null;
@@ -84,12 +108,13 @@ function createAttentionLine(): AttentionLine {
   return {
     said,
     say: replace,
-    sayFinish(finish, timeZone) {
-      const shown = finishSaid(finish, timeZone);
-      saidFinish = { said: shown, finish };
-      replace(shown);
+    sayFinish,
+    finishSent(finished, changed) {
+      if (saidFinish === null || said() !== saidFinish.said) return;
+      const { finish, timeZone } = saidFinish;
+      if (finish.task.id !== finished.id || finish.task.recurrence === null) return;
+      sayFinish({ ...finish, finished, changed }, timeZone);
     },
-    finish: () => (saidFinish !== null && said() === saidFinish.said ? saidFinish.finish : null),
     sayRefused(shown, over) {
       // A recurring finish's Reopen refused while the finish is on its way is still that finish's
       // line: once it is in, it says the next Occurrence, with no Try again to reopen it.
@@ -115,6 +140,7 @@ function createAttentionLine(): AttentionLine {
     column: () => column,
     shows(drawn) {
       column = drawn;
+      if (saidFinish !== null) saidFinish = { ...saidFinish, timeZone: drawn.timeZone };
       onCleanup(() => {
         if (column !== drawn) return;
         column = null;
