@@ -90,8 +90,12 @@ export const entryPageIn = keptByContext((context) => {
   return {
     page,
     close,
-    /** Open an Entry's page, from a button, or none as a reload opens it again. */
+    /**
+     * Open an Entry's page, from a button, or none as a reload opens it again: not then in a Context
+     * left while its Entry was read.
+     */
     open(entry: Entry, start: PageStart, opener: HTMLButtonElement | null) {
+      if (column === null) return;
       const opened: KeptPage = createKeptPage({
         context,
         entry,
@@ -153,6 +157,9 @@ function createKeptPage(from: {
   // Whether its Entry was read, or found out of reach, since the page was last drawn afresh: until
   // then it says nothing, so what it says comes to a page already there, and is heard.
   const [entryRead, setEntryRead] = createSignal(true);
+  // Whether, since then, its Entry was found to hold what was at stake, and the person has done
+  // nothing on the page after: with nothing left, it closes once its Entry is read.
+  let foundHeld = false;
   const [drawn, setDrawn] = createSignal<PageDrawn | null>(null);
   let focus: FocusHeld | null = { field: from.start, caret: null };
   // The Saves and new Tasks left with no answer, until one is found made or refused.
@@ -229,14 +236,20 @@ function createKeptPage(from: {
   function takeEntry({ words: now, version, tasks }: Entry) {
     if (!adding()) {
       for (const { title: sent, had } of tasksLost) {
-        if (tasks.some((task) => task.title === sent && !had.has(task.id))) taskMade(sent);
+        if (!tasks.some((task) => task.title === sent && !had.has(task.id))) continue;
+        foundHeld = true;
+        taskMade(sent);
       }
     }
     if (saving() || version <= opened().version) return;
-    if (savesLost.some((each) => each.words === now)) return wordsSaved(now, version, true);
+    if (savesLost.some((each) => each.words === now)) {
+      foundHeld = true;
+      return wordsSaved(now, version, true);
+    }
     const same = now === opened().words;
     const typedSame = changed() && now === words();
     if (!same && !typedSame && changed()) return setStale(true);
+    if (typedSame) foundHeld = true;
     batch(() => {
       // The words typed are the Entry's, so what was not saved of them is.
       if (typedSame) problemGoes("save");
@@ -253,7 +266,9 @@ function createKeptPage(from: {
 
   /**
    * Send a write under its key: the key of the same one left with no answer (`again`), so it is made
-   * once. What refuses that may be the first's refusal, remembered, so it is sent once more.
+   * once. What refuses that may be the first's refusal, remembered, so it is sent once more, under
+   * a new key. `maybe` is whether one not made may have been: with no answer, or where the sign-in
+   * had lapsed as it was sent again, as the first still may.
    */
   async function sendOnce<T>(
     again: string | undefined,
@@ -261,11 +276,12 @@ function createKeptPage(from: {
   ) {
     const key = again ?? crypto.randomUUID();
     const answer = await madeOrNot(send(key));
-    if (again === undefined || "made" in answer || withoutAnswer(answer.notMade)) {
-      return { key, answer };
-    }
+    if ("made" in answer) return { key, answer, maybe: false };
+    if (again === undefined) return { key, answer, maybe: withoutAnswer(answer.notMade) };
+    if (answer.notMade.kind !== "refused") return { key, answer, maybe: true };
     const anew = crypto.randomUUID();
-    return { key: anew, answer: await madeOrNot(send(anew)) };
+    const last = await madeOrNot(send(anew));
+    return { key: anew, answer: last, maybe: "notMade" in last && withoutAnswer(last.notMade) };
   }
 
   const canSave = () =>
@@ -284,7 +300,7 @@ function createKeptPage(from: {
       setSaid(null);
     });
     try {
-      const { key, answer } = await sendOnce(lost?.key, (key) =>
+      const { key, answer, maybe } = await sendOnce(lost?.key, (key) =>
         callTool("edit_entry", {
           id,
           words: sent,
@@ -307,7 +323,7 @@ function createKeptPage(from: {
       const { notMade } = answer;
       savesLost = savesLost.filter((each) => each !== lost);
       const isStale = notMade.kind === "refused" && notMade.code === "stale";
-      if (withoutAnswer(notMade)) savesLost = [...savesLost, { key, words: sent, version }];
+      if (maybe) savesLost = [...savesLost, { key, words: sent, version }];
       // Refused for what may be an earlier Save of the page's own, its Entry says which it is.
       else if (isStale && savesLost.length > 0) await from.column()?.readEntry(id);
       setSaving(false);
@@ -320,7 +336,7 @@ function createKeptPage(from: {
       // The newer Version taken, as one changed back since, the page is not stale: Save works.
       const staleNow = isStale && !taken;
       if (staleNow) setStaleNow(true);
-      const was = withoutAnswer(notMade) ? "may not have been" : "were not";
+      const was = maybe ? "may not have been" : "were not";
       notDone("save", `${named} ${was} saved.`, notMade.message, staleNow);
     } finally {
       setSaving(false);
@@ -341,7 +357,7 @@ function createKeptPage(from: {
       setProblems([]);
     });
     try {
-      const { key, answer } = await sendOnce(lost?.key, (key) =>
+      const { key, answer, maybe } = await sendOnce(lost?.key, (key) =>
         callTool("add_task", { entry_id: id, title: sent, key }),
       );
       if ("made" in answer) {
@@ -354,7 +370,6 @@ function createKeptPage(from: {
         return taskMade(sent);
       }
       const { notMade } = answer;
-      const maybe = withoutAnswer(notMade);
       tasksLost = tasksLost.filter((each) => each !== lost);
       if (maybe) tasksLost = [...tasksLost, { key, title: sent, had }];
       setAdding(false);
@@ -377,7 +392,11 @@ function createKeptPage(from: {
     setGone,
     words,
     title,
-    setTitle,
+    /** The new Task's title typed. */
+    typeTitle(now: string) {
+      foundHeld = false;
+      setTitle(now);
+    },
     changed,
     typed,
     adding,
@@ -390,6 +409,7 @@ function createKeptPage(from: {
     takeEntry,
     /** The words typed. Put back as they were opened, a stale page has nothing of its own to keep. */
     type(now: string) {
+      foundHeld = false;
       setWords(now);
       if (!stale() || changed()) return;
       setStale(false);
@@ -427,6 +447,7 @@ function createKeptPage(from: {
      */
     columnGoes() {
       const unsaid = !entryRead() && problems().length > 0;
+      foundHeld = false;
       batch(() => {
         setEntry(entryNow());
         setProblems((all) =>
@@ -436,11 +457,14 @@ function createKeptPage(from: {
       });
       if (nothingLeft() && !unsaid) from.close();
     },
-    /** Its Entry was read since the page was drawn afresh, or could not be. */
+    /**
+     * Its Entry was read since the page was drawn afresh, or could not be. Found to hold what was at
+     * stake, the page closes; left with nothing by the person, as by a Task added, it stays.
+     */
     readSinceDrawn() {
       takeEntry(entryNow());
       setEntryRead(true);
-      if (nothingLeft() && problems().length === 0) drawn()?.close();
+      if (foundHeld && nothingLeft() && problems().length === 0) drawn()?.close();
     },
   };
 }

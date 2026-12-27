@@ -146,7 +146,13 @@ export function Journal(props: {
   // its Entry is deleted or moved elsewhere or the Journal is read afresh, never takes the page and
   // its unsaved words with it, nor does a switch of Context (section 8.4).
   const kept = entryPageIn(contextId);
-  const entryPage = kept.page;
+  // None once this column has gone: a read of its own landing after changes nothing on the page,
+  // which the column drawn since reads for itself.
+  let columnGone = false;
+  onCleanup(() => {
+    columnGone = true;
+  });
+  const entryPage = () => (columnGone ? null : kept.page());
   // The page's Entry among those the Journal shows, while it is.
   const pageEntryShown = createMemo(() => {
     const page = entryPage();
@@ -292,13 +298,9 @@ export function Journal(props: {
   // A page kept through a switch of Context or a new time zone has its Entry read by itself, since
   // the first page read may not hold it: what it says waits for that.
   const keptPage = entryPage();
-  let columnGone = false;
-  onCleanup(() => {
-    columnGone = true;
-  });
   async function readKeptPage() {
     // Left again meanwhile, the page is for the next column to read.
-    const stillHere = () => !columnGone && entryPage() === keptPage;
+    const stillHere = () => entryPage() === keptPage;
     if (keptPage === null || !stillHere()) return;
     await readEntry(keptPage.id).catch(() => undefined);
     if (stillHere()) keptPage.readSinceDrawn();
@@ -308,7 +310,8 @@ export function Journal(props: {
   // Entry read first, so one gone meanwhile is skipped and says nothing. With no network, it opens
   // on the Entry as the Journal shows it from the Offline Copy, if it does; a read that fails any
   // other way, as with an answer no tool gave, skips it too. So does a link followed into the Journal
-  // meanwhile, which the page would cover.
+  // meanwhile, which the page would cover. The column drawn again meanwhile in a new time zone,
+  // it opens over that one; the Context left meanwhile, it does not open (`kept.open`).
   let linkFollowed = false;
   const pageBack = latestRead(async (current, id: string) => {
     if (firstRead) await firstRead;
@@ -316,11 +319,11 @@ export function Journal(props: {
     try {
       const read = await callTool("get_entry", { id });
       // Opened meanwhile by the person, the page they opened stays.
-      if (!current() || !read.ok || entryPage() || linkFollowed) return;
+      if (!current() || !read.ok || kept.page() || linkFollowed) return;
       entry = read.value;
     } catch (error) {
       if (!(error instanceof Unreachable)) return;
-      if (!current() || entryPage() || linkFollowed) return;
+      if (!current() || kept.page() || linkFollowed) return;
       const shown = entries.find((shown) => shown.id === id);
       if (!shown) return;
       entry = structuredClone(unwrap(shown));
@@ -682,6 +685,9 @@ export function Journal(props: {
   function showWritten(entry: Entry) {
     setProblem(null);
     if (holdsDropped(entry)) return void readEntry(entry.id).catch(() => undefined);
+    // A read of it still out, as a page kept through a switch of Context has, answers from before
+    // the write, and would take it back: it is sent again.
+    readEntry.changed(entry.id);
     showEntry(entry);
   }
 
@@ -821,8 +827,9 @@ export function Journal(props: {
    */
   function showTask(task: Task) {
     // A read of it still out, a change's, answers from before the write, and would take back what
-    // it did, as a finish's tick: it is sent again.
+    // it did, as a finish's tick: it is sent again. So is one of its Entry, which holds it.
     readTask.changed(task.id);
+    readEntry.changed(task.origin_entry);
     setProblem(null);
     if (dropped().has(task.id)) return void readTask(task.id).catch(() => undefined);
     placeTask(task);

@@ -372,7 +372,7 @@ export function EntryPage(props: {
                 value={title()}
                 onInput={(event) => {
                   stopAsking();
-                  kept.setTitle(event.currentTarget.value);
+                  kept.typeTitle(event.currentTarget.value);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {

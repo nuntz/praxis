@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { answered } from "./coming-back.ts";
 import {
   ADD,
@@ -302,3 +302,56 @@ test("a Save refused for an earlier one of the page's own whose answer was lost 
   expect(await screen.kept()).toBe(`${TYPED} and the door`);
   expect(await saidStale()).toBe(false);
 });
+
+/** The sign-in lapsed: Praxis takes nothing in. */
+const signedOut = (route: Route) => route.fulfill({ status: 401, body: "Sign in." });
+
+for (const sent of [SAVE, ADD]) {
+  test(`${sent.named} made, its answer lost, tried again with the sign-in lapsed and once more signed in, is made once`, async ({
+    page,
+  }, testInfo) => {
+    const live = await holdLiveChanges(page);
+    const screen = await pageOpen(page, testInfo);
+    const keys = sentTo(page, sent.tool);
+    live.hold();
+    const call = await sentOut(page, screen, sent, madeUnheard);
+    call.letGo();
+    await expect(screen.alerts).toHaveText([UNREACHED]);
+
+    // Nothing goes through, so the first may still have been made, and its key is kept.
+    const address = new RegExp(`/tools/${sent.tool}$`);
+    await page.route(address, signedOut);
+    await sent.send(screen).click();
+    await expect(screen.alerts).toHaveText(["Your sign-in has lapsed."]);
+    await sent.still(screen);
+    await page.unroute(address);
+
+    await sent.send(screen).click();
+    if (sent === SAVE) await expect(screen.opened).toHaveCount(0);
+    else await expect(screen.title).toHaveValue("");
+    expect(new Set(keys.map((each) => each.key)).size).toBe(1);
+    if (sent === ADD) expect(await tasksOf(page, screen)).toEqual([TITLE]);
+    else expect(await screen.kept()).toBe(TYPED);
+    live.release();
+    await sent.made(screen, page);
+  });
+
+  test(`${sent.named} never reached, tried again with the sign-in lapsed while another Context is shown, is said by name on coming back as one that may have been made`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await pageOpen(page, testInfo);
+    const first = await sentOut(page, screen, sent, unreached);
+    first.letGo();
+    await expect(screen.alerts).toHaveText([UNREACHED]);
+    const address = new RegExp(`/tools/${sent.tool}$`);
+    await page.route(address, signedOut);
+    const again = await holdCall(page, address, signedOut);
+    await sent.send(screen).click();
+    await again.asked();
+    await screen.leave();
+    await answered(page, sent.tool, again);
+    await screen.backAndRead();
+    await expect(screen.alerts).toHaveText([`${sent.maybe} Your sign-in has lapsed.`]);
+    await sent.still(screen);
+  });
+}

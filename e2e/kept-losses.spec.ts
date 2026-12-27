@@ -64,7 +64,10 @@ test("the Release button's box names what another Context keeps of an Entry's pa
 
   // Renamed, it is named anew.
   const renamed = `Attic ${own}`;
+  // The page's Entry is read once the live channel is open, which brings the new name.
+  const read = page.waitForResponse(new RegExp(`/contexts/${id}/tools/get_entry$`));
   await switchTo(page, own);
+  await read;
   await callDeploymentTool(page, "rename_context", { id, name: renamed });
   await switchTo(page, renamed);
   await switchTo(page, home);

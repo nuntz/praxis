@@ -549,3 +549,61 @@ test("an Entry's page left again before its Entry is read says what was refused 
   await second.release();
   await expect(screen.alerts).toHaveText([`${SAVE.refused} ${REASON}`]);
 });
+
+test("a Task added on coming back, before the Entry is read, stays on the page as that read lands, and the page stays open, its field ready for the next", async ({
+  page,
+}, testInfo) => {
+  const screen = await pageOpen(page, testInfo);
+  await ADD.type(screen);
+  await screen.leave();
+  // Answered by the server before the Task is added.
+  const read = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/get_entry$`));
+  await screen.back();
+  await read.served();
+  await screen.title.press("Enter");
+  const task = screen.opened.getByRole("checkbox", { name: TITLE });
+  await expect(task).toHaveCount(1);
+  await expect(screen.title).toHaveValue("");
+  await read.release();
+  await drawn(page);
+  await expect(task).toHaveCount(1);
+  await expect(screen.title).toBeFocused();
+  await ADD.made(screen, page);
+});
+
+test("a new Task still on its way as the person is back, and made before the Entry is read, leaves the page open", async ({
+  page,
+}, testInfo) => {
+  const screen = await pageOpen(page, testInfo);
+  const call = await sentOut(page, screen, ADD);
+  await screen.leave();
+  const read = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/get_entry$`));
+  await screen.back();
+  await read.served();
+  await answered(page, "add_task", call);
+  await expect(screen.title).toHaveValue("");
+  await read.release();
+  await drawn(page);
+  await expect(screen.opened).toHaveCount(1);
+  await expect(screen.opened.getByRole("checkbox", { name: TITLE })).toHaveCount(1);
+});
+
+test("an Entry deleted and restored elsewhere, its page left while the Trash is read, is not said to be in the Trash on coming back", async ({
+  page,
+}, testInfo) => {
+  const screen = await pageOpen(page, testInfo);
+  await SAVE.type(screen);
+  const trash = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/list_trash$`));
+  await screen.elsewhere("delete_entry", {});
+  await trash.served();
+  await screen.leave();
+  await callContextTool(page, screen.id, "restore", { id: screen.entry.id });
+  await screen.backAndRead();
+  await expect(screen.save).toBeEnabled();
+  await trash.release();
+  await drawn(page);
+  await expect(screen.save).toBeEnabled();
+  await expect(screen.opened.getByText(/Sent to the Trash elsewhere/)).toHaveCount(0);
+  await screen.save.click();
+  await SAVE.made(screen, page);
+});

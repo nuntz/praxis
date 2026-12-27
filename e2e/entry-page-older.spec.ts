@@ -11,6 +11,7 @@ import {
   openJournal,
   settled,
   showTab,
+  switchTo,
   test,
 } from "./fixtures.ts";
 import { controlled, reloadIntoRelease } from "./release-staging.ts";
@@ -172,4 +173,36 @@ test("an older Entry's page a reload into a Release opened again brings its Entr
   await back.click();
   await expect(opened).toHaveCount(0);
   await broughtBack(page, entry);
+});
+
+test("an Entry's page a reload into a Release would open again is not opened in a Context left before its Entry is read", async ({
+  page,
+}, testInfo) => {
+  const { id } = await contextWith(page, testInfo, [GATE]);
+  const { record } = await callContextTool(page, id, "record_entry", { words: OLD });
+  const { home, comeBack } = await awayAndBack(page, testInfo, id, GATE);
+  await page.goto("/");
+  await controlled(page);
+  const { journal } = await openJournal(page, testInfo);
+  const entry = journal.locator(`[id="entry-${record.id}"]`);
+  const { opened } = await openEntryPage(page, entry, testInfo);
+  const reads = new RegExp(`/contexts/${id}/tools/get_entry$`);
+  const read = await holdNext(page, reads);
+  await reloadIntoRelease(page, "left-page");
+  await read.asked();
+  // Back before the other Context's columns are drawn, which wait for its settings.
+  const settings = await holdNext(page, new RegExp(`/contexts/(?!${id})[^/]+/tools/get_settings$`));
+  await switchTo(page, home);
+  await settings.asked();
+  await read.release();
+  await drawn(page);
+  // Were the page there, its Entry would be read again, and the page stay up meanwhile.
+  await page.route(reads, () => {});
+  await comeBack();
+  await showTab(page, testInfo, "Journal");
+  await expect(entry).toBeVisible();
+  await drawn(page);
+  await expect(opened).toHaveCount(0);
+  await settings.release();
+  await page.unroute(reads);
 });
