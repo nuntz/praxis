@@ -21,6 +21,12 @@ export type PersonMessage = {
   /** Whether it was spoken in a Call rather than typed. */
   spoken: boolean;
   /**
+   * The key `send_message` was given with it, by which the screen that sent it knows its own when
+   * the answer was lost on the way back (section 8.2). Null for one spoken, sent with none, or kept
+   * from a release that kept none.
+   */
+  key: string | null;
+  /**
    * The Notice under it while its newest Run has failed, with a way to try again: never a
    * Message, and nothing answers it later by itself (section 5.6).
    */
@@ -154,7 +160,7 @@ export const conversationTools = {
   send_message: {
     kind: "write",
     description:
-      "Send the person's Message to the Agent in this Context's Conversation. It starts a Run, which answers on the live channel; the answer is not this tool's result, and is read back with list_messages.",
+      "Send the person's Message to the Agent in this Context's Conversation. It starts a Run, which answers on the live channel; the answer is not this tool's result, and is read back with list_messages. A typed Message keeps the key it was sent with.",
     input: writeInput({ words, spoken: z.boolean().optional() }),
   },
   retry_run: {

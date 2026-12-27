@@ -212,20 +212,31 @@ async function keepsItsAlarm(stub: Stub, after: string): Promise<void> {
 }
 
 /**
- * Fail unless the runtime's tables hold none of the words said in the Conversation, once it has
- * been cleared (section 5.8): all of its record is dropped at once, not hidden.
+ * Fail unless the runtime's tables, and what the keys given to the Conversation's own tools
+ * remember, hold none of the words said in the Conversation, once it has been cleared (section
+ * 5.8): all of its record is dropped at once, not hidden. A key given to a Context tool remembers
+ * a record's words, which are the Journal's and stay.
  */
 async function holdsNoConversation(stub: Stub): Promise<void> {
   const left = await runInDurableObject(stub, (_, state) => {
     const sql = state.storage.sql;
-    return textsIn(
+    const kept = textsIn(
       sql,
       tablesIn(sql).filter((name) => name.startsWith(RUNTIME_TABLES)),
-    ).flatMap(({ where, text }) => (markersIn(text).length > 0 ? [where] : []));
+    );
+    const remembered = sql
+      .exec<{ tool: string; result: string }>(`SELECT tool, result FROM write_keys`)
+      .toArray()
+      .filter(({ tool }) => isConversationToolName(tool) || tool === "clear_conversation")
+      .map(({ tool, result }) => ({ where: `a key given to ${tool}`, text: result }));
+    return [...kept, ...remembered].flatMap(({ where, text }) =>
+      markersIn(text).length > 0 ? [where] : [],
+    );
   });
-  expect(left, "A cleared Conversation leaves none of its words in the runtime's tables").toEqual(
-    [],
-  );
+  expect(
+    left,
+    "A cleared Conversation leaves none of its words in the runtime's tables or under a key",
+  ).toEqual([]);
 }
 
 /** What is wrong with one call as the oracle saw it. Nothing, when the call kept its word. */

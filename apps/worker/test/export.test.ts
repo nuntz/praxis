@@ -338,7 +338,8 @@ describe("make_export", () => {
     const asked = marked("What is due today?");
     const answered = marked("Nothing is due.");
     scriptModel(answering(answered));
-    await work.callAny(hand, "send_message", { words: asked });
+    const key = crypto.randomUUID();
+    await work.callAny(hand, "send_message", { words: asked, key });
     await work.runsEnded();
     const page = value(await work.callAny(hand, "list_messages", {})) as MessagesPage;
     const [answer] = page.items;
@@ -385,7 +386,7 @@ describe("make_export", () => {
       ].sort(),
     );
     const whole = JSON.stringify(made);
-    for (const words of [asked, answered, heldWords]) expect(whole).not.toContain(words);
+    for (const kept of [asked, answered, heldWords, key]) expect(whole).not.toContain(kept);
     expect(file.entries.map((e) => [e.words, e.versions])).toEqual([["Mine", []]]);
   });
 

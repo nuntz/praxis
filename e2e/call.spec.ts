@@ -16,6 +16,7 @@ import {
   expect,
   heard,
   holdAgentMessages,
+  holdMessages,
   holdNext,
   test as journey,
   lastShown,
@@ -1036,6 +1037,70 @@ test("a Call ended by the person's tap, or by a switch of Context, leaves no Not
   await drawn(page);
   await expect(page.getByText(ending)).toHaveCount(0);
   expect(await saidOnSwitch()).toBe(0);
+  expect(await voice.faults()).toEqual([]);
+});
+
+test("a Call's ending Notice goes once a Message sent and left with no answer is found", async ({
+  page,
+}, testInfo) => {
+  const voice = await fakeVoice(page);
+  const { tag, name, conversation } = await inContext(page, testInfo, "Sent after");
+  await startCall(page, conversation, name);
+  const ends = await endToSay(page, "The Call ended: the voice provider ended it.");
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await voice.end("remote_hangup");
+  await ended;
+  const notice = await ends(conversation);
+
+  const messages = conversation.getByRole("list", { name: "Messages" }).getByTestId("message");
+  await routeOnce(page, /\/tools\/send_message$/, async (route) => {
+    await route.fetch();
+    await expect(messages).toHaveCount(2);
+    await route.abort();
+  });
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
+  });
+  await composer.fill(`Say: By hand then ${tag}`);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(composer).toHaveValue("");
+  await expect(notice).toHaveCount(0);
+  expect(await voice.faults()).toEqual([]);
+});
+
+test("a Call's ending Notice stays as a Message sent before that Call is found", async ({
+  page,
+}, testInfo) => {
+  const voice = await fakeVoice(page);
+  const live = await holdMessages(page);
+  const { tag, name, conversation } = await inContext(page, testInfo, "Sent before");
+  await routeOnce(page, /\/tools\/send_message$/, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  const composer = conversation.getByRole("textbox", {
+    name: `Message the Agent in ${name}`,
+    exact: true,
+  });
+  const words = `Say: Before the Call ${tag}`;
+  await composer.fill(words);
+  await conversation.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(conversation.getByText(/^Praxis could not be reached/)).toBeVisible();
+  await expect.poll(live.held).toBe(2);
+
+  await startCall(page, conversation, name);
+  const ends = await endToSay(page, "The Call ended: the voice provider ended it.");
+  const ended = page.waitForResponse(/\/tools\/end_call$/);
+  await voice.end("remote_hangup");
+  await ended;
+  const notice = await ends(conversation);
+  await expect(composer).toHaveValue(words);
+
+  live.release();
+  await expect(composer).toHaveValue("");
+  await drawn(page);
+  await expect(notice).toBeVisible();
   expect(await voice.faults()).toEqual([]);
 });
 

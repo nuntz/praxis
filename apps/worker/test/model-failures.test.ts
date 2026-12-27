@@ -440,6 +440,26 @@ describe("retry_run", () => {
     expect(again).toEqual(first);
     expect(faux.state.callCount).toBe(asked);
   });
+
+  test("tried many times at once with one key, it starts one Run, and none is told that a Run is going", async () => {
+    let down = true;
+    scriptModel(failingWhile(() => down, UNAVAILABLE));
+    const context = newContext();
+    const sent = await sendAndSettle(context, marked("Are you there?"));
+    const [failed] = await messages(context);
+    if (failed?.from !== "person" || !failed.notice) throw new Error("No Run failed");
+    down = false;
+    const input = { run: failed.notice.run, key: "retry-1" };
+
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () => context.callAny(hand, "retry_run", input)),
+    );
+    await context.runsEnded();
+
+    const tried = { ok: true, value: { message: { ...sent, notice: null } } };
+    expect(answers).toEqual(answers.map(() => tried));
+    expect(value(await context.call(hand, "list_runs", {})).items).toHaveLength(2);
+  });
 });
 
 describe("list_notices", () => {

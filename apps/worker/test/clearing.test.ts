@@ -1,4 +1,4 @@
-import type { MessagesPage, PersonMessage } from "@praxis/domain";
+import type { CallStarted, MessagesPage, PersonMessage } from "@praxis/domain";
 import { describe, expect, test } from "vitest";
 import { NOTHING_TO_RAISE } from "../src/agent.ts";
 import { marked } from "./markers.ts";
@@ -262,6 +262,78 @@ describe("clear_conversation", () => {
 
     expect(value(repeated)).toEqual({ conversation: "cleared" });
     expect((await messages(context)).items.map(({ from }) => from)).toEqual(["agent", "person"]);
+  });
+
+  test("forgets the keys of the Messages sent: one given again makes a new Message, and gives back nothing of the first", async () => {
+    scriptModel(answering("Noted."));
+    const { context } = await contextWithItsDeployment(SHOWN);
+    const key = crypto.randomUUID();
+    const first = marked("Before the Clear");
+    const { message: before } = value(
+      await context.callAny(hand, "send_message", { words: first, key }),
+    ) as { message: PersonMessage };
+    await context.runsEnded();
+    value(await context.call(hand, "clear_conversation", { up_to: SHOWN }));
+
+    const since = marked("Since the Clear");
+    const again = await context.callAny(hand, "send_message", { words: since, key });
+    await context.runsEnded();
+
+    const { message } = value(again) as { message: PersonMessage };
+    expect(message).toMatchObject({ words: since, key });
+    expect(message.id).not.toBe(before.id);
+    expect(JSON.stringify(again)).not.toContain(first);
+    const { items } = await messages(context);
+    expect(items.map(({ from }) => from)).toEqual(["agent", "person"]);
+    expect(items[1]).toEqual(message);
+  });
+
+  test("forgets the keys of the Runs tried again: one given again finds no such Run", async () => {
+    let down = true;
+    scriptModel((...args) => (down ? failing(UNAVAILABLE) : answering("Noted."))(...args));
+    const { context } = await contextWithItsDeployment(SHOWN);
+    const words = marked("Hello?");
+    value(await context.callAny(hand, "send_message", { words }));
+    await context.runsEnded();
+    down = false;
+    const [failed] = value(await context.call(hand, "list_runs", {})).items;
+    const input = { run: failed?.id, key: crypto.randomUUID() };
+    value(await context.callAny(hand, "retry_run", input));
+    await context.runsEnded();
+    value(await context.call(hand, "clear_conversation", { up_to: SHOWN }));
+
+    const again = await context.callAny(hand, "retry_run", input);
+
+    expect(again).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(JSON.stringify(again)).not.toContain(words);
+  });
+
+  test("keeps every other key, which remembers no words: a Brief shown and a Call ended answer as they first did", async () => {
+    scriptModel(answering("Two Tasks are due today."));
+    // A Monday, a minute before the Brief's 07:00.
+    const context = newContext("2026-11-16T06:59:00.000Z");
+    context.advance(60_000);
+    await context.fireAlarm();
+    await context.runsEnded();
+    const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
+    const shown = { message: page.items[0]?.id, key: "shown-1" };
+    const noted = await context.callAny(hand, "note_shown", shown);
+    const { call } = value(await context.callAny(hand, "start_call", { offer: "v=0" })) as {
+      call: CallStarted;
+    };
+    const ending = { call: call.id, ended: "hung_up", provider_end: null, key: "ended-1" };
+    const ended = await context.callAny(hand, "end_call", ending);
+    expect([noted, ended]).toMatchObject([{ ok: true }, { ok: true }]);
+    const upTo = "2026-11-16T07:00:00.000Z";
+    value(await context.call(hand, "clear_conversation", { up_to: upTo }));
+
+    expect(await context.callAny(hand, "note_shown", shown)).toEqual(noted);
+    expect(await context.callAny(hand, "end_call", ending)).toEqual(ended);
+    // Either would answer so with its key forgotten too: remembered, it is refused another tool.
+    for (const { key } of [shown, ending]) {
+      const elsewhere = await context.callAny(hand, "send_message", { words: "Hello", key });
+      expect(elsewhere).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    }
   });
 
   test("is invalid input without up_to, and nothing is dropped", async () => {

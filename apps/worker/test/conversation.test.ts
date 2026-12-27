@@ -12,6 +12,7 @@ import { marked } from "./markers.ts";
 import { embeddingHeld, holdEmbedding } from "./meaning-fake.ts";
 import {
   answering,
+  answeringAtCost,
   calling,
   lastWords,
   noModel,
@@ -20,7 +21,16 @@ import {
   scriptModel,
   textOf,
 } from "./model-fake.ts";
-import { contextIn, hand, MANY_WRITES_TIMEOUT, newContext, newDeployment, value } from "./seam.ts";
+import {
+  contextIn,
+  contextWithItsDeployment,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  newDeployment,
+  value,
+} from "./seam.ts";
+import { holdRunCheck, refuseRunChecks } from "./spend-faults.ts";
 
 describe("send_message starts a Run", () => {
   test("the person's Message is added and the Agent's answer is read back after it", async () => {
@@ -52,6 +62,137 @@ describe("send_message with a key", () => {
     expect(again).toEqual(first);
     const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
     expect(page.items.map((message) => message.from)).toEqual(["agent", "person"]);
+  });
+
+  test("sent many times at once with one key, it makes one Message and one Run, and every call gives the first's result", async () => {
+    const context = newContext();
+    const input = { words: marked("Only once, at once"), key: "send-1" };
+
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () => context.callAny(hand, "send_message", input)),
+    );
+    await context.runsEnded();
+
+    const [first] = answers;
+    expect(first).toMatchObject({ ok: true });
+    expect(answers).toEqual(answers.map(() => first));
+    const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
+    expect(page.items.map((message) => message.from)).toEqual(["agent", "person"]);
+    expect(value(await context.call(hand, "list_runs", {})).items).toHaveLength(1);
+  });
+
+  test("given again while the first is on its way and fails with no result, the key is new, and makes the Message", async () => {
+    const context = newContext();
+    const input = { words: marked("Sent as the first failed"), key: "send-1" };
+    refuseRunChecks(1);
+
+    const answers = await Promise.allSettled(
+      Array.from({ length: 3 }, () => context.callAny(hand, "send_message", input)),
+    );
+    await context.runsEnded();
+
+    expect(answers.filter(({ status }) => status === "rejected")).toHaveLength(1);
+    const made = answers.flatMap((answer) => (answer.status === "fulfilled" ? answer.value : []));
+    expect(made).toEqual([made[0], made[0]]);
+    expect(made[0]).toMatchObject({ ok: true });
+    const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
+    expect(page.items.map((message) => message.from)).toEqual(["agent", "person"]);
+  });
+
+  test("given to another tool while the Message is on its way, it is invalid input there", async () => {
+    const context = newContext();
+    value(await context.call(hand, "list_entries", {}));
+    const check = holdRunCheck();
+    const sending = context.callAny(hand, "send_message", { words: marked("First"), key: "k" });
+    await check.reached;
+
+    const noting = context.callAny(hand, "note_shown", { message: "no-such-message", key: "k" });
+    // Time for it to be answered, were it not to wait for the Message.
+    await Promise.race([noting, scheduler.wait(100)]);
+    check.release();
+
+    expect(await noting).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(await sending).toMatchObject({ ok: true });
+    await context.runsEnded();
+  });
+
+  test("refused at the cap, a key is refused again once the cap is raised, having made no Message, and a new one makes it", async () => {
+    scriptModel(answeringAtCost(0.05));
+    const { deployment, context } = await contextWithItsDeployment();
+    value(await context.callAny(hand, "send_message", { words: marked("Spend something") }));
+    await context.runsEnded();
+    await deployment.call(hand, "set_spend_cap", { cap: 0.01 });
+    const input = { words: marked("Over the cap"), key: "send-1" };
+    const refused = await context.callAny(hand, "send_message", input);
+    await deployment.call(hand, "set_spend_cap", { cap: 10 });
+
+    const again = await context.callAny(hand, "send_message", input);
+    const afresh = await context.callAny(hand, "send_message", { ...input, key: "send-2" });
+    await context.runsEnded();
+
+    expect(refused).toMatchObject({
+      ok: false,
+      error: { code: "refused", in_the_way: [{ kind: "spend_cap" }] },
+    });
+    expect(again).toEqual(refused);
+    expect(afresh).toMatchObject({ ok: true, value: { message: { key: "send-2" } } });
+    const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
+    expect(page.items.filter(({ from }) => from === "person")).toHaveLength(2);
+  });
+
+  test("sent again with the same key once there is no Agent, it returns the first Message", async () => {
+    const { deployment, id, context } = await contextWithItsDeployment();
+    const input = { words: marked("Sent while there was an Agent"), key: "send-1" };
+    const first = await context.callAny(hand, "send_message", input);
+    await context.runsEnded();
+    noModel();
+    await deployment.wakeAgain(id);
+
+    const again = await context.callAny(hand, "send_message", input);
+    const afresh = await context.callAny(hand, "send_message", { ...input, key: "send-2" });
+
+    expect(first).toMatchObject({ ok: true });
+    expect(again).toEqual(first);
+    expect(afresh).toMatchObject({ ok: false, error: { code: "refused" } });
+  });
+
+  test("the Message holds its key, as answered, as carried live and as read back, and the Agent is not shown it", async () => {
+    const shown: string[] = [];
+    scriptModel((request) => {
+      shown.push(JSON.stringify(request));
+      return fauxAssistantMessage("Noted.");
+    });
+    const context = newContext();
+    const channel = await context.listen();
+    await channel.next();
+    const key = crypto.randomUUID();
+
+    const sent = value(
+      await context.callAny(hand, "send_message", { words: marked("Keyed"), key }),
+    ) as { message: PersonMessage };
+    const carried = await channel.next();
+    channel.close();
+    await context.runsEnded();
+    const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
+
+    expect(sent.message.key).toBe(key);
+    expect(carried).toEqual({ kind: "message", message: sent.message });
+    expect(page.items[1]).toEqual(sent.message);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).not.toContain(key);
+  });
+
+  test("a Message sent with none has a null key, and so has a spoken one, whatever it was sent with", async () => {
+    const context = newContext();
+
+    for (const input of [{}, { spoken: true }, { spoken: true, key: "spoken-1" }]) {
+      await context.callAny(hand, "send_message", { words: marked("Hello"), ...input });
+    }
+    await context.runsEnded();
+
+    const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
+    const keys = page.items.flatMap((message) => (message.from === "person" ? [message.key] : []));
+    expect(keys).toEqual([null, null, null]);
   });
 });
 

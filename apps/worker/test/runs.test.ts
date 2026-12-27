@@ -107,7 +107,8 @@ describe("save_run_transcript", () => {
     ];
     scriptModel(calling([() => ["record_entry", { words }]], answer));
     const { deployment, id, context } = await contextWithItsDeployment();
-    await context.callAny(hand, "send_message", { words: asked });
+    const key = crypto.randomUUID();
+    await context.callAny(hand, "send_message", { words: asked, key });
     await context.runsEnded();
     const later = marked("And the electrician");
     await context.callAny(hand, "send_message", { words: later });
@@ -125,6 +126,7 @@ describe("save_run_transcript", () => {
       run,
       prompt: expect.stringContaining("You are the Agent of Praxis"),
     });
+    expect(JSON.stringify(transcript)).not.toContain(key);
     expect(transcript.tools).toContain("record_entry");
     // The runtime keeps the prompt as a message of its own whenever it sets it.
     const said = transcript.messages.filter(({ role }) => role !== "system");

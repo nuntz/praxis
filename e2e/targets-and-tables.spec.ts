@@ -129,6 +129,7 @@ test("with a mouse, each change's link in a Run's fold is a 40px target grown ro
         words: "Sort the errands.",
         at: new Date().toISOString(),
         spoken: false,
+        key: null,
         notice: null,
       },
     ];
@@ -400,6 +401,7 @@ for (const [shown, exchanges] of [
         words: `Question ${at}`,
         at: new Date(start + at * 60 * 1000).toISOString(),
         spoken: false,
+        key: null,
         notice: null,
       },
       {
