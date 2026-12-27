@@ -1,5 +1,4 @@
 import type { Page, Route, TestInfo } from "@playwright/test";
-import { conversationAddress } from "@praxis/domain";
 import { answered } from "./coming-back.ts";
 import { REASON } from "./entry-page-kept.ts";
 import {
@@ -14,6 +13,7 @@ import {
   showTab,
   switcherOf,
   switchTo,
+  tapNotification,
 } from "./fixtures.ts";
 
 // What the journeys of the words to the Agent kept by their Context share (section 8.2): the
@@ -51,9 +51,7 @@ export async function toAgent(page: Page, testInfo: TestInfo, named: string) {
     leave: () => switchTo(page, elsewhere),
     /** A Notification's tap for the other Context, which shows its Conversation. */
     async tapElsewhere() {
-      await page.evaluate((open) => {
-        navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { open } }));
-      }, conversationAddress(away.id));
+      await tapNotification(page, away.id);
       await expect(switcherOf(page)).toHaveAccessibleName(`Context: ${elsewhere}`);
     },
     /** Back in the Context, its newest page read since: so nothing said is said. */

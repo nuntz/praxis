@@ -254,7 +254,7 @@ export function App() {
   createEffect(() => {
     if (conversationShown()) toAgent()?.seen();
   });
-  const notSentUnseen = () => (conversationShown() ? "" : (toAgent()?.unseen() ?? ""));
+  const notSentUnseen = () => (conversationShown() ? "" : (toAgent()?.unseenSaid() ?? ""));
   // What was refused late in the Context shown: one come with Attention not shown is marked on its
   // tab until it is, across 720px and through a switch of Context and back (section 8.3).
   const late = createMemo(() => {

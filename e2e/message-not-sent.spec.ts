@@ -1,12 +1,13 @@
-import type { Page } from "@playwright/test";
-import type { LiveMessage } from "@praxis/domain";
 import { answered } from "./coming-back.ts";
 import { madeUnheard, REASON, refuse, UNREACHED, unreached } from "./entry-page-kept.ts";
 import {
   callContextTool,
+  clockStandIn,
   drawn,
   expect,
   heard,
+  holdCall,
+  holdMessages,
   holdNext,
   onPhone,
   openEntryPage,
@@ -134,8 +135,11 @@ test("a Message with no answer waits for the Conversation to be read before anyt
   await drawn(page);
   const region = page.locator("p[aria-live]");
   await expect(region.filter({ hasText: MAYBE })).toHaveCount(0);
+  const spoken = await timesSaid(page, `${MAYBE} ${UNREACHED}`);
   await back.click();
   await expect(heard(page, `${MAYBE} ${UNREACHED}`)).toBeVisible();
+  await drawn(page);
+  expect(await spoken()).toBe(1);
 });
 
 test("a Message refused with the focus in an Entry's page, and the Context left before the page was, is read out on coming back", async ({
@@ -271,26 +275,82 @@ for (const { how, ends, stays } of [
   });
 }
 
-/** Bring a Brief or a Review, unread, on the live channel: at their minutes on the clock else. */
-async function clockStandIn(page: Page) {
-  let toScreen: ((message: LiveMessage) => void) | undefined;
-  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
-    socket.connectToServer();
-    toScreen = (message) => socket.send(JSON.stringify(message));
+test("with no switch, a read of the Conversation that fails leaves the line and the dot of a Message not sent", async ({
+  page,
+}, testInfo) => {
+  const live = await holdMessages(page);
+  const screen = await toAgent(page, testInfo, "Unread here");
+  const call = await sentHeld(page, screen, refuse);
+  await anotherTab(page, testInfo, screen);
+  await answered(page, "send_message", call);
+  await named(screen, "Agent, Message not sent");
+  await routeOnce(page, listOf(screen.id), (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not read." } } }),
+  );
+  await live.lose();
+  await drawn(page);
+  await named(screen, "Agent, Message not sent");
+  await screen.tab.click();
+  await expect(screen.line).toHaveText(REASON);
+});
+
+for (const by of ["a Try again accepted", "a Call started"]) {
+  test(`what is said of a Message not sent on coming back goes with ${by}, and its words stay`, async ({
+    page,
+  }, testInfo) => {
+    const release = by === "a Call started" ? await holdTheCall(testInfo) : () => {};
+    try {
+      await fakeVoice(page);
+      const screen = await toAgent(page, testInfo, "Ended by");
+      const { conversation, line, composer } = screen;
+      await screen.send(`Unreachable once: is the hall free ${screen.tag}`);
+      const tryAgain = conversation.getByRole("button", { name: "Try again", exact: true });
+      await expect(tryAgain).toBeVisible();
+      await endedAway(page, screen, refuse);
+      await screen.back();
+      await expect(line).toHaveText(REFUSED);
+      if (by === "a Try again accepted") await tryAgain.click();
+      else {
+        await conversation
+          .getByRole("button", { name: `Start a Call with the Agent in ${screen.name}` })
+          .click();
+        const call = conversation.getByRole("region", { name: `Call in ${screen.name}` });
+        await expect(call).toBeVisible();
+        await expect(line).toHaveCount(0);
+        await call.getByRole("button", { name: "End Call", exact: true }).click();
+      }
+      await expect(line).toHaveCount(0);
+      await expect(composer).toHaveValue(WORDS);
+    } finally {
+      release();
+    }
   });
-  return (kind: "brief" | "review") =>
-    toScreen?.({
-      kind: "message",
-      message: {
-        id: kind,
-        from: "agent",
-        words: "One errand waits.",
-        run: { id: `run-${kind}`, calls: [], ended: "answered", cost: 0 },
-        answers: null,
-        clock: { kind, taken: new Date().toISOString(), read: false, finished_since: 0 },
-      },
-    });
 }
+
+test("a Try again refused once another Context is shown is said nowhere there, and leaves what is said of a Message not sent", async ({
+  page,
+}, testInfo) => {
+  const screen = await toAgent(page, testInfo, "Retried away");
+  await screen.send(`Unreachable once: is the hall free ${screen.tag}`);
+  const tryAgain = screen.conversation.getByRole("button", { name: "Try again", exact: true });
+  await expect(tryAgain).toBeVisible();
+  const refused = await sentHeld(page, screen, refuse);
+  await answered(page, "send_message", refused);
+  await expect(screen.line).toHaveText(REASON);
+  const why = "Made up for the journey: not tried again.";
+  const retry = await holdCall(page, /\/tools\/retry_run$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: why } } }),
+  );
+  await tryAgain.click();
+  await retry.asked();
+  await screen.leave();
+  const spoken = await timesSaid(page, why);
+  await answered(page, "retry_run", retry);
+  expect(await spoken()).toBe(0);
+  await saidNowhere(page, screen);
+  await screen.back();
+  await expect(screen.line).toHaveText(REFUSED);
+});
 
 test("the Agent tab's name says what is unread, then the Message not sent, then the Call", async ({
   page,
@@ -311,7 +371,7 @@ test("the Agent tab's name says what is unread, then the Message not sent, then 
     const lost = await sentHeld(page, screen, unreached);
     await anotherTab(page, testInfo, screen);
     await answered(page, "send_message", lost);
-    comes("brief");
+    await comes("brief");
     await named(screen, "Agent Brief unread, Message may not have been sent");
 
     // Refused in a Call started while it was on its way.
@@ -324,8 +384,8 @@ test("the Agent tab's name says what is unread, then the Message not sent, then 
       screen.conversation.getByRole("region", { name: `Call in ${screen.name}` }),
     ).toBeVisible();
     await anotherTab(page, testInfo, screen);
-    comes("brief");
-    comes("review");
+    await comes("brief");
+    await comes("review");
     await answered(page, "send_message", inCall);
     await named(screen, "Agent Brief and Review unread, Message not sent, on a Call");
   } finally {

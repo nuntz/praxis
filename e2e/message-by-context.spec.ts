@@ -1,10 +1,8 @@
-import type { Page } from "@playwright/test";
 import { capInTheWay } from "@praxis/domain";
 import { answered, drawnAfresh } from "./coming-back.ts";
 import { madeUnheard, REASON, refuse, UNREACHED, unreached } from "./entry-page-kept.ts";
 import {
   behindMore,
-  callContextTool,
   capStandIn,
   closeSettings,
   contextRow,
@@ -12,6 +10,7 @@ import {
   expect,
   openSettings,
   retireFromRow,
+  runsIn,
   sentTo,
   showTab,
   switcherOf,
@@ -128,7 +127,7 @@ for (const { named: how, ends } of [
     await saidNowhere(page, screen);
     // Its Run ended, so on coming back the Agent is at work on nothing.
     await expect
-      .poll(async () => (await runsOf(page, screen.id)).map(({ ended }) => ended))
+      .poll(async () => (await runsIn(page, screen.id)).map(({ ended }) => ended))
       .toEqual(["answered"]);
 
     const spoken = await timesSaid(page, /./);
@@ -142,12 +141,6 @@ for (const { named: how, ends } of [
     await saidNowhere(page, screen);
     expect(await made()).toEqual([WORDS]);
   });
-}
-
-/** Every Run in the Context. */
-async function runsOf(page: Page, id: string) {
-  const { items } = await callContextTool(page, id, "list_runs", {});
-  return items as { ended: string | null }[];
 }
 
 for (const { named: how, ends, says } of [

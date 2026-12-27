@@ -1,4 +1,4 @@
-import type { Spend } from "@praxis/domain";
+import type { Spend, ToolError } from "@praxis/domain";
 import { batch, createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { ChangeButton, Problem, SettingRow, SettingsGroup } from "./design/SettingRows.tsx";
 import { followRecord } from "./follow-record.ts";
@@ -52,6 +52,18 @@ export const { read: readSpend } = latestRead(async (current) => {
     if (current()) setNotRead(message);
   }
 });
+
+/**
+ * Whether a call was refused for the spend cap. If so the spend and the Notices are read, so the
+ * cap's Notice takes the composer's place and shows in Attention at once, and it alone says so:
+ * the refusal's own words go in no problem line (section 8.5).
+ */
+export function readSpendAndNoticesIfRefusedAtCap(error: ToolError): boolean {
+  if (!error.in_the_way?.some((thing) => thing.kind === "spend_cap")) return false;
+  void readSpend();
+  void readNotices();
+  return true;
+}
 
 /**
  * Read the spend now, and again each time the screen comes back into view or the network returns,

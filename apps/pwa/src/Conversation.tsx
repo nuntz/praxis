@@ -27,7 +27,7 @@ import {
   Show,
 } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { agentDraftIn, draftLoss, readSpendAndNoticesIfRefusedAtCap } from "./agent-draft.ts";
+import { agentDraftIn, draftLoss } from "./agent-draft.ts";
 import { DeviceCall } from "./call.ts";
 import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { partIntoDays } from "./days.tsx";
@@ -50,7 +50,7 @@ import { ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { CapLink } from "./SettingsLink.tsx";
-import { CapNotice, readSpend, spend } from "./Spend.tsx";
+import { CapNotice, readSpend, readSpendAndNoticesIfRefusedAtCap, spend } from "./Spend.tsx";
 import { showEarlier } from "./show-earlier.ts";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
 import { spokenWords, Words, WordsBeingWritten } from "./Words.tsx";
@@ -416,7 +416,7 @@ export function Conversation(props: {
   /**
    * A page of Messages, oldest first, with the cursor that reads on from it: the newest, or the
    * one before a cursor. Null once `current` no longer holds, or when it could not be read, which
-   * is shown as the problem, but not in the place of a Message not sent that is said since a switch.
+   * is shown as the problem, but never in the place of what is said of a Message not sent.
    */
   async function readPage(
     current: Current,
@@ -613,8 +613,6 @@ export function Conversation(props: {
 
   // Held while the composer gives way to a Notice too, so a reload would lose it all the same.
   reloadLoses(() => (kept.holdsWords() ? draftLoss(null) : null));
-  // How many times the Conversation was cleared, so a page read for a Message knows whether it was.
-  let clears = 0;
   const keptHere = kept.shows({
     messageWith: (key) =>
       messages.find(
@@ -664,9 +662,9 @@ export function Conversation(props: {
    * with a later one shown it is not the newest, and a page read later brings it in its place.
    */
   async function showSentBefore(message: PersonMessage) {
-    const clearsBefore = clears;
+    const clearsBefore = kept.clears();
     await newest.read();
-    if (clears !== clearsBefore) return;
+    if (switched || kept.clears() !== clearsBefore) return;
     const overtaken = messages.some((shown) => shown.from === "person" && shown.at > message.at);
     if (!overtaken) placeAnswered(message);
     sayWorkingOn(message.id);
@@ -881,7 +879,6 @@ export function Conversation(props: {
       // Cleared, from this Device or another: every Message is gone, and the Conversation starts
       // afresh from the newest page, read again, which holds what was said since.
       cleared: async () => {
-        clears += 1;
         keptHere.cleared();
         setMessages([]);
         setEarlierCursor(null);

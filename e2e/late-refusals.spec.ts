@@ -1,5 +1,4 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
-import { conversationAddress } from "@praxis/domain";
 import { newTimeZone } from "./coming-back.ts";
 import {
   atTextSize,
@@ -28,6 +27,7 @@ import {
   settled,
   showTab,
   switchTo,
+  tapNotification,
   test,
   timesSaid,
   todayOf,
@@ -1667,10 +1667,7 @@ test("one landing in Settings keeps its dot when a Notification's tap leaves Set
   await openSettings(page, "Devices");
   call.letGo();
   await expect(heard(page, aloud(screen, DROP))).toBeVisible();
-  // As the service worker tells the window open of a tap.
-  await page.evaluate((open) => {
-    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { open } }));
-  }, conversationAddress(screen.id));
+  await tapNotification(page, screen.id);
   await expect(page.getByRole("region", { name: "Conversation" })).toBeVisible();
   await expect(screen.attention).toBeHidden();
   await marked(page);

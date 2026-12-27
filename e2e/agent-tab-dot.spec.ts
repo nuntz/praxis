@@ -1,8 +1,8 @@
 import type { Locator } from "@playwright/test";
-import type { ClockFold, LiveMessage } from "@praxis/domain";
 import {
   agentTab,
   callContextTool,
+  clockStandIn,
   closeSettings,
   conversationOfOwn,
   drawn,
@@ -283,11 +283,7 @@ test("the Agent tab names the Brief and the Review unread, whether or not an ans
   page,
 }, testInfo) => {
   // A Brief and a Review come at their minutes on the clock: brought here by the live channel.
-  let toScreen: ((message: LiveMessage) => void) | undefined;
-  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
-    socket.connectToServer();
-    toScreen = (message) => socket.send(JSON.stringify(message));
-  });
+  const comes = await clockStandIn(page);
   const { tag, id, open } = await conversationOfOwn(page, testInfo, "Named");
   // Shown once the Conversation is first read, which replaces what was brought before it.
   const { conversation, composer } = await open();
@@ -296,33 +292,20 @@ test("the Agent tab names the Brief and the Review unread, whether or not an ans
   await expect(conversation).toBeHidden();
   const tab = agentTab(page);
   await carriesNothing(tab);
-  await expect.poll(() => toScreen !== undefined).toBe(true);
-  const comes = (kind: ClockFold["kind"], read: boolean) =>
-    toScreen?.({
-      kind: "message",
-      message: {
-        id: `${kind}-${tag}`,
-        from: "agent",
-        words: `One errand waits ${tag}.`,
-        run: { id: `run-${kind}-${tag}`, calls: [], ended: "answered", cost: 0 },
-        answers: null,
-        clock: { kind, taken: new Date().toISOString(), read, finished_since: 0 },
-      },
-    });
 
-  comes("brief", false);
+  await comes("brief", false);
   await expect(tab).toHaveAccessibleName("Agent Brief unread");
-  comes("review", false);
+  await comes("review", false);
   await expect(tab).toHaveAccessibleName("Agent Brief and Review unread");
   // Shown on another Device, the Brief is read here too.
-  comes("brief", true);
+  await comes("brief", true);
   await expect(tab).toHaveAccessibleName("Agent Review unread");
 
   await callContextTool(page, id, "send_message", { words: `Say: Beside the Review ${tag}.` });
   await expect(heard(page, `The Agent answered: Beside the Review ${tag}.`)).toBeVisible();
   await expect(tab).toHaveAccessibleName("Agent Review unread");
   await expect(tab.locator(".unread-mark")).toBeVisible();
-  comes("review", true);
+  await comes("review", true);
   await carriesTheDot(tab);
 });
 

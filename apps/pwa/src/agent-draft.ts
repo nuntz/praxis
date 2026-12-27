@@ -1,11 +1,10 @@
-import { type Anchor, followEdit, type PersonMessage, type ToolError } from "@praxis/domain";
+import { type Anchor, followEdit, type PersonMessage } from "@praxis/domain";
 import { batch, createSignal, onCleanup, untrack } from "solid-js";
 import { keptByContext } from "./by-context.ts";
 import type { LateSaid } from "./late-refusals.ts";
-import { readNotices } from "./Notices.tsx";
 import { online } from "./online.ts";
 import { keptIn } from "./reload-loses.ts";
-import { readSpend } from "./Spend.tsx";
+import { readSpendAndNoticesIfRefusedAtCap } from "./Spend.tsx";
 import { contextTools, unreachableMessage } from "./tools.ts";
 
 /**
@@ -71,7 +70,7 @@ function createAgentDraft(context: string) {
   const [column, setColumn] = createSignal<ConversationDrawn | null>(null);
   // Whether the Conversation was read, or could not be, since its column was drawn: until then a
   // Message left with no answer may be found there, so nothing is said of it.
-  const [read, setRead] = createSignal(false);
+  const [conversationRead, setConversationRead] = createSignal(false);
   // The last Message sent, until it has its answer: kept past a call that failed with none, since
   // the Message may have been made all the same.
   let unanswered: Unanswered | null = null;
@@ -82,7 +81,7 @@ function createAgentDraft(context: string) {
   const [notSent, setNotSent] = createSignal<NotSent | null>(null);
   // It came, or is said still, since a switch of Context: it is said by name, and what of it is
   // still to be heard is read out beside what the Conversation says.
-  const [late, setLate] = createSignal(false);
+  const [sinceSwitch, setSinceSwitch] = createSignal(false);
   // It came with the Agent tab not shown, nor shown since.
   const [unseen, setUnseen] = createSignal(false);
   const [unsaid, setUnsaid] = createSignal(false);
@@ -90,12 +89,12 @@ function createAgentDraft(context: string) {
   const [readOut, setReadOut] = createSignal<LateSaid | null>(null);
 
   /** What is said now: with no answer, once the Conversation is read. */
-  const standing = () => {
+  const saidNow = () => {
     const now = notSent();
-    return now && (!now.maybe || read()) ? now : null;
+    return now && (!now.maybe || conversationRead()) ? now : null;
   };
   /** The same while its line shows: with no network the Conversation shows none. */
-  const lineShown = () => (online() ? standing() : null);
+  const lineShown = () => (online() ? saidNow() : null);
   const byName = ({ maybe, why }: NotSent): LateSaid => ({
     what: maybe ? "Your Message may not have been sent." : "Your Message was not sent.",
     why,
@@ -106,7 +105,7 @@ function createAgentDraft(context: string) {
     batch(() => {
       column()?.endProblem();
       setNotSent(now);
-      setLate(column() === null);
+      setSinceSwitch(column() === null);
       setUnseen(!(seenNow?.() && lineShown()));
       setUnsaid(true);
       setReadOut(null);
@@ -155,7 +154,7 @@ function createAgentDraft(context: string) {
     unanswered = null;
     if (span) takeOut(span);
     takeProblemBack();
-    drawn.found(made, { quietly: !read(), callSince });
+    drawn.found(made, { quietly: !conversationRead(), callSince });
     return true;
   }
 
@@ -238,22 +237,24 @@ function createAgentDraft(context: string) {
     },
     /** What the problem line says of a Message not sent, or null. */
     line() {
-      const now = standing();
-      if (now === null || !late()) return now?.why ?? null;
+      const now = saidNow();
+      if (now === null || !sinceSwitch()) return now?.why ?? null;
       const { what, why } = byName(now);
       return `${what} ${why}`;
     },
     /**
-     * Whether a read that fails leaves the line to a Message not sent: one said since a switch, or
-     * waiting on that read. Coming back reads the Conversation, which would else take it at once.
+     * Whether the line is a Message's not sent, said yet or not: a read that fails does not take its
+     * place, as coming back, which reads the Conversation, would else wipe it out.
      */
-    holdsLine: () => notSent() !== null && (late() || standing() === null),
+    holdsLine: () => notSent() !== null,
     endProblem,
+    /** How many times the Conversation was cleared, for what waits on a read of it. */
+    clears: () => clears,
     /**
      * What is to be said by its reason alone, as it comes in the column drawn, once its line shows:
      * the same object until it is `heard`.
      */
-    toSay: () => (late() || !unsaid() ? null : lineShown()),
+    toSay: () => (sinceSwitch() || !unsaid() ? null : lineShown()),
     heard: () => setUnsaid(false),
     /**
      * Called as the Context is shown, until disposed: whether one coming now is seen, the
@@ -270,8 +271,8 @@ function createAgentDraft(context: string) {
       if (lineShown()) setUnseen(false);
     },
     /** What the Agent tab's name says of a Message not sent and not seen, or nothing. */
-    unseen() {
-      const now = unseen() ? standing() : null;
+    unseenSaid() {
+      const now = unseen() ? saidNow() : null;
       if (now === null) return "";
       return now.maybe ? ", Message may not have been sent" : ", Message not sent";
     },
@@ -282,7 +283,7 @@ function createAgentDraft(context: string) {
         return said && notSent() ? [{ says: () => said }] : [];
       },
       takeUnsaid(): LateSaid[] {
-        const now = column() && late() && unsaid() ? lineShown() : null;
+        const now = column() && sinceSwitch() && unsaid() ? lineShown() : null;
         if (now === null) return [];
         const said = byName(now);
         batch(() => {
@@ -304,8 +305,8 @@ function createAgentDraft(context: string) {
         if (!isShown()) return;
         batch(() => {
           setColumn(null);
-          setRead(false);
-          setLate(true);
+          setConversationRead(false);
+          setSinceSwitch(true);
           setReadOut(null);
         });
       });
@@ -317,7 +318,7 @@ function createAgentDraft(context: string) {
          * answer and not found in it is said now.
          */
         read() {
-          if (isShown() && online()) setRead(true);
+          if (isShown() && online()) setConversationRead(true);
         },
         /**
          * The Conversation was cleared. A Message left with no answer went too, if it was made, and
@@ -342,18 +343,6 @@ function createAgentDraft(context: string) {
 
 /** What a reload would lose of the words to the Agent, in the Context named where one is. */
 export const draftLoss = (context: string | null) => `Your words to the Agent${keptIn(context)}`;
-
-/**
- * Whether a call was refused for the spend cap. If so the spend and the Notices are read, so the
- * cap's Notice takes the composer's place and shows in Attention at once, and it alone says so:
- * the refusal's own words go in no problem line (section 8.5).
- */
-export function readSpendAndNoticesIfRefusedAtCap(error: ToolError): boolean {
-  if (!error.in_the_way?.some((thing) => thing.kind === "spend_cap")) return false;
-  void readSpend();
-  void readNotices();
-  return true;
-}
 
 /**
  * The draft once a Message sent from it is accepted: the words sent taken out, wherever the person

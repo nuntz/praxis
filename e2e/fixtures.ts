@@ -10,13 +10,15 @@ import {
   type TestInfo,
   type WebSocketRoute,
 } from "@playwright/test";
-import type {
-  Accent,
-  ContextListing,
-  LiveMessage,
-  MessagesPage,
-  RunCall,
-  Spend,
+import {
+  type Accent,
+  type ClockFold,
+  type ContextListing,
+  conversationAddress,
+  type LiveMessage,
+  type MessagesPage,
+  type RunCall,
+  type Spend,
 } from "@praxis/domain";
 
 /** WCAG 2.2 AA, and the levels under it (section 8.11). */
@@ -1091,6 +1093,13 @@ export const switcherOf = (page: Page) =>
 export const contextMenu = (page: Page) =>
   page.getByRole("banner").getByRole("menu", { name: "Contexts" });
 
+/** Tap a Notification of a Context, as the service worker tells the window open of it. */
+export function tapNotification(page: Page, context: string) {
+  return page.evaluate((open) => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { open } }));
+  }, conversationAddress(context));
+}
+
 /** Switch Context in the top bar, as the person does, and wait until it is current. */
 export async function switchTo(page: Page, name: string) {
   const switcher = switcherOf(page);
@@ -1133,6 +1142,11 @@ async function valueFrom(request: APIRequestContext, path: string, input: unknow
   const result = await send(request, path, input);
   expect(result, `${path} answered`).toMatchObject({ ok: true });
   return result.value;
+}
+
+/** Every Run in a Context, newest first: one for each Message made. */
+export async function runsIn(page: Page, id: string): Promise<{ ended: string | null }[]> {
+  return (await callContextTool(page, id, "list_runs", {})).items;
 }
 
 /** Every Context of the Deployment, the retired ones too, in the order they were made. */
@@ -1723,6 +1737,32 @@ export async function holdLiveChanges(page: Page) {
       if (count === undefined) holding = false;
       live.release(count);
     },
+  };
+}
+
+/**
+ * Bring a Brief or a Review on the live channel, unread unless `read`, as one comes at its minute on
+ * the clock: what brings them, once the screen is open.
+ */
+export async function clockStandIn(page: Page) {
+  let toScreen: ((message: LiveMessage) => void) | undefined;
+  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
+    socket.connectToServer();
+    toScreen = (message) => socket.send(JSON.stringify(message));
+  });
+  return async (kind: ClockFold["kind"], read = false) => {
+    await expect.poll(() => toScreen !== undefined).toBe(true);
+    toScreen?.({
+      kind: "message",
+      message: {
+        id: `${kind}-stood-in`,
+        from: "agent",
+        words: "One errand waits.",
+        run: { id: `run-${kind}`, calls: [], ended: "answered", cost: 0 },
+        answers: null,
+        clock: { kind, taken: new Date().toISOString(), read, finished_since: 0 },
+      },
+    });
   };
 }
 
