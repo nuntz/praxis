@@ -9,9 +9,8 @@ import type {
   PersonMessage,
   RunFailure,
   RunNotice,
-  ToolError,
 } from "@praxis/domain";
-import { followEdit, runTranscriptName } from "@praxis/domain";
+import { runTranscriptName } from "@praxis/domain";
 import ArrowUp from "lucide-solid/icons/arrow-up";
 import MicIcon from "lucide-solid/icons/mic";
 import MicOffIcon from "lucide-solid/icons/mic-off";
@@ -28,6 +27,7 @@ import {
   Show,
 } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
+import { agentDraftIn, draftLoss } from "./agent-draft.ts";
 import { DeviceCall } from "./call.ts";
 import { followInputMethod, leaveField, onBoxKey } from "./composer-keys.ts";
 import { partIntoDays } from "./days.tsx";
@@ -50,7 +50,7 @@ import { ToolsUsed, toolsUsed } from "./RunFold.tsx";
 import { reloadLoses } from "./reload-loses.ts";
 import { holdPlace, takeLanded } from "./reload-place.ts";
 import { CapLink } from "./SettingsLink.tsx";
-import { CapNotice, readSpend, spend } from "./Spend.tsx";
+import { CapNotice, readSpend, readSpendAndNoticesIfRefusedAtCap, spend } from "./Spend.tsx";
 import { showEarlier } from "./show-earlier.ts";
 import { callDeploymentTool, unreachableMessage, useCallTool } from "./tools.ts";
 import { spokenWords, Words, WordsBeingWritten } from "./Words.tsx";
@@ -171,6 +171,11 @@ export function Conversation(props: {
   timeZone: string | undefined;
   /** Whether it is in view, and not behind another tab or Settings. */
   shown: boolean;
+  /**
+   * Whether the screen's region says nothing now, as while the person is in an Entry's page, which
+   * leaves it out of hearing: what is given it is said once they leave.
+   */
+  saysNothing: boolean;
   /** Show a record a Run changed where it is now, on the main screen or in the Trash. */
   onShowRecord: (shown: RecordShown) => void;
   /**
@@ -193,7 +198,28 @@ export function Conversation(props: {
   const [writing, setWriting] = createSignal<string | null>(null);
   // How many tool calls the Run going now has made, with the person's Message it answers.
   const [toolsSoFar, setToolsSoFar] = createSignal<LiveTools | null>(null);
-  const { problem, setProblem, showProblem, takesProblemBack } = problemLine();
+  // What is typed to the Agent, the Message on its way and what the line says of one not sent are
+  // the Context's, and outlive this column. The line says one thing, that or another problem.
+  const kept = agentDraftIn(props.contextId);
+  const other = problemLine();
+  const problem = () => kept.line() ?? other.problem();
+  // The Context left, by a switch: what this column sent may still be answered.
+  let switched = false;
+  /**
+   * Show another problem in the place of what the line said, and say nothing. One that comes once
+   * the Context was left is shown and said nowhere: it would be on another's screen.
+   */
+  function setProblem(words: string) {
+    if (switched) return;
+    kept.endProblem();
+    other.setProblem(words);
+  }
+  /** Show it, and say it as it comes. */
+  function showProblem(words: string) {
+    if (switched) return;
+    kept.endProblem();
+    other.showProblem(words);
+  }
   const [voice, setVoice] = createSignal<MessagesPage["voice"]>("no_key");
   // The Call going on this Device in this Context, and while one is being set up.
   const [call, setCall] = createSignal<DeviceCall | null>(null);
@@ -311,7 +337,10 @@ export function Conversation(props: {
     // What is shown as the read is sent, told apart from what is placed while it is out.
     const shownBefore = new Set(messages.map((message) => message.id));
     const page = await readPage(current);
-    if (page === null) return;
+    if (page === null) {
+      if (current()) keptHere.read();
+      return;
+    }
     const read = (message: Message) => page.messages.some((each) => each.id === message.id);
     const wasShown = (message: Message) => shownBefore.has(message.id);
     const unheard = opened && bringsUnheard(page.messages);
@@ -332,12 +361,13 @@ export function Conversation(props: {
       // What was shown going, the column opens at its newest, as on opening the Conversation, and
       // counts none of the page as arriving below.
       if (from !== -1) column.toNewest();
-      const kept = messages
+      const since = messages
         .slice(Math.max(from, 0))
         .filter((message) => !wasShown(message) && !read(message));
-      setMessages(reconcile([...page.messages, ...kept], { key: "id" }));
+      setMessages(reconcile([...page.messages, ...since], { key: "id" }));
       setEarlierCursor(page.next_cursor);
-      findUnanswered();
+      keptHere.find();
+      keptHere.read();
       return;
     }
     // Reconciled by id into what is shown, so each Message still there keeps its item: the focus
@@ -349,7 +379,8 @@ export function Conversation(props: {
     setMessages(reconcile([...above, ...page.messages, ...after], { key: "id" }));
     // Earlier Messages kept above go on from where they were read to.
     if (above.length === 0) setEarlierCursor(page.next_cursor);
-    findUnanswered();
+    keptHere.find();
+    keptHere.read();
   });
   /**
    * The page before the earliest shown, read from where the Conversation reads on as it is sent,
@@ -373,7 +404,7 @@ export function Conversation(props: {
           ]);
           setEarlierCursor(page.next_cursor);
         });
-        findUnanswered();
+        keptHere.find();
         return;
       }
       // Overtaken by a later read or a change, which reads it again itself, or not read, which the
@@ -385,7 +416,7 @@ export function Conversation(props: {
   /**
    * A page of Messages, oldest first, with the cursor that reads on from it: the newest, or the
    * one before a cursor. Null once `current` no longer holds, or when it could not be read, which
-   * is shown as the problem.
+   * is shown as the problem, but never in the place of what is said of a Message not sent.
    */
   async function readPage(
     current: Current,
@@ -394,9 +425,8 @@ export function Conversation(props: {
     try {
       const result = await callTool("list_messages", cursor === undefined ? {} : { cursor });
       if (!current()) return null;
-      // Said once: refused afresh in the same words while they still show, nothing more is said.
       if (!result.ok) {
-        if (problem() !== result.error.message) showProblem(result.error.message);
+        notRead(result.error.message);
         return null;
       }
       setAgent(result.value.agent);
@@ -404,9 +434,13 @@ export function Conversation(props: {
       return { messages: result.value.items.toReversed(), next_cursor: result.value.next_cursor };
     } catch (error) {
       const why = unreachableMessage(error);
-      if (current() && problem() !== why) showProblem(why);
+      if (current()) notRead(why);
       return null;
     }
+  }
+  /** Said once: refused afresh in the same words while they still show, nothing more is said. */
+  function notRead(why: string) {
+    if (!kept.holdsLine() && problem() !== why) showProblem(why);
   }
 
   /**
@@ -560,15 +594,18 @@ export function Conversation(props: {
     // while the call is out, as when the Run tried again fails before its answer arrives.
     const failed = message.notice?.run;
     if (failed === undefined) return false;
+    // It ends only what the line says at the press: a Message refused since is still not sent, and
+    // may be seen by nobody yet.
+    const takeProblemBack = kept.takesProblemBack();
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
         // Refused at the cap, the cap's Notice alone says so.
-        if (readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(null);
+        if (readSpendAndNoticesIfRefusedAtCap(result.error)) takeProblemBack();
         else showProblem(result.error.message);
         return false;
       }
-      setProblem(null);
+      takeProblemBack();
       placeAnswered(result.value.message, failed);
       return true;
     } catch (error) {
@@ -577,92 +614,15 @@ export function Conversation(props: {
     }
   }
 
-  // The composer's draft, held here and not by the composer, so it comes back as the composer does
-  // after the network, a Call or the cap. It is held in memory only, never stored, and never sent
-  // by itself (section 8.8).
-  const [draft, setDraft] = createSignal("");
   // Held while the composer gives way to a Notice too, so a reload would lose it all the same.
-  reloadLoses(() => (draft().trim() !== "" ? "Your words to the Agent" : null));
-  const [sending, setSending] = createSignal(false);
-  // The last Message sent, until it has its answer: kept past a call that failed with none, since
-  // the Message may have been made all the same.
-  let unanswered: Unanswered | null = null;
-  // How many times the Conversation was cleared, so a send knows whether it was while it was out.
-  let clears = 0;
-
-  /**
-   * The draft changed by the person: the words sent and not answered follow the edit, and typed
-   * into and put back as they were, they are the words sent again.
-   */
-  function changeDraft(after: string) {
-    if (unanswered?.words === after) unanswered.span = { start: 0, end: after.length };
-    else if (unanswered?.span) {
-      unanswered.span = followEdit(draft(), after, [unanswered.span])[0] ?? null;
-    }
-    setDraft(after);
-  }
-
-  /**
-   * Take the words of a Message accepted out of the draft. The composer, if shown and typed in
-   * meanwhile, keeps its caret by what it was typing, not at the end the field's new words put it.
-   */
-  function takeOut(span: Anchor) {
-    const { words, cut } = withoutSent(draft(), span);
-    const field = document.getElementById(CONVERSATION_COMPOSER);
-    const typing = field instanceof HTMLTextAreaElement && field === document.activeElement;
-    const [start, end] = typing ? [field.selectionStart, field.selectionEnd] : [0, 0];
-    setDraft(words);
-    if (typing) field.setSelectionRange(pastCut(start, cut), pastCut(end, cut));
-  }
-
-  /**
-   * Send the draft as a Message. It stays editable while on its way, and keeps what is typed. Left
-   * with no answer before, and sent again unchanged, it goes under the same key, so it is made once.
-   */
-  async function send() {
-    const words = draft();
-    if (sending() || words.trim() === "") return;
-    const again = unanswered?.words === words ? unanswered : null;
-    const sent: Unanswered = {
-      key: again?.key ?? crypto.randomUUID(),
-      words,
-      span: { start: 0, end: words.length },
-      takeProblemBack: takesProblemBack(),
-      callSince: false,
-    };
-    const clearsBefore = clears;
-    unanswered = sent;
-    setSending(true);
-    try {
-      let result = await callTool("send_message", { words, key: sent.key });
-      if (!result.ok && again) {
-        // It may be the first send's refusal, remembered, as for a cap raised since: that one made
-        // no Message, so the words are sent once more, as a new one.
-        sent.key = crypto.randomUUID();
-        result = await callTool("send_message", { words, key: sent.key });
-      }
-      if (result.ok && clears !== clearsBefore) {
-        // Cleared while it was out: the Message may have gone with the rest or come after, so it is
-        // not placed from the answer but looked for, as one left with none, among those brought
-        // since, then in the newest page. That read is not waited for: the words can be sent again
-        // meanwhile.
-        sent.takeProblemBack();
-        setSending(false);
-        if (!findUnanswered()) void newest.read();
-        return;
-      }
-      unanswered = null;
-      if (!result.ok) {
-        // Refused at the cap, the cap's Notice alone says so, and the draft waits whole for the
-        // composer's return as the cap is raised.
-        if (readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(null);
-        else showProblem(result.error.message);
-        return;
-      }
-      if (sent.span) takeOut(sent.span);
-      setProblem(null);
+  reloadLoses(() => (kept.holdsWords() ? draftLoss(null) : null));
+  const keptHere = kept.shows({
+    messageWith: (key) =>
+      messages.find(
+        (message): message is PersonMessage => message.from === "person" && message.key === key,
+      ),
+    accepted(message, again) {
       setCallEnded(null);
-      const { message } = result.value;
       column.toNewest();
       if (again && !messages.some((shown) => shown.id === message.id)) {
         void showSentBefore(message);
@@ -670,18 +630,33 @@ export function Conversation(props: {
       }
       placeAnswered(message);
       sayWorkingOn(message.id);
-    } catch (error) {
-      // No longer on its way, so that it is looked for: the live channel may have brought the
-      // Message before its call failed.
-      setSending(false);
-      if (!findUnanswered()) {
-        showProblem(unreachableMessage(error));
-        sent.takeProblemBack = takesProblemBack();
-      }
-    } finally {
-      setSending(false);
-    }
-  }
+    },
+    found(message, { quietly, callSince }) {
+      if (!callSince) setCallEnded(null);
+      if (!quietly) sayWorkingOn(message.id);
+    },
+    readNewest: () => void newest.read(),
+    // The composer, if shown and typed in meanwhile, keeps its caret by what it was typing, not at
+    // the end the field's new words put it.
+    cuts(cut, take) {
+      const field = document.getElementById(CONVERSATION_COMPOSER);
+      const typing = field instanceof HTMLTextAreaElement && field === document.activeElement;
+      const [start, end] = typing ? [field.selectionStart, field.selectionEnd] : [0, 0];
+      take();
+      if (typing) field.setSelectionRange(pastCut(start, cut), pastCut(end, cut));
+    },
+    endProblem: () => other.setProblem(null),
+    takesProblemBack: other.takesProblemBack,
+  });
+  // What is said of a Message not sent, as it comes, or once its line shows again: heard unless the
+  // region was out of hearing until something else took its place.
+  let given: { of: object; words: { text: string } } | null = null;
+  createEffect(() => {
+    const now = kept.toSay();
+    if (now === null) return;
+    if (given?.of !== now) given = { of: now, words: say(now.why) };
+    if (!props.saysNothing && said() === given.words) kept.heard();
+  });
 
   /**
    * Show a Message sent before, given again to a repeat and not brought since. It may have been
@@ -690,9 +665,9 @@ export function Conversation(props: {
    * with a later one shown it is not the newest, and a page read later brings it in its place.
    */
   async function showSentBefore(message: PersonMessage) {
-    const clearsBefore = clears;
+    const clearsBefore = kept.clears();
     await newest.read();
-    if (clears !== clearsBefore) return;
+    if (kept.clears() !== clearsBefore) return;
     const overtaken = messages.some((shown) => shown.from === "person" && shown.at > message.at);
     if (!overtaken) placeAnswered(message);
     sayWorkingOn(message.id);
@@ -701,25 +676,6 @@ export function Conversation(props: {
   /** Say the Agent is at work on a Message sent, unless its answer or its Notice came first. */
   function sayWorkingOn(message: string) {
     if (waiting().some((waits) => waits.id === message)) say(AGENT_WORKING);
-  }
-
-  /**
-   * Look among the Messages shown for the one sent and left with no answer, by its key: whether it
-   * is there, and so was made. It then counts as accepted, its words and its problem gone. Come by
-   * itself and not by a press, it moves neither the focus nor the column. One still on its way is
-   * left to its call, which answers or looks for it itself.
-   */
-  function findUnanswered(): boolean {
-    if (unanswered === null || sending()) return false;
-    const { key, span, takeProblemBack, callSince } = unanswered;
-    const made = messages.find((message) => message.from === "person" && message.key === key);
-    if (made === undefined) return false;
-    unanswered = null;
-    if (span) takeOut(span);
-    takeProblemBack();
-    if (!callSince) setCallEnded(null);
-    sayWorkingOn(made.id);
-    return true;
   }
 
   // At the cap the composer gives way to a Notice. Whether the cap is reached is the spend's to say,
@@ -810,9 +766,8 @@ export function Conversation(props: {
     // the Call's Mute once its controls show; a Safari tap, which gives it none, leaves it be.
     const held = focusIn(callButton);
     setCalling(true);
-    if (unanswered) unanswered.callSince = true;
     setCallEnded(null);
-    setProblem(null);
+    keptHere.callStarts();
     try {
       const started = await DeviceCall.start(callTool, {
         ask: async (words) => {
@@ -887,7 +842,6 @@ export function Conversation(props: {
 
   // A Call belongs to the Context it was started in: switching away ends it, as the switcher said,
   // and one still being set up is ended once it is.
-  let switched = false;
   onCleanup(() => {
     switched = true;
     void call()?.switchedAway();
@@ -916,7 +870,7 @@ export function Conversation(props: {
       tools: setToolsSoFar,
       message: (message) => {
         place(message);
-        findUnanswered();
+        keptHere.find();
         call()?.answer(message);
       },
       // Gone, a Message is not brought back by a page read before it went.
@@ -928,13 +882,7 @@ export function Conversation(props: {
       // Cleared, from this Device or another: every Message is gone, and the Conversation starts
       // afresh from the newest page, read again, which holds what was said since.
       cleared: async () => {
-        clears += 1;
-        // A Message left with no answer went too, if it was made, and its key with it: its words
-        // are a draft like any other. One still on its way may come after the Clear.
-        if (!sending()) {
-          unanswered?.takeProblemBack();
-          unanswered = null;
-        }
+        keptHere.cleared();
         setMessages([]);
         setEarlierCursor(null);
         setWriting(null);
@@ -1111,7 +1059,8 @@ export function Conversation(props: {
       >
         <column.JumpToLatest />
         {/* With no network the notice below says what a call that could not be made would. */}
-        {/* Said through the screen's region as it came, so it is no live region of its own. */}
+        {/* Said through the screen's region as it came, or on coming back, so it is no live region
+            of its own. */}
         <Show when={foot() !== "offline" && problem()}>
           {(message) => <p class="problem">{message()}</p>}
         </Show>
@@ -1170,10 +1119,10 @@ export function Conversation(props: {
         <Show when={foot() === "composer" && !call()}>
           <MessageComposer
             contextName={props.contextName}
-            words={draft()}
-            sending={sending()}
-            onWords={changeDraft}
-            onSend={() => void send()}
+            words={kept.draft()}
+            sending={kept.sending()}
+            onWords={kept.type}
+            onSend={() => void kept.send()}
             onLeave={(heldFocus) => {
               noticeHeldFocus = heldFocus && foot() !== "composer";
             }}
@@ -1374,18 +1323,6 @@ function CallControls(props: {
 /** Put the focus in the Conversation's composer, with no scroll. */
 function focusComposer(): void {
   document.getElementById(CONVERSATION_COMPOSER)?.focus({ preventScroll: true });
-}
-
-/**
- * Whether a call was refused for the spend cap. If so the spend and the Notices are read, so the
- * cap's Notice takes the composer's place and shows in Attention at once, and it alone says so:
- * the refusal's own words go in no problem line (section 8.5).
- */
-function readSpendAndNoticesIfRefusedAtCap(error: ToolError): boolean {
-  if (!error.in_the_way?.some((thing) => thing.kind === "spend_cap")) return false;
-  void readSpend();
-  void readNotices();
-  return true;
 }
 
 /** The Notice of a failed Run a Message brings that it did not hold as last shown, or null. */
@@ -1695,39 +1632,6 @@ function SaveTranscript(props: { contextId: string; run: string }) {
       <Show when={problem()}>{(message) => <p class="problem">{message()}</p>}</Show>
     </div>
   );
-}
-
-/** A Message sent from the composer that has no answer, on its way or its call failed. */
-type Unanswered = {
-  /** The key it was sent with, which it carries once made. */
-  key: string;
-  /** The words sent: only these, sent again, are the same Message. */
-  words: string;
-  /**
-   * Where the words sent stand in the draft, followed through what is typed meanwhile, so that once
-   * it is accepted only they leave the draft: null once the person typed into them.
-   */
-  span: Anchor | null;
-  /** Take off the line what it held as this was sent, or since its call failed, its problem. */
-  takeProblemBack: () => void;
-  /** Whether a Call was started since, whose Notice, once it ends, is not this Message's to take. */
-  callSince: boolean;
-};
-
-/**
- * The draft once a Message sent from it is accepted: the words sent taken out, wherever the person
- * typed meanwhile, with the space that parted them from what was typed before or after them.
- */
-function withoutSent(draft: string, sent: Anchor): { words: string; cut: Anchor } {
-  const before = draft.slice(0, sent.start);
-  const after = draft.slice(sent.end);
-  const cut =
-    before.trim() === ""
-      ? { start: 0, end: draft.length - after.trimStart().length }
-      : after.trim() === ""
-        ? { start: before.trimEnd().length, end: draft.length }
-        : sent;
-  return { words: draft.slice(0, cut.start) + draft.slice(cut.end), cut };
 }
 
 /** Where a place in the draft is once a stretch of it is cut out: one inside it goes to its start. */

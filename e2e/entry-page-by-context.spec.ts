@@ -1,4 +1,3 @@
-import { conversationAddress } from "@praxis/domain";
 import { answered } from "./coming-back.ts";
 import {
   ADD,
@@ -37,6 +36,7 @@ import {
   showTab,
   switcherOf,
   switchTo,
+  tapNotification,
   test,
   timesSaid,
 } from "./fixtures.ts";
@@ -174,9 +174,7 @@ test("an Entry's page is there after a Context made in Settings, the one shown r
   await field.focus();
   const { items } = await callDeploymentTool(page, "list_contexts", {});
   const other = items.find((each: { name: string }) => each.name === home).id as string;
-  await page.evaluate((open) => {
-    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { open } }));
-  }, conversationAddress(other));
+  await tapNotification(page, other);
   await expect(switcherOf(page)).toHaveAccessibleName(`Context: ${home}`);
   await expect(opened).toHaveCount(0);
   await switchTo(page, own);

@@ -15,6 +15,7 @@ import {
   openJournal,
   openSettings,
   routeOnce,
+  runsIn,
   sentTo,
   showTab,
   test,
@@ -54,15 +55,10 @@ async function madeIn(page: Page, id: string) {
   return items.flatMap((message) => (message.from === "person" ? [message] : []));
 }
 
-/** Every Run in the Context, newest first: one for each Message made. */
-async function runs(page: Page, id: string): Promise<{ ended: string | null }[]> {
-  return (await callContextTool(page, id, "list_runs", {})).items;
-}
-
 /** Wait until every Run in the Context has ended, as a Clear needs. */
 async function runsEnded(page: Page, id: string) {
   await expect
-    .poll(async () => (await runs(page, id)).every(({ ended }) => ended !== null))
+    .poll(async () => (await runsIn(page, id)).every(({ ended }) => ended !== null))
     .toBe(true);
 }
 
@@ -124,7 +120,7 @@ test("a Message made whose answer is lost shows once, and its words leave the co
   await expect(messages).toHaveCount(2);
   await expect(messages.first()).toContainText(words);
   await expect(conversation.getByText(UNREACHED, { exact: true })).toHaveCount(0);
-  expect(await runs(page, id)).toHaveLength(1);
+  expect(await runsIn(page, id)).toHaveLength(1);
 });
 
 test("brought by the live channel after its call failed, a Message takes out only the words sent, the caret, the focus and the column where they were, and the Agent is said to be at work once", async ({
@@ -197,7 +193,7 @@ test("with the network lost as its answer was, a Message is found once the netwo
   await expect(composer).toHaveValue("");
   await expect(messages.first()).toContainText(words);
   await expect(conversation.getByText(UNREACHED, { exact: true })).toHaveCount(0);
-  expect(await runs(page, id)).toHaveLength(1);
+  expect(await runsIn(page, id)).toHaveLength(1);
 });
 
 test("words sent with no answer and typed into since stay, changed, once their Message is found", async ({
@@ -268,7 +264,7 @@ test("a Message never made keeps its words and its problem, and Send pressed aga
     { words, key: expect.any(String) },
     { words, key: sent[0]?.key },
   ]);
-  expect(await runs(page, id)).toHaveLength(2);
+  expect(await runsIn(page, id)).toHaveLength(2);
 });
 
 test("Send pressed again before the Message is found makes no second one and no second Run", async ({
@@ -291,7 +287,7 @@ test("Send pressed again before the Message is found makes no second one and no 
   live.release();
   await expect(messages).toHaveCount(2);
   expect(await madeIn(page, id)).toMatchObject([{ words }]);
-  expect(await runs(page, id)).toHaveLength(1);
+  expect(await runsIn(page, id)).toHaveLength(1);
 });
 
 test("the words changed before Send is pressed again are a new Message, beside the first", async ({
@@ -443,7 +439,7 @@ test("Send pressed again once a later Message was brought and the first was not 
   await expect(composer).toHaveValue("");
   await expect(messages).toHaveCount(4);
   await expect(messages.first()).toContainText(words);
-  expect(await runs(page, id)).toHaveLength(2);
+  expect(await runsIn(page, id)).toHaveLength(2);
 });
 
 test("the same words sent twice in earnest, both answered, are two Messages", async ({
@@ -736,22 +732,55 @@ test("a Message found takes away its own send's problem, and no other shown sinc
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Another problem");
-  const live = await holdMessages(page);
   const { conversation, composer, messages, send } = await open();
+  await send(`Unreachable once: is the hall free ${tag}`);
+  const tryAgain = conversation.getByRole("button", { name: "Try again", exact: true });
+  await expect(tryAgain).toBeVisible();
+  const live = await holdMessages(page);
+  await page.reload();
+  await showTab(page, testInfo, "Agent");
+  await expect(tryAgain).toBeVisible();
   await loseNextAnswer(page);
-  await send(`Say: Oil the hinges ${tag}`);
+  const words = `Say: Oil the hinges ${tag}`;
+  await send(words);
   await expect(conversation.getByText(UNREACHED, { exact: true })).toBeVisible();
-  const refusal = `The Conversation could not be read ${tag}.`;
-  await routeOnce(page, /\/tools\/list_messages$/, (route) =>
+  const refusal = `Not tried again ${tag}.`;
+  await routeOnce(page, /\/tools\/retry_run$/, (route) =>
     route.fulfill({ json: { ok: false, error: { code: "refused", message: refusal } } }),
   );
-  await live.lose();
+  await tryAgain.click();
   await expect(conversation.getByText(refusal, { exact: true })).toBeVisible();
 
   await live.lose();
-  await expect(messages).toHaveCount(2);
+  await expect(messages.filter({ hasText: words })).toHaveCount(1);
   await expect(composer).toHaveValue("");
   await expect(conversation.getByText(refusal, { exact: true })).toBeVisible();
+});
+
+test("a read of the Conversation that fails leaves the problem of a Message with no answer, and one that holds the Message ends it", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Read in vain");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send } = await open();
+  const problem = conversation.getByText(UNREACHED, { exact: true });
+  const words = `Say: Oil the hinges ${tag}`;
+  await loseNextAnswer(page);
+  await send(words);
+  await expect(problem).toBeVisible();
+  const refusal = `Not read ${tag}.`;
+  await routeOnce(page, LIST, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: refusal } } }),
+  );
+  await live.lose();
+  await drawn(page);
+  await expect(problem).toBeVisible();
+  await expect(composer).toHaveValue(words);
+
+  await live.lose();
+  await expect(messages.filter({ hasText: words })).toHaveCount(1);
+  await expect(problem).toHaveCount(0);
+  await expect(composer).toHaveValue("");
 });
 
 test("a Message found while an Entry's page is shown, or another tab, takes no focus", async ({

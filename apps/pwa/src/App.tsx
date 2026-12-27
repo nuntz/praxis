@@ -18,6 +18,7 @@ import {
   Show,
 } from "solid-js";
 import { Attention, type AttentionRowsWay } from "./Attention.tsx";
+import { agentDraftIn } from "./agent-draft.ts";
 import { plainKey } from "./arrow-list.ts";
 import { attentionLineIn } from "./attention-line.ts";
 import { keepOnly } from "./by-context.ts";
@@ -243,6 +244,17 @@ export function App() {
   createEffect(() => {
     if (conversationShown()) setUnseen(false);
   });
+  // A Message not sent is its Context's to say, whichever is shown since: one come with the Agent
+  // tab not shown is marked on it until it is, through a switch of Context and back (section 8.5).
+  const toAgent = createMemo(() => {
+    const id = currentId();
+    return id === null ? null : agentDraftIn(id);
+  });
+  createEffect(() => toAgent()?.seenWhile(conversationShown));
+  createEffect(() => {
+    if (conversationShown()) toAgent()?.seen();
+  });
+  const notSentUnseen = () => (conversationShown() ? "" : (toAgent()?.notSentUnseen() ?? ""));
   // What was refused late in the Context shown: one come with Attention not shown is marked on its
   // tab until it is, across 720px and through a switch of Context and back (section 8.3).
   const late = createMemo(() => {
@@ -702,11 +714,13 @@ export function App() {
     const onMessage = (event: MessageEvent<{ open?: string }>) => {
       const id = conversationOpened(new URL(event.data?.open ?? "/", location.origin).search);
       if (id === null) return;
-      // First, so Settings left never shows Attention behind it for an instant: that would count
-      // what was refused late meanwhile as seen.
-      show("conversation");
-      leaveSettings();
-      switchTo(id);
+      // Together, so neither Attention behind Settings nor the Conversation of the Context left shows
+      // for an instant: that would count what was refused there meanwhile as seen.
+      batch(() => {
+        show("conversation");
+        leaveSettings();
+        switchTo(id);
+      });
     };
     worker.addEventListener("message", onMessage);
     onCleanup(() => worker.removeEventListener("message", onMessage));
@@ -860,10 +874,10 @@ export function App() {
       >
         <span class="side-tab-icon">
           <MessageCircle size={18} aria-hidden="true" />
-          <AgentMarks unseen={unseen()} />
+          <AgentMarks unseen={unseen()} notSent={notSentUnseen()} />
         </span>
         <span class="tab-name" data-name="Agent">
-          <AgentName unseen={unseen()} />
+          <AgentName unseen={unseen()} notSent={notSentUnseen()} />
         </span>
       </button>
       <span class="text-measure side-tabs-room" aria-hidden="true" />
@@ -1081,6 +1095,7 @@ export function App() {
                           contextName={current()?.name}
                           timeZone={timeZone()}
                           shown={conversationShown()}
+                          saysNothing={inEntryPage()}
                           onShowRecord={showRecord}
                           onArrived={markUnseen}
                           onCleared={() => setUnseen(false)}
@@ -1113,9 +1128,9 @@ export function App() {
                         <TabButton tab="conversation" shown={tab()} onShow={showTab}>
                           <MessageCircle size={20} aria-hidden="true" />
                           <span class="tab-name" data-name="Agent">
-                            <AgentName unseen={unseen()} />
+                            <AgentName unseen={unseen()} notSent={notSentUnseen()} />
                           </span>
-                          <AgentMarks unseen={unseen()} />
+                          <AgentMarks unseen={unseen()} notSent={notSentUnseen()} />
                         </TabButton>
                         <span class="text-measure tabs-room" aria-hidden="true" />
                       </nav>
@@ -1127,14 +1142,17 @@ export function App() {
           );
         }}
       </Show>
-      {/* What the Conversation says, and what was refused late with Attention not shown, at the
-          screen's level, so it is heard wherever the person is: on another tab, behind the side
-          panel's, or in Settings (section 8.11); and, from an Entry's page, which leaves nothing
-          else in reach, once they leave it. */}
+      {/* What the Conversation says, a Message not sent while another Context was shown, and what was
+          refused late with Attention not shown, at the screen's level, so it is heard wherever the
+          person is: on another tab, behind the side panel's, or in Settings (section 8.11); and, from
+          an Entry's page, which leaves nothing else in reach, once they leave it. */}
       <Said words={conversationSaid()} held={inEntryPage()}>
         {/* Keyed, so a switch of Context takes what was read out with it, never said on coming back. */}
         <Show when={late()} keyed>
           {(refusals) => <LateRefusalsReadOut late={refusals} held={inEntryPage()} />}
+        </Show>
+        <Show when={toAgent()} keyed>
+          {(kept) => <LateRefusalsReadOut late={kept.late} held={inEntryPage()} />}
         </Show>
         <For each={journalLate()}>
           {(refusals) => <LateRefusalsReadOut late={refusals} held={inEntryPage()} />}
@@ -1174,14 +1192,15 @@ function agentUnread(unseen: boolean): string {
 }
 
 /**
- * The Agent tab's marks (section 8.5), the phone's and the side panel's: the unread dot, and while
- * a Call goes on its phone at the icon's other shoulder, so the two are never taken for each
- * other. Drawn only: `AgentName` says them.
+ * The Agent tab's marks (section 8.5), the phone's and the side panel's: the unread dot, for a
+ * Message not sent too (`notSent`, what the name says of it), and while a Call goes on its phone at
+ * the icon's other shoulder, so the two are never taken for each other. Drawn only: `AgentName`
+ * says them.
  */
-function AgentMarks(props: { unseen: boolean }) {
+function AgentMarks(props: { unseen: boolean; notSent: string }) {
   return (
     <>
-      <Show when={agentUnread(props.unseen)}>
+      <Show when={agentUnread(props.unseen) || props.notSent}>
         <span class="unread-mark" aria-hidden="true" />
       </Show>
       <Show when={conversationCallGoing()}>
@@ -1195,12 +1214,14 @@ function AgentMarks(props: { unseen: boolean }) {
 
 /**
  * The Agent tab's name, the phone's and the side panel's, with what its marks say after it, in one
- * piece, "Agent Brief unread, on a Call" or "Agent, unread, on a Call". The browser puts a space
- * before each piece hidden for a screen reader, which would stand before a comma after the word
- * drawn: so the word drawn is hidden from it, and said again in the piece.
+ * piece: what is unread, the Message not sent, then the Call, as "Agent Brief unread, Message not
+ * sent, on a Call" or "Agent, unread, on a Call". The browser puts a space before each piece hidden
+ * for a screen reader, which would stand before a comma after the word drawn: so the word drawn is
+ * hidden from it, and said again in the piece.
  */
-function AgentName(props: { unseen: boolean }) {
-  const said = () => `${agentUnread(props.unseen)}${conversationCallGoing() ? ", on a Call" : ""}`;
+function AgentName(props: { unseen: boolean; notSent: string }) {
+  const said = () =>
+    `${agentUnread(props.unseen)}${props.notSent}${conversationCallGoing() ? ", on a Call" : ""}`;
   return (
     <Show when={said()} fallback="Agent">
       <span aria-hidden="true">Agent</span>
