@@ -1085,6 +1085,12 @@ export function Journal(props: {
     if (restoring()) return { back: false };
     setRestoring(true);
     const out = drawnColumn.sends(saysHere);
+    const change: ChangeSent<Changed> = {
+      of: { kind: "entry", id },
+      named,
+      tool: "restore",
+      input: { id },
+    };
     // Counted before it is sent, as the live channel may bring it before its answer.
     restoresUnheard.set(id, (restoresUnheard.get(id) ?? 0) + 1);
     let restored = false;
@@ -1097,10 +1103,12 @@ export function Journal(props: {
           why.code === "not_found" &&
           (await readAlone((current) => isInContext(current, callTool, { kind: "entry", id })));
         if (!already) {
-          out.refused({ of: { kind: "entry", id }, named, tool: "restore", input: { id } }, why);
+          out.refused(change, why);
           return { back: false };
         }
-        // Nothing was made, so what was refused late stays said.
+        // Nothing was made, so what was refused stays said, but for an earlier Restore of it.
+        if (problem()?.alone?.isOf(change)) setProblem(null);
+        contextLine.late.soAlready(change);
         if (!columnGone) await readEntry(id).catch(() => undefined);
         return { back: true, already };
       }

@@ -57,6 +57,8 @@ export type RefusedChange<C extends SentInOrder = PageChange> = {
 export type SaidAlone = {
   /** It is said there no more, another thing said in its place or what it was said on closed. */
   ended: () => void;
+  /** Whether it is of this change to this record. */
+  isOf: (change: ChangeSent<Changed>) => boolean;
 };
 
 /** What the line said by its reason alone, said late since its column went. */
@@ -145,6 +147,11 @@ export type LateRefusals<C extends SentInOrder = PageChange> = {
    * gives then. Each one said as it was sent goes, by its reason alone too, whether late since or not.
    */
   endOnceIn: () => () => void;
+  /**
+   * What a change asked for is so already, with nothing made: a refusal of the same change to the
+   * same record is said no more, by its reason alone or late.
+   */
+  soAlready: (change: ChangeSent<Changed>) => void;
   /** Its Try again is sent, or its answer is in. */
   setOut: (refusal: LateRefusal<C>, out: boolean) => void;
   /** Its Try again was refused too: the new reason takes the old one's place. */
@@ -306,7 +313,10 @@ export function createLateRefusals<C extends SentInOrder>({
     saidAlone(refusal) {
       const said = newlyRefused(refusal);
       alone.add(said);
-      return { ended: () => void alone.delete(said) };
+      return {
+        ended: () => void alone.delete(said),
+        isOf: (change) => sameChange(said.change.sent, change),
+      };
     },
     columnGoes() {
       batch(() => {
@@ -328,6 +338,12 @@ export function createLateRefusals<C extends SentInOrder>({
             goes(each);
           }
         });
+    },
+    soAlready(change) {
+      for (const each of alone) if (sameChange(each.change.sent, change)) alone.delete(each);
+      standing()
+        .filter((each) => sameChange(each.change.sent, change))
+        .forEach(goes);
     },
     setOut: (refusal, out) => kept(refusal)?.setOut(out),
     refusedAgain(refusal, why) {

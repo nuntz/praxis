@@ -371,6 +371,33 @@ test.describe("an Entry the line says is in the Trash", () => {
     });
   }
 
+  for (const switched of [false, true]) {
+    test(`its Restore refused${switched ? ", said late since a switch of Context" : ""}, and pressed again once it is back, is said to be refused no more, then or on coming back`, async ({
+      page,
+    }, testInfo) => {
+      const screen = await overJournal(page, testInfo);
+      await changeMade(screen, DELETE);
+      await refusedHere(screen, RESTORE);
+      await expect(screen.problem).toHaveText(REASON);
+      if (switched) {
+        await screen.leave();
+        await screen.back();
+        await expect(screen.late).toHaveText([`${HALL} was not restored. ${REASON}`]);
+      }
+      const call = await changeOut(screen, RESTORE);
+      await screen.elsewhere("restore", { id: screen.entry.id });
+      await answered(page, "restore", call);
+      await expect(screen.row).toBeVisible();
+      await expect(screen.line).toHaveText("");
+      await expect(screen.problem).toHaveCount(0);
+      await expect(screen.late).toHaveCount(0);
+      await screen.leave();
+      await screen.back();
+      await drawn(page);
+      await expect(screen.late).toHaveCount(0);
+    });
+  }
+
   test("removed for good, its Restore is refused as any change is", async ({ page }, testInfo) => {
     const screen = await overJournal(page, testInfo);
     await changeMade(screen, DELETE);
