@@ -22,8 +22,8 @@ export type Loss = {
   ends?: { offer: string; end: () => Promise<void> };
 };
 
-/** What a holder holds now: its line, or null while it holds nothing a reload would lose. */
-type Holding = () => Loss | string | null;
+/** What a holder holds now: its line, or lines, or null while it holds nothing a reload would lose. */
+type Holding = () => Loss | string | string[] | null;
 
 const [holders, setHolders] = createSignal<readonly Holding[]>([]);
 
@@ -47,9 +47,14 @@ export const whatReloadLoses = createRoot(() =>
     for (const holding of holders()) {
       const held = holding();
       if (held === null) continue;
-      const loss = typeof held === "string" ? { says: held } : held;
-      if (!lines.has(loss.says)) lines.set(loss.says, loss);
+      for (const each of Array.isArray(held) ? held : [held]) {
+        const loss = typeof each === "string" ? { says: each } : each;
+        if (!lines.has(loss.says)) lines.set(loss.says, loss);
+      }
     }
     return [...lines.values()];
   }),
 );
+
+/** Where a line's thing is kept: in another Context, named, or in the one shown, which is not. */
+export const keptIn = (context: string | null) => (context === null ? "" : ` in ${context}`);

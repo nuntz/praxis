@@ -35,15 +35,18 @@ export async function saidNowhere(page: Page, of: string) {
 }
 
 /**
- * Give the Context shown, this one, a new time zone, until its column is drawn afresh and shows
- * this row: the one before is marked, so what is looked at after is the new one.
+ * Give the Context shown, this one, a new time zone, until this part of a column is drawn afresh:
+ * the one before is marked, so what is looked at after is the new one.
  */
+export async function drawnAfresh(page: Page, id: string, time_zone: string, part: Locator) {
+  await part.evaluate((before) => before.setAttribute("data-before", ""));
+  await callContextTool(page, id, "set_time_zone", { time_zone });
+  await expect(page.locator("[data-before]")).toHaveCount(0);
+}
+
+/** The same for Attention, until its column shows this row. */
 export async function newTimeZone(page: Page, id: string, time_zone: string, row: Locator) {
   const attention = page.getByRole("region", { name: "Attention", exact: true });
-  await attention
-    .locator(".attention-said")
-    .evaluate((before) => before.setAttribute("data-before", ""));
-  await callContextTool(page, id, "set_time_zone", { time_zone });
-  await expect(attention.locator("[data-before]")).toHaveCount(0);
+  await drawnAfresh(page, id, time_zone, attention.locator(".attention-said"));
   await expect(row).toBeVisible();
 }

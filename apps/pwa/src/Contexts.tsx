@@ -22,6 +22,7 @@ import { deviceTimeZone } from "./device.ts";
 import { ExportMade, MakeExport } from "./Export.tsx";
 import { typedNewName } from "./follow-record.ts";
 import { focusIfLost, focusOpened } from "./hand-focus.ts";
+import { typedThere } from "./kept-page.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { closedByEscape } from "./opened-form.ts";
@@ -452,6 +453,10 @@ function DeleteContext(props: {
         its Run records and its Conversation, what search holds of it, and its Connections. There is
         no Trash for it and no way back. An Export keeps a copy.
       </p>
+      {/* An Export does not hold what is typed and not saved. */}
+      <Show when={typedThere(props.context)}>
+        {(typed) => <p class="settings-note">{typed()}</p>}
+      </Show>
       <div class="delete-context-export">
         {/* Quiet beside the form's one solid button, Delete for good (section 8.6). */}
         <MakeExport changes={props.changes} at={at} onMade={setExported} quiet />

@@ -1,14 +1,23 @@
-import { type Entry, inlineTasksAdded, isHeld, type Task } from "@praxis/domain";
+import type { Entry, Task } from "@praxis/domain";
 import Check from "lucide-solid/icons/check";
 import ChevronLeft from "lucide-solid/icons/chevron-left";
 import Plus from "lucide-solid/icons/plus";
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  createComputed,
+  createEffect,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { Portal } from "solid-js/web";
 import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
+import { type Gone, type KeptPage, pageLosses } from "./kept-page.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { TaskItem } from "./TaskItem.tsx";
-import { unreachableMessage, useCallTool } from "./tools.ts";
 
 /**
  * Whether the person is in an Entry's page, the focus in it: what is under it is out of reach,
@@ -26,24 +35,22 @@ export { inPage as inEntryPage };
  * keep or drop. A marked line the words gain makes a Task, as the composer's do; one they lose
  * deletes none. Leaving with words not saved, or a Task typed and not added, asks first.
  *
- * The Journal holds the page, not its Entry's row, and gives it the Entry as its live reads find it,
- * and says when it was made, as the page's heading names it. A newer Version is taken while nothing is changed here; with a change
- * made, the page says at once that Save would be refused. Its Entry gone elsewhere, the words stay,
- * Save is off, and the page says where it went.
+ * What is typed on it, its Save and its new Task are its Context's (`kept-page.ts`), there through a
+ * switch of Context: this draws them. The Journal gives it the Entry as its live reads find it, and
+ * says when it was made, as the page's heading names it. A newer Version is taken while nothing is
+ * changed here; with a change made, the page says at once that Save would be refused. Its Entry gone
+ * elsewhere, the words stay, Save is off, and the page says where it went.
  */
 export function EntryPage(props: {
+  /** What is typed on it and on its way, kept by its Context. */
+  page: KeptPage;
   /** The Entry as the Journal last read it: its last copy, once it is gone. */
   entry: Entry;
-  /** Where the Entry went, gone from this Context elsewhere while the page was open, if it has. */
-  gone: Gone | null;
   timeZone: string;
   /** When the Entry was made, with its day, as the page's header says it. */
   when: string;
-  /** Where the caret goes on opening: the words, or the field that adds a Task. */
-  start: PageStart;
   /** The Journal column the page is over. */
   column: HTMLElement;
-  onSaved: (entry: Entry) => void;
   onTask: (task: Task) => void;
   /** Bring the Entry back from the Trash, by the page's Restore, as the Journal restores one. */
   onRestore: () => Promise<Restored>;
@@ -55,32 +62,21 @@ export function EntryPage(props: {
    * what is at stake, then on to what was asked for.
    */
   giveCloseFor: (closeFor: (goOn: GoOn) => void) => void;
-  /** The page closes, to go on to what a link leads to if it closes for one. */
-  onClose: (goOn: GoOn | null) => void;
+  /**
+   * The page closes, to go on to what a link leads to if it closes for one. `byItself`, as the
+   * person comes back with nothing left on it, it was asked for by nobody.
+   */
+  onClose: (goOn: GoOn | null, byItself?: boolean) => void;
 }) {
-  const callTool = useCallTool();
-  // As the page opened on it, or as it last saved it: what the next change is made against.
-  const [opened, setOpened] = createSignal({
-    words: props.entry.words,
-    version: props.entry.version,
-  });
-  const [words, setWords] = createSignal(props.entry.words);
-  const [said, setSaid] = createSignal<string | null>(null);
-  const [title, setTitle] = createSignal("");
-  const [saving, setSaving] = createSignal(false);
-  const [adding, setAdding] = createSignal(false);
+  // Read once, as a page is drawn for one kept alone.
+  const { page: kept } = props;
+  const { words, title, changed, typed } = kept;
   const [asking, setAsking] = createSignal(false);
-  const [problem, setProblem] = createSignal<string | null>(null);
-  // The Entry changed elsewhere since the Version the words were changed from: Save would be
-  // refused, and stays off.
-  const [stale, setStale] = createSignal(false);
   // What closing the page goes on to, while its question is up for a link: the last one followed.
   let goOn: GoOn | null = null;
   // Whether the page has closed: a save out as it did, answered since, has no page left to close,
   // and never closes the one opened after it.
   let closed = false;
-  const changed = () => words() !== opened().words;
-  const typed = () => title().trim() !== "";
   // What leaving would lose, as the question before it names it: nothing, once the words are saved
   // or put back and the Task added or its field emptied.
   const atStake = (): string | null => {
@@ -94,10 +90,7 @@ export function EntryPage(props: {
     if (changed() && typed()) return "Your changes are not saved and your new Task is not added";
     return changed() ? "Your changes are not saved" : "Your new Task is not added";
   };
-  reloadLoses(() => (changed() ? "Your changes to an Entry's words, not saved" : null));
-  reloadLoses(() => (typed() ? "Your new Task for an Entry, not added" : null));
-  const canSave = () =>
-    !saving() && !stale() && props.gone === null && changed() && words().trim() !== "";
+  reloadLoses(() => pageLosses(kept, null));
   let field!: HTMLTextAreaElement;
   let taskField!: HTMLInputElement;
   let keep: HTMLButtonElement | undefined;
@@ -125,11 +118,12 @@ export function EntryPage(props: {
   onMount(() => {
     for (const child of under) child.inert = true;
     onCleanup(followKeyboard(fit));
-    if (props.start === "task") taskField.focus();
-    else {
-      field.focus();
-      field.setSelectionRange(field.value.length, field.value.length);
-    }
+    const focus = kept.takeFocus();
+    if (focus === null) return;
+    const held = focus.field === "task" ? taskField : field;
+    held.focus();
+    const end = held.value.length;
+    held.setSelectionRange(...(focus.caret ?? [end, end]));
   });
   onCleanup(() => {
     for (const child of under) child.inert = false;
@@ -137,35 +131,21 @@ export function EntryPage(props: {
     closed = true;
   });
 
-  /**
-   * The Entry as it now is, from a change made elsewhere: a newer Version is taken while nothing is
-   * changed on the page, and else makes the page stale. Not while a save is out, whose answer says
-   * what became of it, nor for a read older than the Version the page has.
-   */
-  function takeNewer() {
-    if (saving()) return;
-    const { words: now, version } = props.entry;
-    const from = opened();
-    if (version <= from.version) return;
-    if (now === from.words) return setOpened({ words: now, version });
-    if (changed()) return setStale(true);
-    setOpened({ words: now, version });
-    setWords(now);
-  }
-  createEffect(on(() => props.entry.version, takeNewer, { defer: true }));
-  // A stale page whose words are put back as they were opened has nothing of its own left to
-  // keep: it is stale no more, and takes the newer Version.
+  // The Entry's words, or its Tasks, as they now are, which may be what a save or a new Task left
+  // with no answer made.
   createEffect(
     on(
-      changed,
-      (isChanged) => {
-        if (isChanged || !stale()) return;
-        setStale(false);
-        takeNewer();
-      },
+      () => [props.entry.version, ...props.entry.tasks.map((task) => `${task.id} ${task.title}`)],
+      () => kept.takeEntry(props.entry),
       { defer: true },
     ),
   );
+  kept.shows({
+    // Saved, the page closes, asking first about a Task typed and not added (section 8.4), whether
+    // or not the question was already asked of the words.
+    saved: () => (typed() ? askFirst() : close()),
+    close: () => props.onClose(null, true),
+  });
 
   // A Task added while the question is asked, the one thing at stake, leaves nothing to ask about:
   // the page closes for a link that waited on it, and else the question goes, and the focus it held
@@ -178,74 +158,19 @@ export function EntryPage(props: {
     }),
   );
 
-  async function save() {
-    if (!canSave()) return;
-    setSaving(true);
-    setProblem(null);
-    setSaid(null);
-    // What was sent, and what it was sent against: the words can change while it is out.
-    const sent = words();
-    const from = opened();
-    try {
-      const result = await callTool("edit_entry", {
-        id: props.entry.id,
-        words: sent,
-        version: from.version,
-        tasks: inlineTasksAdded(from.words, sent),
-      });
-      if (!result.ok) {
-        if (result.error.code === "stale") return setStale(true);
-        return setProblem(result.error.message);
-      }
-      // A change by the person's own hand is never held.
-      if (isHeld(result.value)) throw new Error("A change by hand was held");
-      props.onSaved(result.value.record);
-      setOpened({ words: sent, version: result.value.record.version });
-      // Saved, the page closes, asking first about a Task typed and not added (section 8.4),
-      // whether or not the question was already asked of the words.
-      if (words() === sent) return typed() ? askFirst() : close();
-      // Words typed while it was out are not dropped: the page stays, with them still to save.
-      setSaid("Saved. What you typed since is not saved yet.");
-    } catch (error) {
-      setProblem(unreachableMessage(error));
-    } finally {
-      setSaving(false);
-      // A change made elsewhere while the save was out is looked at now.
-      takeNewer();
-    }
-  }
-
   /**
    * Bring the Entry back from the Trash, so the words can be saved against it again. Restore goes
    * once the Entry is back: the focus it held goes on to the words.
    */
   async function restore(button: HTMLButtonElement) {
-    setProblem(null);
+    kept.sayProblem(null);
     const held = focusIn(button);
     const restored = await props.onRestore();
     if (!restored.back) {
-      if (restored.problem) setProblem(restored.problem);
+      if (restored.problem && !closed) kept.sayProblem(restored.problem);
       return;
     }
     if (held && focusInOrLost(button)) field.focus();
-  }
-
-  async function addTask() {
-    const named = title().trim();
-    if (named === "" || adding() || props.gone !== null) return;
-    setAdding(true);
-    setProblem(null);
-    try {
-      const result = await callTool("add_task", { entry_id: props.entry.id, title: named });
-      if (!result.ok) return setProblem(result.error.message);
-      props.onTask(result.value.record);
-      // A title typed while it was out stays, to be added next.
-      if (title().trim() === named) setTitle("");
-    } catch (error) {
-      setProblem(unreachableMessage(error));
-    } finally {
-      setAdding(false);
-    }
   }
 
   /**
@@ -293,7 +218,7 @@ export function EntryPage(props: {
     else taskField.focus();
   }
 
-  return (
+  const drawn = (
     <Portal mount={props.column}>
       <section
         ref={page}
@@ -335,8 +260,8 @@ export function EntryPage(props: {
           <button
             type="button"
             class="entry-page-save"
-            disabled={!canSave()}
-            onClick={() => void save()}
+            disabled={!kept.canSave()}
+            onClick={() => void kept.save()}
           >
             <Check size={16} aria-hidden="true" />
             Save
@@ -369,24 +294,19 @@ export function EntryPage(props: {
           </div>
         </Show>
         <div class="entry-page-body">
-          <Show when={problem()}>
-            {(message) => (
+          <For each={kept.alerts()}>
+            {(alert) => (
               <p class="problem" role="alert">
-                {message()}
+                {alert}
               </p>
             )}
-          </Show>
-          <Show when={stale()}>
-            <p class="problem" role="alert">
-              {STALE}
-            </p>
-          </Show>
+          </For>
           {/*
            * The page's status, always on it and taking no room while empty, so what it says is
            * announced as it comes: where the Entry went elsewhere, and Saved.
            */}
           <p class="entry-page-said" role="status">
-            <Show when={props.gone}>
+            <Show when={kept.gone()}>
               {(where) => (
                 <>
                   {GONE_SAID[where()]}
@@ -404,8 +324,8 @@ export function EntryPage(props: {
                 </>
               )}
             </Show>
-            <Show when={props.gone && said()}> </Show>
-            {said()}
+            <Show when={kept.gone() && kept.said()}> </Show>
+            {kept.said()}
           </p>
           <label class="visually-hidden" for={`edit-${props.entry.id}`}>
             The Entry's words
@@ -418,12 +338,12 @@ export function EntryPage(props: {
             onInput={(event) => {
               // First, or words put back as they were would close the page for a link.
               stopAsking();
-              setWords(event.currentTarget.value);
+              kept.type(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
-                void save();
+                void kept.save();
               }
             }}
           />
@@ -436,7 +356,9 @@ export function EntryPage(props: {
                   task={task}
                   timeZone={props.timeZone}
                   onTask={props.onTask}
-                  onProblem={setProblem}
+                  onProblem={(why) => {
+                    if (!closed) kept.sayProblem(why);
+                  }}
                 />
               )}
             </For>
@@ -450,20 +372,20 @@ export function EntryPage(props: {
                 value={title()}
                 onInput={(event) => {
                   stopAsking();
-                  setTitle(event.currentTarget.value);
+                  kept.setTitle(event.currentTarget.value);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    void addTask();
+                    void kept.addTask();
                   }
                 }}
               />
               <button
                 type="button"
                 class="text-act entry-page-add-button"
-                disabled={adding() || props.gone !== null || title().trim() === ""}
-                onClick={() => void addTask()}
+                disabled={kept.adding() || kept.gone() !== null || !typed()}
+                onClick={() => void kept.addTask()}
               >
                 <Plus size={16} aria-hidden="true" />
                 Add
@@ -477,6 +399,17 @@ export function EntryPage(props: {
       </section>
     </Portal>
   );
+  // Made last, so disposed first, with the page still there: a new time zone draws it afresh, and a
+  // field that had the focus keeps it, with its caret.
+  createComputed(() =>
+    onCleanup(() => {
+      const held = [field, taskField].find((each) => each === document.activeElement);
+      if (!held) return;
+      const caret: [number, number] = [held.selectionStart ?? 0, held.selectionEnd ?? 0];
+      kept.holdFocus({ field: held === field ? "words" : "task", caret });
+    }),
+  );
+  return drawn;
 }
 
 /**
@@ -490,20 +423,11 @@ export type GoOn = {
   lead: () => void;
 };
 
-/** Where an Entry's page puts the caret on opening: in its words, or in the field that adds a Task. */
-export type PageStart = "words" | "task";
-
 /**
  * What a Restore came to: the Entry back, or not, with the problem that refused it, or with none,
  * as one already on its way was asked for nothing more.
  */
 export type Restored = { back: true } | { back: false; problem?: string };
-
-/**
- * Where an Entry went, gone from this Context while its page was open: to the Trash, to another
- * Context, or somewhere the Trash could not be read to tell.
- */
-export type Gone = "deleted" | "moved" | "unknown";
 
 const GONE_SAID: Record<Gone, string> = {
   deleted: "Sent to the Trash elsewhere. Your words are kept here.",
@@ -513,10 +437,6 @@ const GONE_SAID: Record<Gone, string> = {
 
 /** The words at stake on leaving, as the question before it names them. */
 const WORDS_NOT_SAVED = "Your changes to the words are not saved";
-
-/** Said once the Entry changed elsewhere since the words were changed here: Save is then off. */
-const STALE =
-  "This Entry was changed elsewhere, so Save would be refused. Your words are kept here: go back and discard them to see the Entry as it is now.";
 
 /** How much of the column is under the on-screen keyboard: none of it while the page is pinched in. */
 function underKeyboard(column: Element): number {

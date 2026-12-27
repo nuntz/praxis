@@ -1,24 +1,24 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { answered, newTimeZone } from "./coming-back.ts";
 import {
-  accepted,
   attentionTab,
   awayAndBack,
   behindMore,
   callContextTool,
   callDeploymentTool,
   closeSettings,
+  contextRow,
   contextWith,
   dayAfter,
   drawn,
   expect,
   heard,
   holdCall,
-  leaveByDone,
   markDay,
   openJournal,
   openSettings,
   opensPage,
+  retireFromRow,
   routeOnce,
   sentTo,
   settled,
@@ -584,12 +584,8 @@ test("a Context deleted takes what its line says with it, and its late refusals"
   await screen.leave();
   // Retired and deleted from Settings, then listed again as one just made. The delete's and the
   // making's answers are stood in for, so the Context is there to look at what is kept of it.
-  const retiring = await openSettings(page, "Contexts");
-  const row = retiring
-    .getByTestId("context-row")
-    .filter({ has: page.getByText(screen.own, { exact: true }) });
-  await behindMore(row, screen.own, "Retire");
-  await accepted(page, "retire_context", () => leaveByDone(page));
+  await openSettings(page, "Contexts");
+  await retireFromRow(page, screen.own);
   const { record: listed } = await callDeploymentTool(page, "bring_back_context", {
     id: screen.id,
   });
@@ -599,7 +595,7 @@ test("a Context deleted takes what its line says with it, and its late refusals"
       route.fulfill({ json: { ok: true, value: { record: listed, effects: [] } } }),
     );
   await stoodIn("delete_context");
-  await behindMore(row, screen.own, "Delete…");
+  await behindMore(contextRow(page, screen.own), screen.own, "Delete…");
   const deleting = contexts.getByRole("form", { name: `Delete ${screen.own}`, exact: true });
   await deleting.getByRole("textbox").fill(screen.own);
   await button(deleting, `Delete ${screen.own} for good`).click();
