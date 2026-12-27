@@ -74,7 +74,8 @@ function createAgentDraft(context: string) {
   // The last Message sent, until it has its answer: kept past a call that failed with none, since
   // the Message may have been made all the same.
   let unanswered: Unanswered | null = null;
-  // How many times the Conversation was cleared, so a send knows whether it was while it was out.
+  // How many times the Conversation was cleared, so a send, or a read for one, knows whether it was
+  // while it was out.
   let clears = 0;
   let seenNow: (() => boolean) | null = null;
 
@@ -244,7 +245,8 @@ function createAgentDraft(context: string) {
     },
     /**
      * Whether the line is a Message's not sent, said yet or not: a read that fails does not take its
-     * place, as coming back, which reads the Conversation, would else wipe it out.
+     * place. The Conversation is read on coming back, and as the live channel rejoins, and would
+     * else wipe out what is not seen yet.
      */
     holdsLine: () => notSent() !== null,
     endProblem,
@@ -271,7 +273,7 @@ function createAgentDraft(context: string) {
       if (lineShown()) setUnseen(false);
     },
     /** What the Agent tab's name says of a Message not sent and not seen, or nothing. */
-    unseenSaid() {
+    notSentUnseen() {
       const now = unseen() ? saidNow() : null;
       if (now === null) return "";
       return now.maybe ? ", Message may not have been sent" : ", Message not sent";

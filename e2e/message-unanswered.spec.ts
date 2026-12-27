@@ -752,9 +752,35 @@ test("a Message found takes away its own send's problem, and no other shown sinc
   await expect(conversation.getByText(refusal, { exact: true })).toBeVisible();
 
   await live.lose();
-  await expect(messages.filter({ hasText: words })).not.toHaveCount(0);
+  await expect(messages.filter({ hasText: words })).toHaveCount(1);
   await expect(composer).toHaveValue("");
   await expect(conversation.getByText(refusal, { exact: true })).toBeVisible();
+});
+
+test("a read of the Conversation that fails leaves the problem of a Message with no answer, and one that holds the Message ends it", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Read in vain");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send } = await open();
+  const problem = conversation.getByText(UNREACHED, { exact: true });
+  const words = `Say: Oil the hinges ${tag}`;
+  await loseNextAnswer(page);
+  await send(words);
+  await expect(problem).toBeVisible();
+  const refusal = `Not read ${tag}.`;
+  await routeOnce(page, LIST, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: refusal } } }),
+  );
+  await live.lose();
+  await drawn(page);
+  await expect(problem).toBeVisible();
+  await expect(composer).toHaveValue(words);
+
+  await live.lose();
+  await expect(messages.filter({ hasText: words })).toHaveCount(1);
+  await expect(problem).toHaveCount(0);
+  await expect(composer).toHaveValue("");
 });
 
 test("a Message found while an Entry's page is shown, or another tab, takes no focus", async ({

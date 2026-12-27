@@ -298,9 +298,10 @@ for (const by of ["a Try again accepted", "a Call started"]) {
   test(`what is said of a Message not sent on coming back goes with ${by}, and its words stay`, async ({
     page,
   }, testInfo) => {
-    const release = by === "a Call started" ? await holdTheCall(testInfo) : () => {};
+    const calls = by === "a Call started";
+    const release = calls ? await holdTheCall(testInfo) : () => {};
     try {
-      await fakeVoice(page);
+      if (calls) await fakeVoice(page);
       const screen = await toAgent(page, testInfo, "Ended by");
       const { conversation, line, composer } = screen;
       await screen.send(`Unreachable once: is the hall free ${screen.tag}`);
@@ -309,18 +310,14 @@ for (const by of ["a Try again accepted", "a Call started"]) {
       await endedAway(page, screen, refuse);
       await screen.back();
       await expect(line).toHaveText(REFUSED);
-      if (by === "a Try again accepted") await tryAgain.click();
-      else {
-        await conversation
-          .getByRole("button", { name: `Start a Call with the Agent in ${screen.name}` })
-          .click();
-        const call = conversation.getByRole("region", { name: `Call in ${screen.name}` });
-        await expect(call).toBeVisible();
-        await expect(line).toHaveCount(0);
-        await call.getByRole("button", { name: "End Call", exact: true }).click();
-      }
+      const start = conversation.getByRole("button", {
+        name: `Start a Call with the Agent in ${screen.name}`,
+      });
+      await (calls ? start : tryAgain).click();
       await expect(line).toHaveCount(0);
+      if (calls) await conversation.getByRole("button", { name: "End Call", exact: true }).click();
       await expect(composer).toHaveValue(WORDS);
+      await expect(line).toHaveCount(0);
     } finally {
       release();
     }

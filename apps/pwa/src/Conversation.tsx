@@ -664,7 +664,7 @@ export function Conversation(props: {
   async function showSentBefore(message: PersonMessage) {
     const clearsBefore = kept.clears();
     await newest.read();
-    if (switched || kept.clears() !== clearsBefore) return;
+    if (kept.clears() !== clearsBefore) return;
     const overtaken = messages.some((shown) => shown.from === "person" && shown.at > message.at);
     if (!overtaken) placeAnswered(message);
     sayWorkingOn(message.id);

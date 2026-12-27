@@ -1,9 +1,9 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import type { LiveMessage } from "@praxis/domain";
 import {
   atTextTimes,
   boxOf,
   callContextTool,
+  clockStandIn,
   contextMenu,
   contextOfOwn,
   contextWith,
@@ -470,26 +470,11 @@ test("the Agent tab carries the unread dot for a Brief come while Attention is s
   page,
 }, testInfo) => {
   const tag = `${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
-  let toScreen: ((message: LiveMessage) => void) | undefined;
-  await page.routeWebSocket(/\/live(\?.*)?$/, (socket) => {
-    socket.connectToServer();
-    toScreen = (message) => socket.send(JSON.stringify(message));
-  });
+  const comes = await clockStandIn(page);
   await contextWith(page, testInfo, [`Water the plants ${tag}`]);
   await page.goto("/");
   await expect(column(page, "Attention")).toBeVisible();
-  await expect.poll(() => toScreen !== undefined).toBe(true);
-  toScreen?.({
-    kind: "message",
-    message: {
-      id: `brief-${tag}`,
-      from: "agent",
-      words: `One errand waits ${tag}.`,
-      run: { id: `run-brief-${tag}`, calls: [], ended: "answered", cost: 0 },
-      answers: null,
-      clock: { kind: "brief", taken: new Date().toISOString(), read: false, finished_since: 0 },
-    },
-  });
+  await comes("brief");
   const agentTab = sideTab(page, "Agent");
   await expect(agentTab).toHaveAccessibleName("Agent Brief unread");
   // The dot's ring is the tone of the tab it is on: the pill's, then, shown, the current tab's.
