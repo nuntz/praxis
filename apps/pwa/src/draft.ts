@@ -25,12 +25,15 @@ type PutBack = { context: string; end: number };
 /** Nothing written in the composer, as it is once it sends. */
 export const NOTHING_WRITTEN: Written = { words: "", picks: [], putBack: null };
 
+/** One switch of Context that left a draft's links off, as the person is told: an object of its own. */
+export type LeftOff = { from: string };
+
 /**
- * The composer's draft as it last showed: the Context it was in, what its words hold, whether
- * links it had in another Context were left off, which the person is told as long as it shows,
- * and the Project its next Entry is aimed at, if one is.
+ * The composer's draft as it last showed: the Context it was in, what its words hold, the switch
+ * that left links of it off, while the person is still told of it there, and the Project its next
+ * Entry is aimed at, if one is.
  */
-type Draft = Written & { context: string; leftOff: boolean; aim: Aim | null };
+type Draft = Written & { context: string; leftOff: LeftOff | null; aim: Aim | null };
 
 let kept: Draft | null = null;
 
@@ -43,16 +46,18 @@ export function keepDraft(draft: Draft) {
  * The draft the composer shows in a Context: the one kept, its words whichever Context they were
  * written in, since the person may change the Context before sending (section 8.9). Its links
  * come only within the Context they were picked in, since each is to a record there and nothing
- * crosses a Context (ADR 0003): `leftOff` says some were left. Its aim, at a Project there, ends
- * with the Context too.
+ * crosses a Context (ADR 0003): `leftOff` says some were left off as it was brought here, or that
+ * this Context, drawn afresh, was still saying so. Its aim, at a Project there, ends with the
+ * Context too.
  */
 export function takeDraft(context: string): Omit<Draft, "context"> {
   const draft = kept;
   kept = null;
-  if (!draft) return { ...NOTHING_WRITTEN, leftOff: false, aim: null };
+  if (!draft) return { ...NOTHING_WRITTEN, leftOff: null, aim: null };
   const { context: _, ...here } = draft;
   if (draft.context === context) return here;
-  return { ...here, picks: [], leftOff: here.leftOff || here.picks.length > 0, aim: null };
+  const leftOff = here.picks.length > 0 ? { from: draft.context } : null;
+  return { ...here, picks: [], leftOff, aim: null };
 }
 
 /**
@@ -120,7 +125,6 @@ export type Sent = {
   picks: Pick[];
   followingUp: EntryNamed | null;
   aim: Aim | null;
-  leftOff: boolean;
 };
 
 /** An Entry sent from a Context's composer and refused, with what refused it, to give back. */

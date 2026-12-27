@@ -1,3 +1,5 @@
+import type { RecordKind } from "@praxis/domain";
+
 /**
  * The key a row of Attention, or of a page over it, is found by (`data-open-key`), so the focus can
  * come back to it once a page it opened closes or a read draws it afresh (section 8.3). A record
@@ -24,7 +26,7 @@ export type KeyedRow = { key: string; record: string };
 export type Opened = { kind: "task" | "project"; id: string };
 
 /** The key a row of this record is found by, where it is `listed` if a place lists it twice. */
-export function openKey(record: Opened, listed?: string): string {
+export function openKey(record: { kind: RecordKind; id: string }, listed?: string): string {
   const own = `${record.kind}-${record.id}`;
   return listed === undefined ? own : `${listed}-${own}`;
 }

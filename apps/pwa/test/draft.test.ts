@@ -28,7 +28,7 @@ function picked(before: string, name: string, after = ""): { words: string; pick
 
 /** An Entry sent and refused, with its words and picks. */
 function sent(shape: { words: string; picks: Pick[] }): Sent {
-  return { ...shape, followingUp: null, aim: null, leftOff: false };
+  return { ...shape, followingUp: null, aim: null };
 }
 
 /** Each pick's name, read from the words where it is anchored. */
@@ -123,7 +123,7 @@ describe("Entries refused, put back into the composer", () => {
     keepDraft({
       context: "work",
       ...typedPicking(nothing, "Then ", "Eve"),
-      leftOff: false,
+      leftOff: null,
       aim: null,
     });
     const written = comingTo("home");
@@ -136,7 +136,7 @@ describe("Entries refused, put back into the composer", () => {
     keepDraft({
       context: "home",
       ...withPutBack(typed(nothing, "Then"), "home", first),
-      leftOff: false,
+      leftOff: null,
       aim: null,
     });
     giveBack({ context: "home", sent: second, problem: "Praxis refused it." });
@@ -149,11 +149,11 @@ describe("Entries refused, put back into the composer", () => {
     keepDraft({
       context: "home",
       ...withPutBack(typed(nothing, "Then"), "home", first),
-      leftOff: false,
+      leftOff: null,
       aim: null,
     });
     const away = comingTo("work");
-    keepDraft({ context: "work", ...typed(away, " the van"), leftOff: false, aim: null });
+    keepDraft({ context: "work", ...typed(away, " the van"), leftOff: null, aim: null });
     giveBack({ context: "home", sent: second, problem: "Praxis refused it." });
     const written = comingTo("home");
     expect(written.words).toBe("Met @Cy \n\nRang @Dee about the van\n\nThen the van");
@@ -165,7 +165,7 @@ describe("Entries refused, put back into the composer", () => {
     keepDraft({
       context: "home",
       ...withPutBack(typed(nothing, "Then"), "home", first),
-      leftOff: false,
+      leftOff: null,
       aim: null,
     });
     const away = sent(picked("Paid ", "Fay"));

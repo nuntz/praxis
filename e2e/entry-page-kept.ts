@@ -73,8 +73,11 @@ export async function pageOpen(page: Page, testInfo: TestInfo) {
       await drawn(page);
     },
     leavePage: over.back,
-    /** What the page says was not made. */
-    alerts: over.opened.getByRole("alert"),
+    /**
+     * What the page says was not made: an alert as it comes, and none where the screen's region reads
+     * it out, or it was seen before a switch (section 8.11).
+     */
+    alerts: over.opened.locator(".problem:not(.late-refusal)"),
     elsewhere: (tool: string, input: object) =>
       callContextTool(page, id, tool, { id: record.id, ...input }),
     kept: async () => (await callContextTool(page, id, "get_entry", { id: record.id })).words,

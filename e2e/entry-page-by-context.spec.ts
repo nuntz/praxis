@@ -3,6 +3,7 @@ import { answered } from "./coming-back.ts";
 import {
   ADD,
   GATE,
+  madeUnheard,
   newZone,
   pageOpen,
   REASON,
@@ -24,6 +25,7 @@ import {
   contextRow,
   drawn,
   expect,
+  heard,
   holdNext,
   madeOnScreen,
   openEntryPage,
@@ -36,7 +38,9 @@ import {
   switcherOf,
   switchTo,
   test,
+  timesSaid,
 } from "./fixtures.ts";
+import { journalDot } from "./journal-kept.ts";
 
 // An Entry's page is its Context's (section 8.4): what is typed on it, and a Save or a new Task on
 // its way, keep it through a switch of Context and a new time zone, and it is there on coming back.
@@ -607,3 +611,95 @@ test("an Entry deleted and restored elsewhere, its page left while the Trash is 
   await screen.save.click();
   await SAVE.made(screen, page);
 });
+
+for (const sent of [SAVE, ADD]) {
+  for (const [how, ends, said] of [
+    ["refused", refuse, `${sent.refused} ${REASON}`],
+    ["never reached", unreached, `${sent.maybe} ${UNREACHED}`],
+  ] as const) {
+    test(`${sent.named} from an Entry's page ${how} while another Context is shown is read out once on coming back, by the screen's region alone, and marked on a phone's Journal tab until it is shown`, async ({
+      page,
+    }, testInfo) => {
+      const screen = await pageOpen(page, testInfo);
+      const call = await sentOut(page, screen, sent, ends);
+      await screen.leave();
+      await answered(page, sent.tool, call);
+      await journalDot(page, testInfo, false);
+      const times = await timesSaid(page, said);
+      await screen.comeBack();
+      await expect(heard(page, said)).toHaveCount(1);
+      await journalDot(page, testInfo, true);
+      await showTab(page, testInfo, "Journal");
+      await expect(screen.alerts).toHaveText([said]);
+      await expect(screen.opened.getByRole("alert")).toHaveCount(0);
+      await expect(screen.field).not.toBeFocused();
+      await journalDot(page, testInfo, false);
+      await showTab(page, testInfo, "Attention");
+      await journalDot(page, testInfo, false);
+      expect(await times(), "read out").toBe(1);
+      await showTab(page, testInfo, "Journal");
+      await settled(screen.opened);
+    });
+
+    test(`${sent.named} from an Entry's page ${how} while another Context is shown, the focus in the page before its Entry is read, is announced by the page and never by the region`, async ({
+      page,
+    }, testInfo) => {
+      const screen = await pageOpen(page, testInfo);
+      const call = await sentOut(page, screen, sent, ends);
+      await screen.leave();
+      await answered(page, sent.tool, call);
+      const times = await timesSaid(page, said);
+      const read = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/get_entry$`));
+      await screen.back();
+      await read.asked();
+      await screen.field.focus();
+      await read.release();
+      await expect(screen.opened.getByRole("alert")).toHaveText([said]);
+      await screen.leavePage.focus();
+      await showTab(page, testInfo, "Attention");
+      await switcherOf(page).focus();
+      await drawn(page);
+      expect(await times(), "read out by the region").toBe(0);
+    });
+  }
+
+  test(`${sent.named} from an Entry's page made with its answer lost while another Context is shown is neither marked nor read out on coming back`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await pageOpen(page, testInfo);
+    const call = await sentOut(page, screen, sent, madeUnheard);
+    await screen.leave();
+    await answered(page, sent.tool, call);
+    const times = await timesSaid(page, sent.maybe.slice(0, -1));
+    const read = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/get_entry$`));
+    await screen.comeBack();
+    await read.asked();
+    await journalDot(page, testInfo, false);
+    await read.release();
+    await drawn(page);
+    await journalDot(page, testInfo, false);
+    await showTab(page, testInfo, "Journal");
+    await expect(screen.opened).toHaveCount(0);
+    await sent.made(screen, page);
+    expect(await times(), "read out").toBe(0);
+  });
+
+  test(`${sent.named} seen refused on an Entry's page before a switch of Context is not read out on coming back`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await pageOpen(page, testInfo);
+    await sent.type(screen);
+    await routeOnce(page, new RegExp(`/tools/${sent.tool}$`), refuse);
+    await sent.send(screen).click();
+    await expect(screen.alerts).toHaveText([REASON]);
+    await screen.leave();
+    const times = await timesSaid(page, new RegExp(REASON));
+    await screen.comeBack();
+    await journalDot(page, testInfo, false);
+    await showTab(page, testInfo, "Journal");
+    await expect(screen.alerts).toHaveText([`${sent.refused} ${REASON}`]);
+    await expect(screen.opened.getByRole("alert")).toHaveCount(0);
+    await settled(screen.opened);
+    expect(await times(), "read out").toBe(0);
+  });
+}

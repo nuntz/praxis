@@ -1,13 +1,9 @@
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
-import { answered, newTimeZone } from "./coming-back.ts";
+import { answered, deletedAndListedAgain, newTimeZone } from "./coming-back.ts";
 import {
   attentionTab,
   awayAndBack,
-  behindMore,
   callContextTool,
-  callDeploymentTool,
-  closeSettings,
-  contextRow,
   contextWith,
   dayAfter,
   drawn,
@@ -16,9 +12,7 @@ import {
   holdCall,
   markDay,
   openJournal,
-  openSettings,
   opensPage,
-  retireFromRow,
   routeOnce,
   sentTo,
   settled,
@@ -582,31 +576,7 @@ test("a Context deleted takes what its line says with it, and its late refusals"
   const screen = await overAttention(page, testInfo);
   await dropOverALateRefusal(screen);
   await screen.leave();
-  // Retired and deleted from Settings, then listed again as one just made. The delete's and the
-  // making's answers are stood in for, so the Context is there to look at what is kept of it.
-  await openSettings(page, "Contexts");
-  await retireFromRow(page, screen.own);
-  const { record: listed } = await callDeploymentTool(page, "bring_back_context", {
-    id: screen.id,
-  });
-  const contexts = await openSettings(page, "Contexts");
-  const stoodIn = (tool: string) =>
-    routeOnce(page, new RegExp(`/tools/${tool}$`), (route) =>
-      route.fulfill({ json: { ok: true, value: { record: listed, effects: [] } } }),
-    );
-  await stoodIn("delete_context");
-  await behindMore(contextRow(page, screen.own), screen.own, "Delete…");
-  const deleting = contexts.getByRole("form", { name: `Delete ${screen.own}`, exact: true });
-  await deleting.getByRole("textbox").fill(screen.own);
-  await button(deleting, `Delete ${screen.own} for good`).click();
-  await expect(contexts.getByText(`${screen.own} is deleted for good.`)).toBeVisible();
-  await stoodIn("create_context");
-  await button(contexts, "New Context…").click();
-  const making = contexts.getByRole("form", { name: "New Context" });
-  await making.getByRole("textbox", { name: "Name", exact: true }).fill(screen.own);
-  await button(making, "Make the Context").click();
-  await expect(making).toHaveCount(0);
-  await closeSettings(page);
+  await deletedAndListedAgain(page, screen);
   await showTab(page, testInfo, "Attention");
   await expect(screen.row(GATE)).toBeVisible();
   await expect(screen.line).toHaveText("");

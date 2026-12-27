@@ -2889,6 +2889,23 @@ button.weeks-ahead-toggle[aria-expanded="true"] {
   min-height: calc(var(--act-target) - var(--space-2));
 }
 
+/*
+ * In the Journal none has a Try again to keep apart, and the record's name is a link within a line
+ * of text, which keeps the line's height (the 44px Rule). The line's own act, over the first, has
+ * its target grown round it, so the gap between them grows.
+ */
+.peer.journal .late-refusal {
+  min-height: 0;
+}
+
+.late-refusal > span > .record-link {
+  padding-block: 0;
+}
+
+.peer-foot > .moved:has(> .text-act) ~ .late-refusals {
+  margin-top: calc((var(--act-target) - var(--line-meta)) / 2 - var(--space-2));
+}
+
 /* While the line says something, as much room above the list as it is tall (Attention.tsx). */
 .peer-body.attention-body {
   padding-top: calc(var(--space-1) + var(--said-room, 0px));

@@ -7,8 +7,10 @@ import {
   type Task,
   type ToolResult,
 } from "@praxis/domain";
-import { batch, createSignal, onCleanup } from "solid-js";
+import { batch, createSignal, onCleanup, untrack } from "solid-js";
 import { keptByContext } from "./by-context.ts";
+import { journalLineIn } from "./journal-line.ts";
+import type { LateSaid, SaidAlone } from "./late-refusals.ts";
 import { madeOrNot, type NotMade } from "./late-words.ts";
 import { keptIn } from "./reload-loses.ts";
 import { contextTools } from "./tools.ts";
@@ -50,6 +52,8 @@ type PageDrawn = {
   saved: () => void;
   /** Nothing is at stake on it as the person comes back: it closes, asked for by nobody. */
   close: () => void;
+  /** Whether the focus is in it. */
+  holdsFocus: () => boolean;
 };
 
 /** The page's own line on an Entry changed elsewhere, which is why a Save was refused for it too. */
@@ -65,17 +69,32 @@ type NotDone = {
   /** Its Entry was changed elsewhere, and still is: the page's own line says why. */
   stale: boolean;
   named: boolean;
+  /** It may have been made: its Entry, once read, says. */
+  maybe: boolean;
+  /**
+   * It came, or is said still, since a switch of Context or a new time zone: the Journal's tab marks
+   * it until it is seen, and the screen's region reads it out (sections 8.3 and 8.11).
+   */
+  late: boolean;
+  /** It came with the Journal not shown, nor shown since with its Entry read. */
+  unseen: boolean;
+  /** It came so, and is still to be read out. */
+  unsaid: boolean;
+  /** What the region read out, the same object for as long as it is said. */
+  readOut: LateSaid | null;
+  /** Read out by the region, or seen before the switch: the page's line announces nothing of it. */
+  silent: boolean;
 };
 /** What the page says was refused: one of those, or something else on it, by its reason alone. */
-type PageProblem = NotDone | { of: "other"; why: string };
+type PageProblem = NotDone | { of: "other"; why: string; alone: SaidAlone | null };
 
 const saidByName = (each: PageProblem): each is NotDone & { named: true } =>
   each.of !== "other" && each.named;
 
 /** A Save left with no answer: it may have been made, and is found so by the words it sent. */
-type SaveLost = { key: string; words: string; version: number };
+type SaveLost = { key: string; words: string; version: number; isIn: () => void };
 /** A new Task left with no answer, and the Entry's Tasks as it was first sent. */
-type TaskLost = { key: string; title: string; had: ReadonlySet<string> };
+type TaskLost = { key: string; title: string; had: ReadonlySet<string>; isIn: () => void };
 
 export type KeptPage = ReturnType<typeof createKeptPage>;
 
@@ -83,13 +102,34 @@ export type KeptPage = ReturnType<typeof createKeptPage>;
 export const entryPageIn = keptByContext((context) => {
   const [page, setPage] = createSignal<KeptPage | null>(null);
   let column: ColumnUnder | null = null;
+  let seenNow: (() => boolean) | null = null;
   /** Take the page away, unless another has been opened since. */
   const close = (closing: KeptPage) => {
     if (page() === closing) setPage(null);
   };
   return {
     page,
-    close,
+    /** The person closes the page, with what it says. */
+    close(closing: KeptPage) {
+      closing.leftBehind();
+      close(closing);
+    },
+    /**
+     * What the page says was not made after a switch of Context or a new time zone, for the
+     * Journal's tab and what is read out, as the Journal's late refusals are (`LateRefusals`).
+     */
+    late: {
+      seenWhile(journalShown: () => boolean) {
+        seenNow = journalShown;
+        onCleanup(() => {
+          if (seenNow === journalShown) seenNow = null;
+        });
+      },
+      unseen: () => page()?.unseen() ?? false,
+      seen: () => page()?.seen(),
+      standing: () => page()?.readOut() ?? [],
+      takeUnsaid: () => page()?.takeUnsaid() ?? [],
+    },
     /**
      * Open an Entry's page, from a button, or none as a reload opens it again: not then in a Context
      * left while its Entry was read.
@@ -102,6 +142,7 @@ export const entryPageIn = keptByContext((context) => {
         start,
         opener,
         column: () => column,
+        seenNow: () => seenNow?.() ?? false,
         close: () => close(opened),
       });
       setPage(opened);
@@ -133,6 +174,8 @@ function createKeptPage(from: {
   start: PageStart;
   opener: HTMLButtonElement | null;
   column: () => ColumnUnder | null;
+  /** Whether what the page says now is seen, the Journal being shown. */
+  seenNow: () => boolean;
   close: () => void;
 }) {
   const { id } = from.entry;
@@ -185,22 +228,48 @@ function createKeptPage(from: {
   }
   const problemGoes = (of: PageProblem["of"]) =>
     setProblems((all) => all.filter((each) => each.of !== of));
-  /** Say why something was not made: by its reason alone, or by name once the person has left. */
-  const notDone = (of: NotDone["of"], what: string, why: string, stale = false) =>
+  /**
+   * Say why something was not made: by its reason alone, or by name once the person has left, or is
+   * back and not in the Journal, where it is read out with nothing by it to say what it is of.
+   */
+  function notDone(
+    of: NotDone["of"],
+    what: string,
+    { why, stale = false, maybe }: { why: string; stale?: boolean; maybe: boolean },
+    sentFrom: PageDrawn | null,
+  ) {
+    const unseen = !from.seenNow();
+    const late = drawn() !== sentFrom || drawn() === null;
+    const named = drawn() === null || (late && unseen);
+    const came = { late, unseen, unsaid: unseen, readOut: null, silent: late && unseen };
     setProblems((all) => [
       ...all.filter((each) => each.of !== of),
-      { of, what, why, stale, named: drawn() === null },
+      { of, what, why, stale, named, maybe, ...came },
     ]);
+  }
+  /** Change what is kept of each Save or new Task not made, where there is anything to change. */
+  function changeNotDone(where: (each: NotDone) => boolean, change: Partial<NotDone>) {
+    const changes = (each: PageProblem): each is NotDone => each.of !== "other" && where(each);
+    if (!untrack(problems).some(changes)) return;
+    setProblems((all) => all.map((each) => (changes(each) ? { ...each, ...change } : each)));
+  }
+  /** A reason said alone is said no more, but for those by name where they are kept. */
+  function nothingSaidOf(goes: (each: PageProblem) => boolean) {
+    for (const each of problems()) if (each.of === "other" && goes(each)) each.alone?.ended();
+    setProblems((all) => all.filter((each) => !goes(each)));
+  }
 
-  /** What the page says as alerts, none until its Entry is read: that it is stale is said once. */
-  function alerts(): string[] {
+  /** What the page says, a line each, none until its Entry is read: that it is stale is said once. */
+  function lines(): { text: string; silent: boolean }[] {
     if (!entryRead()) return [];
-    const lines = problems().flatMap((each) => {
-      if (saidByName(each)) return [`${each.what} ${each.stale ? STALE : each.why}`];
-      return each.of !== "other" && each.stale ? [] : [each.why];
+    const said = problems().flatMap((each) => {
+      if (each.of === "other") return [{ text: each.why, silent: false }];
+      const { what, why, silent } = each;
+      if (each.named) return [{ text: `${what} ${each.stale ? STALE : why}`, silent }];
+      return each.stale ? [] : [{ text: why, silent }];
     });
     const staleSaid = problems().some((each) => saidByName(each) && each.stale);
-    return stale() && !staleSaid ? [...lines, STALE] : lines;
+    return stale() && !staleSaid ? [...said, { text: STALE, silent: false }] : said;
   }
 
   /** The words sent are the Entry's, as this Version of it. */
@@ -235,15 +304,18 @@ function createKeptPage(from: {
    */
   function takeEntry({ words: now, version, tasks }: Entry) {
     if (!adding()) {
-      for (const { title: sent, had } of tasksLost) {
+      for (const { title: sent, had, isIn } of tasksLost) {
         if (!tasks.some((task) => task.title === sent && !had.has(task.id))) continue;
         foundHeld = true;
+        isIn();
         taskMade(sent);
       }
     }
     if (saving() || version <= opened().version) return;
-    if (savesLost.some((each) => each.words === now)) {
+    const saved = savesLost.find((each) => each.words === now);
+    if (saved) {
       foundHeld = true;
+      saved.isIn();
       return wordsSaved(now, version, true);
     }
     const same = now === opened().words;
@@ -294,9 +366,11 @@ function createKeptPage(from: {
     const { words: before, version } = opened();
     const lost = savesLost.find((each) => each.words === sent && each.version === version);
     const named = `The changes to “${summarizeWords(before)}”`;
+    const sentFrom = drawn();
+    const { isIn } = journalLineIn(from.context).sendsFromPage();
     batch(() => {
       setSaving(true);
-      setProblems([]);
+      nothingSaidOf(() => true);
       setSaid(null);
     });
     try {
@@ -313,6 +387,7 @@ function createKeptPage(from: {
         // A change by the person's own hand is never held.
         if (isHeld(answer.made)) throw new Error("A change by hand was held");
         const { record } = answer.made;
+        isIn();
         const column = from.column();
         if (column === null) setEntry(record);
         // One made before gives back the Entry as it was then.
@@ -323,7 +398,7 @@ function createKeptPage(from: {
       const { notMade } = answer;
       savesLost = savesLost.filter((each) => each !== lost);
       const isStale = notMade.kind === "refused" && notMade.code === "stale";
-      if (maybe) savesLost = [...savesLost, { key, words: sent, version }];
+      if (maybe) savesLost = [...savesLost, { key, words: sent, version, isIn }];
       // Refused for what may be an earlier Save of the page's own, its Entry says which it is.
       else if (isStale && savesLost.length > 0) await from.column()?.readEntry(id);
       setSaving(false);
@@ -337,7 +412,8 @@ function createKeptPage(from: {
       const staleNow = isStale && !taken;
       if (staleNow) setStaleNow(true);
       const was = maybe ? "may not have been" : "were not";
-      notDone("save", `${named} ${was} saved.`, notMade.message, staleNow);
+      const why = { why: notMade.message, stale: staleNow, maybe };
+      notDone("save", `${named} ${was} saved.`, why, sentFrom);
     } finally {
       setSaving(false);
       // A change made elsewhere while the save was out is looked at now.
@@ -352,9 +428,11 @@ function createKeptPage(from: {
     const lost = tasksLost.find((each) => each.title === sent);
     const had = lost?.had ?? new Set(entryNow().tasks.map((task) => task.id));
     const named = summarizeWords(opened().words);
+    const sentFrom = drawn();
+    const { isIn } = journalLineIn(from.context).sendsFromPage();
     batch(() => {
       setAdding(true);
-      setProblems([]);
+      nothingSaidOf(() => true);
     });
     try {
       const { key, answer, maybe } = await sendOnce(lost?.key, (key) =>
@@ -362,6 +440,7 @@ function createKeptPage(from: {
       );
       if ("made" in answer) {
         const { record } = answer.made;
+        isIn();
         const column = from.column();
         if (column === null) setEntry((held) => ({ ...held, tasks: [...held.tasks, record] }));
         else if (lost) void column.readEntry(id);
@@ -371,12 +450,13 @@ function createKeptPage(from: {
       }
       const { notMade } = answer;
       tasksLost = tasksLost.filter((each) => each !== lost);
-      if (maybe) tasksLost = [...tasksLost, { key, title: sent, had }];
+      if (maybe) tasksLost = [...tasksLost, { key, title: sent, had, isIn }];
       setAdding(false);
       takeEntry(entryNow());
       if (maybe && !tasksLost.some((each) => each.key === key)) return;
       const was = maybe ? "may not have been" : "was not";
-      notDone("task", `“${sent}” ${was} added to “${named}”.`, notMade.message);
+      const why = { why: notMade.message, maybe };
+      notDone("task", `“${sent}” ${was} added to “${named}”.`, why, sentFrom);
     } finally {
       setAdding(false);
       goesUndrawn();
@@ -400,7 +480,40 @@ function createKeptPage(from: {
     changed,
     typed,
     adding,
-    alerts,
+    /** What the page says was refused, or keeps it from saving, a line each. */
+    alerts: () => lines().map((line) => line.text),
+    /** Whether the page's line of these words announces nothing, heard already or read out. */
+    isSilent: (words: string) => lines().some((line) => line.text === words && line.silent),
+    /** Whether what was not made is still to be marked: one that may have been, once its Entry says. */
+    unseen: () =>
+      problems().some(
+        (each) => each.of !== "other" && each.late && each.unseen && (entryRead() || !each.maybe),
+      ),
+    /** The Journal is shown: what the page says is seen. */
+    seen() {
+      if (!entryRead()) return;
+      changeNotDone((each) => !each.late && each.unsaid, { unsaid: false });
+      changeNotDone((each) => each.unseen, { unseen: false });
+    },
+    /** What the region read out, while it is said still. */
+    readOut: () =>
+      problems().flatMap((each) => {
+        const said = each.of === "other" ? null : each.readOut;
+        return said ? [{ says: () => said }] : [];
+      }),
+    /** What came unseen, to be read out: given once, and once its Entry is read. */
+    takeUnsaid(): LateSaid[] {
+      if (!entryRead()) return [];
+      const unsaid = problems().flatMap((each) =>
+        each.of !== "other" && each.late && each.unsaid
+          ? [{ ...each, readOut: { what: each.what, why: each.stale ? STALE : each.why } }]
+          : [],
+      );
+      for (const { of, readOut } of unsaid) {
+        changeNotDone((each) => each.of === of, { unsaid: false, readOut });
+      }
+      return unsaid.map((each) => each.readOut);
+    },
     /** What its status says, given once its Entry is read, as what was refused is. */
     said: () => (entryRead() ? said() : null),
     canSave,
@@ -419,12 +532,14 @@ function createKeptPage(from: {
      * Say why something else on the page was refused, or nothing more of it, in the place of what
      * was said before by its reason alone. What is said by name stays until the next Save or Add.
      */
-    sayProblem(why: string | null) {
-      setProblems((all) => [
-        ...all.filter(saidByName),
-        ...(why === null ? [] : [{ of: "other" as const, why }]),
-      ]);
+    sayProblem(why: string | null, alone: SaidAlone | null = null) {
+      batch(() => {
+        nothingSaidOf((each) => !saidByName(each));
+        if (why !== null) setProblems((all) => [...all, { of: "other", why, alone }]);
+      });
     },
+    /** The person closes it, and what it says by its reason alone goes with it. */
+    leftBehind: () => nothingSaidOf((each) => each.of === "other"),
     /** Called in the page's setup: it is drawn until it is disposed. */
     shows(page: PageDrawn) {
       setDrawn(page);
@@ -451,7 +566,11 @@ function createKeptPage(from: {
       batch(() => {
         setEntry(entryNow());
         setProblems((all) =>
-          all.flatMap((each) => (each.of === "other" ? [] : [{ ...each, named: true }])),
+          all.flatMap((each) =>
+            each.of === "other"
+              ? []
+              : [{ ...each, named: true, late: true, readOut: null, silent: true }],
+          ),
         );
         setEntryRead(false);
       });
@@ -459,11 +578,17 @@ function createKeptPage(from: {
     },
     /**
      * Its Entry was read since the page was drawn afresh, or could not be. Found to hold what was at
-     * stake, the page closes; left with nothing by the person, as by a Task added, it stays.
+     * stake, the page closes; left with nothing by the person, as by a Task added, it stays. With
+     * the focus in it by now, its own lines announce what came unseen, and the region never does.
      */
     readSinceDrawn() {
       takeEntry(entryNow());
-      setEntryRead(true);
+      batch(() => {
+        if (drawn()?.holdsFocus()) {
+          changeNotDone((each) => each.unsaid, { unsaid: false, silent: false });
+        }
+        setEntryRead(true);
+      });
       if (foundHeld && nothingLeft() && problems().length === 0) drawn()?.close();
     },
   };

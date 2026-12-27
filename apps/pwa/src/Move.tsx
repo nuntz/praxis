@@ -44,6 +44,8 @@ export type MoveOut = {
   made: () => void;
   /** It was not made, and its form has gone by then, as with another page opened in its place. */
   refusedSince: (why: NotMade) => void;
+  /** It was not made, and its form says why. */
+  refusedHere?: (why: NotMade) => void;
 };
 
 /** Send a move, or send it again: what it says once it is in, or why it was not made. */
@@ -136,6 +138,7 @@ export function MoveRecord(props: {
       }
       const { notMade: why } = answer;
       if (gone) return out?.refusedSince(why);
+      out?.refusedHere?.(why);
       setProblem(why.message);
       // What was shown is not what would move: it cannot be confirmed until read again.
       if (why.kind === "refused" && why.code === "refused") {
