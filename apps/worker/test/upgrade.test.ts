@@ -213,12 +213,12 @@ describe.each(fixtures.map((fixture) => [fixture.name, fixture] as const))(
       expect(value(await deployment.call(hand, "list_devices", {})).items).toEqual([
         expect.objectContaining({ id: device, notifications: true }),
       ]);
-      const messages = value(await context.callAny(hand, "list_messages", {})) as {
-        items: unknown[];
-        agent: string;
-      };
+      const messages = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
       expect(messages.agent).toBe("available");
-      expect(messages.items.length).toBeGreaterThan(0);
+      // None was sent with a key, or kept one, under the release that saved it.
+      const sent = messages.items.filter((message) => message.from === "person");
+      expect(sent.length).toBeGreaterThan(0);
+      expect(sent.map(({ key }) => key)).toEqual(sent.map(() => null));
       expect(await deploymentObjectOf(fixture).callableConnection(connection.id)).toMatchObject({
         id: connection.id,
         ended: false,

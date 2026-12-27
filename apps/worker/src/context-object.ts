@@ -88,7 +88,14 @@ import {
 } from "./connection-call-rows.ts";
 import { contextFile } from "./context-file.ts";
 import { heldWaiting } from "./held-change-rows.ts";
-import { forgetOldKeys, holdsKeys, rememberKey, repeatedKey } from "./keys.ts";
+import {
+  callerKey,
+  forgetKeysOf,
+  forgetOldKeys,
+  holdsKeys,
+  rememberKey,
+  repeatedKey,
+} from "./keys.ts";
 import { climb, releaseOf, type StuckUpgrade, stuckWords } from "./ladder.ts";
 import { logCall, logCallCorrected, logCallEnded } from "./log.ts";
 import { LIKE_ENOUGH, type MeaningIndex, NEAREST } from "./meaning.ts";
@@ -217,6 +224,15 @@ const HEARTBEAT = 60 * 1000;
 
 /** The Conversation tools that start a Run. */
 const STARTS_A_RUN: ReadonlySet<ConversationToolName> = new Set(["send_message", "retry_run"]);
+
+/**
+ * The Conversation tools whose keys remember the person's Message, words and all, so they are
+ * forgotten as the Conversation is cleared (section 4.5). No other tool's result holds any of it.
+ */
+const REMEMBERS_WORDS: readonly ConversationToolName[] = ["send_message", "retry_run"];
+
+/** The line the Call tools run in, one at a time. */
+const CALL_TOOLS = "call tools";
 
 /** Why a Message is refused when there is no Agent: the person mends it in the configuration. */
 const NO_AGENT: Record<NoAgent, string> = {
@@ -1070,6 +1086,7 @@ export function contextObject(
         }
         dropRuntimeTables(sql);
         forgetConversation(sql);
+        forgetKeysOf(sql, REMEMBERS_WORDS);
         if (key !== undefined) rememberKey(sql, { ...keyed, key, result });
         return result;
       });
@@ -1330,19 +1347,19 @@ export function contextObject(
       const { arrivedAt } = request;
       if (tool === "start_call") {
         const input = parsed.input as ConversationToolInput<"start_call">;
-        return this.oneAtATime(() =>
+        return this.oneAtATime(CALL_TOOLS, () =>
           this.keyed(tool, request, input.key, () => this.startCall(agent, input, arrivedAt)),
         );
       }
       if (tool === "end_call") {
         const input = parsed.input as ConversationToolInput<"end_call">;
-        return this.oneAtATime(() =>
+        return this.oneAtATime(CALL_TOOLS, () =>
           this.keyed(tool, request, input.key, () => this.endCall(input, arrivedAt)),
         );
       }
       if (tool === "note_call_alive") {
         const input = parsed.input as ConversationToolInput<"note_call_alive">;
-        return this.oneAtATime(() =>
+        return this.oneAtATime(CALL_TOOLS, () =>
           this.keyed(tool, request, input.key, () => this.callAlive(input, arrivedAt)),
         );
       }
@@ -1366,15 +1383,29 @@ export function contextObject(
 
     /**
      * Run a Conversation write under its key: a repeat answers as the first call did, and does
-     * nothing again.
+     * nothing again. The write waits on other objects before its key is remembered, so a repeat that
+     * comes meanwhile waits for the first and answers as it did; one that failed with no result
+     * leaves nothing remembered, and the next runs.
      */
-    private async keyed(
+    private keyed(
       tool: ConversationToolName,
       request: ToolRequest,
       key: string | undefined,
       run: () => Promise<ToolResult<unknown>>,
     ): Promise<ToolResult<unknown>> {
-      // One of the Call tools may have waited here for the one before it.
+      const runOnce = () => this.runUnderKey(tool, request, key, run);
+      if (key === undefined) return runOnce();
+      return this.oneAtATime(`key ${callerKey(request.caller)} ${key}`, runOnce);
+    }
+
+    /** Run a Conversation write unless its key is remembered, and remember its result under it. */
+    private async runUnderKey(
+      tool: ConversationToolName,
+      request: ToolRequest,
+      key: string | undefined,
+      run: () => Promise<ToolResult<unknown>>,
+    ): Promise<ToolResult<unknown>> {
+      // It may have waited for the call before it, with its key or, a Call tool, for any.
       if (!(await this.stillHere())) return notReachable();
       const sql = this.ctx.storage.sql;
       const keyed = { caller: request.caller, key, tool, at: request.arrivedAt };
@@ -1385,17 +1416,23 @@ export function contextObject(
       return result;
     }
 
-    /** The last Call tool going or waiting: they run one at a time. */
-    #callTools: Promise<unknown> = Promise.resolve();
+    /** The last call going or waiting in each line of calls that run one at a time. */
+    #lines = new Map<string, Promise<unknown>>();
 
     /**
-     * Run a Call tool once the one before it has finished, so a Device's start, sign of life and
-     * end of a Call are taken in the order they came. Each end still names the state it read, since
-     * the alarm and the Deployment object end Calls outside this line.
+     * Run a call once the one before it in its line has finished, however it did. The Call tools
+     * share one line, so a Device's start, sign of life and end of a Call are taken in the order
+     * they came; each end still names the state it read, since the alarm and the Deployment object
+     * end Calls outside it. The Conversation writes a caller gives one key share another.
      */
-    private oneAtATime<T>(run: () => Promise<T>): Promise<T> {
-      const going = this.#callTools.then(run, run);
-      this.#callTools = going.catch(() => {});
+    private oneAtATime<T>(line: string, run: () => Promise<T>): Promise<T> {
+      const going = (this.#lines.get(line) ?? Promise.resolve()).then(run);
+      const over = going
+        .catch(() => {})
+        .then(() => {
+          if (this.#lines.get(line) === over) this.#lines.delete(line);
+        });
+      this.#lines.set(line, over);
       return going;
     }
 
@@ -1687,10 +1724,13 @@ export function contextObject(
     ): Promise<ToolResult<unknown>> {
       const allowed = await this.mayStartRun(agent, at);
       if (!allowed.ok) return allowed;
+      const spoken = input.spoken ?? false;
+      // A spoken Message has no key: the screen looks for its own among those its composer sent.
+      const key = spoken ? null : (input.key ?? null);
       const sent = await this.beforeDeletion(() =>
         agent.send(
           this.ctx.storage,
-          { words: input.words, spoken: input.spoken ?? false, at },
+          { words: input.words, spoken, at, key },
           this.bearings(at, allowed.value.otherContexts),
         ),
       );

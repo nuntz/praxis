@@ -108,7 +108,14 @@ export function holdsRuntimeTables(sql: SqlStorage): boolean {
  * holds what the screen shows. (The runtime calls its records entries; they are never Entries.)
  */
 const MESSAGE_KIND = "praxis.message";
-type MessageData = { id: string; words: string; spoken: boolean; at: number };
+type MessageData = {
+  id: string;
+  words: string;
+  spoken: boolean;
+  at: number;
+  /** The key it was sent with, or null; absent from one kept before a Message kept its key. */
+  key?: string | null;
+};
 
 /**
  * The kind of record the runtime keeps the clock starting a Brief or a Review as. Its data says
@@ -712,7 +719,7 @@ export class ContextAgent {
    */
   async send(
     storage: DurableObjectStorage,
-    message: { words: string; spoken: boolean; at: number },
+    message: { words: string; spoken: boolean; at: number; key: string | null },
     bearings: Bearings,
   ): Promise<PersonMessage> {
     const { harness, root } = await this.open(storage);
@@ -1350,6 +1357,7 @@ function personMessage(data: MessageData): PersonMessage {
     words: data.words,
     at: instantToIso(data.at),
     spoken: data.spoken,
+    key: data.key ?? null,
     notice: null,
   };
 }

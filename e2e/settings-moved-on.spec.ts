@@ -97,6 +97,7 @@ test("an item marked while the one the Trash was opened at is still read for kee
         words: "Tidy up.",
         at: new Date().toISOString(),
         spoken: false,
+        key: null,
         notice: null,
       },
     ];

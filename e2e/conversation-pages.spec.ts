@@ -37,6 +37,7 @@ function said(tag: string, exchanges: number[]): Message[] {
       words: `Question ${at} ${tag}`,
       at: new Date(start + at * 60 * 1000).toISOString(),
       spoken: false,
+      key: null,
       notice: null,
     },
     {

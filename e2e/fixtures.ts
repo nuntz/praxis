@@ -1264,7 +1264,15 @@ export async function answeredWith(page: Page, calls: RunCall[]) {
         answers: "person-message",
         clock: null,
       },
-      { id: "person-message", from: "person", words: "Tidy up.", at, spoken: false, notice: null },
+      {
+        id: "person-message",
+        from: "person",
+        words: "Tidy up.",
+        at,
+        spoken: false,
+        key: null,
+        notice: null,
+      },
     ];
     await route.fulfill({ response: answer, json: { ok: true, value: { ...value, items } } });
   });

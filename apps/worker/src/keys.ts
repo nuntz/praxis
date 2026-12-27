@@ -58,6 +58,11 @@ export function forgetOldKeys(sql: SqlStorage, at: number): void {
   sql.exec(`DELETE FROM write_keys WHERE at <= ?`, keysForgottenBy(at));
 }
 
+/** Forget every key given to one of these tools, as what it remembers is dropped. */
+export function forgetKeysOf(sql: SqlStorage, tools: readonly string[]): void {
+  for (const tool of tools) sql.exec(`DELETE FROM write_keys WHERE tool = ?`, tool);
+}
+
 /** Whether any key is still remembered, so there is something left to forget. */
 export function holdsKeys(sql: SqlStorage): boolean {
   return sql.exec(`SELECT 1 FROM write_keys LIMIT 1`).toArray().length > 0;
