@@ -89,7 +89,8 @@ export type LateRefusals<C extends SentInOrder = PageChange> = {
   shows: (page: PageShown) => void;
   /**
    * Say why a change to a record, made from the Journal, was refused late, where that record's own
-   * page is the one shown: whether it was.
+   * page is the one shown, its column in view: whether it was. On one out of view, as behind a
+   * phone's Journal tab, it would be said to nobody.
    */
   saidOnItsPage: (of: Opened, why: NotMade) => boolean;
   /**
@@ -254,7 +255,8 @@ export function createLateRefusals<C extends SentInOrder>({
         if (shown === page) shown = null;
       });
     },
-    saidOnItsPage: (of, why) => shown?.saysItsOwn(of, of, why.message) ?? false,
+    saidOnItsPage: (of, why) =>
+      seenNow?.() === true && shown?.saysItsOwn(of, of, why.message) === true,
     seenWhile(columnShown) {
       seenNow = columnShown;
       onCleanup(() => {

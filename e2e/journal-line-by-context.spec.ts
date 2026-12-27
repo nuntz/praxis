@@ -225,6 +225,22 @@ for (const drawnAgain of ["switch of Context", "new time zone"]) {
   });
 }
 
+test("an Entry deleted after a switch of Context and back is still said to be in the Trash as a read of it from before the switch lands", async ({
+  page,
+}, testInfo) => {
+  const screen = await overJournal(page, testInfo);
+  const read = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/get_entry$`));
+  await screen.elsewhere("mark_standing", { id: screen.entry.id });
+  await read.served();
+  await screen.leave();
+  await screen.back();
+  await changeMade(screen, DELETE);
+  await read.release();
+  await drawn(page);
+  await expect(screen.line).toHaveText(`${HALL} is in the Trash. Restore`);
+  await wayBackWorks(screen, DELETE);
+});
+
 test("the line is drawn on coming back with no words to announce, and is a status once the Journal is read", async ({
   page,
 }, testInfo) => {

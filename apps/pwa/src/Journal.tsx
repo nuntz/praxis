@@ -550,6 +550,7 @@ export function Journal(props: {
    * in quick succession read it twice.
    */
   const readEntry = latestReadEach(async (current, id) => {
+    const toldAsSent = told();
     const result = await callTool("get_entry", { id });
     if (!current()) return;
     if (!result.ok) {
@@ -560,8 +561,9 @@ export function Journal(props: {
       return;
     }
     showEntry(result.value);
-    // Back from the Trash, however it came back, it is no longer said to be there.
-    const said = told();
+    // Back from the Trash, however it came back, it is no longer said to be there. This column gone,
+    // what the line says since is of a delete this read may be from before.
+    const said = columnGone ? toldAsSent : told();
     if (said?.restores?.id === id) contextLine.gives(said, null);
     if (entryPage()?.id === id) entryPage()?.setGone(null);
   });
@@ -1646,6 +1648,9 @@ function EntryItem(props: {
   // The move sent last, and why it was not made, while its form says so.
   let moveOut: JournalChangeOut | undefined;
   let formSays: SaidAlone | undefined;
+  // The row gone, as its Entry is moved or deleted elsewhere, its form says nothing more. Ended once
+  // the column would have gone with it, whose going makes late what the form says still.
+  onCleanup(() => queueMicrotask(() => formSays?.ended()));
   /** A move is sent: refused, its form says why by the reason alone, or, that gone, it is late. */
   function moveSent(move: ConfirmedMove): MoveOut {
     const sent: ChangeSent<Changed> = {

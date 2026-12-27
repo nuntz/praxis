@@ -251,6 +251,56 @@ test("a refusal said by the Move form, closed by the person before a switch of C
   await expect(screen.late).toHaveCount(0);
 });
 
+/** Move the Entry, with its Tasks, to the other Context from elsewhere. */
+async function movedElsewhere(screen: Screen) {
+  const record = { kind: "entry", id: screen.entry.id };
+  const { unit } = await screen.elsewhere("get_move_unit", record);
+  const { items } = await callDeploymentTool(screen.page, "list_contexts", {});
+  await callDeploymentTool(screen.page, "move_record", {
+    from: screen.id,
+    to: items.find((context: { name: string }) => context.name === screen.home).id,
+    record,
+    unit: (unit as { id: string }[]).map((moving) => moving.id),
+  });
+}
+
+test("a move left with no answer, said by its form, is not said on coming back once its Entry has gone from the Journal", async ({
+  page,
+}, testInfo) => {
+  const screen = await overJournal(page, testInfo);
+  await routeOnce(page, /\/tools\/move_record$/, unreached);
+  await MOVE.make(screen);
+  const form = screen.row.getByRole("form", { name: "Move this Entry to another Context" });
+  await expect(form.getByRole("alert")).toHaveText(UNREACHED);
+  // Made all the same, its answer lost.
+  await movedElsewhere(screen);
+  await expect(screen.row).toHaveCount(0);
+  await screen.leave();
+  await screen.comeBack();
+  await journalDot(page, testInfo, false);
+  await showTab(page, testInfo, "Journal");
+  await expect(screen.journal.getByText("Errands", { exact: true })).toBeVisible();
+  await expect(screen.late).toHaveCount(0);
+});
+
+test("a Task's finish sent from the Journal and refused late, its Task's page open where Attention is not shown, is named under the Journal", async ({
+  page,
+}, testInfo) => {
+  const screen = await overJournal(page, testInfo);
+  const call = await changeOut(screen, FINISH, refuse);
+  await screen.leave();
+  await screen.back();
+  const opened = await openTaskPage(screen, BRUSH);
+  // Behind the Journal on a phone, and behind the Agent in the side panel.
+  await showTab(page, testInfo, onPhone(testInfo) ? "Journal" : "Agent");
+  await expect(opened).toBeHidden();
+  await answered(page, "finish_task", call);
+  await expect(screen.late).toHaveText([`${FINISH.refused(screen)} ${REASON}`]);
+  await showTab(page, testInfo, "Attention");
+  await expect(opened).toBeVisible();
+  await expect(opened.getByRole("alert")).toHaveCount(0);
+});
+
 for (const change of [FINISH, DUE]) {
   test(`${change.named} sent from the Journal and refused late, its Task's page shown by then, is said on that page and nowhere else`, async ({
     page,
@@ -390,15 +440,7 @@ test.describe("the record's name in a late refusal", () => {
   }, testInfo) => {
     const screen = await overJournal(page, testInfo);
     await refusedAway(screen, UNLINK);
-    const record = { kind: "entry", id: screen.entry.id };
-    const { unit } = await screen.elsewhere("get_move_unit", record);
-    const { items } = await callDeploymentTool(page, "list_contexts", {});
-    await callDeploymentTool(page, "move_record", {
-      from: screen.id,
-      to: items.find((context: { name: string }) => context.name === screen.home).id,
-      record,
-      unit: (unit as { id: string }[]).map((moving) => moving.id),
-    });
+    await movedElsewhere(screen);
     await screen.back();
     await screen.late.getByRole("link", { name: HALL }).click();
     await expect(screen.late).toHaveText([
