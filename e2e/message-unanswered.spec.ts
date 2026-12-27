@@ -1,5 +1,5 @@
 import type { Locator, Page, Route } from "@playwright/test";
-import { capInTheWay, type MessagesPage } from "@praxis/domain";
+import { capInTheWay, type Message, type MessagesPage } from "@praxis/domain";
 import {
   callContextTool,
   capStandIn,
@@ -9,6 +9,7 @@ import {
   heard,
   holdCall,
   holdMessages,
+  holdNext,
   leaveByDone,
   openEntryPage,
   openJournal,
@@ -183,6 +184,28 @@ test("words sent with no answer and typed into since stay, changed, once their M
   await expect(composer).toHaveValue(changed);
 });
 
+test("words sent with no answer, typed into and put back as they were, are the words sent, and leave once their Message is found", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Put back");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send } = await open();
+  await loseNextAnswer(page);
+  const words = `Say: Book the ferry ${tag}`;
+  await send(words);
+  await expect(conversation.getByText(UNREACHED, { exact: true })).toBeVisible();
+  await composer.evaluate((field) => (field as HTMLTextAreaElement).setSelectionRange(8, 8));
+  await composer.pressSequentially("s");
+  await expect(composer).not.toHaveValue(words);
+  await composer.press("Backspace");
+  await expect(composer).toHaveValue(words);
+
+  await expect.poll(live.held).toBe(2);
+  live.release();
+  await expect(messages).toHaveCount(2);
+  await expect(composer).toHaveValue("");
+});
+
 test("a Message never made keeps its words and its problem, and Send pressed again makes it once", async ({
   page,
 }, testInfo) => {
@@ -255,6 +278,75 @@ test("the words changed before Send is pressed again are a new Message, beside t
   const made = await madeIn(page, id);
   expect(made.map(({ words }) => words)).toEqual([second, first]);
   expect(made[0]?.key).not.toBe(made[1]?.key);
+});
+
+test("the words changed and sent again with no answer either, the Message found takes the problem of both away", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Changed, lost");
+  const { conversation, composer, messages, send } = await open();
+  await loseNextSend(page);
+  await send(`Say: Fix the gate ${tag}`);
+  const problem = conversation.getByText(UNREACHED, { exact: true });
+  await expect(problem).toBeVisible();
+
+  // The second is shown before its call fails, so nothing new is said of it.
+  await loseNextAnswer(page, () => expect(messages).toHaveCount(2));
+  await send(`Say: Fix the gate and the latch ${tag}`);
+  await expect(composer).toHaveValue("");
+  await expect(problem).toHaveCount(0);
+});
+
+test("Send pressed again once more than a page was said elsewhere takes the words out, and shows the Message where it is, not as the newest", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Further back");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send, sendButton } = await open();
+  await loseNextAnswer(page);
+  await send(`Say: Long ago ${tag}`);
+  const problem = conversation.getByText(UNREACHED, { exact: true });
+  await expect(problem).toBeVisible();
+  await expect.poll(live.held).toBe(2);
+  // The newest page as it stands once that much was said: it holds none of the Message.
+  const newest: Message[] = [
+    {
+      id: `answered-${tag}`,
+      from: "agent",
+      words: `Said since ${tag}`,
+      run: { id: `run-${tag}`, calls: [], ended: "answered", cost: 0 },
+      answers: `asked-${tag}`,
+      clock: null,
+    },
+    {
+      id: `asked-${tag}`,
+      from: "person",
+      words: `Asked elsewhere ${tag}`,
+      at: new Date(Date.now() + 60_000).toISOString(),
+      spoken: false,
+      key: null,
+      notice: null,
+    },
+  ];
+  await page.route(/\/tools\/list_messages$/, async (route) => {
+    const answer = await route.fetch();
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    await route.fulfill({
+      response: answer,
+      json: { ok: true, value: { ...value, items: newest, next_cursor: "1" } },
+    });
+  });
+  await live.lose();
+  await expect(messages).toHaveCount(2);
+  const working = await timesSaid(page, /^Agent working/);
+
+  await sendButton.click();
+  await expect(composer).toHaveValue("");
+  await expect(problem).toHaveCount(0);
+  await drawn(page);
+  await expect(messages).toHaveCount(2);
+  await expect(messages.last()).toContainText(`Said since ${tag}`);
+  expect(await working()).toBe(0);
 });
 
 test("the same words sent twice in earnest, both answered, are two Messages", async ({
@@ -450,6 +542,69 @@ test("a Message on its way as the Conversation is cleared is in the new one, and
   await expect(messages.first()).toContainText(words);
   await expect(composer).toHaveValue("");
   await expect(conversation.getByText(UNREACHED, { exact: true })).toHaveCount(0);
+});
+
+test("the Conversation cleared as a Message's answer is on its way back shows nothing of the cleared Message, and its words stay as a draft", async ({
+  page,
+}, testInfo) => {
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Cleared under it");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send, sendButton } = await open();
+  await loseNextAnswer(page);
+  const words = `Say: Rake the leaves ${tag}`;
+  await send(words);
+  const problem = conversation.getByText(UNREACHED, { exact: true });
+  await expect(problem).toBeVisible();
+  await expect.poll(live.held).toBe(2);
+  await runsEnded(page, id);
+  // Answered with the first send's Message, and held there as the Conversation is cleared.
+  const answer = await holdNext(page, SEND);
+  await sendButton.click();
+  await answer.served();
+  const readAfresh = page.waitForResponse(/\/tools\/list_messages$/);
+  await clearElsewhere(page, id);
+  await readAfresh;
+
+  await answer.release();
+  await expect(problem).toHaveCount(0);
+  await expect(sendButton).toBeEnabled();
+  await expect(composer).toHaveValue(words);
+  await expect(messages).toHaveCount(0);
+  await sendButton.click();
+  await expect(composer).toHaveValue("");
+  await expect(messages).toHaveCount(1);
+  expect(await madeIn(page, id)).toMatchObject([{ words }]);
+});
+
+test("a Message found leaves a problem shown since in the same words, as of a Run that could not be tried again", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Same words");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send } = await open();
+  await send(`Unreachable once: are you there ${tag}`);
+  // The Message, and again with its Notice.
+  await expect.poll(live.held).toBe(2);
+  live.release();
+  const again = messages.getByRole("button", { name: "Try again", exact: true });
+  await expect(again).toBeVisible();
+  await loseNextAnswer(page);
+  await send(`Say: Oil the hinges ${tag}`);
+  const problem = conversation.getByText(UNREACHED, { exact: true });
+  await expect(problem).toBeVisible();
+  await expect.poll(live.held).toBe(2);
+
+  await routeOnce(page, /\/tools\/retry_run$/, (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed", (request) =>
+    request.url().endsWith("/tools/retry_run"),
+  );
+  await again.click();
+  await failed;
+  await drawn(page);
+  live.release();
+  await expect(messages).toHaveCount(3);
+  await expect(composer).toHaveValue("");
+  await expect(problem).toBeVisible();
 });
 
 test("a Message found takes away its own send's problem, and no other shown since", async ({

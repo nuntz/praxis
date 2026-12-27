@@ -107,8 +107,8 @@ const say = (text: string) => setSaid({ text });
  */
 function problemLine() {
   const [problem, changeProblem] = createSignal<string | null>(null);
-  // Counts each time the line was set, so a problem taken back is the one shown then, and not
-  // another since in the same words.
+  // Counts each time the line was set, so what is taken back is what it held then, and not another
+  // call's problem since in the same words.
   let sets = 0;
   const setProblem = (words: string | null) => {
     sets += 1;
@@ -132,17 +132,17 @@ function problemLine() {
     problem,
     /** Show it, or none, and say nothing: as a Call's voice says its own. */
     setProblem,
-    /**
-     * Show it, and say it as it comes, or once its line shows again. Returns how to take it back,
-     * which leaves the line be once it holds anything else.
-     */
-    showProblem(words: string): () => void {
+    /** Show it, and say it as it comes, or once its line shows again. */
+    showProblem(words: string) {
       setProblem(words);
-      const mine = sets;
       unsaid = online() ? null : words;
       if (unsaid === null) say(words);
+    },
+    /** How to take back what the line holds now, which leaves it be once it was set again. */
+    takesProblemBack(): () => void {
+      const now = sets;
       return () => {
-        if (sets === mine) setProblem(null);
+        if (sets === now) setProblem(null);
       };
     },
   };
@@ -193,7 +193,7 @@ export function Conversation(props: {
   const [writing, setWriting] = createSignal<string | null>(null);
   // How many tool calls the Run going now has made, with the person's Message it answers.
   const [toolsSoFar, setToolsSoFar] = createSignal<LiveTools | null>(null);
-  const { problem, setProblem, showProblem } = problemLine();
+  const { problem, setProblem, showProblem, takesProblemBack } = problemLine();
   const [voice, setVoice] = createSignal<MessagesPage["voice"]>("no_key");
   // The Call going on this Device in this Context, and while one is being set up.
   const [call, setCall] = createSignal<DeviceCall | null>(null);
@@ -586,10 +586,16 @@ export function Conversation(props: {
   // The last Message sent, until it has its answer: kept past a call that failed with none, since
   // the Message may have been made all the same.
   let unanswered: Unanswered | null = null;
+  // How many times the Conversation was cleared, so a send knows whether it was while it was out.
+  let clears = 0;
 
-  /** The draft changed by the person: the words sent and not answered follow the edit. */
+  /**
+   * The draft changed by the person: the words sent and not answered follow the edit, and typed
+   * into and put back as they were, they are the words sent again.
+   */
   function changeDraft(after: string) {
-    if (unanswered?.span) {
+    if (unanswered?.words === after) unanswered.span = { start: 0, end: after.length };
+    else if (unanswered?.span) {
       unanswered.span = followEdit(draft(), after, [unanswered.span])[0] ?? null;
     }
     setDraft(after);
@@ -620,8 +626,9 @@ export function Conversation(props: {
       key: again?.key ?? crypto.randomUUID(),
       words,
       span: { start: 0, end: words.length },
-      takeProblemBack: again?.takeProblemBack ?? null,
+      takeProblemBack: takesProblemBack(),
     };
+    const clearsBefore = clears;
     unanswered = sent;
     setSending(true);
     try {
@@ -631,6 +638,15 @@ export function Conversation(props: {
         // no Message, so the words are sent once more, as a new one.
         sent.key = crypto.randomUUID();
         result = await callTool("send_message", { words, key: sent.key });
+      }
+      if (result.ok && clears !== clearsBefore) {
+        // Cleared while it was out: the Message may have gone with the rest or come after, so it is
+        // not placed from the answer but looked for in the newest page, as one left with none. The
+        // read is not waited for: the words can be sent again meanwhile.
+        sent.takeProblemBack();
+        setSending(false);
+        void newest.read();
+        return;
       }
       unanswered = null;
       if (!result.ok) {
@@ -643,13 +659,23 @@ export function Conversation(props: {
       if (sent.span) takeOut(sent.span);
       setProblem(null);
       setCallEnded(null);
-      placeAnswered(result.value.message);
+      const { message } = result.value;
+      // Sent before, and more than a page said elsewhere since, it stands further back than the
+      // Messages shown: the earlier pages bring it, in its place.
+      const furtherBack = messages.some(
+        (shown) => shown.from === "person" && shown.at > message.at,
+      );
+      if (!again || !furtherBack) placeAnswered(message);
       column.toNewest();
-      sayWorkingOn(result.value.message.id);
+      sayWorkingOn(message.id);
     } catch (error) {
+      // No longer on its way, so that it is looked for: the live channel may have brought the
+      // Message before its call failed.
       setSending(false);
-      // The live channel may have brought the Message before its call failed.
-      if (!findUnanswered()) sent.takeProblemBack = showProblem(unreachableMessage(error));
+      if (!findUnanswered()) {
+        showProblem(unreachableMessage(error));
+        sent.takeProblemBack = takesProblemBack();
+      }
     } finally {
       setSending(false);
     }
@@ -673,7 +699,7 @@ export function Conversation(props: {
     if (made === undefined) return false;
     unanswered = null;
     if (span) takeOut(span);
-    takeProblemBack?.();
+    takeProblemBack();
     setCallEnded(null);
     sayWorkingOn(made.id);
     return true;
@@ -884,10 +910,11 @@ export function Conversation(props: {
       // Cleared, from this Device or another: every Message is gone, and the Conversation starts
       // afresh from the newest page, read again, which holds what was said since.
       cleared: async () => {
+        clears += 1;
         // A Message left with no answer went too, if it was made, and its key with it: its words
         // are a draft like any other. One still on its way may come after the Clear.
         if (!sending()) {
-          unanswered?.takeProblemBack?.();
+          unanswered?.takeProblemBack();
           unanswered = null;
         }
         setMessages([]);
@@ -1663,8 +1690,8 @@ type Unanswered = {
    * it is accepted only they leave the draft: null once the person typed into them.
    */
   span: Anchor | null;
-  /** Take its problem off the line, once its call has failed. */
-  takeProblemBack: (() => void) | null;
+  /** Take off the line what it held as this was sent, or since its call failed, its problem. */
+  takeProblemBack: () => void;
 };
 
 /**
