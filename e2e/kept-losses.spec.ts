@@ -168,3 +168,81 @@ test("a retired Context's Delete form says nothing of what was typed where nothi
   await expect(form).toBeVisible();
   await expect(form.getByText(/You typed here/)).toHaveCount(0);
 });
+
+/** Type to the Agent in the Context shown, its Conversation brought into view. */
+async function typeToAgent(page: Page, testInfo: TestInfo, words: string) {
+  await showTab(page, testInfo, "Agent");
+  await page.getByRole("textbox", { name: /^Message the Agent in / }).fill(words);
+}
+
+test("the Release button's box names the words to the Agent another Context keeps, by its name as it is now, and those of the one shown as ever", async ({
+  page,
+}, testInfo) => {
+  const { id, own, home, leavePage, discard, opened } = await typedOnPage(page, testInfo);
+  await leavePage.click();
+  await discard.click();
+  await expect(opened).toHaveCount(0);
+  await typeToAgent(page, testInfo, "Ask about the paint");
+  await stageRelease(page, "kept-words");
+  await expect(releaseButton(page)).toBeVisible();
+  expect(await linesOf(page)).toEqual(["Your words to the Agent"]);
+
+  const renamed = `Attic ${own}`;
+  await callDeploymentTool(page, "rename_context", { id, name: renamed });
+  await expect(
+    page.getByRole("textbox", { name: `Message the Agent in ${renamed}` }),
+  ).toBeVisible();
+  await switchTo(page, home);
+  expect(await linesOf(page)).toEqual([`Your words to the Agent in ${renamed}`]);
+  await typeToAgent(page, testInfo, "Ask about the rugs");
+  expect((await linesOf(page)).toSorted()).toEqual([
+    "Your words to the Agent",
+    `Your words to the Agent in ${renamed}`,
+  ]);
+});
+
+test("a retired Context's Delete form names the words to the Agent last, or alone, and deleted, their line leaves the Release button's box", async ({
+  page,
+}, testInfo) => {
+  const { own, home, title, field, leavePage, opened } = await typedOnPage(page, testInfo);
+  // The phone's Agent tab is behind no page: the Entry's covers the Journal alone.
+  await typeToAgent(page, testInfo, "Ask about the paint");
+  const contexts = await openSettings(page, "Contexts");
+  const form = contexts.getByRole("form", { name: `Delete ${own}`, exact: true });
+  const said = form.getByText(/^You typed here and did not save/);
+  const deleting = async () => {
+    await retireFromRow(page, own);
+    await openSettings(page, "Contexts");
+    await behindMore(contextRow(page, own), own, "Delete…");
+  };
+  await deleting();
+  await expect(said).toHaveText(
+    `You typed here and did not save: your changes to an Entry's words, your new Task for an Entry and your words to the Agent. Bring ${own} back first to keep them.`,
+  );
+  await form.getByRole("button", { name: "Keep it" }).click();
+  await behindMore(contextRow(page, own), own, "Bring back");
+  await expect(contextRow(page, own).getByText(/Retired/)).toHaveCount(0);
+  await leaveByDone(page);
+  await switchTo(page, own);
+  await showTab(page, testInfo, "Journal");
+  await field.fill(WORDS);
+  await title.fill("");
+  await leavePage.click();
+  await expect(opened).toHaveCount(0);
+
+  await openSettings(page, "Contexts");
+  await deleting();
+  await expect(said).toHaveText(
+    `You typed here and did not save: your words to the Agent. Bring ${own} back first to keep them.`,
+  );
+  await stageRelease(page, "kept-words-deleted");
+  await expect(releaseButton(page)).toBeVisible();
+  expect(await linesOf(page)).toContain(`Your words to the Agent in ${own}`);
+  await form.getByRole("textbox", { name: `Type ${own} to delete it`, exact: true }).fill(own);
+  await form.getByRole("button", { name: `Delete ${own} for good`, exact: true }).click();
+  await expect(contexts.getByText(`${own} is deleted for good.`, { exact: true })).toBeVisible();
+  await leaveByDone(page);
+  await switchTo(page, home);
+  await typeToAgent(page, testInfo, "Half a thought");
+  expect(await linesOf(page)).toEqual(["Your words to the Agent"]);
+});

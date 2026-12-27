@@ -1,5 +1,4 @@
 import {
-  type ContextListing,
   type Entry,
   inlineTasksAdded,
   isHeld,
@@ -601,18 +600,4 @@ export function pageLosses(page: KeptPage, context: string | null): string[] {
     ...(page.changed() ? [`Your changes to an Entry's words${where}, not saved`] : []),
     ...(page.typed() ? [`Your new Task for an Entry${where}, not added`] : []),
   ];
-}
-
-/**
- * What was typed on the page of a Context and not saved, as the form that deletes the Context says
- * it goes too (section 10.4), or null where there is nothing.
- */
-export function typedThere(context: ContextListing): string | null {
-  const page = entryPageIn(context.id).page();
-  const typed = [
-    ...(page?.changed() ? ["your changes to an Entry's words"] : []),
-    ...(page?.typed() ? ["your new Task for an Entry"] : []),
-  ];
-  if (typed.length === 0) return null;
-  return `You typed here and did not save: ${typed.join(" and ")}. Bring ${context.name} back first to keep them.`;
 }

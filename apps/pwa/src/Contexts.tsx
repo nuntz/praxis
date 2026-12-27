@@ -22,7 +22,7 @@ import { deviceTimeZone } from "./device.ts";
 import { ExportMade, MakeExport } from "./Export.tsx";
 import { typedNewName } from "./follow-record.ts";
 import { focusIfLost, focusOpened } from "./hand-focus.ts";
-import { typedThere } from "./kept-page.ts";
+import { typedThere } from "./kept-undrawn.ts";
 import { latestRead } from "./latest-read.ts";
 import { marksSentOnLeaving } from "./leaving.tsx";
 import { closedByEscape } from "./opened-form.ts";
