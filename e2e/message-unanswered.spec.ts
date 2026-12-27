@@ -297,7 +297,7 @@ test("the words changed and sent again with no answer either, the Message found 
   await expect(problem).toHaveCount(0);
 });
 
-test("Send pressed again once more than a page was said elsewhere takes the words out, and shows the Message where it is, not as the newest", async ({
+test("Send pressed again once more than a page was said elsewhere takes the words out, and does not show the Message as the newest", async ({
   page,
 }, testInfo) => {
   const { tag, open } = await conversationOfOwn(page, testInfo, "Further back");
@@ -347,6 +347,35 @@ test("Send pressed again once more than a page was said elsewhere takes the word
   await expect(messages).toHaveCount(2);
   await expect(messages.last()).toContainText(`Said since ${tag}`);
   expect(await working()).toBe(0);
+});
+
+test("Send pressed again once a later Message was brought and the first was not shows both, each in its place", async ({
+  page,
+}, testInfo) => {
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Between");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send, sendButton } = await open();
+  await loseNextAnswer(page);
+  const words = `Say: First ${tag}`;
+  await send(words);
+  await expect(conversation.getByText(UNREACHED, { exact: true })).toBeVisible();
+  await expect.poll(live.held).toBe(2);
+  // Lost with the live channel, and the newest page not read as it joins again.
+  await routeOnce(page, /\/tools\/list_messages$/, (route) =>
+    route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not read." } } }),
+  );
+  await live.lose();
+  await callContextTool(page, id, "send_message", { words: `Say: Later ${tag}` });
+  await expect.poll(live.held).toBe(2);
+  live.release();
+  await expect(messages).toHaveCount(2);
+  await expect(composer).toHaveValue(words);
+
+  await sendButton.click();
+  await expect(composer).toHaveValue("");
+  await expect(messages).toHaveCount(4);
+  await expect(messages.first()).toContainText(words);
+  expect(await runs(page, id)).toHaveLength(2);
 });
 
 test("the same words sent twice in earnest, both answered, are two Messages", async ({
@@ -542,6 +571,34 @@ test("a Message on its way as the Conversation is cleared is in the new one, and
   await expect(messages.first()).toContainText(words);
   await expect(composer).toHaveValue("");
   await expect(conversation.getByText(UNREACHED, { exact: true })).toHaveCount(0);
+});
+
+test("a Message on its way as the Conversation is cleared, brought before its answer, takes its words out though the newest page is not read", async ({
+  page,
+}, testInfo) => {
+  const { tag, id, open } = await conversationOfOwn(page, testInfo, "Answered through a Clear");
+  const { composer, messages, send } = await open();
+  await send(`Say: Before ${tag}`);
+  await expect(messages).toHaveCount(2);
+  await runsEnded(page, id);
+  const out = await holdCall(page, SEND, async (route) => {
+    const answer = await route.fetch();
+    await expect(messages).toHaveCount(2);
+    await route.fulfill({ response: answer });
+  });
+  const words = `Say: Since ${tag}`;
+  await send(words);
+  await out.asked();
+  const readAfresh = page.waitForResponse(/\/tools\/list_messages$/);
+  await clearElsewhere(page, id);
+  await readAfresh;
+  await expect(messages).toHaveCount(0);
+
+  await page.route(/\/tools\/list_messages$/, (route) => route.abort());
+  out.letGo();
+  await expect(composer).toHaveValue("");
+  await expect(messages).toHaveCount(2);
+  await expect(messages.first()).toContainText(words);
 });
 
 test("the Conversation cleared as a Message's answer is on its way back shows nothing of the cleared Message, and its words stay as a draft", async ({

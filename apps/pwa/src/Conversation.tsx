@@ -641,11 +641,12 @@ export function Conversation(props: {
       }
       if (result.ok && clears !== clearsBefore) {
         // Cleared while it was out: the Message may have gone with the rest or come after, so it is
-        // not placed from the answer but looked for in the newest page, as one left with none. The
-        // read is not waited for: the words can be sent again meanwhile.
+        // not placed from the answer but looked for, as one left with none, among those brought
+        // since, then in the newest page. That read is not waited for: the words can be sent again
+        // meanwhile.
         sent.takeProblemBack();
         setSending(false);
-        void newest.read();
+        if (!findUnanswered()) void newest.read();
         return;
       }
       unanswered = null;
@@ -660,12 +661,11 @@ export function Conversation(props: {
       setProblem(null);
       setCallEnded(null);
       const { message } = result.value;
-      // Sent before, and more than a page said elsewhere since, it stands further back than the
-      // Messages shown: the earlier pages bring it, in its place.
-      const furtherBack = messages.some(
-        (shown) => shown.from === "person" && shown.at > message.at,
-      );
-      if (!again || !furtherBack) placeAnswered(message);
+      // Sent before, with a later one shown since, it is not the newest: the newest page brings it
+      // in its place, or an earlier one, once more than a page was said since.
+      const overtaken = messages.some((shown) => shown.from === "person" && shown.at > message.at);
+      if (again && overtaken) void newest.read();
+      else placeAnswered(message);
       column.toNewest();
       sayWorkingOn(message.id);
     } catch (error) {
