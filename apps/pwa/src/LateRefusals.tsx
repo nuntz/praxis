@@ -1,30 +1,53 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { focusInOrLost, focusInView } from "./hand-focus.ts";
-import type { LateRefusal, LateRefusals, LateSaid } from "./late-refusals.ts";
+import type { LateRefusal, LateRefusals, LateSaid, SentInOrder } from "./late-refusals.ts";
+import { notDoneNaming, recordOfChange } from "./late-words.ts";
+import type { PageChange } from "./page-changes.ts";
+import { type LinkFollowed, RecordLink } from "./RecordLink.tsx";
 
 /** A field typed in, or a day picked in, which sends what it holds as it is left. */
 export const EDITED_FIELD = "input:not([type=checkbox]), textarea";
 
 /**
  * The late refusals of the Context shown, together, on the page over Attention or on the line at
- * its top (section 8.3): each says what was not done, then why, with Try again where it is offered.
+ * its top (section 8.3), or in the Journal, under its line or on an Entry's page over it (section
+ * 8.4): each says what was not done, then why, with Try again where it is offered.
  * Each is announced as it comes, and again as its Try again is refused, the same words too, but for
  * one the screen's region reads out: an alert is announced as it comes into view, and that one would
  * be heard twice.
  */
-export function LateRefusalsSaid(props: {
-  late: LateRefusals;
-  /** Where they are said: each on a page is an alert, as the page's own is, the line a status. */
+export function LateRefusalsSaid<C extends SentInOrder = PageChange>(props: {
+  late: LateRefusals<C>;
+  /**
+   * Where they are said: each on a page is an alert, as the page's own is, and under the Journal,
+   * where its problem line is one; Attention's line is a status.
+   */
   on: "page" | "line";
   /** Under a page, which says them in the line's place. */
-  covered?: boolean;
-  onTryAgain: (refusal: LateRefusal) => void;
+  covered?: boolean | undefined;
+  /** Given in the Journal: each names its record by a link, followed to where that is now. */
+  onFollow?: (link: LinkFollowed) => void;
+  /** Given where Try again is offered. */
+  onTryAgain?: (refusal: LateRefusal<C>) => void;
   /**
    * A Try again went with the focus on it, and none after it is there to take it: with its refusal
    * (`gone`), or alone, its refusal said still.
    */
-  onFocusLost: (refusal: LateRefusal, gone: boolean) => void;
+  onFocusLost?: (refusal: LateRefusal<C>, gone: boolean) => void;
 }) {
+  /** What was not done, its record's name a link where links are followed. */
+  function what(refusal: LateRefusal<C>, said: LateSaid) {
+    const { onFollow } = props;
+    if (!onFollow) return said.what;
+    const { before, after } = notDoneNaming(refusal.change.sent, refusal.mayBeMade());
+    return (
+      <>
+        {before}
+        <RecordLink record={recordOfChange(refusal.change.sent)} onFollow={onFollow} />
+        {after}
+      </>
+    );
+  }
   return (
     <Show when={!props.covered && props.late.standing().length > 0}>
       <div class="late-refusals">
@@ -38,9 +61,9 @@ export function LateRefusalsSaid(props: {
               aria-atomic="true"
             >
               <Show when={refusal.says()} keyed>
-                {({ what, why }) => (
+                {(said) => (
                   <span>
-                    {what} {why}
+                    {what(refusal, said)} {said.why}
                   </span>
                 )}
               </Show>
@@ -48,11 +71,11 @@ export function LateRefusalsSaid(props: {
                 {" "}
                 <TryAgain
                   busy={refusal.out()}
-                  onPress={() => props.onTryAgain(refusal)}
+                  onPress={() => props.onTryAgain?.(refusal)}
                   onFocusLost={() => {
                     const gone = !props.late.standing().includes(refusal);
                     // Said still, with its Try again, somewhere else: the page it was on closed.
-                    if (gone || !refusal.again()) props.onFocusLost(refusal, gone);
+                    if (gone || !refusal.again()) props.onFocusLost?.(refusal, gone);
                   }}
                 />
               </Show>
@@ -64,13 +87,19 @@ export function LateRefusalsSaid(props: {
   );
 }
 
+/** What is read out: what is said still, and what came unseen, given once. */
+type ReadOut = {
+  standing: () => { says: () => LateSaid }[];
+  takeUnsaid: () => LateSaid[];
+};
+
 /**
  * The late refusals of the Context shown that came unseen, in the screen's one region (section
  * 8.11), beside what the Conversation says there: each a piece of its own, added and never put in
  * another's place, so of two that come together both are heard. While `held`, none is added, and
  * all that came are once it is not. Each goes as its refusal does, which is announced by nothing.
  */
-export function LateRefusalsReadOut(props: { late: LateRefusals; held: boolean }) {
+export function LateRefusalsReadOut(props: { late: ReadOut; held: boolean }) {
   const [readOut, setReadOut] = createSignal<LateSaid[]>([]);
   createEffect(() => {
     if (props.held) return;

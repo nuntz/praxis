@@ -1,14 +1,20 @@
-import { type Author, type Entry, isHeld, type Version } from "@praxis/domain";
+import { type Author, type Entry, isHeld, summarizeWords, type Version } from "@praxis/domain";
 import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import { authorName } from "./authors.ts";
 import { Comparison } from "./Comparison.tsx";
 import { followedRead } from "./followed-read.ts";
+import type { JournalChangeOut } from "./journal-line.ts";
+import { type Changed, type ChangeSent, madeOrNot } from "./late-words.ts";
 import { useLive } from "./live-context.ts";
 import { online } from "./online.ts";
-import { unreachableMessage, useCallTool } from "./tools.ts";
+import { useCallTool } from "./tools.ts";
 
 /** How many Versions are shown at first, and how many more each "Show earlier Versions" shows. */
 const SHOWN_AT_ONCE = 5;
+
+/** Why a Version was not restored, the Entry's words changed since. */
+const VERSIONS_STALE =
+  "This Entry changed since its Versions were shown, so nothing was restored. Close the Versions and open them again to see them as they now are.";
 
 /**
  * An Entry's Versions, newest first, each headed by whose change replaced its words and compared
@@ -22,6 +28,9 @@ export function Versions(props: {
   /** The time of day of an instant, in the Context's time zone. */
   formatTime: (at: string) => string;
   onEntry: (entry: Entry) => void;
+  /** A Version's Restore is sent. */
+  onSending: () => JournalChangeOut;
+  /** They could not be read. */
   onProblem: (message: string) => void;
 }) {
   const callTool = useCallTool();
@@ -75,22 +84,26 @@ export function Versions(props: {
   async function restore(version: Version) {
     if (sending()) return;
     setSending(true);
+    const { id, words } = props.entry;
+    const input = { id, restore: version.version, version: props.entry.version };
+    const sent: ChangeSent<Changed> = {
+      of: { kind: "entry", id },
+      named: summarizeWords(words),
+      tool: "restore_entry_version",
+      input,
+    };
+    const out = props.onSending();
     try {
-      const result = await callTool("restore_entry_version", {
-        id: props.entry.id,
-        restore: version.version,
-        version: props.entry.version,
-      });
-      if (!result.ok) {
-        return props.onProblem(
-          result.error.code === "stale"
-            ? "This Entry changed since its Versions were shown, so nothing was restored. Close the Versions and open them again to see them as they now are."
-            : result.error.message,
-        );
+      const answer = await madeOrNot(callTool("restore_entry_version", input));
+      if ("notMade" in answer) {
+        const { notMade: why } = answer;
+        const stale = why.kind === "refused" && why.code === "stale";
+        return out.refused(sent, stale ? { ...why, message: VERSIONS_STALE } : why);
       }
       // A change by the person's own hand is never held.
-      if (isHeld(result.value)) throw new Error("A change by hand was held");
-      props.onEntry(result.value.record);
+      if (isHeld(answer.made)) throw new Error("A change by hand was held");
+      out.isIn();
+      props.onEntry(answer.made.record);
       setRestored(
         `Words restored to those before ${whose(version.changed.by)} change at ${props.formatTime(version.changed.at)}`,
       );
@@ -100,8 +113,6 @@ export function Versions(props: {
       if (at === null || at === document.body || box.contains(at)) {
         queueMicrotask(() => line?.focus());
       }
-    } catch (error) {
-      props.onProblem(unreachableMessage(error));
     } finally {
       setSending(false);
     }

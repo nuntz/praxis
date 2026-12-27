@@ -14,6 +14,7 @@ import {
   edited,
   giveBack,
   keepDraft,
+  type LeftOff,
   NOTHING_WRITTEN,
   type Pick,
   type Sent,
@@ -27,6 +28,7 @@ import {
 } from "./draft.ts";
 import { growWithWords } from "./grow-with-words.ts";
 import { handFocus } from "./hand-focus.ts";
+import type { JournalChangeOut } from "./journal-line.ts";
 import { ComposerKey, JOURNAL_COMPOSER } from "./keys.tsx";
 import { latestRead } from "./latest-read.ts";
 import { pointerHovers } from "./media.ts";
@@ -65,15 +67,19 @@ export function Composer(props: {
   onStopFollowingUp: () => void;
   /** The Entry sent as a Follow-up was refused, and it is a Follow-up again, as it was. */
   onFollowingUpBack: (earlier: EntryNamed) => void;
-  onRecorded: (entry: Entry) => void;
+  /** An Entry is sent. */
+  onSending: () => JournalChangeOut;
+  onRecorded: (entry: Entry, out: JournalChangeOut) => void;
   /**
    * The Entry was kept Unsent on this Device, to be sent once Praxis can be reached, whether its
    * links or the Entry it followed up were left off for that, and the Project it was aimed at,
    * whose Tasks it makes once sent are not put in it.
    */
-  onUnsent: (leftOff: boolean, aimedAt: Aim["project"] | null) => void;
-  /** The draft came from another Context, and its links stayed there. */
-  onLinksLeftOff: () => void;
+  onUnsent: (leftOff: boolean, aimedAt: Aim["project"] | null, out: JournalChangeOut) => void;
+  /** The switch that left links of the draft off, while the Journal's line says so. */
+  leftOff: LeftOff | null;
+  /** The draft came from another Context and links of it stayed there, or none did, or it is empty. */
+  onLeftOff: (leftOff: LeftOff | null) => void;
   /**
    * The composer was opened by the shortcut or the share sheet, and is to have the caret once it is
    * in reach: `giveCaret` gives it.
@@ -88,8 +94,7 @@ export function Composer(props: {
   const inputMethod = followInputMethod();
   // The draft outlives this Context's screen: the person may change the Context before sending.
   const draft = takeDraft(contextId);
-  let { leftOff } = draft;
-  if (leftOff) props.onLinksLeftOff();
+  props.onLeftOff(draft.leftOff);
   // The words, the links picked in them, and where the Entries refused and put back end.
   const [written, setWritten] = createSignal<Written>({
     words: draft.words,
@@ -141,7 +146,7 @@ export function Composer(props: {
   // An Entry on its way has left the words already, so what they hold is the draft, and never
   // shows again in the next Context to be sent twice.
   onCleanup(() => {
-    keepDraft({ context: contextId, ...written(), leftOff, aim: aim() });
+    keepDraft({ context: contextId, ...written(), leftOff: props.leftOff, aim: aim() });
   });
   reloadLoses(() => (canRecord() ? "Your words in the Journal's composer" : null));
   // Aimed from a Project's page, at once, even while an Entry is on its way: it is for the next.
@@ -183,6 +188,8 @@ export function Composer(props: {
    */
   function changeWords(after: string) {
     setWritten((was) => edited(was, after));
+    // Emptied, it had no links to leave off.
+    if (after === "") props.onLeftOff(null);
   }
 
   /** Open, narrow or shut the picker for where the caret now is. */
@@ -260,17 +267,16 @@ export function Composer(props: {
       picks: picks(),
       followingUp: props.followingUp,
       aim: aim(),
-      leftOff,
     };
     setWritten(NOTHING_WRITTEN);
     setAim(null);
-    leftOff = false;
     shutPicker();
     if (sent.followingUp) props.onStopFollowingUp();
-    onItsWay = onItsWay.then(() => send(sent));
+    const out = props.onSending();
+    onItsWay = onItsWay.then(() => send(sent, out));
   }
 
-  async function send(sent: Sent) {
+  async function send(sent: Sent, out: JournalChangeOut) {
     try {
       // The editor finds the Inline Tasks and keeps the links; the server never reads words for them.
       // With no network the Entry is kept Unsent, and capture never fails (section 8.8).
@@ -283,9 +289,9 @@ export function Composer(props: {
         return giveBack({ context: contextId, sent, problem: outcome.message });
       }
       if (outcome.kind === "made") {
-        props.onRecorded(outcome.value);
+        props.onRecorded(outcome.value, out);
         if (sent.aim) void putTasksMadeIn(callTool, sent.aim, outcome.value);
-      } else props.onUnsent(outcome.leftOff, sent.aim?.project ?? null);
+      } else props.onUnsent(outcome.leftOff, sent.aim?.project ?? null, out);
     } catch (error) {
       giveBack({ context: contextId, sent, problem: unreachableMessage(error) });
     }
@@ -298,7 +304,6 @@ export function Composer(props: {
    */
   function putBack(sent: Sent) {
     setWritten((was) => withPutBack(was, contextId, sent));
-    leftOff ||= sent.leftOff;
     if (sent.aim && aim() === null) setAim(sent.aim);
     if (sent.followingUp && !props.followingUp) props.onFollowingUpBack(sent.followingUp);
     // A picker open on what was typed since is looked for again where its words now are.

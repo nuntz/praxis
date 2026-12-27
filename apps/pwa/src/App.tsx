@@ -10,6 +10,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   type JSX,
   on,
   onCleanup,
@@ -41,6 +42,7 @@ import { type FollowedAnswer, followedRead } from "./followed-read.ts";
 import { CurrentHeldChanges, followHeldChanges } from "./HeldChanges.tsx";
 import { handFocusAsItGoes } from "./hand-focus.ts";
 import { Journal } from "./Journal.tsx";
+import { journalLineIn } from "./journal-line.ts";
 import { entryPageIn } from "./kept-page.ts";
 import { keptUndrawn } from "./kept-undrawn.ts";
 import {
@@ -254,6 +256,23 @@ export function App() {
     if (attentionRead()) late()?.seen();
   });
   const refusalUnseen = () => !attentionShown() && (late()?.unseen() ?? false);
+  // The same of what was refused late in the Journal, and of what an Entry's page kept there says
+  // was not made since a switch (section 8.4): the Journal is out of view on a phone's other tabs
+  // and in Settings alone.
+  const journalShown = () => !inSettings() && (!onPhone() || tab() === "journal");
+  const journalLate = createMemo(() => {
+    const id = currentId();
+    return id === null ? null : [journalLineIn(id).late, entryPageIn(id).late];
+  });
+  const journalRead = () => journalShown() && timeZone() !== undefined;
+  createEffect(() => {
+    for (const each of journalLate() ?? []) each.seenWhile(journalRead);
+  });
+  createEffect(() => {
+    if (journalRead()) for (const each of journalLate() ?? []) each.seen();
+  });
+  const journalUnseen = () =>
+    !journalShown() && (journalLate() ?? []).some((each) => each.unseen());
   // Without the settings the Journal is still shown, its times in the Context's zone as the
   // Offline Copy holds it, or with no copy in the Device's zone. This says why they are unread, or
   // why the last read of them since failed, until one is answered.
@@ -825,7 +844,7 @@ export function App() {
       >
         <span class="side-tab-icon">
           <Inbox size={18} aria-hidden="true" />
-          <AttentionMark unseen={refusalUnseen()} />
+          <RefusalMark unseen={refusalUnseen()} />
         </span>
         <span class="tab-name" data-name="Attention">
           <AttentionName count={count()} unseen={refusalUnseen()} />
@@ -960,6 +979,7 @@ export function App() {
           // Run as the Context is shown and not as its column is drawn, which a new time zone does
           // afresh.
           void attentionLineIn(id).cameBack(contextTools(id));
+          void journalLineIn(id).cameBack(contextTools(id));
           entryPageIn(id).cameBack();
           createEffect(() => setHeldCount(heldChanges.all().length));
           return (
@@ -1042,6 +1062,7 @@ export function App() {
                                 contextName={current()?.name}
                                 onShowHeldChange={showHeldChange}
                                 onOpenTask={(id) => toAttentionPage({ kind: "task", id })}
+                                onShowRecord={showRecord}
                                 giveToEntry={(toEntry) => {
                                   journalToEntry = toEntry;
                                 }}
@@ -1080,13 +1101,14 @@ export function App() {
                           <span class="tab-badge">
                             <AttentionCount count={count()} unseen={refusalUnseen()} />
                           </span>
-                          <AttentionMark unseen={refusalUnseen()} />
+                          <RefusalMark unseen={refusalUnseen()} />
                         </TabButton>
                         <TabButton tab="journal" shown={tab()} onShow={showTab}>
                           <BookOpen size={20} aria-hidden="true" />
                           <span class="tab-name" data-name="Journal">
-                            Journal
+                            <RefusalName name="Journal" unseen={journalUnseen()} />
                           </span>
+                          <RefusalMark unseen={journalUnseen()} />
                         </TabButton>
                         <TabButton tab="conversation" shown={tab()} onShow={showTab}>
                           <MessageCircle size={20} aria-hidden="true" />
@@ -1114,6 +1136,9 @@ export function App() {
         <Show when={late()} keyed>
           {(refusals) => <LateRefusalsReadOut late={refusals} held={inEntryPage()} />}
         </Show>
+        <For each={journalLate()}>
+          {(refusals) => <LateRefusalsReadOut late={refusals} held={inEntryPage()} />}
+        </For>
       </Said>
     </div>
   );
@@ -1184,14 +1209,14 @@ function AgentName(props: { unseen: boolean }) {
   );
 }
 
-/** What the Attention tab's name ends with while a late refusal is unseen (section 8.3). */
+/** What Attention's tab's name, and the Journal's, ends with while a late refusal is unseen (section 8.3). */
 const CHANGE_REFUSED = ", change refused";
 
 /**
- * The Attention tab's mark, the phone's and the side panel's: the unread dot, while a late refusal
- * is unseen. Drawn only: `AttentionName` or `AttentionCount` says it.
+ * The mark of Attention's tab, the phone's and the side panel's, and of the phone's Journal tab: the
+ * unread dot, while a late refusal is unseen. Drawn only: the tab's name or its count says it.
  */
-function AttentionMark(props: { unseen: boolean }) {
+function RefusalMark(props: { unseen: boolean }) {
   return (
     <Show when={props.unseen}>
       <span class="unread-mark" aria-hidden="true" />
@@ -1199,17 +1224,19 @@ function AttentionMark(props: { unseen: boolean }) {
   );
 }
 
-/**
- * The Attention tab's name, with what its mark says after it where no count follows to end the name
- * with it, in one piece, as `AgentName` is.
- */
-function AttentionName(props: { count: number; unseen: boolean }) {
+/** A tab's name, with what its mark says after it, in one piece, as `AgentName` is. */
+function RefusalName(props: { name: string; unseen: boolean }) {
   return (
-    <Show when={props.unseen && props.count === 0} fallback="Attention">
-      <span aria-hidden="true">Attention</span>
-      <span class="visually-hidden">{`Attention${CHANGE_REFUSED}`}</span>
+    <Show when={props.unseen} fallback={props.name}>
+      <span aria-hidden="true">{props.name}</span>
+      <span class="visually-hidden">{`${props.name}${CHANGE_REFUSED}`}</span>
     </Show>
   );
+}
+
+/** The Attention tab's name: where a count follows it, that ends the name with what its mark says. */
+function AttentionName(props: { count: number; unseen: boolean }) {
+  return <RefusalName name="Attention" unseen={props.unseen && props.count === 0} />;
 }
 
 /**

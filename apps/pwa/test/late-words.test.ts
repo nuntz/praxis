@@ -1,17 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type Changed,
   type ChangeSent,
   type NotMade,
+  notDoneNaming,
   notDoneWords,
   offersAgain,
   sameChange,
 } from "../src/late-words.ts";
 
-// What a late refusal says of the change a page or Attention's line made, and whether it offers Try
-// again (section 8.3): the words of the spec's table, for each tool either calls.
+// What a late refusal says of the change a page, Attention's line or the Journal made, and whether
+// Attention's offers Try again (sections 8.3 and 8.4): the words of the spec's tables, for each tool
+// any calls.
 
 const LAMP = { of: { kind: "task", id: "lamp" }, named: "Mend the lamp" } as const;
 const LIGHTS = { of: { kind: "project", id: "lights" }, named: "Lights" } as const;
+
+const HALL = { of: { kind: "entry", id: "hall" }, named: "Paint the hall" } as const;
+const ANA = {
+  entry_id: "hall",
+  to: { kind: "person", id: "ana" },
+  anchor: { start: 6, end: 10 },
+} as const;
 
 const REFUSED: NotMade = { kind: "refused", code: "refused", message: "Not now." };
 const NOT_FOUND: NotMade = {
@@ -27,7 +37,7 @@ const LAPSED: NotMade = { kind: "not sent", message: "Your sign-in has lapsed." 
 
 /** A change, its words once refused and once left with no answer, and whether each offers it again. */
 type Case = {
-  change: ChangeSent;
+  change: ChangeSent<Changed>;
   was: string;
   mayHave: string;
   again?: { refused?: boolean; noAnswer?: boolean };
@@ -214,6 +224,66 @@ const CASES: Case[] = [
     was: "Lights was not changed.",
     mayHave: "Lights may not have been changed.",
   },
+  {
+    change: { ...HALL, tool: "delete_entry", input: { id: "hall" } },
+    was: "“Paint the hall” was not deleted.",
+    mayHave: "“Paint the hall” may not have been deleted.",
+  },
+  {
+    change: { ...HALL, tool: "restore", input: { id: "hall" } },
+    was: "“Paint the hall” was not restored.",
+    mayHave: "“Paint the hall” may not have been restored.",
+  },
+  {
+    change: {
+      ...HALL,
+      tool: "move_record",
+      input: { from: "work", to: "home", record: { kind: "entry", id: "hall" }, unit: [] },
+      other: { kind: "context", name: "Home" },
+    },
+    was: "The move of “Paint the hall” to Home did not go through.",
+    mayHave: "“Paint the hall” may not have been moved to Home.",
+    again: { refused: false },
+  },
+  {
+    change: {
+      ...HALL,
+      tool: "remove_link",
+      input: ANA,
+      other: { kind: "link", name: "@Ana" },
+    },
+    was: "@Ana was not removed from “Paint the hall”.",
+    mayHave: "@Ana may not have been removed from “Paint the hall”.",
+  },
+  {
+    change: {
+      ...HALL,
+      tool: "add_link",
+      input: { ...ANA, anchor: { ...ANA.anchor, text: "@Ana" } },
+      other: { kind: "link", name: "@Ana" },
+    },
+    was: "@Ana was not put back in “Paint the hall”.",
+    mayHave: "@Ana may not have been put back in “Paint the hall”.",
+  },
+  {
+    change: { ...HALL, tool: "mark_standing", input: { id: "hall" } },
+    was: "“Paint the hall” was not marked Standing.",
+    mayHave: "“Paint the hall” may not have been marked Standing.",
+  },
+  {
+    change: { ...HALL, tool: "unmark_standing", input: { id: "hall" } },
+    was: "“Paint the hall” was not unmarked Standing.",
+    mayHave: "“Paint the hall” may not have been unmarked Standing.",
+  },
+  {
+    change: {
+      ...HALL,
+      tool: "restore_entry_version",
+      input: { id: "hall", restore: 1, version: 2 },
+    },
+    was: "“Paint the hall” was not restored to an earlier Version.",
+    mayHave: "“Paint the hall” may not have been restored to an earlier Version.",
+  },
 ];
 
 for (const { change, was, mayHave, again } of CASES) {
@@ -237,6 +307,32 @@ for (const { change, was, mayHave, again } of CASES) {
     });
   });
 }
+
+describe("the record's name, which the Journal's late refusals link to where it is", () => {
+  test("is its own part of the words, wherever it stands in them", () => {
+    const removed: ChangeSent<Changed> = {
+      ...HALL,
+      tool: "remove_link",
+      input: ANA,
+      other: { kind: "link", name: "@Ana" },
+    };
+    expect(notDoneNaming(removed, false)).toEqual({
+      before: "@Ana was not removed from ",
+      name: "“Paint the hall”",
+      after: ".",
+    });
+    const dated: ChangeSent = {
+      ...LAMP,
+      tool: "set_task_dates",
+      input: { id: "lamp", due_date: null },
+    };
+    expect(notDoneNaming(dated, true)).toEqual({
+      before: "The Due Date of ",
+      name: "“Mend the lamp”",
+      after: " may not have been changed.",
+    });
+  });
+});
 
 describe("the title a record had, in a rename", () => {
   const renamed = (was: string) =>
@@ -316,6 +412,22 @@ describe("the same change to the same record", () => {
         input: { id: "bulb" },
       }),
     ).toBe(false);
+  });
+
+  test("is not one to another link of the Entry, nor to the same record linked elsewhere in it", () => {
+    const removes = (id: string, start: number): ChangeSent<Changed> => ({
+      ...HALL,
+      tool: "remove_link",
+      input: {
+        entry_id: "hall",
+        to: { kind: "person", id },
+        anchor: { start, end: start + 4 },
+      },
+      other: { kind: "link", name: `@${id}` },
+    });
+    expect(sameChange(removes("ana", 6), removes("ana", 6))).toBe(true);
+    expect(sameChange(removes("ana", 6), removes("bo", 6))).toBe(false);
+    expect(sameChange(removes("ana", 6), removes("ana", 20))).toBe(false);
   });
 
   test("is not a wait on something else", () => {

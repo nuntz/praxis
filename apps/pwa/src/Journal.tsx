@@ -18,7 +18,7 @@ import Pencil from "lucide-solid/icons/pencil";
 import Pin from "lucide-solid/icons/pin";
 import Trash from "lucide-solid/icons/trash";
 import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
 import { Composer } from "./Composer.tsx";
@@ -33,12 +33,23 @@ import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
+import { JournalRefusals } from "./JournalRefusals.tsx";
+import {
+  type EntrySaid,
+  type JournalChangeOut,
+  journalLineIn,
+  type PutBack,
+  type SaysHere,
+  type Told,
+} from "./journal-line.ts";
 import { entryPageIn, type Gone, type PageStart } from "./kept-page.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
-import { type Current, latestRead, latestReadEach } from "./latest-read.ts";
+import type { SaidAlone } from "./late-refusals.ts";
+import { type Changed, type ChangeSent, madeOrNot, type NotMade } from "./late-words.ts";
+import { type Current, latestRead, latestReadEach, readAlone } from "./latest-read.ts";
 import { copyLink, inTheirPlace, linkName, linkToolInput, sameLink } from "./links.ts";
 import { useLive } from "./live-context.ts";
-import { MoveRecord } from "./Move.tsx";
+import { type ConfirmedMove, type MoveOut, MoveRecord, moveInput } from "./Move.tsx";
 import { onPhone } from "./media.ts";
 import { type Aim, aimComposer } from "./next-task.ts";
 import { contextCopy, noteOpened, readFromCopy, readingCopy } from "./offline-copy.ts";
@@ -53,6 +64,7 @@ import { UnsentEntryItem, unsentEntriesIn } from "./Unsent.tsx";
 import { onSent } from "./unsent.ts";
 import { Versions } from "./Versions.tsx";
 import { Words } from "./Words.tsx";
+import { isInContext, type RecordShown } from "./where-now.ts";
 
 /** Where a record shown in the Journal is, for a link to it from elsewhere on the screen. */
 export function recordAnchor(kind: "entry" | "task", id: string): string {
@@ -71,6 +83,8 @@ export function Journal(props: {
   onShowHeldChange: (anchor: string) => void;
   /** Open a Task's page in Attention, from its title under its Entry, the Journal left as it is. */
   onOpenTask: (id: string) => void;
+  /** Show a record where it is now, from its name in what was refused late. */
+  onShowRecord: (where: RecordShown) => void;
   /**
    * Hands over the way to bring an Entry into view, by its id, for one opened from elsewhere on the
    * screen.
@@ -104,17 +118,27 @@ export function Journal(props: {
   const [earlierCursor, setEarlierCursor] = createSignal<string | null>(null);
   // What the problem line says, each saying its own, so the read that set it is told by it and
   // never by its words, which a later failure may share (CODING_STANDARDS.md, Reads and changes).
-  const [problem, setProblemSaid] = createSignal<{ text: string } | null>(null);
-  const setProblem = (text: string | null) => {
-    const said = text === null ? null : { text };
+  // One said of a change refused is late from when the column goes, unless it is gone by then.
+  const [problem, setProblemSaid] = createSignal<Problem | null>(null);
+  const setProblem = (text: string | null, alone: SaidAlone | null = null) => {
+    untrack(problem)?.alone?.ended();
+    const said = text === null ? null : { text, alone };
     setProblemSaid(said);
     return said;
   };
   // What the screen last told the person under the Journal, until another change replaces it: what
   // a move did, once its Entry has left the Journal (section 3.9), an Entry in the Trash, with
   // Restore, a link removed from an Entry, with Put back, or what an Entry kept Unsent left off
-  // (section 8.8).
-  const [told, setTold] = createSignal<Told | null>(null);
+  // (section 8.8). It is its Context's, and what was refused late with it (section 8.4).
+  const contextLine = journalLineIn(contextId);
+  const { told } = contextLine;
+  const from = contextLine.shows();
+  /** Say why a change was not made on the problem line, by its reason alone. */
+  const saysHere: SaysHere = (why, alone) => void setProblem(why.message, alone);
+  const sending = () => from.sends(saysHere);
+  // Said before this column was drawn, the line is no news: it becomes a status only once the
+  // Journal is first read, since Put back can come with that, and the whole line would be read out.
+  const [lineIsStatus, setLineIsStatus] = createSignal(contextLine.shown() === null);
   // The status line, always in the page so a screen reader announces each change of its words.
   let line!: HTMLParagraphElement;
   // What the screen did that it shows but does not say in words, an Entry recorded or restored,
@@ -128,7 +152,7 @@ export function Journal(props: {
   // while that holds, as the Offline Copy's does (section 8.8).
   const [earlierUnreached, setEarlierUnreached] = createSignal(false);
   // What an earlier page's refusal or failure put on the problem line, gone once one is read.
-  let earlierProblem: { text: string } | null = null;
+  let earlierProblem: Problem | null = null;
   // Whether the newest page has been read from Praxis, so a Journal with nothing in it can say so,
   // and one not yet read does not.
   const [newestRead, setNewestRead] = createSignal(false);
@@ -289,6 +313,7 @@ export function Journal(props: {
     void readKeptPage();
     await first;
     firstReadDone();
+    requestAnimationFrame(() => setLineIsStatus(true));
   });
 
   // The page is drawn in the column's own element, once that is in the screen.
@@ -404,6 +429,8 @@ export function Journal(props: {
    * its row would come back without the focus it has.
    */
   async function patch(effects: Effect[], beforeRestore = false) {
+    // The column drawn since hears of it by its own live channel.
+    if (columnGone) return;
     pageOut?.heard.push(...effects);
     const goes = (effect: Effect) => effect.what === "deleted" && !beforeRestore;
     // All of them before anything is read, so none waits on a read another's going asks for.
@@ -522,7 +549,8 @@ export function Journal(props: {
     }
     showEntry(result.value);
     // Back from the Trash, however it came back, it is no longer said to be there.
-    if (told()?.restores === id) setTold(null);
+    const said = told();
+    if (said?.restores?.id === id) contextLine.gives(said, null);
     if (entryPage()?.id === id) entryPage()?.setGone(null);
   });
 
@@ -852,13 +880,20 @@ export function Journal(props: {
   }
 
   /**
+   * Whether the line may take the focus from an Entry going, on it or lost with it: never once this
+   * column has gone, when another Context is shown, or the person is back.
+   */
+  const focusOf = (entry: string) =>
+    !columnGone && focusInOrLost(document.getElementById(recordAnchor("entry", entry)));
+
+  /**
    * An Entry deleted from its actions is said with Restore, which takes the focus from the Entry
    * gone, unless the person has moved on meanwhile. Its row gone before the answer came
    * (`rowGone`), with the Entry not known to be gone, it was restored elsewhere already, or the
    * Journal read afresh: it is read, and one the read shows is not said to be in the Trash. Nor is
    * one said over what the line told of meanwhile, whose Restore may have the focus.
    */
-  async function deleted(entry: Entry, effects: Effect[], rowGone: boolean) {
+  async function deleted(entry: Entry, out: JournalChangeOut, effects: Effect[], rowGone: boolean) {
     setProblem(null);
     if (rowGone && !dropped().has(entry.id)) {
       const [toldBefore, placedBefore] = [told(), placed(entry.id)];
@@ -868,8 +903,9 @@ export function Journal(props: {
         return void patch(effects).catch(() => undefined);
       }
     }
-    const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
-    setTold({ text: `“${summarizeWords(entry.words)}” is in the Trash.`, restores: entry.id });
+    const focused = focusOf(entry.id);
+    const named = summarizeWords(entry.words);
+    out.says({ text: `“${named}” is in the Trash.`, restores: { id: entry.id, named } });
     if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
     // A read of what refers to it that fails, as with the network just lost, leaves that as shown:
     // the live channel brings the same change, and it is read again then.
@@ -880,10 +916,10 @@ export function Journal(props: {
    * An Entry moved from its Move form is said on the status line, which takes the focus from the
    * Entry going, unless the person has moved on meanwhile.
    */
-  function moved(entry: Entry, said: string) {
+  function moved(entry: Entry, out: JournalChangeOut, said: string) {
     setProblem(null);
-    const focused = focusInOrLost(document.getElementById(recordAnchor("entry", entry.id)));
-    setTold({ text: said });
+    const focused = focusOf(entry.id);
+    out.says({ text: said });
     if (focused) line.focus();
   }
 
@@ -892,8 +928,8 @@ export function Journal(props: {
    * and not a question (PRODUCT.md, principle 3). It puts back a link to a record in the Trash too,
    * dormant as it was.
    */
-  function linkRemoved(gone: Link, from: Entry) {
-    setTold({
+  function linkRemoved(gone: Link, from: Entry, out: JournalChangeOut) {
+    out.says({
       text: `Removed ${linkName(gone)} from the Entry.`,
       putsBack: { entry: from.id, link: gone, words: from.words },
     });
@@ -927,27 +963,30 @@ export function Journal(props: {
    * removes and a Put back for it are disabled, since nothing orders two answers about one Entry's
    * links, which make no Version, and an answer read before the other's could show a link the
    * server no longer has. Accepted, the Entry is shown as answered and the problem line cleared,
-   * unless another change said a problem meanwhile; refused or unreached, the problem line says
-   * why, and it gives nothing, a refusal's code told to `onRefused`, whose work the write waits
-   * on before the next may start.
+   * unless another change said a problem meanwhile; refused or unreached, that is said of what was
+   * `sent`, and it gives nothing, why told to `onRefused`, whose work the write waits on before the
+   * next may start.
    */
   async function writeLinks(
-    entry: string,
+    { sent, out }: LinkWrite,
     write: () => Promise<ToolResult<Written<Entry>>>,
-    onRefused?: (code: string) => Promise<void> | void,
+    onRefused?: (why: NotMade) => Promise<void> | void,
   ): Promise<Written<Entry> | null> {
+    const entry = sent.of.id;
     const problemBefore = problem();
     const placedBefore = placed(entry);
     setWritingLinks((out) => new Set(out).add(entry));
     try {
-      const result = await write();
-      if (!result.ok) {
-        setProblem(result.error.message);
-        await onRefused?.(result.error.code);
+      const answer = await madeOrNot(write());
+      if ("notMade" in answer) {
+        out.refused(sent, answer.notMade);
+        await onRefused?.(answer.notMade);
         return null;
       }
+      const { made } = answer;
+      out.isIn();
       if (problem() === problemBefore) setProblem(null);
-      if (placed(entry) !== placedBefore || holdsDropped(result.value.record)) {
+      if (placed(entry) !== placedBefore || holdsDropped(made.record)) {
         // Shown or dropped since the write began, as the live channel heard a change: the answer
         // may be from before it, so the Entry is read again rather than put back as it was. The
         // read is awaited inside the write, so no other link write on the Entry starts while it is
@@ -955,16 +994,13 @@ export function Journal(props: {
         // on over the Entry as it now is, not one still showing the link it took off. One that
         // fails leaves what is shown, and the next change heard mends it.
         await readEntry(entry).catch(() => undefined);
-        return result.value;
+        return made;
       }
       // A read of the Entry still out, the live channel's or a Put back's, answers from before the
       // write, and would bring back a link it took off: it is sent again.
       readEntry.changed(entry);
-      showEntry(result.value.record);
-      return result.value;
-    } catch (error) {
-      setProblem(unreachableMessage(error));
-      return null;
+      showEntry(made.record);
+      return made;
     } finally {
       setWritingLinks((out) => new Set([...out].filter((each) => each !== entry)));
     }
@@ -977,21 +1013,35 @@ export function Journal(props: {
    * back, or goes to the Entry once Put back has gone from the line, as a stale refusal takes it.
    */
   async function putBack(button: HTMLButtonElement, shown: Told, back: PutBack) {
+    const answered = contextLine.undoSent(shown);
+    if (answered === null) return;
     const hadFocus = focusIn(button);
+    const input = linkToolInput(back.entry, back.link, back.words);
+    const sent: LinkWrite["sent"] = {
+      of: { kind: "entry", id: back.entry },
+      named: summarizeWords(back.words),
+      other: { kind: "link", name: linkName(back.link) },
+      tool: "add_link",
+      input,
+    };
     const answer = await writeLinks(
-      back.entry,
-      () => callTool("add_link", linkToolInput(back.entry, back.link, back.words)),
+      { sent, out: sending() },
+      () => callTool("add_link", input),
       // Stale, the words at its span have changed: Put back goes, the line only saying what was
       // removed, and the Entry is read again, so the screen shows the words as they are now. The
       // read is awaited inside the write, so no other link write on the Entry starts while it is
       // out. A read that fails leaves the words shown, and the problem line on the refusal, which
       // is what the person can mend: the focus still goes on to the Entry.
-      async (code) => {
-        if (code !== "stale") return;
-        if (told() === shown) setTold({ text: shown.text });
+      async (why) => {
+        if (why.kind !== "refused" || why.code !== "stale") return;
+        contextLine.gives(shown, { text: shown.text });
         await readEntry(back.entry).catch(() => undefined);
       },
-    );
+    ).finally(answered);
+    if (columnGone) {
+      if (answer) contextLine.gives(shown, null);
+      return;
+    }
     if (!answer) {
       if (!hadFocus || !focusInOrLost(button)) return;
       // Gone from the line, as another change was said or a stale refusal took it, it leaves the
@@ -1001,7 +1051,7 @@ export function Journal(props: {
         document.getElementById(recordAnchor("entry", back.entry))?.focus({ preventScroll: true });
       return;
     }
-    if (told() === shown) setTold(null);
+    contextLine.gives(shown, null);
     const row = document.getElementById(recordAnchor("entry", back.entry));
     if (!row || !hadFocus || !focusInOrLost(button)) return;
     focusLinkRemove(
@@ -1015,23 +1065,38 @@ export function Journal(props: {
    * Bring an Entry back from the Trash, with what went with it, and show what that changed, from
    * the status line or from its page. Asked for again while one is on its way, it asks nothing
    * more. With no network it is refused as any write but recording an Entry is (section 8.8).
+   * Refused as not in the Trash, one found back in the Context already, as restored elsewhere, is as
+   * was wanted.
    */
-  async function restoreEntry(id: string): Promise<Restored> {
+  async function restoreEntry({ id, named }: EntrySaid, saysHere: SaysHere): Promise<Restored> {
     if (restoring()) return { back: false };
     setRestoring(true);
+    const out = from.sends(saysHere);
     // Counted before it is sent, as the live channel may bring it before its answer.
     restoresUnheard.set(id, (restoresUnheard.get(id) ?? 0) + 1);
     let restored = false;
     try {
-      const result = await callTool("restore", { id });
-      if (!result.ok) return { back: false, problem: result.error.message };
+      const answer = await madeOrNot(callTool("restore", { id }));
+      if ("notMade" in answer) {
+        const { notMade: why } = answer;
+        const already =
+          why.kind === "refused" &&
+          why.code === "not_found" &&
+          (await readAlone((current) => isInContext(current, callTool, { kind: "entry", id })));
+        if (!already) {
+          out.refused({ of: { kind: "entry", id }, named, tool: "restore", input: { id } }, why);
+          return { back: false };
+        }
+        out.isIn();
+        if (!columnGone) await readEntry(id).catch(() => undefined);
+        return { back: true, already };
+      }
       restored = true;
+      out.isIn();
       // Back, from the status line or from its page, an earlier problem is no longer the news.
       setProblem(null);
-      await patch(result.value.effects);
-      return { back: true };
-    } catch (error) {
-      return { back: false, problem: unreachableMessage(error) };
+      await patch(answer.made.effects);
+      return { back: true, already: false };
     } finally {
       if (!restored) restoreHeard([{ id }]);
       setRestoring(false);
@@ -1043,15 +1108,16 @@ export function Journal(props: {
    * went empties, unless another change is said meanwhile, and the focus Restore had goes to the
    * Entry.
    */
-  async function restoreTold(button: HTMLButtonElement, shown: Told, id: string) {
-    const restored = await restoreEntry(id);
-    if (!restored.back) {
-      if (restored.problem) setProblem(restored.problem);
-      return;
+  async function restoreTold(button: HTMLButtonElement, shown: Told, entry: EntrySaid) {
+    const answered = contextLine.undoSent(shown);
+    if (answered === null) return;
+    const restored = await restoreEntry(entry, saysHere).finally(answered);
+    if (!restored.back) return;
+    contextLine.gives(shown, null);
+    if (!restored.already) setHeard({ text: "Restored." });
+    if (!columnGone && focusInOrLost(button)) {
+      document.getElementById(recordAnchor("entry", entry.id))?.focus();
     }
-    if (told() === shown) setTold(null);
-    setHeard({ text: "Restored." });
-    if (focusInOrLost(button)) document.getElementById(recordAnchor("entry", id))?.focus();
   }
 
   // What a search found is shown in place of the Entries, which stay as they were under it.
@@ -1225,10 +1291,13 @@ export function Journal(props: {
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
                           onShowHeldChange={props.onShowHeldChange}
-                          onDeleted={(effects, rowGone) => void deleted(entry, effects, rowGone)}
-                          onMoved={(said) => moved(entry, said)}
+                          onSending={(says) => from.sends(says ?? saysHere)}
+                          onDeleted={(out, effects, rowGone) =>
+                            void deleted(entry, out, effects, rowGone)
+                          }
+                          onMoved={(out, said) => moved(entry, out, said)}
                           writingLinks={writingLinks().has(entry.id)}
-                          onWriteLinks={(write) => writeLinks(entry.id, write)}
+                          onWriteLinks={writeLinks}
                           onLinkRemoved={linkRemoved}
                           onProblem={setProblem}
                         />
@@ -1253,7 +1322,13 @@ export function Journal(props: {
             when={pageWhen(page.entry().at)}
             column={body.closest<HTMLElement>(".peer") ?? document.body}
             onTask={showTask}
-            onRestore={() => restoreEntry(page.id)}
+            onSending={(says) => from.sends(says)}
+            refusals={() => (
+              <JournalRefusals late={contextLine.late} onShowRecord={props.onShowRecord} />
+            )}
+            onRestore={(says) =>
+              restoreEntry({ id: page.id, named: summarizeWords(page.entry().words) }, says)
+            }
             restoring={restoring()}
             giveCloseFor={(closeFor) => {
               closePageFor = closeFor;
@@ -1265,19 +1340,19 @@ export function Journal(props: {
       <div class="peer-foot">
         <column.JumpToLatest />
         {/* Given the focus once a move it says took the Entry that had it. */}
-        <p class="moved" role="status" ref={line} tabIndex={-1}>
-          <Show when={told()}>
+        <p class="moved" role={lineIsStatus() ? "status" : undefined} ref={line} tabIndex={-1}>
+          <Show when={contextLine.shown()}>
             {(said) => (
               <>
                 {said().text}
                 <Show when={said().restores}>
-                  {(id) => (
+                  {(entry) => (
                     <>
                       {" "}
                       <button
                         type="button"
                         class="text-act"
-                        onClick={(event) => void restoreTold(event.currentTarget, said(), id())}
+                        onClick={(event) => void restoreTold(event.currentTarget, said(), entry())}
                       >
                         Restore
                       </button>
@@ -1291,7 +1366,7 @@ export function Journal(props: {
                       <button
                         type="button"
                         class="text-act"
-                        disabled={writingLinks().has(back().entry)}
+                        disabled={writingLinks().has(back().entry) || contextLine.undoOut(said())}
                         onClick={(event) => void putBack(event.currentTarget, said(), back())}
                       >
                         Put back
@@ -1303,6 +1378,11 @@ export function Journal(props: {
             )}
           </Show>
         </p>
+        <JournalRefusals
+          late={contextLine.late}
+          covered={inScreen() && entryPage() !== null}
+          onShowRecord={props.onShowRecord}
+        />
         {/* A live region of its own, so the line above stays the Journal's one status line. */}
         <Said words={heard()} />
         <Show when={problem()}>
@@ -1318,26 +1398,30 @@ export function Journal(props: {
           followingUp={followingUp()}
           onStopFollowingUp={() => setFollowingUp(null)}
           onFollowingUpBack={setFollowingUp}
-          onUnsent={(leftOff, aimedAt) => {
+          onSending={sending}
+          onUnsent={(leftOff, aimedAt, out) => {
             setProblem(null);
-            if (told()?.text === LINKS_LEFT_OFF) setTold(null);
+            out.isIn();
+            out.tookDraft();
             // Nothing is dropped silently (section 8.8).
             const lost = [
               leftOff ? (contextCopy(contextId) ? LEFT_OFF_WITH_COPY : LEFT_OFF) : null,
               aimedAt ? aimLeftOff(aimedAt.name) : null,
             ].filter((said) => said !== null);
-            if (lost.length > 0) setTold({ text: lost.join(" ") });
+            if (lost.length > 0) out.says({ text: lost.join(" ") });
             // Kept Unsent, it is in the Journal all the same, and the person's own.
             column.toNewest();
           }}
-          onRecorded={(entry) => {
-            if (told()?.text === LINKS_LEFT_OFF) setTold(null);
+          onRecorded={(entry, out) => {
+            out.isIn();
+            out.tookDraft();
             setHeard({ text: `Recorded in ${props.contextName ?? "this Context"}.` });
             showWritten(entry);
             column.toNewest();
             if (entry.follow_up_to) void readEntry(entry.follow_up_to.id);
           }}
-          onLinksLeftOff={() => setTold({ text: LINKS_LEFT_OFF })}
+          leftOff={contextLine.leftOff()}
+          onLeftOff={contextLine.sayLeftOff}
           onCaretWanted={(giveCaret) => toComposer(null, giveCaret)}
           onProblem={setProblem}
         />
@@ -1346,14 +1430,14 @@ export function Journal(props: {
   );
 }
 
-/**
- * What the Journal's status line says, and the Entry its Restore brings back, or the link its Put
- * back puts back, where it has one.
- */
-type Told = { text: string; restores?: string; putsBack?: PutBack };
+/** What the problem line says: a read's failure, or a change refused, by its reason alone. */
+type Problem = { text: string; alone: SaidAlone | null };
 
-/** The link a remove took off an Entry, as it was, and the words it was removed from. */
-type PutBack = { entry: string; link: Link; words: string };
+/** A write to one Entry's links, as it is named where it is refused, and on its way. */
+type LinkWrite = {
+  sent: ChangeSent<Extract<Changed, { kind: "entry" }>>;
+  out: JournalChangeOut;
+};
 
 /**
  * A page of Entries being read: whether it is the newest; each step that showed something
@@ -1367,10 +1451,6 @@ type Among = (entry: Entry) => boolean;
 
 /** Every Entry shown. */
 const everyEntry: Among = () => true;
-
-/** Said when the composer's draft comes from another Context, whose records its links were to. */
-const LINKS_LEFT_OFF =
-  "The draft came from another Context, and its links were left off: each was to a record there, so pick them again here.";
 
 /**
  * The Journal's note while what it shows reaches back no further for want of the network, from the
@@ -1431,21 +1511,25 @@ function EntryItem(props: {
   onOpenTask: (id: string) => void;
   /** Bring a Held Change on it into view in Attention. */
   onShowHeldChange: (anchor: string) => void;
+  /** A change to it, or to a Task under it, is sent, which says why it was refused as `saysHere` does. */
+  onSending: (saysHere?: SaysHere) => JournalChangeOut;
   /**
    * The Entry went to the Trash, with what went with it: what the delete changed, and whether this
    * row had gone before the answer came.
    */
-  onDeleted: (effects: Effect[], rowGone: boolean) => void;
+  onDeleted: (out: JournalChangeOut, effects: Effect[], rowGone: boolean) => void;
   /** The Entry moved to another Context, with its unit, as said. */
-  onMoved: (said: string) => void;
+  onMoved: (out: JournalChangeOut, said: string) => void;
   /** A write to its links is on its way, so its removes are disabled. */
   writingLinks: boolean;
   /** Send a write to its links, one at a time: its answer, or nothing if it failed, as said. */
   onWriteLinks: (
+    of: LinkWrite,
     write: () => Promise<ToolResult<Written<Entry>>>,
   ) => Promise<Written<Entry> | null>;
   /** A link was removed from under it, as it was before it went, and the Entry as it is after. */
-  onLinkRemoved: (gone: Link, from: Entry) => void;
+  onLinkRemoved: (gone: Link, from: Entry, out: JournalChangeOut) => void;
+  /** Its Versions could not be read. */
   onProblem: (message: string) => void;
 }) {
   const callTool = useCallTool();
@@ -1465,19 +1549,26 @@ function EntryItem(props: {
   // The day an instant falls on in the Context's zone, as a mark gives a day: "28 Nov".
   const dayOf = markDayIn(props.timeZone);
 
+  /** The Entry as a change to it names it, should it be refused. */
+  const asSent = () => ({
+    of: { kind: "entry" as const, id: props.entry.id },
+    named: summarizeWords(props.entry.words),
+  });
+
   /**
    * Mark the Entry standing, so the Agent keeps honouring it, or unmark it. A mark past the
    * ceiling is refused, and the reason shown.
    */
   async function toggleStanding() {
     setMarking(true);
+    const tool = props.entry.standing ? "unmark_standing" : "mark_standing";
+    const [record, input] = [asSent(), { id: props.entry.id }];
+    const out = props.onSending();
     try {
-      const tool = props.entry.standing ? "unmark_standing" : "mark_standing";
-      const result = await callTool(tool, { id: props.entry.id });
-      if (!result.ok) return props.onProblem(result.error.message);
-      props.onEntry(result.value.record);
-    } catch (error) {
-      props.onProblem(unreachableMessage(error));
+      const answer = await madeOrNot(callTool(tool, input));
+      if ("notMade" in answer) return out.refused({ ...record, tool, input }, answer.notMade);
+      out.isIn();
+      props.onEntry(answer.made.record);
     } finally {
       setMarking(false);
     }
@@ -1496,10 +1587,11 @@ function EntryItem(props: {
     const at = links().indexOf(link);
     // As it is now, since the store patches each link in place as the Entry changes.
     const going = copyLink(link);
-    const entry = props.entry.id;
-    const answer = await props.onWriteLinks(() =>
-      callTool("remove_link", linkToolInput(entry, going)),
-    );
+    const input = linkToolInput(props.entry.id, going);
+    const other = { kind: "link" as const, name: linkName(going) };
+    const sent: LinkWrite["sent"] = { ...asSent(), other, tool: "remove_link", input };
+    const out = props.onSending();
+    const answer = await props.onWriteLinks({ sent, out }, () => callTool("remove_link", input));
     // Disabled while it was out, the remove lost the focus it held: it has it back.
     if (!answer) {
       if (!hadFocus || !focusInOrLost(button)) return;
@@ -1509,22 +1601,49 @@ function EntryItem(props: {
       else focusLinkRemove(row, at);
       return;
     }
-    if (answer.effects.length > 0) props.onLinkRemoved(going, answer.record);
+    if (answer.effects.length > 0) props.onLinkRemoved(going, answer.record, out);
     if (hadFocus && focusInOrLost(button)) focusLinkRemove(row, at);
   }
 
   // No asking first: what is deleted is put back from the Trash.
   async function deleteEntry() {
     setDeleting(true);
+    const [record, input] = [asSent(), { id: props.entry.id }];
+    const out = props.onSending();
     try {
-      const result = await callTool("delete_entry", { id: props.entry.id });
-      if (!result.ok) return props.onProblem(result.error.message);
-      props.onDeleted(result.value.effects, !row.isConnected);
-    } catch (error) {
-      props.onProblem(unreachableMessage(error));
+      const answer = await madeOrNot(callTool("delete_entry", input));
+      if ("notMade" in answer) {
+        return out.refused({ ...record, tool: "delete_entry", input }, answer.notMade);
+      }
+      out.isIn();
+      props.onDeleted(out, answer.made.effects, !row.isConnected);
     } finally {
       setDeleting(false);
     }
+  }
+
+  // The move sent last, and why it was not made, while its form says so.
+  let moveOut: JournalChangeOut | undefined;
+  let formSays: SaidAlone | undefined;
+  /** A move is sent: refused, its form says why by the reason alone, or, that gone, it is late. */
+  function moveSent(move: ConfirmedMove): MoveOut {
+    const sent: ChangeSent<Changed> = {
+      ...asSent(),
+      other: { kind: "context", name: move.to.name },
+      tool: "move_record",
+      input: moveInput(move),
+    };
+    const out = props.onSending((_, alone) => {
+      formSays?.ended();
+      formSays = alone;
+    });
+    moveOut = out;
+    return {
+      answered: () => {},
+      made: out.isIn,
+      refusedHere: (why) => out.refused(sent, why),
+      refusedSince: (why) => out.refusedLate(sent, why),
+    };
   }
   return (
     <li
@@ -1618,7 +1737,10 @@ function EntryItem(props: {
               label: "Move",
               icon: ArrowRightLeft,
               apart: true,
-              onSelect: () => setMoving((shown) => !shown),
+              onSelect() {
+                formSays?.ended();
+                setMoving((shown) => !shown);
+              },
             },
             {
               label: "Delete",
@@ -1633,8 +1755,12 @@ function EntryItem(props: {
       <Show when={moving()}>
         <MoveRecord
           record={{ kind: "entry", id: props.entry.id }}
-          onMoved={props.onMoved}
-          onClose={() => handFocus(row, () => setMoving(false), more)}
+          onMoved={(said) => moveOut && props.onMoved(moveOut, said)}
+          onSending={moveSent}
+          onClose={() => {
+            formSays?.ended();
+            handFocus(row, () => setMoving(false), more);
+          }}
         />
       </Show>
       <Show when={props.entry.follow_up_to}>
@@ -1661,6 +1787,7 @@ function EntryItem(props: {
           formatWhen={props.formatWhen}
           formatTime={props.formatTime}
           onEntry={props.onEntry}
+          onSending={props.onSending}
           onProblem={props.onProblem}
         />
       </Show>
@@ -1687,7 +1814,7 @@ function EntryItem(props: {
                 anchor={recordAnchor("task", task.id)}
                 onOpen={() => props.onOpenTask(task.id)}
                 onTask={props.onTask}
-                onProblem={props.onProblem}
+                onSending={props.onSending}
               />
             )}
           </For>

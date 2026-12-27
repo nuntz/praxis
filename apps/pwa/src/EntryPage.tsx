@@ -7,6 +7,7 @@ import {
   createEffect,
   createSignal,
   For,
+  type JSX,
   on,
   onCleanup,
   onMount,
@@ -15,6 +16,7 @@ import {
 import { Portal } from "solid-js/web";
 import { followKeyboard, shownAboveKeyboardNow } from "./above-keyboard.ts";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
+import type { JournalChangeOut, SaysHere } from "./journal-line.ts";
 import { type Gone, type KeptPage, pageLosses } from "./kept-page.ts";
 import { reloadLoses } from "./reload-loses.ts";
 import { TaskItem } from "./TaskItem.tsx";
@@ -52,8 +54,12 @@ export function EntryPage(props: {
   /** The Journal column the page is over. */
   column: HTMLElement;
   onTask: (task: Task) => void;
+  /** A change to one of its Tasks is sent, which says here why it was refused. */
+  onSending: (saysHere: SaysHere) => JournalChangeOut;
+  /** What was refused late in the Journal, said here in the place of its line. */
+  refusals: () => JSX.Element;
   /** Bring the Entry back from the Trash, by the page's Restore, as the Journal restores one. */
-  onRestore: () => Promise<Restored>;
+  onRestore: (saysHere: SaysHere) => Promise<Restored>;
   /** Whether an Entry is on its way back from the Trash, which Restore waits for. */
   restoring: boolean;
   /**
@@ -145,7 +151,13 @@ export function EntryPage(props: {
     // or not the question was already asked of the words.
     saved: () => (typed() ? askFirst() : close()),
     close: () => props.onClose(null, true),
+    holdsFocus: () => focusIn(page),
   });
+  /** Say on the page why something on it was refused, unless it has closed since. */
+  const saysHere: SaysHere = (why, alone) => {
+    if (closed) alone.ended();
+    else kept.sayProblem(why.message, alone);
+  };
 
   // A Task added while the question is asked, the one thing at stake, leaves nothing to ask about:
   // the page closes for a link that waited on it, and else the question goes, and the focus it held
@@ -165,11 +177,8 @@ export function EntryPage(props: {
   async function restore(button: HTMLButtonElement) {
     kept.sayProblem(null);
     const held = focusIn(button);
-    const restored = await props.onRestore();
-    if (!restored.back) {
-      if (restored.problem && !closed) kept.sayProblem(restored.problem);
-      return;
-    }
+    const restored = await props.onRestore(saysHere);
+    if (!restored.back) return;
     if (held && focusInOrLost(button)) field.focus();
   }
 
@@ -296,11 +305,12 @@ export function EntryPage(props: {
         <div class="entry-page-body">
           <For each={kept.alerts()}>
             {(alert) => (
-              <p class="problem" role="alert">
+              <p class="problem" role={kept.isSilent(alert) ? undefined : "alert"}>
                 {alert}
               </p>
             )}
           </For>
+          {props.refusals()}
           {/*
            * The page's status, always on it and taking no room while empty, so what it says is
            * announced as it comes: where the Entry went elsewhere, and Saved.
@@ -356,9 +366,7 @@ export function EntryPage(props: {
                   task={task}
                   timeZone={props.timeZone}
                   onTask={props.onTask}
-                  onProblem={(why) => {
-                    if (!closed) kept.sayProblem(why);
-                  }}
+                  onSending={() => props.onSending(saysHere)}
                 />
               )}
             </For>
@@ -424,10 +432,10 @@ export type GoOn = {
 };
 
 /**
- * What a Restore came to: the Entry back, or not, with the problem that refused it, or with none,
- * as one already on its way was asked for nothing more.
+ * What a Restore came to: the Entry back, by it or, as `already` says, by one made elsewhere, or
+ * not, as refused, which it says where it was pressed, or with one on its way already.
  */
-export type Restored = { back: true } | { back: false; problem?: string };
+export type Restored = { back: true; already: boolean } | { back: false };
 
 const GONE_SAID: Record<Gone, string> = {
   deleted: "Sent to the Trash elsewhere. Your words are kept here.",

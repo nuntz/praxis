@@ -11,15 +11,16 @@ import {
   waitedOnName,
 } from "@praxis/domain";
 import Calendar from "lucide-solid/icons/calendar";
-import { createSignal, Index, Show } from "solid-js";
+import { createSignal, Index, onCleanup, Show } from "solid-js";
 import { answeredAs } from "./answers.ts";
 import { todayIn } from "./days.tsx";
-import { madeOrNot, type NotMade, refusedBy, unanswered } from "./late-words.ts";
+import type { JournalChangeOut } from "./journal-line.ts";
+import { type ChangeSent, madeOrNot, type NotMade, refusedBy, unanswered } from "./late-words.ts";
 import type { LineAction } from "./line-said.ts";
 import { nextDaysWords } from "./recurrence-words.ts";
 import { SettlingField } from "./SettlingField.tsx";
 import { shortDay } from "./short-day.ts";
-import { type CallTool, unreachableMessage, useCallTool, useContextId } from "./tools.ts";
+import { type CallTool, useCallTool, useContextId } from "./tools.ts";
 import { beingSent, discardUnsent, finishTask, unsentFinishOf } from "./unsent.ts";
 
 /** A Task's title or a Project's name as the person typed it. */
@@ -44,14 +45,30 @@ export function TaskItem(props: {
   onOpen?: () => void;
   onTask: (task: Task) => void;
   onFinished?: OnFinished;
-  onProblem: (message: string) => void;
+  /** A change to it is sent. */
+  onSending: () => JournalChangeOut;
 }) {
   const [editingDates, setEditingDates] = createSignal(false);
+  // The finish or Reopen sent last: its control sends one at a time.
+  let out: JournalChangeOut | undefined;
   const finishing = createFinishing({
     task: () => props.task,
     onTask: props.onTask,
     onFinished: props.onFinished,
-    onProblem: ({ why }) => props.onProblem(why.message),
+    onSending() {
+      out = props.onSending();
+      return out.isIn;
+    },
+    onProblem: ({ task: { id, title }, finish, why }) =>
+      out?.refused(
+        {
+          of: { kind: "task", id },
+          named: title,
+          tool: finish ? "finish_task" : "reopen_task",
+          input: { id },
+        },
+        why,
+      ),
   });
 
   return (
@@ -103,7 +120,7 @@ export function TaskItem(props: {
         <Calendar size={18} aria-hidden="true" />
       </button>
       <Show when={editingDates()}>
-        <TaskDatesEditor task={props.task} onTask={props.onTask} onProblem={props.onProblem} />
+        <TaskDatesEditor task={props.task} onTask={props.onTask} onSending={props.onSending} />
       </Show>
     </li>
   );
@@ -627,25 +644,35 @@ const datesPlaced = new Map<string, number>();
 function TaskDatesEditor(props: {
   task: Task;
   onTask: (task: Task) => void;
-  onProblem: (message: string) => void;
+  onSending: () => JournalChangeOut;
 }) {
   const callTool = useCallTool();
   async function setDate(id: string, field: keyof TaskDates, day: string) {
     // biome-ignore lint/plugin: a write, not a read: latestRead() would drop an earlier answer once a later day is sent, though the later one may be refused, and send it again after a change.
     const mine = ++dateSends;
-    try {
-      const result = await callTool("set_task_dates", { id, [field]: day === "" ? null : day });
-      if (!result.ok) return props.onProblem(result.error.message);
-      if (mine < (datesPlaced.get(id) ?? 0)) return;
-      datesPlaced.set(id, mine);
-      props.onTask(result.value.record);
-    } catch (error) {
-      props.onProblem(unreachableMessage(error));
-    }
+    const input = { id, [field]: day === "" ? null : day };
+    const sent: ChangeSent = {
+      of: { kind: "task", id },
+      named: title(),
+      tool: "set_task_dates",
+      input,
+    };
+    const out = props.onSending();
+    const answer = await madeOrNot(callTool("set_task_dates", input));
+    if ("notMade" in answer) return out.refused(sent, answer.notMade);
+    out.isIn();
+    if (mine < (datesPlaced.get(id) ?? 0)) return;
+    datesPlaced.set(id, mine);
+    props.onTask(answer.made.record);
   }
 
   // The Task the fields are for, as they are drawn: a day sent once they are gone is still its.
-  const id = props.task.id;
+  const { id, title: drawnTitle } = props.task;
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+  });
+  const title = () => (gone ? drawnTitle : props.task.title);
   const field = (name: keyof TaskDates, label: string) => (
     <label class="task-date">
       {label}

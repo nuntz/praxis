@@ -43,10 +43,15 @@ export type ChangeToSend = Omit<PageChange, "order">;
 
 let changesMade = 0;
 
+/** The next place in the order changes are sent, whichever column or page each is sent from. */
+export function nextInOrder(): number {
+  changesMade += 1;
+  return changesMade;
+}
+
 /** A change with its place in the order they were sent. */
 export function pageChange(change: ChangeToSend): PageChange {
-  changesMade += 1;
-  return { ...change, order: changesMade };
+  return { ...change, order: nextInOrder() };
 }
 
 /**
