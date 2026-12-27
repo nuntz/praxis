@@ -140,6 +140,22 @@ describe("send_message with a key", () => {
     expect(page.items.filter(({ from }) => from === "person")).toHaveLength(2);
   });
 
+  test("sent again with the same key once there is no Agent, it returns the first Message", async () => {
+    const { deployment, id, context } = await contextWithItsDeployment();
+    const input = { words: marked("Sent while there was an Agent"), key: "send-1" };
+    const first = await context.callAny(hand, "send_message", input);
+    await context.runsEnded();
+    noModel();
+    await deployment.wakeAgain(id);
+
+    const again = await context.callAny(hand, "send_message", input);
+    const afresh = await context.callAny(hand, "send_message", { ...input, key: "send-2" });
+
+    expect(first).toMatchObject({ ok: true });
+    expect(again).toEqual(first);
+    expect(afresh).toMatchObject({ ok: false, error: { code: "refused" } });
+  });
+
   test("the Message holds its key, as answered, as carried live and as read back, and the Agent is not shown it", async () => {
     const shown: string[] = [];
     scriptModel((request) => {

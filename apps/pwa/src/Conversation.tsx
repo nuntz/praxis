@@ -373,6 +373,7 @@ export function Conversation(props: {
           ]);
           setEarlierCursor(page.next_cursor);
         });
+        findUnanswered();
         return;
       }
       // Overtaken by a later read or a change, which reads it again itself, or not read, which the
@@ -627,6 +628,7 @@ export function Conversation(props: {
       words,
       span: { start: 0, end: words.length },
       takeProblemBack: takesProblemBack(),
+      callSince: false,
     };
     const clearsBefore = clears;
     unanswered = sent;
@@ -661,12 +663,12 @@ export function Conversation(props: {
       setProblem(null);
       setCallEnded(null);
       const { message } = result.value;
-      // Sent before, with a later one shown since, it is not the newest: the newest page brings it
-      // in its place, or an earlier one, once more than a page was said since.
-      const overtaken = messages.some((shown) => shown.from === "person" && shown.at > message.at);
-      if (again && overtaken) void newest.read();
-      else placeAnswered(message);
       column.toNewest();
+      if (again && !messages.some((shown) => shown.id === message.id)) {
+        void showSentBefore(message);
+        return;
+      }
+      placeAnswered(message);
       sayWorkingOn(message.id);
     } catch (error) {
       // No longer on its way, so that it is looked for: the live channel may have brought the
@@ -679,6 +681,21 @@ export function Conversation(props: {
     } finally {
       setSending(false);
     }
+  }
+
+  /**
+   * Show a Message sent before, given again to a repeat and not brought since. It may have been
+   * answered meanwhile, and others said after it, so the newest page is read, which holds it in its
+   * place, with its answer. That page not read, it goes after the others, as one just sent; but
+   * with a later one shown it is not the newest, and a page read later brings it in its place.
+   */
+  async function showSentBefore(message: PersonMessage) {
+    const clearsBefore = clears;
+    await newest.read();
+    if (clears !== clearsBefore) return;
+    const overtaken = messages.some((shown) => shown.from === "person" && shown.at > message.at);
+    if (!overtaken) placeAnswered(message);
+    sayWorkingOn(message.id);
   }
 
   /** Say the Agent is at work on a Message sent, unless its answer or its Notice came first. */
@@ -694,13 +711,13 @@ export function Conversation(props: {
    */
   function findUnanswered(): boolean {
     if (unanswered === null || sending()) return false;
-    const { key, span, takeProblemBack } = unanswered;
+    const { key, span, takeProblemBack, callSince } = unanswered;
     const made = messages.find((message) => message.from === "person" && message.key === key);
     if (made === undefined) return false;
     unanswered = null;
     if (span) takeOut(span);
     takeProblemBack();
-    setCallEnded(null);
+    if (!callSince) setCallEnded(null);
     sayWorkingOn(made.id);
     return true;
   }
@@ -793,6 +810,7 @@ export function Conversation(props: {
     // the Call's Mute once its controls show; a Safari tap, which gives it none, leaves it be.
     const held = focusIn(callButton);
     setCalling(true);
+    if (unanswered) unanswered.callSince = true;
     setCallEnded(null);
     setProblem(null);
     try {
@@ -1692,6 +1710,8 @@ type Unanswered = {
   span: Anchor | null;
   /** Take off the line what it held as this was sent, or since its call failed, its problem. */
   takeProblemBack: () => void;
+  /** Whether a Call was started since, whose Notice, once it ends, is not this Message's to take. */
+  callSince: boolean;
 };
 
 /**

@@ -26,12 +26,13 @@ import {
 test.use({ serviceWorkers: "block" });
 
 // A Message whose answer is lost on the way back (section 8.2): the screen knows its own by the key
-// it sent it with, once the live channel brings it or the newest page is read, and takes its words
+// it sent it with, once the live channel brings it or a page holding it is read, and takes its words
 // out of the composer; sent again before that, unchanged, it is made once. Each journey has a
 // Context of its own, so the Messages and the Runs it counts are its own.
 
 const UNREACHED = "Praxis could not be reached: this needs the network.";
 const SEND = /\/tools\/send_message$/;
+const LIST = /\/tools\/list_messages$/;
 
 /** The next Message sent is made, and its answer lost on the way back, once `until` settles. */
 function loseNextAnswer(page: Page, until: () => Promise<unknown> = async () => {}) {
@@ -68,6 +69,41 @@ async function runsEnded(page: Page, id: string) {
 /** The Conversation cleared from another Device, whatever this screen was shown of it. */
 function clearElsewhere(page: Page, id: string) {
   return callContextTool(page, id, "clear_conversation", { up_to: new Date().toISOString() });
+}
+
+/**
+ * More than a page was said elsewhere: the newest page, as the screen reads it from now on, holds
+ * two other Messages, and the page before it is the Conversation as the server holds it.
+ */
+async function moreSaidSince(page: Page, tag: string) {
+  const newest: Message[] = [
+    {
+      id: `answered-${tag}`,
+      from: "agent",
+      words: `Said since ${tag}`,
+      run: { id: `run-${tag}`, calls: [], ended: "answered", cost: 0 },
+      answers: `asked-${tag}`,
+      clock: null,
+    },
+    {
+      id: `asked-${tag}`,
+      from: "person",
+      words: `Asked elsewhere ${tag}`,
+      at: new Date(Date.now() + 60_000).toISOString(),
+      spoken: false,
+      key: null,
+      notice: null,
+    },
+  ];
+  await page.route(LIST, async (route) => {
+    const earlier = route.request().postData()?.includes("cursor") ?? false;
+    const answer = await route.fetch({ postData: "{}" });
+    const { value } = (await answer.json()) as { value: MessagesPage };
+    await route.fulfill({
+      response: answer,
+      json: { ok: true, value: earlier ? value : { ...value, items: newest, next_cursor: "1" } },
+    });
+  });
 }
 
 /** Where the caret stands in a field. */
@@ -250,7 +286,7 @@ test("Send pressed again before the Message is found makes no second one and no 
   await sendButton.click();
   await expect(composer).toHaveValue("");
   await expect(problem).toHaveCount(0);
-  await expect(messages).toHaveCount(1);
+  await expect(messages.filter({ hasText: words })).toHaveCount(1);
   await expect.poll(live.held).toBe(2);
   live.release();
   await expect(messages).toHaveCount(2);
@@ -308,34 +344,7 @@ test("Send pressed again once more than a page was said elsewhere takes the word
   const problem = conversation.getByText(UNREACHED, { exact: true });
   await expect(problem).toBeVisible();
   await expect.poll(live.held).toBe(2);
-  // The newest page as it stands once that much was said: it holds none of the Message.
-  const newest: Message[] = [
-    {
-      id: `answered-${tag}`,
-      from: "agent",
-      words: `Said since ${tag}`,
-      run: { id: `run-${tag}`, calls: [], ended: "answered", cost: 0 },
-      answers: `asked-${tag}`,
-      clock: null,
-    },
-    {
-      id: `asked-${tag}`,
-      from: "person",
-      words: `Asked elsewhere ${tag}`,
-      at: new Date(Date.now() + 60_000).toISOString(),
-      spoken: false,
-      key: null,
-      notice: null,
-    },
-  ];
-  await page.route(/\/tools\/list_messages$/, async (route) => {
-    const answer = await route.fetch();
-    const { value } = (await answer.json()) as { value: MessagesPage };
-    await route.fulfill({
-      response: answer,
-      json: { ok: true, value: { ...value, items: newest, next_cursor: "1" } },
-    });
-  });
+  await moreSaidSince(page, tag);
   await live.lose();
   await expect(messages).toHaveCount(2);
   const working = await timesSaid(page, /^Agent working/);
@@ -348,6 +357,65 @@ test("Send pressed again once more than a page was said elsewhere takes the word
   await expect(messages.last()).toContainText(`Said since ${tag}`);
   expect(await working()).toBe(0);
 });
+
+test("a Message further back than the newest page is found as the earlier page holding it is shown", async ({
+  page,
+}, testInfo) => {
+  const { tag, open } = await conversationOfOwn(page, testInfo, "Found further back");
+  const live = await holdMessages(page);
+  const { conversation, composer, messages, send } = await open();
+  await loseNextAnswer(page);
+  const words = `Say: Sweep the yard ${tag}`;
+  await send(words);
+  const problem = conversation.getByText(UNREACHED, { exact: true });
+  await expect(problem).toBeVisible();
+  await expect.poll(live.held).toBe(2);
+  await moreSaidSince(page, tag);
+  await live.lose();
+  await expect(messages).toHaveCount(2);
+  await expect(composer).toHaveValue(words);
+
+  await conversation.getByRole("button", { name: "Show earlier Messages", exact: true }).click();
+  await expect(messages).toHaveCount(4);
+  await expect(messages.first()).toContainText(words);
+  await expect(composer).toHaveValue("");
+  await expect(problem).toHaveCount(0);
+});
+
+for (const { read, shows } of [
+  { read: true, shows: "its answer under it, and no Agent at work" },
+  { read: false, shows: "the Message, though the newest page cannot be read" },
+]) {
+  test(`Send pressed again once the Message was answered unseen shows ${shows}`, async ({
+    page,
+  }, testInfo) => {
+    const { tag, id, open } = await conversationOfOwn(page, testInfo, "Answered unseen");
+    const live = await holdMessages(page);
+    const { conversation, composer, messages, send, sendButton } = await open();
+    await loseNextAnswer(page);
+    const words = `Say: Water the ferns ${tag}`;
+    await send(words);
+    await expect(conversation.getByText(UNREACHED, { exact: true })).toBeVisible();
+    await expect.poll(live.held).toBe(2);
+    await runsEnded(page, id);
+    // Both are lost with the live channel, and the newest page is not read as it joins again.
+    const unread = (route: Route) =>
+      route.fulfill({ json: { ok: false, error: { code: "refused", message: "Not read." } } });
+    if (read) await routeOnce(page, LIST, unread);
+    else await page.route(LIST, unread);
+    await live.lose();
+    await expect(messages).toHaveCount(0);
+    const working = await timesSaid(page, /^Agent working/);
+
+    await sendButton.click();
+    await expect(composer).toHaveValue("");
+    await expect(messages).toHaveCount(read ? 2 : 1);
+    await expect(messages.first()).toContainText(words);
+    if (!read) return;
+    await drawn(page);
+    expect(await working()).toBe(0);
+  });
+}
 
 test("Send pressed again once a later Message was brought and the first was not shows both, each in its place", async ({
   page,
@@ -539,7 +607,7 @@ test("the Conversation cleared elsewhere with no network here, Send pressed once
 
   await sendButton.click();
   await expect(composer).toHaveValue("");
-  await expect(messages).toHaveCount(1);
+  await expect(messages.filter({ hasText: words })).toHaveCount(1);
   const made = await madeIn(page, id);
   expect(made).toMatchObject([{ words }]);
   expect(made[0]?.id).not.toBe(before?.id);
@@ -629,7 +697,7 @@ test("the Conversation cleared as a Message's answer is on its way back shows no
   await expect(messages).toHaveCount(0);
   await sendButton.click();
   await expect(composer).toHaveValue("");
-  await expect(messages).toHaveCount(1);
+  await expect(messages.filter({ hasText: words })).toHaveCount(1);
   expect(await madeIn(page, id)).toMatchObject([{ words }]);
 });
 

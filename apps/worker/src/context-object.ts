@@ -1367,18 +1367,19 @@ export function contextObject(
         "send_message" | "retry_run" | "note_shown"
       >;
       // The Call tools are run above, so what is left is one of these.
-      if (typeof agent === "string") {
+      return this.keyed(tool, request, input.key, async () => {
+        // Under its key too: a repeat answers as the first call did, the Agent gone since or not.
+        if (typeof agent === "string") {
+          return "message" in input
+            ? noSuchBrief()
+            : refusal(agent === "unavailable" ? CONVERSATION_UNOPENED : NO_AGENT[agent], []);
+        }
         return "message" in input
-          ? noSuchBrief()
-          : refusal(agent === "unavailable" ? CONVERSATION_UNOPENED : NO_AGENT[agent], []);
-      }
-      return this.keyed(tool, request, input.key, () =>
-        "message" in input
           ? this.noteShown(agent, input.message, arrivedAt)
           : "run" in input
             ? this.retryRun(agent, input.run, arrivedAt)
-            : this.startRun(agent, input, arrivedAt),
-      );
+            : this.startRun(agent, input, arrivedAt);
+      });
     }
 
     /**
