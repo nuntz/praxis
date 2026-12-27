@@ -15,10 +15,14 @@ import {
   beingSent,
   discardUnsent,
   discardUnsentWrites,
+  editorDrawn,
+  editorLoss,
   editUnsent,
   sendAgain,
   storagePromised,
   toSend,
+  typedInUnsent,
+  typeInUnsent,
   unsent,
 } from "./unsent.ts";
 import { Words } from "./Words.tsx";
@@ -157,7 +161,8 @@ export function UnsentEntryItem(props: {
   formatTime: (at: string) => string;
   timeZone: string;
 }) {
-  const [editing, setEditing] = createSignal(false);
+  // Open again where its write is drawn anew with words typed and not saved.
+  const [editing, setEditing] = createSignal(typedInUnsent(props.write.id) !== null);
   // Out to the server, it is no longer the person's to change: the answer is to what was sent.
   const out = () => beingSent() === props.write.id;
   let row!: HTMLLIElement;
@@ -253,6 +258,7 @@ export function UnsentEntryItem(props: {
       >
         <UnsentEditor
           id={`unsent-${props.write.id}`}
+          write={props.write.id}
           words={props.write.words}
           action="Save"
           busy={out()}
@@ -262,7 +268,12 @@ export function UnsentEntryItem(props: {
               setEditing(false);
             })
           }
-          onCancel={() => closeEditor(() => setEditing(false))}
+          onCancel={() =>
+            closeEditor(() => {
+              typeInUnsent(props.write.id, null);
+              setEditing(false);
+            })
+          }
         />
       </Show>
       <Show when={props.write.links.length > 0}>
@@ -281,9 +292,11 @@ export function UnsentEntryItem(props: {
   );
 }
 
-/** An Unsent Entry's words as typed, to change before it is sent. */
+/** An Unsent Entry's words as typed, to change before it is sent: kept with its write. */
 function UnsentEditor(props: {
   id: string;
+  /** Its write, by its id. */
+  write: string;
   words: string;
   action: string;
   /** Whether it cannot be done now, as while the write is out to the server. */
@@ -291,11 +304,11 @@ function UnsentEditor(props: {
   onDone: (words: string) => void;
   onCancel?: () => void;
 }) {
-  const [words, setWords] = createSignal(props.words);
+  const { write } = props;
+  const words = () => typedInUnsent(write) ?? props.words;
   const canDo = () => !props.busy && words().trim() !== "";
-  reloadLoses(() =>
-    words() !== props.words ? "Your changes to an Unsent Entry, not saved" : null,
-  );
+  reloadLoses(() => (typedInUnsent(write) === null ? null : editorLoss(null)));
+  editorDrawn(write);
   return (
     <form
       class="entry-editor"
@@ -311,7 +324,7 @@ function UnsentEditor(props: {
         id={props.id}
         rows={Math.min(12, Math.max(3, words().split("\n").length + 1))}
         value={words()}
-        onInput={(event) => setWords(event.currentTarget.value)}
+        onInput={(event) => typeInUnsent(write, event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape" && props.onCancel) {
             event.preventDefault();
@@ -390,6 +403,7 @@ function RefusedEntry(props: { write: UnsentEntry }) {
       <p class="not-accepted-reason">{props.write.refused}</p>
       <UnsentEditor
         id={`refused-${props.write.id}`}
+        write={props.write.id}
         words={props.write.words}
         action="Send again"
         onDone={(words) => sendAgain(props.write.id, words)}

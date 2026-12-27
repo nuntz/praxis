@@ -8,9 +8,10 @@ import {
   type Task,
   type ToolResult,
 } from "@praxis/domain";
-import { createSignal } from "solid-js";
+import { batch, createSignal, onCleanup } from "solid-js";
 import { heldForUnsent, knowUnsent } from "./offline-copy.ts";
 import { online } from "./online.ts";
+import { keptIn } from "./reload-loses.ts";
 import {
   readStored,
   store,
@@ -36,6 +37,57 @@ const [all, setAll] = createSignal<Unsent[]>(readStored(UNSENT));
 // Clearing the Offline Copy asks first about these (section 8.8).
 knowUnsent(() => all().length > 0);
 
+/**
+ * What is typed in an Unsent Entry's editor and not saved, by its write: held here and not by the
+ * editor, so it is there wherever the write is next shown, after a switch of Context, a new time
+ * zone or a refusal (section 8.4). In memory only: a reload loses it, and it goes with its write.
+ */
+const [typed, setTyped] = createSignal<ReadonlyMap<string, string>>(new Map());
+
+/** The words typed in this Unsent Entry's editor and not saved, or null where there are none. */
+export function typedInUnsent(id: string): string | null {
+  return typed().get(id) ?? null;
+}
+
+/** The words now in this Unsent Entry's editor: its own words again, nothing is typed. */
+export function typeInUnsent(id: string, words: string | null): void {
+  const write = all().find((each) => each.id === id);
+  const own = write?.kind === "entry" && write.words === words;
+  setTyped((now) => {
+    const after = new Map(now);
+    if (words === null || own || !write) after.delete(id);
+    else after.set(id, words);
+    return after;
+  });
+}
+
+// The Unsent Entries whose editor is drawn, which says for itself what a reload would lose.
+const [editorsDrawn, setEditorsDrawn] = createSignal<readonly string[]>([]);
+
+/** Called in an editor's setup: this Unsent Entry's is drawn until it is disposed. */
+export function editorDrawn(id: string): void {
+  setEditorsDrawn((all) => [...all, id]);
+  onCleanup(() => setEditorsDrawn((all) => all.toSpliced(all.indexOf(id), 1)));
+}
+
+/** What is typed in Unsent Entries' editors that are not drawn, by the Context of each. */
+export function typedInUndrawn(): string[] {
+  return all()
+    .filter(({ id }) => typed().has(id) && !editorsDrawn().includes(id))
+    .map((write) => write.context);
+}
+
+/** What a reload would lose of an Unsent Entry's editor, in the Context named where one is. */
+export const editorLoss = (context: string | null) =>
+  `Your changes to an Unsent Entry${keptIn(context)}, not saved`;
+
+/** Show the writes as they now are: what was typed in one gone goes with it. */
+function show(writes: Unsent[]): void {
+  setAll(writes);
+  if ([...typed().keys()].every((id) => writes.some((write) => write.id === id))) return;
+  setTyped((now) => new Map([...now].filter(([id]) => writes.some((write) => write.id === id))));
+}
+
 /** Every Unsent write on this Device, in the order made, refused ones among them. */
 export { all as unsent };
 
@@ -44,7 +96,7 @@ export { all as unsent };
  * browser would not promise to keep them anyway, which the screen says (`storagePromised`).
  */
 function save(writes: Unsent[]): void {
-  setAll(writes);
+  show(writes);
   if (!store(UNSENT, writes)) setStoragePromised(false);
 }
 
@@ -61,7 +113,7 @@ function update(id: string, change: (write: Unsent) => Unsent | null): void {
 // Another window of Praxis on this Device changed them.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
-    if (event.key === UNSENT) setAll(readStored(UNSENT));
+    if (event.key === UNSENT) show(readStored(UNSENT));
   });
 }
 
@@ -233,7 +285,11 @@ function withWords(write: Unsent, words: string): Unsent {
 
 /** Change an Unsent Entry's words, and its Inline Tasks with them, leaving no trace. */
 export function editUnsent(id: string, words: string): void {
-  update(id, (write) => withWords(write, words));
+  // At once, so its row drawn again with these words is not drawn with its editor open.
+  batch(() => {
+    typeInUnsent(id, null);
+    update(id, (write) => withWords(write, words));
+  });
 }
 
 /** Discard an Unsent write, or undo an Unsent finish, or dismiss a refused one: no trace is left. */
@@ -256,12 +312,15 @@ export function discardUnsentWrites(ids: string[]): void {
  * refusal under the old one, and keeps the time it was made.
  */
 export function sendAgain(id: string, words: string): void {
-  update(id, (write) => ({
-    ...withWords(write, words),
-    key: crypto.randomUUID(),
-    keyed_at: new Date().toISOString(),
-    refused: null,
-  }));
+  batch(() => {
+    typeInUnsent(id, null);
+    update(id, (write) => ({
+      ...withWords(write, words),
+      key: crypto.randomUUID(),
+      keyed_at: new Date().toISOString(),
+      refused: null,
+    }));
+  });
   void sendUnsent();
 }
 
@@ -327,9 +386,17 @@ export async function sendUnsent(): Promise<void> {
       for (const listener of sentListeners) listener(sent);
       // An Entry whose answer was lost reached Praxis before the person edited it here: its key
       // gave back the first words, so the edit is put to them rather than dropped (section 8.8).
-      if (sent.kind === "entry" && next.kind === "entry" && sent.entry.words !== next.words) {
-        update(next.id, (write) => ({ ...write, refused: EDITED_TOO_LATE }));
-        continue;
+      // So are words typed in its editor and not saved as it was accepted.
+      if (sent.kind === "entry" && next.kind === "entry") {
+        const typedIn = typedInUnsent(next.id);
+        const edit = typedIn?.trim() ? typedIn : next.words;
+        if (sent.entry.words !== edit) {
+          batch(() => {
+            typeInUnsent(next.id, null);
+            update(next.id, (write) => ({ ...withWords(write, edit), refused: EDITED_TOO_LATE }));
+          });
+          continue;
+        }
       }
       discardUnsent(next.id);
     }

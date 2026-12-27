@@ -971,6 +971,23 @@ export async function leaveByDone(page: Page) {
   await expect(banner.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
 }
 
+/** A Context's row in the section of Settings that lists them, found by its name. */
+export function contextRow(page: Page, name: string): Locator {
+  return page.getByTestId("context-row").filter({ has: page.getByText(name, { exact: true }) });
+}
+
+/** Retire a Context from its row in Settings, open on Contexts, and leave, which sends it. */
+export async function retireFromRow(page: Page, name: string) {
+  await behindMore(contextRow(page, name), name, "Retire");
+  // It says what else ends with it, and names nothing of what was typed there.
+  await expect(
+    contextRow(page, name).getByText("Retires when you leave Contexts. Nothing else ends.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await accepted(page, "retire_context", () => leaveByDone(page));
+}
+
 /** What the screen sends to any of these tools from now on, in order. */
 export function sentTo(page: Page, ...tools: string[]): Record<string, unknown>[] {
   const sent: Record<string, unknown>[] = [];

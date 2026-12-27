@@ -41,6 +41,8 @@ import { type FollowedAnswer, followedRead } from "./followed-read.ts";
 import { CurrentHeldChanges, followHeldChanges } from "./HeldChanges.tsx";
 import { handFocusAsItGoes } from "./hand-focus.ts";
 import { Journal } from "./Journal.tsx";
+import { entryPageIn } from "./kept-page.ts";
+import { keptUndrawn } from "./kept-undrawn.ts";
 import {
   CONVERSATION_COMPOSER,
   followScreenKeys,
@@ -662,6 +664,8 @@ export function App() {
         }
       : null,
   );
+  // What other Contexts keep, their columns not drawn, is held here, for as long as the screen is.
+  reloadLoses(() => keptUndrawn(currentId(), contexts() ?? []));
   // Unsent writes are sent while Praxis is open, whichever Context is shown (section 8.8).
   onMount(() => onCleanup(keepSending()));
   // The Offline Copy, where it is switched on, is fetched again while Praxis is open, and holds
@@ -956,6 +960,7 @@ export function App() {
           // Run as the Context is shown and not as its column is drawn, which a new time zone does
           // afresh.
           void attentionLineIn(id).cameBack(contextTools(id));
+          entryPageIn(id).cameBack();
           createEffect(() => setHeldCount(heldChanges.all().length));
           return (
             <CurrentContextId.Provider value={id}>

@@ -27,12 +27,13 @@ import { FoldChevron } from "./design/Fold.tsx";
 import { PeerBody } from "./design/Peer.tsx";
 import { Said } from "./design/Said.tsx";
 import { EntryActions } from "./EntryActions.tsx";
-import { EntryPage, type Gone, type GoOn, type PageStart, type Restored } from "./EntryPage.tsx";
+import { EntryPage, type GoOn, type Restored } from "./EntryPage.tsx";
 import { stepAlongEntries } from "./entry-steps.ts";
 import { followNewest } from "./follow-newest.tsx";
 import { heldAnchor, useHeldChanges } from "./HeldChanges.tsx";
 import { focusIn, focusInOrLost, handFocus } from "./hand-focus.ts";
 import { inTrash } from "./in-trash.ts";
+import { entryPageIn, type Gone, type PageStart } from "./kept-page.ts";
 import { JOURNAL_COMPOSER } from "./keys.tsx";
 import { type Current, latestRead, latestReadEach } from "./latest-read.ts";
 import { copyLink, inTheirPlace, linkName, linkToolInput, sameLink } from "./links.ts";
@@ -141,37 +142,39 @@ export function Journal(props: {
       done();
     };
   });
-  // The Entry's page shown, held here and not by its Entry's row, so a row that goes, as its Entry
-  // is deleted or moved elsewhere or the Journal is read afresh, never takes the page and its
-  // unsaved words with it (section 8.4).
-  const [entryPage, setEntryPage] = createSignal<EntryPageShown | null>(null);
+  // The Entry's page shown, held by its Context and not by its Entry's row, so a row that goes, as
+  // its Entry is deleted or moved elsewhere or the Journal is read afresh, never takes the page and
+  // its unsaved words with it, nor does a switch of Context (section 8.4).
+  const kept = entryPageIn(contextId);
+  // None once this column has gone: a read of its own landing after changes nothing on the page,
+  // which the column drawn since reads for itself.
+  let columnGone = false;
+  onCleanup(() => {
+    columnGone = true;
+  });
+  const entryPage = () => (columnGone ? null : kept.page());
   // The page's Entry among those the Journal shows, while it is.
   const pageEntryShown = createMemo(() => {
     const page = entryPage();
     return page ? entries.find((shown) => shown.id === page.id) : undefined;
   });
-  // The page's Entry as last read, for the page once the Journal no longer shows it.
-  const [pageEntryCopy, setPageEntryCopy] = createSignal<Entry | undefined>();
   // What the page shows: its Entry as the Journal shows it, else as last read.
-  const pageEntry = () => {
-    const copy = pageEntryCopy();
-    return pageEntryShown() ?? (copy?.id === entryPage()?.id ? copy : undefined);
-  };
+  const pageEntry = () => pageEntryShown() ?? entryPage()?.entry();
 
   /**
    * The Tasks on the page's copy of its Entry changed by `change`, while the Journal no longer shows
    * that Entry and `of` holds for it: a Task finished or added from the page is shown there too.
    */
   function changeCopyTasks(of: (entry: Entry) => boolean, change: (tasks: Task[]) => Task[]) {
-    const copy = pageEntryCopy();
-    if (!copy || pageEntryShown() || !of(copy)) return;
-    setPageEntryCopy({ ...copy, tasks: change(copy.tasks) });
+    const page = entryPage();
+    if (!page || pageEntryShown() || !of(page.entry())) return;
+    page.setEntry((copy) => ({ ...copy, tasks: change(copy.tasks) }));
   }
 
   /** The Entries shown changed by `change`: the page's Entry, should it go, is copied first. */
   function changeEntries(change: (shown: Entry[]) => Entry[]) {
     const shown = pageEntryShown();
-    if (shown) setPageEntryCopy(structuredClone(unwrap(shown)));
+    if (shown) entryPage()?.setEntry(structuredClone(unwrap(shown)));
     setEntries(change);
   }
 
@@ -282,29 +285,50 @@ export function Journal(props: {
   // Read once the live channel is open, so a change made meanwhile is either read or brought.
   onMount(async () => {
     await live.ready;
-    await pages.read();
+    const first = pages.read();
+    void readKeptPage();
+    await first;
     firstReadDone();
   });
+
+  // The page is drawn in the column's own element, once that is in the screen.
+  const [inScreen, setInScreen] = createSignal(false);
+  onMount(() => setInScreen(true));
+
+  // A page kept through a switch of Context or a new time zone has its Entry read by itself, since
+  // the first page read may not hold it: what it says waits for that.
+  const keptPage = entryPage();
+  async function readKeptPage() {
+    // Left again meanwhile, the page is for the next column to read.
+    const stillHere = () => entryPage() === keptPage;
+    if (keptPage === null || !stillHere()) return;
+    await readEntry(keptPage.id).catch(() => undefined);
+    if (stillHere()) keptPage.readSinceDrawn();
+  }
 
   // The Entry's page open as the screen reloaded into a Release is open again (section 8.8), its
   // Entry read first, so one gone meanwhile is skipped and says nothing. With no network, it opens
   // on the Entry as the Journal shows it from the Offline Copy, if it does; a read that fails any
   // other way, as with an answer no tool gave, skips it too. So does a link followed into the Journal
-  // meanwhile, which the page would cover.
+  // meanwhile, which the page would cover. The column drawn again meanwhile in a new time zone,
+  // it opens over that one; the Context left meanwhile, it does not open (`kept.open`).
   let linkFollowed = false;
   const pageBack = latestRead(async (current, id: string) => {
     if (firstRead) await firstRead;
+    let entry: Entry | undefined;
     try {
       const read = await callTool("get_entry", { id });
       // Opened meanwhile by the person, the page they opened stays.
-      if (!current() || !read.ok || entryPage() || linkFollowed) return;
-      setPageEntryCopy(read.value);
+      if (!current() || !read.ok || kept.page() || linkFollowed) return;
+      entry = read.value;
     } catch (error) {
       if (!(error instanceof Unreachable)) return;
-      if (!current() || entryPage() || linkFollowed) return;
-      if (!entries.some((shown) => shown.id === id)) return;
+      if (!current() || kept.page() || linkFollowed) return;
+      const shown = entries.find((shown) => shown.id === id);
+      if (!shown) return;
+      entry = structuredClone(unwrap(shown));
     }
-    setEntryPage({ id, start: "words", opener: null, gone: null });
+    kept.open(entry, "words", null);
   });
   onMount(() => {
     const landed = takeLanded("entry", contextId);
@@ -492,14 +516,14 @@ export function Journal(props: {
     if (!result.ok) {
       if (result.error.code === "not_found") {
         dropEntry(id);
-        if (entryPage()?.id === id && !entryPage()?.gone) await learnWhereGone(current, id);
+        if (entryPage()?.id === id && !entryPage()?.gone()) await learnWhereGone(current, id);
       }
       return;
     }
     showEntry(result.value);
     // Back from the Trash, however it came back, it is no longer said to be there.
     if (told()?.restores === id) setTold(null);
-    if (entryPage()?.id === id) setEntryPage((page) => page && { ...page, gone: null });
+    if (entryPage()?.id === id) entryPage()?.setGone(null);
   });
 
   /**
@@ -510,34 +534,46 @@ export function Journal(props: {
     const trashed = await inTrash(current, callTool, id);
     if (!current() || pageEntryShown()) return;
     const gone: Gone = trashed === null ? "unknown" : trashed ? "deleted" : "moved";
-    setEntryPage((page) => (page?.id === id ? { ...page, gone } : page));
+    if (entryPage()?.id === id) entryPage()?.setGone(gone);
   }
 
   /**
-   * Shut the Entry's page. The focus goes back to the button that opened it: the action in the
-   * toolbar, or the one button of a touch screen's menu, else, that button drawn afresh, to its
+   * Shut the Entry's page. The focus it held goes back to the button that opened it: the action in
+   * the toolbar, or the one button of a touch screen's menu, else, that button drawn afresh, to its
    * Entry. Its row gone, as its Entry went elsewhere, it goes to the Entry now in its place, else
-   * the one before it, else the composer. Closed for a link, the page goes on to it once the column
-   * under it is in reach, and what the link leads to takes the focus.
+   * the one before it, else the composer. Its Entry there and not among those read, as after a
+   * switch of Context or a reload into a Release, it is brought into view first. Closed for a link,
+   * the page goes on to it once the column under it is in reach, and what the link leads to takes
+   * the focus. Closed by itself, it hands on a focus it held and never takes one that is nowhere.
    */
-  function closePage(goOn: GoOn | null) {
+  function closePage(goOn: GoOn | null, byItself = false) {
     const page = entryPage();
     if (!page) return;
-    const at = pageEntry()?.at;
-    setEntryPage(null);
+    const at = page.entry().at;
+    const older = !pageEntryShown() && page.gone() === null;
+    const drawn = document.querySelector("#journal .entry-page");
+    const held = byItself ? focusIn(drawn) : focusInOrLost(drawn);
+    kept.close(page);
     const focusBack = (options?: FocusOptions) => {
       if (page.opener?.isConnected) return page.opener.focus(options);
       const item = document.getElementById(recordAnchor("entry", page.id));
       if (item) return item.focus(options);
-      const after = at === undefined ? -1 : entries.findIndex((shown) => shown.at > at);
+      const after = entries.findIndex((shown) => shown.at > at);
       const inPlace = after === -1 ? entries.at(-1) : entries[after];
       (inPlace
         ? document.getElementById(recordAnchor("entry", inPlace.id))
         : document.getElementById(JOURNAL_COMPOSER)
       )?.focus(options);
     };
-    queueMicrotask(() => {
-      if (!goOn) return focusBack();
+    queueMicrotask(async () => {
+      if (!goOn) {
+        if (!held) return;
+        const anchor = recordAnchor("entry", page.id);
+        if (older && (await bringIntoView(page.id, anchor, { ifLost: true }))) return;
+        // The person having moved on while earlier Entries were read, it takes no focus.
+        if (!older || focusInOrLost(null)) focusBack();
+        return;
+      }
       goOn.asPageCloses?.();
       onceShown(() => {
         // A focus the page took with it is kept in the Journal, should the link lead to nothing
@@ -628,7 +664,7 @@ export function Journal(props: {
     place(entry.id);
     pageOut?.meanwhile.push(() => showEntry(entry));
     notDropped([entry.id, ...entry.tasks.map((task) => task.id)]);
-    if (entryPage()?.id === entry.id) setPageEntryCopy(entry);
+    if (entryPage()?.id === entry.id) entryPage()?.setEntry(entry);
     const at = entries.findIndex((shown) => shown.id === entry.id);
     // Patched in place, so what is open on it stays open.
     if (at !== -1) return setEntries(at, reconcile(entry, { key: "id" }));
@@ -649,34 +685,50 @@ export function Journal(props: {
   function showWritten(entry: Entry) {
     setProblem(null);
     if (holdsDropped(entry)) return void readEntry(entry.id).catch(() => undefined);
+    // A read of it still out, as a page kept through a switch of Context has, answers from before
+    // the write, and would take it back: it is sent again.
+    readEntry.changed(entry.id);
     showEntry(entry);
   }
 
   /**
    * Bring a record into view: an Entry, or a Task on the Entry it hangs off, once the Journal is
-   * first read, then reading earlier pages until that Entry is shown. One gone meanwhile is never
-   * shown, and nothing is brought.
+   * first read, then reading earlier pages until that Entry is shown. Gives false where that
+   * finds none, as with one gone meanwhile or earlier pages out of reach. Another asked for
+   * meanwhile takes its place, and the focus with it. As a page shuts (`ifLost`), it takes the
+   * focus only where the person has not moved on meanwhile.
    */
-  async function bringIntoView(entry: string, anchor: string) {
-    if (firstRead) await firstRead;
-    while (!entries.some((shown) => shown.id === entry)) {
-      const cursor = earlierCursor();
-      if (cursor === null) return;
-      await pages.read(cursor);
-      // A page refused or not reached leaves the cursor where it was: the problem is shown.
-      if (earlierCursor() === cursor) return;
-    }
-    // Opened here, an older Entry stays in the Offline Copy, readable with no network.
-    const opened = entries.find((shown) => shown.id === entry);
-    if (opened) noteOpened(contextId, structuredClone(unwrap(opened)));
-    // Held to its newest, the column would scroll back there as the Entries show again.
-    column.letGo();
-    requestAnimationFrame(() => {
-      const shown = document.getElementById(anchor);
-      shown?.scrollIntoView({ block: "center" });
-      shown?.focus({ preventScroll: true });
+  async function bringIntoView(entry: string, anchor: string, { ifLost = false } = {}) {
+    let found = true;
+    await bringing.read(entry, anchor, ifLost, () => {
+      found = false;
     });
+    return found;
   }
+  // One at a time, the last asked for: nothing waits between it and a record already shown.
+  const bringing = latestRead(
+    async (current, entry: string, anchor: string, ifLost: boolean, notFound: () => void) => {
+      if (firstRead) await firstRead;
+      while (current() && !entries.some((shown) => shown.id === entry)) {
+        const cursor = earlierCursor();
+        if (cursor === null) return notFound();
+        await pages.read(cursor);
+        // A page refused or not reached leaves the cursor where it was: the problem is shown.
+        if (earlierCursor() === cursor) return current() ? notFound() : undefined;
+      }
+      if (!current()) return;
+      // Opened here, an older Entry stays in the Offline Copy, readable with no network.
+      const opened = entries.find((shown) => shown.id === entry);
+      if (opened) noteOpened(contextId, structuredClone(unwrap(opened)));
+      // Held to its newest, the column would scroll back there as the Entries show again.
+      column.letGo();
+      requestAnimationFrame(() => {
+        const shown = document.getElementById(anchor);
+        shown?.scrollIntoView({ block: "center" });
+        if (!ifLost || focusInOrLost(null)) shown?.focus({ preventScroll: true });
+      });
+    },
+  );
 
   /**
    * Show a Task as it now is, on the Entry it hangs off, or gone from it if it is. The last read of
@@ -775,8 +827,9 @@ export function Journal(props: {
    */
   function showTask(task: Task) {
     // A read of it still out, a change's, answers from before the write, and would take back what
-    // it did, as a finish's tick: it is sent again.
+    // it did, as a finish's tick: it is sent again. So is one of its Entry, which holds it.
     readTask.changed(task.id);
+    readEntry.changed(task.origin_entry);
     setProblem(null);
     if (dropped().has(task.id)) return void readTask(task.id).catch(() => undefined);
     placeTask(task);
@@ -861,7 +914,7 @@ export function Journal(props: {
     if (!back) return undefined;
     const page = entryPage();
     const onItsPage =
-      readingAfresh() && !dropped().has(back.entry) && page?.id === back.entry && !page.gone;
+      readingAfresh() && !dropped().has(back.entry) && page?.id === back.entry && !page.gone();
     const held =
       entries.find((each) => each.id === back.entry) ?? (onItsPage ? pageEntry() : undefined);
     return held?.words === back.words ? back : undefined;
@@ -1042,6 +1095,17 @@ export function Journal(props: {
     Map.groupBy(withUnsent(), (item) => dayIn(new Date(madeAt(item)).getTime(), props.timeZone)),
   );
 
+  kept.drawnOver({
+    // Read from the store itself: the page's Entry outlives the column's memo of it.
+    entry(id) {
+      const shown = entries.find((each) => each.id === id);
+      return shown && structuredClone(unwrap(shown));
+    },
+    showEntry: showWritten,
+    showTask,
+    readEntry: (id) => readEntry(id).catch(() => undefined),
+  });
+
   // What the Journal holds of the place, as the screen reloads into a Release (section 8.8): the
   // Entry's page open, where the Entries are scrolled, and the search asked, which that reload
   // asks again.
@@ -1145,7 +1209,7 @@ export function Journal(props: {
                           timeZone={props.timeZone}
                           onEntry={showWritten}
                           onOpenPage={(start, opener) =>
-                            setEntryPage({ id: entry.id, start, opener, gone: null })
+                            kept.open(structuredClone(unwrap(entry)), start, opener)
                           }
                           followedUp={followingUp()?.id === entry.id}
                           onFollowUp={(head) => {
@@ -1177,30 +1241,25 @@ export function Journal(props: {
           </For>
         </div>
       </PeerBody>
-      {/* Drawn over the whole column, outside the list, so no row's going takes it; keyed by its
-          Entry, so a page opened on another starts afresh. */}
-      <Show when={entryPage()?.id} keyed>
-        {(_id) => (
-          <Show when={pageEntry()}>
-            {(entry) => (
-              <EntryPage
-                entry={entry()}
-                gone={entryPage()?.gone ?? null}
-                timeZone={props.timeZone}
-                when={pageWhen(entry().at)}
-                start={entryPage()?.start ?? "words"}
-                column={body.closest<HTMLElement>(".peer") ?? document.body}
-                onSaved={showWritten}
-                onTask={showTask}
-                onRestore={() => restoreEntry(entry().id)}
-                restoring={restoring()}
-                giveCloseFor={(closeFor) => {
-                  closePageFor = closeFor;
-                }}
-                onClose={closePage}
-              />
-            )}
-          </Show>
+      {/* Drawn over the whole column, outside the list, so no row's going takes it; keyed by the
+          page, so one opened on another Entry starts afresh. One kept through a switch of Context
+          is drawn once the column under it is in the screen. */}
+      <Show when={inScreen() && entryPage()} keyed>
+        {(page) => (
+          <EntryPage
+            page={page}
+            entry={pageEntry() ?? page.entry()}
+            timeZone={props.timeZone}
+            when={pageWhen(page.entry().at)}
+            column={body.closest<HTMLElement>(".peer") ?? document.body}
+            onTask={showTask}
+            onRestore={() => restoreEntry(page.id)}
+            restoring={restoring()}
+            giveCloseFor={(closeFor) => {
+              closePageFor = closeFor;
+            }}
+            onClose={closePage}
+          />
         )}
       </Show>
       <div class="peer-foot">
@@ -1286,18 +1345,6 @@ export function Journal(props: {
     </>
   );
 }
-
-/**
- * The Entry's page shown: its Entry, whether it opened on the words or on adding a Task, the button
- * it was opened from, none where a reload opened it again, and where the Entry went if it is gone
- * from the Context meanwhile.
- */
-type EntryPageShown = {
-  id: string;
-  start: PageStart;
-  opener: HTMLButtonElement | null;
-  gone: Gone | null;
-};
 
 /**
  * What the Journal's status line says, and the Entry its Restore brings back, or the link its Put
