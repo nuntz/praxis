@@ -12,6 +12,7 @@ import { marked } from "./markers.ts";
 import { embeddingHeld, holdEmbedding } from "./meaning-fake.ts";
 import {
   answering,
+  answeringAtCost,
   calling,
   lastWords,
   noModel,
@@ -20,7 +21,15 @@ import {
   scriptModel,
   textOf,
 } from "./model-fake.ts";
-import { contextIn, hand, MANY_WRITES_TIMEOUT, newContext, newDeployment, value } from "./seam.ts";
+import {
+  contextIn,
+  contextWithItsDeployment,
+  hand,
+  MANY_WRITES_TIMEOUT,
+  newContext,
+  newDeployment,
+  value,
+} from "./seam.ts";
 import { holdRunCheck, refuseRunChecks } from "./spend-faults.ts";
 
 describe("send_message starts a Run", () => {
@@ -105,6 +114,30 @@ describe("send_message with a key", () => {
     expect(await noting).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(await sending).toMatchObject({ ok: true });
     await context.runsEnded();
+  });
+
+  test("refused at the cap, a key is refused again once the cap is raised, having made no Message, and a new one makes it", async () => {
+    scriptModel(answeringAtCost(0.05));
+    const { deployment, context } = await contextWithItsDeployment();
+    value(await context.callAny(hand, "send_message", { words: marked("Spend something") }));
+    await context.runsEnded();
+    await deployment.call(hand, "set_spend_cap", { cap: 0.01 });
+    const input = { words: marked("Over the cap"), key: "send-1" };
+    const refused = await context.callAny(hand, "send_message", input);
+    await deployment.call(hand, "set_spend_cap", { cap: 10 });
+
+    const again = await context.callAny(hand, "send_message", input);
+    const afresh = await context.callAny(hand, "send_message", { ...input, key: "send-2" });
+    await context.runsEnded();
+
+    expect(refused).toMatchObject({
+      ok: false,
+      error: { code: "refused", in_the_way: [{ kind: "spend_cap" }] },
+    });
+    expect(again).toEqual(refused);
+    expect(afresh).toMatchObject({ ok: true, value: { message: { key: "send-2" } } });
+    const page = value(await context.callAny(hand, "list_messages", {})) as MessagesPage;
+    expect(page.items.filter(({ from }) => from === "person")).toHaveLength(2);
   });
 
   test("the Message holds its key, as answered, as carried live and as read back, and the Agent is not shown it", async () => {

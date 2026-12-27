@@ -1665,6 +1665,18 @@ async function holdLive(page: Page, held: (heard: LiveMessage) => boolean) {
   };
 }
 
+/**
+ * Hold every Message on the live channel until released, the person's own too, so a journey meets
+ * a Message sent before the screen is brought it; with `clears`, the word that the Conversation was
+ * cleared as well.
+ */
+export function holdMessages(page: Page, { clears = false } = {}) {
+  return holdLive(
+    page,
+    (heard) => heard.kind === "message" || (clears && heard.kind === "cleared"),
+  );
+}
+
 /** Hold the word that the Conversation was cleared on the live channel until released. */
 export function holdCleared(page: Page) {
   return holdLive(page, (heard) => heard.kind === "cleared");
