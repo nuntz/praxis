@@ -205,8 +205,10 @@ test("a Message never made keeps its words and its problem, and Send pressed aga
   await expect(composer).toHaveValue("");
   await expect(problem).toHaveCount(0);
   await expect(messages).toHaveCount(4);
-  expect(sent).toHaveLength(2);
-  expect(sent[1]).toEqual(sent[0]);
+  expect(sent).toEqual([
+    { words, key: expect.any(String) },
+    { words, key: sent[0]?.key },
+  ]);
   expect(await runs(page, id)).toHaveLength(2);
 });
 

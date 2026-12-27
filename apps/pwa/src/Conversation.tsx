@@ -620,7 +620,6 @@ export function Conversation(props: {
       key: again?.key ?? crypto.randomUUID(),
       words,
       span: { start: 0, end: words.length },
-      callEnded: callEnded(),
       takeProblemBack: again?.takeProblemBack ?? null,
     };
     unanswered = sent;
@@ -672,11 +671,10 @@ export function Conversation(props: {
     const { key, span, takeProblemBack } = unanswered;
     const made = messages.find((message) => message.from === "person" && message.key === key);
     if (made === undefined) return false;
-    // A Notice of a Call ended since is not this Message's to take away.
-    if (callEnded() === unanswered.callEnded) setCallEnded(null);
     unanswered = null;
     if (span) takeOut(span);
     takeProblemBack?.();
+    setCallEnded(null);
     sayWorkingOn(made.id);
     return true;
   }
@@ -1665,8 +1663,6 @@ type Unanswered = {
    * it is accepted only they leave the draft: null once the person typed into them.
    */
   span: Anchor | null;
-  /** Why the last Call before it ended, which it takes away once accepted. */
-  callEnded: string | null;
   /** Take its problem off the line, once its call has failed. */
   takeProblemBack: (() => void) | null;
 };
