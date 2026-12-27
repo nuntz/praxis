@@ -349,6 +349,36 @@ test("a Try again refused once another Context is shown is said nowhere there, a
   await expect(screen.line).toHaveText(REFUSED);
 });
 
+for (const away of ["another Context", "another tab"]) {
+  test(`a Try again accepted leaves what is said of a Message refused since its press, with ${away} shown`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await toAgent(page, testInfo, "Refused since");
+    await screen.send(`Unreachable once: is the hall free ${screen.tag}`);
+    const tryAgain = screen.conversation.getByRole("button", { name: "Try again", exact: true });
+    await expect(tryAgain).toBeVisible();
+    const retry = await holdCall(page, /\/tools\/retry_run$/);
+    await tryAgain.click();
+    await retry.asked();
+    const refused = await sentHeld(page, screen, refuse);
+    if (away === "another Context") await screen.leave();
+    else await anotherTab(page, testInfo, screen);
+    await answered(page, "send_message", refused);
+    await answered(page, "retry_run", retry);
+
+    if (away === "another Context") {
+      await saidNowhere(page, screen);
+      await screen.back();
+      await expect(screen.line).toHaveText(REFUSED);
+    } else {
+      await expect(screen.tab).toHaveAccessibleName(/Message not sent$/);
+      await screen.tab.click();
+      await expect(screen.line).toHaveText(REASON);
+    }
+    await expect(screen.composer).toHaveValue(WORDS);
+  });
+}
+
 test("the Agent tab's name says what is unread, then the Message not sent, then the Call", async ({
   page,
 }, testInfo) => {

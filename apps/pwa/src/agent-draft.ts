@@ -250,6 +250,7 @@ function createAgentDraft(context: string) {
      */
     holdsLine: () => notSent() !== null,
     endProblem,
+    takesProblemBack,
     /** How many times the Conversation was cleared, for what waits on a read of it. */
     clears: () => clears,
     /**

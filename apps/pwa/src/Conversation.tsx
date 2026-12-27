@@ -206,11 +206,11 @@ export function Conversation(props: {
   // The Context left, by a switch: what this column sent may still be answered.
   let switched = false;
   /**
-   * Show another problem in the place of what the line said, or none, and say nothing. One that
-   * comes once the Context was left is shown and said nowhere: it would be on another's screen.
+   * Show another problem in the place of what the line said, and say nothing. One that comes once
+   * the Context was left is shown and said nowhere: it would be on another's screen.
    */
-  function setProblem(words: string | null) {
-    if (switched && words !== null) return;
+  function setProblem(words: string) {
+    if (switched) return;
     kept.endProblem();
     other.setProblem(words);
   }
@@ -594,15 +594,18 @@ export function Conversation(props: {
     // while the call is out, as when the Run tried again fails before its answer arrives.
     const failed = message.notice?.run;
     if (failed === undefined) return false;
+    // It ends only what the line says at the press: a Message refused since is still not sent, and
+    // may be seen by nobody yet.
+    const takeProblemBack = kept.takesProblemBack();
     try {
       const result = await callTool("retry_run", { run: failed });
       if (!result.ok) {
         // Refused at the cap, the cap's Notice alone says so.
-        if (readSpendAndNoticesIfRefusedAtCap(result.error)) setProblem(null);
+        if (readSpendAndNoticesIfRefusedAtCap(result.error)) takeProblemBack();
         else showProblem(result.error.message);
         return false;
       }
-      setProblem(null);
+      takeProblemBack();
       placeAnswered(result.value.message, failed);
       return true;
     } catch (error) {
