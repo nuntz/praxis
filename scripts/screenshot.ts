@@ -13,7 +13,8 @@ import type { Exchange } from "./screenshot/exchange";
  * (docs/phone-pages.md). It serves a build on a store of its own, behind the stand-in for Access,
  * with each Context's Agent on the screenshot Worker's model (apps/worker/test/screenshot-worker.ts),
  * which answers the seed's Conversation with its own words and needs no key. It writes the seed
- * into a new Context, then captures the desktop screen in the light theme and the dark.
+ * into a new Context, then captures the desktop screen, the Journal beside the Conversation, in the
+ * light theme and the dark.
  *
  *   bun run screenshot
  */
@@ -209,8 +210,11 @@ async function captured(origin: string, seed: Seed, taken: string) {
         timezoneId: "UTC",
       });
       await page.goto(origin);
-      // Drawn once Attention lists its rows and the Conversation shows the person's last Message.
+      // Drawn once Attention, which the side panel opens on, lists its rows, and the Conversation,
+      // behind the side panel's Agent tab at this width, shows the person's last Message.
       await page.locator(".attention-list li").first().waitFor();
+      const sidePanel = page.getByRole("navigation", { name: "Side panel" });
+      await sidePanel.getByRole("button", { name: /^Agent/ }).click();
       const [last] = seed.conversation.slice(-1) as [Exchange];
       await page.getByText(last.person).last().waitFor();
       await page.evaluate("document.fonts.ready.then(() => true)");
