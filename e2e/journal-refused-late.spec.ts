@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from "@playwright/test";
 import { answered, dotOn } from "./coming-back.ts";
-import { TYPED } from "./entry-page-kept.ts";
+import { ADD, SAVE, TITLE, TYPED } from "./entry-page-kept.ts";
 import {
   callDeploymentTool,
   drawn,
@@ -171,8 +171,15 @@ for (const change of [DELETE, UNLINK, MOVE, DUE]) {
     // Come with the Journal in view, its own line announces it, and the screen's region does not.
     await expect(screen.journal.getByRole("alert")).toHaveText([says]);
     await expect(heard(page, says)).toHaveCount(0);
-    await showTab(page, testInfo, "Attention");
+    // Announced as they came, neither is again as it is drawn on coming back.
+    await screen.leave();
+    const times = await timesSaid(page, new RegExp(`${REASON}|Nor that`));
+    await screen.comeBack();
     await journalDot(page, testInfo, false);
+    await showTab(page, testInfo, "Journal");
+    await expect(screen.late).toHaveText([marked, says]);
+    await expect(screen.journal.getByRole("alert")).toHaveCount(0);
+    expect(await times(), "read out").toBe(0);
   });
 }
 
@@ -184,8 +191,50 @@ test("an Entry's move refused once its form is closed is named under the Journal
   await (await entryAction(screen.row, "Move", testInfo)).click();
   await expect(screen.row.getByRole("form")).toHaveCount(0);
   await answered(page, "move_record", call);
-  await expect(screen.late).toHaveText([`${MOVE.refused(screen)} ${REASON}`]);
+  const says = `${MOVE.refused(screen)} ${REASON}`;
+  await expect(screen.journal.getByRole("alert")).toHaveText([says]);
   await expect(screen.problem).toHaveCount(0);
+  // Drawn on the Entry's page, and under the line again, it is not announced again.
+  const over = await pageOver(page, testInfo, screen);
+  await expect(over.opened.locator(".late-refusal")).toHaveText([says]);
+  await expect(screen.journal.getByRole("alert")).toHaveCount(0);
+  await over.leavePage.click();
+  await expect(over.opened).toHaveCount(0);
+  await expect(screen.late).toHaveText([says]);
+  await expect(screen.journal.getByRole("alert")).toHaveCount(0);
+});
+
+test("a refusal come while another Context was shown leaves its dot on a phone's Journal tab while the Journal is not shown", async ({
+  page,
+}, testInfo) => {
+  test.skip(!onPhone(testInfo), "The Journal is always in view from 720px.");
+  const screen = await overJournal(page, testInfo);
+  await refusedAway(screen, UNLINK);
+  await screen.comeBack();
+  await journalDot(page, testInfo, true);
+});
+
+test("a Put back refused as stale after a switch of Context is named under the line, and goes from it", async ({
+  page,
+}, testInfo) => {
+  const screen = await overJournal(page, testInfo);
+  await UNLINK.make(screen);
+  const putBack = button(screen.line, "Put back");
+  await expect(putBack).toBeVisible();
+  const call = await holdCall(page, /\/tools\/add_link$/);
+  await press(putBack);
+  await call.asked();
+  await screen.elsewhere("edit_entry", {
+    id: screen.entry.id,
+    words: `Now ${WORDS}`,
+    version: screen.entry.version,
+  });
+  await screen.leave();
+  await answered(page, "add_link", call);
+  await screen.back();
+  await expect(screen.late).toContainText(`@Ana was not put back in ${HALL}.`);
+  await expect(screen.row.getByTestId("words")).toHaveText(`Now ${WORDS}`);
+  await expect(screen.line).toHaveText("Removed @Ana from the Entry.");
 });
 
 test("a refusal said by the Move form, closed by the person before a switch of Context, is not said on coming back", async ({
@@ -402,21 +451,29 @@ for (const change of [FINISH, REOPEN, DUE]) {
   });
 }
 
-test("a Task's change refused on an Entry's page by its reason alone is named on coming back, and a Save made from the page ends it", async ({
-  page,
-}, testInfo) => {
-  const screen = await overJournal(page, testInfo);
-  const over = await pageOver(page, testInfo, screen);
-  await over.field.fill(TYPED);
-  await refusedHere(over, REOPEN);
-  await expect(over.opened.getByRole("alert")).toHaveText(REASON);
-  await screen.leave();
-  await screen.back();
-  await expect(over.opened.locator(".late-refusal")).toHaveText([
-    `“${TAPE}” was not reopened. ${REASON}`,
-  ]);
-  await over.save.click();
-  await expect(over.opened).toHaveCount(0);
-  await expect(screen.row.getByTestId("words")).toHaveText(TYPED);
-  await expect(screen.late).toHaveCount(0);
-});
+for (const sent of [SAVE, ADD]) {
+  test(`a Task's change refused on an Entry's page by its reason alone is named on coming back, and ${sent.named} made from the page ends it`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overJournal(page, testInfo);
+    const over = await pageOver(page, testInfo, screen);
+    await over.field.fill(TYPED);
+    await refusedHere(over, REOPEN);
+    await expect(over.opened.getByRole("alert")).toHaveText(REASON);
+    await screen.leave();
+    await screen.back();
+    await expect(over.opened.locator(".late-refusal")).toHaveText([
+      `“${TAPE}” was not reopened. ${REASON}`,
+    ]);
+    if (sent === SAVE) {
+      await over.save.click();
+      await expect(over.opened).toHaveCount(0);
+      await expect(screen.row.getByTestId("words")).toHaveText(TYPED);
+    } else {
+      await over.opened.getByRole("textbox", { name: "New Task for this Entry" }).fill(TITLE);
+      await button(over.opened, "Add").click();
+      await expect(over.opened.getByRole("checkbox", { name: TITLE })).toHaveCount(1);
+    }
+    await expect(screen.late).toHaveCount(0);
+  });
+}

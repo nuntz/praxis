@@ -4,6 +4,7 @@ import {
   closeSettings,
   drawn,
   expect,
+  holdNext,
   keepCopyHere,
   openJournal,
   showTab,
@@ -199,6 +200,48 @@ test("of two changes answered while another Context is shown, the line says the 
   await expect(screen.line).toHaveText("Removed @Ana from the Entry. Put back");
 });
 
+for (const drawnAgain of ["switch of Context", "new time zone"]) {
+  test(`of two Entries deleted before a ${drawnAgain}, the line says the last to be answered, read afresh or not`, async ({
+    page,
+  }, testInfo) => {
+    const screen = await overJournal(page, testInfo);
+    await screen.record({ words: "Ring the plumber" });
+    const other = screen.journal.getByTestId("entry").filter({ hasText: "Ring the plumber" });
+    await expect(other).toBeVisible();
+    const first = await changeOut(screen, DELETE);
+    const last = await changeOut({ ...screen, row: other }, DELETE);
+    if (drawnAgain === "new time zone") await screen.zoneTo("Asia/Tokyo");
+    else await screen.leave();
+    // Each is read before it is said, the first's read answered only once the last is in.
+    const read = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/get_entry$`));
+    await answered(page, "delete_entry", first);
+    await read.asked();
+    await answered(page, "delete_entry", last);
+    await read.release();
+    if (drawnAgain === "switch of Context") await screen.back();
+    await expect(screen.line).toHaveText("“Ring the plumber” is in the Trash. Restore");
+    await drawn(page);
+    await expect(screen.line).toHaveText("“Ring the plumber” is in the Trash. Restore");
+  });
+}
+
+test("the line is drawn on coming back with no words to announce, and is a status once the Journal is read", async ({
+  page,
+}, testInfo) => {
+  const screen = await overJournal(page, testInfo);
+  await changeMade(screen, UNLINK);
+  await screen.leave();
+  const read = await holdNext(page, new RegExp(`/contexts/${screen.id}/tools/list_entries$`));
+  await screen.comeBack();
+  await read.asked();
+  await expect(screen.line).toHaveText(/^Removed @Ana from the Entry\./);
+  await expect(screen.line).not.toHaveAttribute("role");
+  await read.release();
+  await showTab(page, testInfo, "Journal");
+  await expect(screen.line).toHaveAttribute("role", "status");
+  await expect(screen.line).toHaveText("Removed @Ana from the Entry. Put back");
+});
+
 test("a change made in another Context, and one refused there, leave this one's line and its late refusals as they were", async ({
   page,
 }, testInfo) => {
@@ -305,17 +348,26 @@ test.describe("an Entry the line says is in the Trash", () => {
     }, testInfo) => {
       const screen = await overJournal(page, testInfo);
       await changeMade(screen, DELETE);
-      const call = await changeOut(screen, RESTORE, (route) => route.continue());
+      const errands = screen.journal.getByTestId("entry").filter({ hasText: "Errands" });
+      await refusedAway({ ...screen, row: errands }, MARK);
+      await screen.back();
+      await expect(screen.late).toHaveCount(1);
+      const call = await changeOut(screen, RESTORE);
       if (switched) await screen.leave();
       await screen.elsewhere("restore", { id: screen.entry.id });
       const answer = page.waitForResponse(/\/tools\/restore$/);
+      const read = answer.then(() => page.waitForResponse(/\/tools\/get_entry$/));
       await answered(page, "restore", call);
       expect((await (await answer).json()).ok).toBe(false);
+      // Refused, it is read before anything is said of it, which would be by now.
+      await read;
+      await drawn(page);
       if (switched) await screen.back();
       await expect(screen.row).toBeVisible();
       await expect(screen.line).toHaveText("");
       await expect(screen.problem).toHaveCount(0);
-      await expect(screen.late).toHaveCount(0);
+      // Nothing was made, so what was refused before is said still, and nothing beside it.
+      await expect(screen.late).toHaveText([`“Errands” was not marked Standing. ${REASON}`]);
     });
   }
 
@@ -398,6 +450,10 @@ for (const gone of ["sent", "emptied"] as const) {
     page,
   }, testInfo) => {
     const screen = await draftBrought(page, testInfo, DELETE);
+    // Drawn afresh in a new time zone, it is the same draft, with its message still.
+    await screen.zoneTo("Asia/Tokyo");
+    await expect(screen.composer).toHaveValue(DRAFT);
+    await expect(screen.line).toHaveText(DRAFT_LEFT_OFF);
     if (gone === "sent") await button(screen.journal, "Record").click();
     else await screen.composer.fill("");
     await expect(screen.line).toHaveText(`${HALL} is in the Trash. Restore`);

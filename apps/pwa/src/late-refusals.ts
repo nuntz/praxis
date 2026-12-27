@@ -41,7 +41,7 @@ export type LateRefusal<C extends SentInOrder = PageChange> = {
   out: Accessor<boolean>;
   /**
    * It came, or was refused again, unseen: the screen's region reads it out, wherever it is said.
-   * Said on the line by its reason alone first, it is not announced again where it is said either.
+   * Said by its reason alone first, or drawn somewhere else since, it is not announced again either.
    */
   readOut: Accessor<boolean>;
 };
@@ -128,11 +128,16 @@ export type LateRefusals<C extends SentInOrder = PageChange> = {
   saidOnLine: (each: RefusedChange<C>[]) => (out: boolean) => GoneLate<C>;
   /**
    * A change was refused and is said by its reason alone where it was made, several places each
-   * saying their own: late once the column goes (`aloneGoLate`), unless it is said no more by then.
+   * saying their own: late once the column goes (`columnGoes`), unless it is said no more by then.
    */
   saidAlone: (refused: RefusedChange<C>) => SaidAlone;
-  /** The column goes: what is said by its reason alone still is late from now on. */
-  aloneGoLate: () => void;
+  /**
+   * The column goes: what is said by its reason alone still is late from now on, and none said there
+   * is announced again as it is drawn on coming back.
+   */
+  columnGoes: () => void;
+  /** Those said are drawn somewhere else from now on, where none is announced again. */
+  drawnElsewhere: () => void;
   /** The person's next change is sent from the column: every one said until now has been heard. */
   end: () => void;
   /**
@@ -228,6 +233,12 @@ export function createLateRefusals<C extends SentInOrder>({
     if (kept(refusal)) setStanding((all) => all.filter((each) => each !== refusal));
   }
 
+  function drawnElsewhere() {
+    batch(() => {
+      for (const each of standing()) each.setReadOut(true);
+    });
+  }
+
   return {
     standing,
     shows(page) {
@@ -297,15 +308,14 @@ export function createLateRefusals<C extends SentInOrder>({
       alone.add(said);
       return { ended: () => void alone.delete(said) };
     },
-    aloneGoLate() {
+    columnGoes() {
       batch(() => {
-        for (const refusal of alone) {
-          refusal.setReadOut(true);
-          stand(refusal);
-        }
+        for (const refusal of alone) stand(refusal);
+        drawnElsewhere();
       });
       alone.clear();
     },
+    drawnElsewhere,
     end: () => {
       if (standing().length > 0) setStanding([]);
     },

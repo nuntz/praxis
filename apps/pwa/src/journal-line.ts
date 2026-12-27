@@ -41,8 +41,11 @@ export type SaysHere = (why: NotMade, alone: SaidAlone) => void;
 export type JournalChangeOut = {
   /** It is in, made or kept Unsent: what was refused, said as it was sent, is said no more. */
   isIn: () => void;
-  /** It is in, and the line says this, in the place of what it said. */
-  says: (told: Told) => void;
+  /**
+   * It is in, and the line says this, in the place of what it said, but for what a change answered
+   * since says: whether it does.
+   */
+  says: (told: Told) => boolean;
   /** It took the draft with it: what the line said in front of its words of that draft goes. */
   tookDraft: () => void;
   /** It was not made: said where it was made, or late once the column it was sent from has gone. */
@@ -109,6 +112,8 @@ function createJournalLine(context: string): JournalLine {
   const late = createLateRefusals<SentInOrder>({ tryAgain: false });
   // The column drawn now, told apart from any before it: null while another Context is shown.
   let column: JournalColumn | null = null;
+  // The place, among the answers, of the change whose words the line last took.
+  let toldAt = 0;
 
   function gives(was: Told, way: Told | null) {
     if (told() === was) setTold(way);
@@ -124,19 +129,29 @@ function createJournalLine(context: string): JournalLine {
   function sends(from: JournalColumn, saysHere: SaysHere): JournalChangeOut {
     const under = leftOff();
     const order = nextInOrder();
-    const isIn = late.endOnceIn();
+    const ends = late.endOnceIn();
+    let answeredAt: number | null = null;
     // What came in front of the words since this was sent, by a switch, stays in front of them.
     const tookDraft = () => {
       if (leftOff() === under) sayLeftOff(null);
     };
     return {
-      isIn,
+      isIn() {
+        answeredAt ??= nextInOrder();
+        ends();
+      },
       tookDraft,
-      says: (now) =>
+      says(now) {
+        // Said once something is read, as a Delete's may be: one answered since is the last to come.
+        const at = answeredAt ?? nextInOrder();
+        if (told() !== null && toldAt > at) return false;
+        toldAt = at;
         batch(() => {
           tookDraft();
           setTold(now);
-        }),
+        });
+        return true;
+      },
       refused(sent, why) {
         const change = { sent, order };
         if (column !== from) return refusedLate(change, why);
@@ -175,7 +190,7 @@ function createJournalLine(context: string): JournalLine {
       onCleanup(() => {
         if (column !== drawn) return;
         column = null;
-        late.aloneGoLate();
+        late.columnGoes();
       });
       return drawn;
     },

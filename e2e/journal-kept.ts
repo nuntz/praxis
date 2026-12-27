@@ -192,18 +192,20 @@ export const REOPEN: Change = {
   refused: () => `“${TAPE}” was not reopened.`,
   maybe: () => `“${TAPE}” may not have been reopened.`,
 };
-export const DUE: Change = {
-  named: "a Task's Due Date",
+const dates = (label: "Due Date" | "Defer Date"): Change => ({
+  named: `a Task's ${label}`,
   tool: "set_task_dates",
   async make({ row }) {
     await button(row, `Dates for ${BRUSH}`).click();
-    const field = row.getByLabel("Due Date", { exact: true });
+    const field = row.getByLabel(label, { exact: true });
     await field.fill("2098-03-05");
     await field.blur();
   },
-  refused: () => `The Due Date of “${BRUSH}” was not changed.`,
-  maybe: () => `The Due Date of “${BRUSH}” may not have been changed.`,
-};
+  refused: () => `The ${label} of “${BRUSH}” was not changed.`,
+  maybe: () => `The ${label} of “${BRUSH}” may not have been changed.`,
+});
+export const DUE = dates("Due Date");
+export const DEFER = dates("Defer Date");
 export const MARK: Change = {
   named: "an Entry marked Standing",
   tool: "mark_standing",
@@ -236,7 +238,7 @@ const VERSION: Change = {
 /** Those the line says once they are made. */
 export const SAID = [DELETE, MOVE, UNLINK];
 /** Every change to an Entry or a Task under it, sent from the Journal itself. */
-export const CHANGES = [...SAID, MARK, UNMARK, VERSION, FINISH, REOPEN, DUE];
+export const CHANGES = [...SAID, MARK, UNMARK, VERSION, FINISH, REOPEN, DUE, DEFER];
 
 /** The Entry's Move form, its unit read, on the other Context. */
 export async function moveForm({ row, home, testInfo }: Screen) {

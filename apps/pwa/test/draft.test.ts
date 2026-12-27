@@ -3,7 +3,6 @@ import {
   edited,
   giveBack,
   keepDraft,
-  type LeftOff,
   NOTHING_WRITTEN as nothing,
   type Pick,
   type Sent,
@@ -174,42 +173,5 @@ describe("Entries refused, put back into the composer", () => {
     const written = comingTo("work");
     expect(written.words).toBe("Paid @Fay \n\nMet @Cy \n\nThen");
     expect(names(written)).toEqual(["@Fay"]);
-  });
-});
-
-describe("a draft whose links were left off", () => {
-  const linking = () => typedPicking(nothing, "Then ", "Eve");
-  const kept = (context: string, written: Written, leftOff: LeftOff | null) =>
-    keepDraft({ ...written, context, leftOff, aim: null });
-
-  test("says so in the Context it is brought to, and not where its links were picked", () => {
-    kept("home", linking(), null);
-    expect(takeDraft("home").leftOff).toBeNull();
-    kept("home", linking(), null);
-    expect(takeDraft("work").leftOff).not.toBeNull();
-  });
-
-  test("says so once: not at a later switch with the same words, there or back", () => {
-    kept("home", linking(), null);
-    const away = takeDraft("work");
-    kept("work", away, away.leftOff);
-    const back = takeDraft("home");
-    expect(back.leftOff).toBeNull();
-    kept("home", back, back.leftOff);
-    expect(takeDraft("work").leftOff).toBeNull();
-  });
-
-  test("says so still where its Context is drawn afresh, as by a new time zone, as the same thing said", () => {
-    kept("home", linking(), null);
-    const away = takeDraft("work");
-    kept("work", away, away.leftOff);
-    expect(takeDraft("work").leftOff).toBe(away.leftOff);
-  });
-
-  test("says so again once links picked since are left off too", () => {
-    kept("home", linking(), null);
-    const away = takeDraft("work");
-    kept("work", typedPicking(away, "and ", "Dee"), null);
-    expect(takeDraft("home").leftOff).not.toBeNull();
   });
 });

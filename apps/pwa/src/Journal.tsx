@@ -18,7 +18,17 @@ import Pencil from "lucide-solid/icons/pencil";
 import Pin from "lucide-solid/icons/pin";
 import Trash from "lucide-solid/icons/trash";
 import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  createComputed,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { authorName } from "./authors.ts";
 import { Composer } from "./Composer.tsx";
@@ -132,10 +142,10 @@ export function Journal(props: {
   // (section 8.8). It is its Context's, and what was refused late with it (section 8.4).
   const contextLine = journalLineIn(contextId);
   const { told } = contextLine;
-  const from = contextLine.shows();
+  const drawnColumn = contextLine.shows();
   /** Say why a change was not made on the problem line, by its reason alone. */
   const saysHere: SaysHere = (why, alone) => void setProblem(why.message, alone);
-  const sending = () => from.sends(saysHere);
+  const sending = () => drawnColumn.sends(saysHere);
   // Said before this column was drawn, the line is no news: it becomes a status only once the
   // Journal is first read, since Put back can come with that, and the whole line would be read out.
   const [lineIsStatus, setLineIsStatus] = createSignal(contextLine.shown() === null);
@@ -177,6 +187,8 @@ export function Journal(props: {
     columnGone = true;
   });
   const entryPage = () => (columnGone ? null : kept.page());
+  // An Entry's page opened, or closed, draws what was refused late on it, or under the line again.
+  createComputed(on(entryPage, () => contextLine.late.drawnElsewhere(), { defer: true }));
   // The page's Entry among those the Journal shows, while it is.
   const pageEntryShown = createMemo(() => {
     const page = entryPage();
@@ -891,22 +903,23 @@ export function Journal(props: {
    * gone, unless the person has moved on meanwhile. Its row gone before the answer came
    * (`rowGone`), with the Entry not known to be gone, it was restored elsewhere already, or the
    * Journal read afresh: it is read, and one the read shows is not said to be in the Trash. Nor is
-   * one said over what the line told of meanwhile, whose Restore may have the focus.
+   * one said over a change answered since, whose Restore may have the focus.
    */
   async function deleted(entry: Entry, out: JournalChangeOut, effects: Effect[], rowGone: boolean) {
     setProblem(null);
     if (rowGone && !dropped().has(entry.id)) {
-      const [toldBefore, placedBefore] = [told(), placed(entry.id)];
+      const placedBefore = placed(entry.id);
       await readEntry(entry.id).catch(() => undefined);
       if (placed(entry.id) !== placedBefore && !dropped().has(entry.id)) return;
-      if (told() !== null && told() !== toldBefore) {
-        return void patch(effects).catch(() => undefined);
-      }
     }
-    const focused = focusOf(entry.id);
+    // On the line's Restore, an earlier Delete's, it goes with that one's words.
+    const focused = focusOf(entry.id) || (!columnGone && focusIn(line));
     const named = summarizeWords(entry.words);
-    out.says({ text: `“${named}” is in the Trash.`, restores: { id: entry.id, named } });
-    if (focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
+    const said = out.says({
+      text: `“${named}” is in the Trash.`,
+      restores: { id: entry.id, named },
+    });
+    if (said && focused) queueMicrotask(() => line.querySelector<HTMLElement>("button")?.focus());
     // A read of what refers to it that fails, as with the network just lost, leaves that as shown:
     // the live channel brings the same change, and it is read again then.
     void patch(effects).catch(() => undefined);
@@ -928,10 +941,10 @@ export function Journal(props: {
    * and not a question (PRODUCT.md, principle 3). It puts back a link to a record in the Trash too,
    * dormant as it was.
    */
-  function linkRemoved(gone: Link, from: Entry, out: JournalChangeOut) {
+  function linkRemoved(gone: Link, entry: Entry, out: JournalChangeOut) {
     out.says({
       text: `Removed ${linkName(gone)} from the Entry.`,
-      putsBack: { entry: from.id, link: gone, words: from.words },
+      putsBack: { entry: entry.id, link: gone, words: entry.words },
     });
   }
 
@@ -975,7 +988,7 @@ export function Journal(props: {
     const entry = sent.of.id;
     const problemBefore = problem();
     const placedBefore = placed(entry);
-    setWritingLinks((out) => new Set(out).add(entry));
+    setWritingLinks((all) => new Set(all).add(entry));
     try {
       const answer = await madeOrNot(write());
       if ("notMade" in answer) {
@@ -1002,7 +1015,7 @@ export function Journal(props: {
       showEntry(made.record);
       return made;
     } finally {
-      setWritingLinks((out) => new Set([...out].filter((each) => each !== entry)));
+      setWritingLinks((all) => new Set([...all].filter((each) => each !== entry)));
     }
   }
 
@@ -1071,7 +1084,7 @@ export function Journal(props: {
   async function restoreEntry({ id, named }: EntrySaid, saysHere: SaysHere): Promise<Restored> {
     if (restoring()) return { back: false };
     setRestoring(true);
-    const out = from.sends(saysHere);
+    const out = drawnColumn.sends(saysHere);
     // Counted before it is sent, as the live channel may bring it before its answer.
     restoresUnheard.set(id, (restoresUnheard.get(id) ?? 0) + 1);
     let restored = false;
@@ -1087,7 +1100,7 @@ export function Journal(props: {
           out.refused({ of: { kind: "entry", id }, named, tool: "restore", input: { id } }, why);
           return { back: false };
         }
-        out.isIn();
+        // Nothing was made, so what was refused late stays said.
         if (!columnGone) await readEntry(id).catch(() => undefined);
         return { back: true, already };
       }
@@ -1291,7 +1304,7 @@ export function Journal(props: {
                           onTask={showTask}
                           onOpenTask={props.onOpenTask}
                           onShowHeldChange={props.onShowHeldChange}
-                          onSending={(says) => from.sends(says ?? saysHere)}
+                          onSending={(says) => drawnColumn.sends(says ?? saysHere)}
                           onDeleted={(out, effects, rowGone) =>
                             void deleted(entry, out, effects, rowGone)
                           }
@@ -1322,7 +1335,7 @@ export function Journal(props: {
             when={pageWhen(page.entry().at)}
             column={body.closest<HTMLElement>(".peer") ?? document.body}
             onTask={showTask}
-            onSending={(says) => from.sends(says)}
+            onSending={(says) => drawnColumn.sends(says)}
             refusals={() => (
               <JournalRefusals late={contextLine.late} onShowRecord={props.onShowRecord} />
             )}
@@ -1562,11 +1575,11 @@ function EntryItem(props: {
   async function toggleStanding() {
     setMarking(true);
     const tool = props.entry.standing ? "unmark_standing" : "mark_standing";
-    const [record, input] = [asSent(), { id: props.entry.id }];
+    const [change, input] = [asSent(), { id: props.entry.id }];
     const out = props.onSending();
     try {
       const answer = await madeOrNot(callTool(tool, input));
-      if ("notMade" in answer) return out.refused({ ...record, tool, input }, answer.notMade);
+      if ("notMade" in answer) return out.refused({ ...change, tool, input }, answer.notMade);
       out.isIn();
       props.onEntry(answer.made.record);
     } finally {
@@ -1608,12 +1621,12 @@ function EntryItem(props: {
   // No asking first: what is deleted is put back from the Trash.
   async function deleteEntry() {
     setDeleting(true);
-    const [record, input] = [asSent(), { id: props.entry.id }];
+    const [change, input] = [asSent(), { id: props.entry.id }];
     const out = props.onSending();
     try {
       const answer = await madeOrNot(callTool("delete_entry", input));
       if ("notMade" in answer) {
-        return out.refused({ ...record, tool: "delete_entry", input }, answer.notMade);
+        return out.refused({ ...change, tool: "delete_entry", input }, answer.notMade);
       }
       out.isIn();
       props.onDeleted(out, answer.made.effects, !row.isConnected);
