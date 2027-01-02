@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 /**
  * What a run of the journeys left failed, read from its output folder (a local `test-results/<run>`
- * or a CI run's `playwright-traces` artifact): each failure grouped by journey and first error, with
- * the repeats it failed on, and on asking, the slow actions of one failure's trace, or the journeys
- * that failed on their retry, as CI files them on master (docs/flaky-journeys.md).
+ * or a CI run's `playwright-traces-<shard>` artifacts): each failure grouped by journey and first
+ * error, with the repeats it failed on, and on asking, the slow actions of one failure's trace, or
+ * the journeys that failed on their retry, as CI files them on master (docs/flaky-journeys.md).
  */
 
 /** One failed journey, as its folder and its `error-context.md` tell it. */
@@ -66,18 +66,18 @@ export function grouped(failures: Failure[]): { key: string; repeats: string[] }
 export function redOnRetry(failures: Failure[]): string {
   const red = failures.filter((failure) => failure.retry > 0);
   if (red.length === 0) {
-    return "No journey failed on its retry: the job failed before the journeys ran, or outside them.";
+    return "No trace shows a journey that failed on its retry: a job failed before the journeys ran or outside them, or its traces were not kept.";
   }
-  const journeys = new Map<string, { projects: string[]; error: string }>();
+  const journeys = new Map<string, { projects: Set<string>; error: string }>();
   for (const failure of red) {
-    const journey = journeys.get(failure.location) ?? { projects: [], error: failure.error };
-    journey.projects.push(failure.project);
+    const journey = journeys.get(failure.location) ?? { projects: new Set(), error: failure.error };
+    journey.projects.add(failure.project);
     journeys.set(failure.location, journey);
   }
   return [...journeys]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([location, { projects, error }]) => {
-      return `- \`${location}\` (${projects.sort().join(", ")}): ${error}`;
+      return `- \`${location}\` (${[...projects].sort().join(", ")}): ${error}`;
     })
     .join("\n");
 }
@@ -141,13 +141,14 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-/** The failures a run left in its output folder. */
+/**
+ * The failures a run left in its output folder, at any depth: CI's shards each upload their own,
+ * which a download puts in a folder a shard, or in none where only one shard had any.
+ */
 export function failuresIn(dir: string): Failure[] {
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "error-context.md")))
-    .map((entry) =>
-      failureOf(entry.name, readFileSync(join(dir, entry.name, "error-context.md"), "utf8")),
-    );
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((path) => basename(path) === "error-context.md")
+    .map((path) => failureOf(basename(dirname(path)), readFileSync(join(dir, path), "utf8")));
 }
 
 function printFailures(dir: string) {

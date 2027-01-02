@@ -66,18 +66,18 @@ jobs:
   # fails, so one that passes on its retry is reported flaky, not red. One red on master is filed,
   # since nothing else holds it up to be seen: #245 merged with one red at both widths, and two
   # merges after it stayed red unseen. They run on master once a change has merged, and on a branch
-  # only by hand: on a pull request their 20 minutes held nothing back but the wait for every check
-  # to report, and a change to the screen runs them locally first (`bun run test:e2e`). Runs on one
-  # ref go one at a time, so two red runs on master find one issue rather than each opening one.
+  # only by hand: on a pull request they held nothing back but the wait for every check to report,
+  # and a change to the screen runs them locally first (`bun run test:e2e`). On one runner they came
+  # to take 60 to 80 minutes (#688), so three share them, each with a Worker and a Deployment of its
+  # own. Runs do not wait for one another, which would report a push late and drop one that waited.
   journeys:
     if: github.event_name != 'pull_request'
-    concurrency:
-      group: journeys-${{ github.ref }}
-      cancel-in-progress: false
+    strategy:
+      # A red shard leaves the others to finish, so what they find red is filed too.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -89,7 +89,7 @@ jobs:
       - name: Install Chromium for Playwright
         run: bash scripts/install-chromium.sh
       - name: Browser journeys (Playwright, desktop and phone)
-        run: bun run test:e2e
+        run: bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Whenever a journey failed, one that then passed on its retry too, whose job is green: its
       # trace is what a flaky one is worked from. Only a failure's output is kept
       # (playwright.config.ts), so a run with none has nothing to upload.
@@ -98,15 +98,39 @@ jobs:
         # An upload that fails turns no green run red, which would be filed below as journeys red.
         continue-on-error: true
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
-      # One open issue gathers every red run on master, a comment each, so a red day files one
-      # issue; it is closed once the journeys it names are mended (docs/flaky-journeys.md). A run by
-      # hand, on a branch or on master, files nothing: it is red for whoever asked for it.
+
+  # One open issue gathers every red run on master, a comment each, so a red day files one issue; it
+  # is closed once the journeys it names are mended (docs/flaky-journeys.md). Once every shard has
+  # ended, so a run comments once. A run by hand, on a branch or on master, files nothing: it is red
+  # for whoever asked for it. Filed one run at a time, so two red runs find one issue rather than
+  # each opening one.
+  journeys-red:
+    needs: journeys
+    if: failure() && github.event_name == 'push'
+    concurrency:
+      group: journeys-red
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      # Each shard's, where it had any. With none, or none that come down, the run is filed all the
+      # same, saying no trace shows what failed.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: playwright-traces-*
+          path: test-results/
       - name: File the journeys red on master
-        if: failure() && github.event_name == 'push'
         run: |
           title="Journeys red on master"
           {
@@ -114,7 +138,7 @@ jobs:
             echo
             bun scripts/journey-failures.ts --retried test-results
             echo
-            echo "The traces are the run's \`playwright-traces\` artifact, kept 7 days."
+            echo "The traces are the run's \`playwright-traces-<shard>\` artifacts, kept 7 days."
           } > "$RUNNER_TEMP/red.md"
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
           if [ -n "$open" ]; then

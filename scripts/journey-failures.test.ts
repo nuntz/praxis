@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { failureOf, grouped, redOnRetry, slowSteps } from "./journey-failures";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { failureOf, failuresIn, grouped, redOnRetry, slowSteps } from "./journey-failures";
 
 /** The head of an `error-context.md` as Playwright writes it (as seen in the runs under load). */
 function errorContext(location: string, error: string): string {
@@ -56,6 +59,32 @@ test("a failure on its retry is read from its folder's name", () => {
   expect(repeated).toMatchObject({ project: "desktop", repeat: 2, retry: 1 });
 });
 
+test("a run's failures are found in its own folder and in each shard's folder inside it", () => {
+  const run = mkdtempSync(join(tmpdir(), "journey-failures-"));
+  try {
+    for (const [folder, location] of [
+      ["spend-desktop", "e2e/spend.spec.ts:11:1"],
+      ["playwright-traces-1/links-phone", "e2e/links.spec.ts:3:1"],
+      ["playwright-traces-3/search-phone-retry1", "e2e/search.spec.ts:123:1"],
+    ] as const) {
+      mkdirSync(join(run, folder), { recursive: true });
+      writeFileSync(join(run, folder, "error-context.md"), errorContext(location, "Test timeout"));
+    }
+    const found = failuresIn(run).map(({ location, project, retry }) => ({
+      location,
+      project,
+      retry,
+    }));
+    expect(found.sort((a, b) => a.location.localeCompare(b.location))).toEqual([
+      { location: "e2e/links.spec.ts:3:1", project: "phone", retry: 0 },
+      { location: "e2e/search.spec.ts:123:1", project: "phone", retry: 1 },
+      { location: "e2e/spend.spec.ts:11:1", project: "desktop", retry: 0 },
+    ]);
+  } finally {
+    rmSync(run, { recursive: true });
+  }
+});
+
 test("the journeys red on their retry are listed once each, those that passed on it left out", () => {
   const moved = "Error: expect(received).toEqual(expected) // deep equality";
   const failures = [
@@ -67,9 +96,19 @@ test("the journeys red on their retry are listed once each, those that passed on
   expect(redOnRetry(failures)).toBe(`- \`e2e/attention.spec.ts:825:1\` (desktop, phone): ${moved}`);
 });
 
-test("a red run with no journey red on its retry says it failed outside them", () => {
+test("a setup that failed on its retry in every shard is listed with its project once", () => {
+  const setup = failureOf(
+    "first-context.setup.ts-setup-retry1",
+    errorContext("e2e/first-context.setup.ts:5:1", "Test timeout"),
+  );
+  expect(redOnRetry([setup, setup, setup])).toBe(
+    "- `e2e/first-context.setup.ts:5:1` (setup): Test timeout",
+  );
+});
+
+test("a red run with no journey red on its retry says no trace shows one", () => {
   expect(redOnRetry([failureOf("search-phone", errorContext("a", "b"))])).toMatch(
-    /^No journey failed on its retry/,
+    /^No trace shows a journey that failed on its retry: .*its traces were not kept\.$/,
   );
 });
 

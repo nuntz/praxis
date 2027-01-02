@@ -47,14 +47,16 @@ function stepsOf(job: string): string[] {
 /**
  * The checks the workflow's jobs run, in order, leaving out their setup: the check job's, which
  * the deploy waits for, then the journeys', which run beside it. The deploy job checks nothing of
- * the code, and nor does a step run only once its job has failed, which reports what failed.
+ * the code, and nor does a step or a job run only once another has failed, which reports what did.
  */
 function workflowChecks(workflow: string): string[] {
   const jobs = [...workflow.matchAll(/^ {2}([a-z][\w-]*):$/gm)]
     .map((match) => match[1] ?? "")
     .filter((job) => job !== "deploy");
   return jobs
-    .flatMap((job) => stepsOf(jobIn(workflow, job)))
+    .map((job) => jobIn(workflow, job))
+    .filter((job) => !/^ {4}if: .*\bfailure\(\)/m.test(job))
+    .flatMap(stepsOf)
     .filter((step) => !/^\s*if: .*\bfailure\(\)/m.test(step))
     .flatMap((step) => [...step.matchAll(/^\s*(?:- )?run: (.+)$/gm)])
     .map((match) => (match[1] ?? "").trim())
@@ -114,6 +116,14 @@ describe("the CI guard", () => {
         "      - run: bun run test:e2e",
         "      - name: Report",
         "        if: failure() && github.event_name == 'push'",
+        "        run: |",
+        "          bun scripts/journey-failures.ts --retried test-results",
+        "",
+        "  journeys-red:",
+        "    needs: journeys",
+        "    if: failure() && github.event_name == 'push'",
+        "    steps:",
+        "      - name: Report",
         "        run: |",
         "          bun scripts/journey-failures.ts --retried test-results",
         "",
