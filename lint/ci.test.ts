@@ -47,7 +47,7 @@ function stepsOf(job: string): string[] {
 /**
  * The checks the workflow's jobs run, in order, leaving out their setup: the check job's, which
  * the deploy waits for, then the journeys', which run beside it. The deploy job checks nothing of
- * the code, and nor does a step or a job run only once another has failed, which reports what did.
+ * the code, and nor does a job run only once another has failed, which reports what did.
  */
 function workflowChecks(workflow: string): string[] {
   const jobs = [...workflow.matchAll(/^ {2}([a-z][\w-]*):$/gm)]
@@ -55,9 +55,8 @@ function workflowChecks(workflow: string): string[] {
     .filter((job) => job !== "deploy");
   return jobs
     .map((job) => jobIn(workflow, job))
-    .filter((job) => !/^ {4}if: .*\bfailure\(\)/m.test(job))
+    .filter((job) => !/^ {4}if: failure\(\)(?: &&|$)/m.test(job))
     .flatMap(stepsOf)
-    .filter((step) => !/^\s*if: .*\bfailure\(\)/m.test(step))
     .flatMap((step) => [...step.matchAll(/^\s*(?:- )?run: (.+)$/gm)])
     .map((match) => (match[1] ?? "").trim())
     .filter((command) => !SETUP.some((setup) => setup.test(command)))
@@ -114,10 +113,11 @@ describe("the CI guard", () => {
         "  journeys:",
         "    steps:",
         "      - run: bun run test:e2e",
-        "      - name: Report",
-        "        if: failure() && github.event_name == 'push'",
-        "        run: |",
-        "          bun scripts/journey-failures.ts --retried test-results",
+        "",
+        "  evals:",
+        "    if: success() || failure()",
+        "    steps:",
+        "      - run: bun run evals",
         "",
         "  journeys-red:",
         "    needs: journeys",
@@ -138,6 +138,7 @@ describe("the CI guard", () => {
       expect.stringMatching(/^test:pwa runs in bun run ci but in no step/),
       expect.stringMatching(/^check:tickets runs in .*ci\.yml but not in bun run ci$/),
       expect.stringMatching(/^test:e2e runs in .*ci\.yml but not in bun run ci$/),
+      expect.stringMatching(/^evals runs in .*ci\.yml but not in bun run ci$/),
     ]);
   });
 });

@@ -197,7 +197,7 @@ if (import.meta.main) {
     process.exit(2);
   }
   if (values.steps) printSteps(path, Number(values.least));
-  // A job that failed before the journeys ran left no folder: none of them was red.
+  // A job that failed before the journeys ran, or traces that did not come down, left no folder.
   else if (values.retried) console.log(redOnRetry(existsSync(path) ? failuresIn(path) : []));
   else printFailures(path);
 }

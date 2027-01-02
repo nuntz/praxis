@@ -113,7 +113,8 @@ jobs:
     if: failure() && github.event_name == 'push'
     concurrency:
       group: journeys-red
-      cancel-in-progress: false
+      # Each run waiting keeps its place, where by default a third would drop the second unfiled.
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: read
