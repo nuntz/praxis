@@ -9,6 +9,7 @@ import {
   drawnOn,
   enterSearch,
   expect,
+  holdAnswers,
   lastShown,
   makeContext,
   onPhone,
@@ -17,6 +18,7 @@ import {
   opensPage,
   switcherOf,
   test,
+  twoFrames,
 } from "./fixtures.ts";
 
 // The main screen's ways past what stands before the composers: skip links as its first Tab stops,
@@ -74,12 +76,6 @@ function callsTo<Tool extends string>(page: Page, tools: Tool[]): Record<Tool, n
   });
   return counts;
 }
-
-/** Two frames drawn, so what a key did meanwhile has been drawn too. */
-const twoFrames = (page: Page) =>
-  page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
 
 test("on a desktop the first Tab reaches the skip link to the Journal's composer, which gives it the caret", async ({
   page,
@@ -956,29 +952,42 @@ test("Attention's rows are one Tab stop, moved along by the arrows across their 
   await expect(attention.locator(".attention-row [tabindex='0']")).toHaveCount(1);
 });
 
-test("a Task's page opened from a row and closed gives the focus back to that row, which the rows' Tab stop is then", async ({
-  page,
-}, testInfo) => {
-  const { attention, opens, heading } = await fiveRows(page, testInfo);
-  await page.keyboard.press("a");
-  await expect(heading).toBeFocused();
-  for (let row = 0; row < 3; row++) await page.keyboard.press("ArrowDown");
-  const third = opens.nth(2);
-  await expect(third).toBeFocused();
-  const title = await titleOf(third);
+test.describe("with Attention's reads held", () => {
+  // A request from a page the service worker has claimed goes past the hold, as it may by then
+  // under load.
+  test.use({ serviceWorkers: "block" });
 
-  await page.keyboard.press("Enter");
-  const taskPage = page.getByRole("dialog", { name: title });
-  await expect(taskPage).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(taskPage).toBeHidden();
-  await expect(third).toBeFocused();
+  test("a Task's page opened from a row and closed gives the focus back to that row, which the rows' Tab stop is then", async ({
+    page,
+  }, testInfo) => {
+    const { attention, opens, heading } = await fiveRows(page, testInfo);
+    await page.keyboard.press("a");
+    await expect(heading).toBeFocused();
+    for (let row = 0; row < 3; row++) await page.keyboard.press("ArrowDown");
+    const third = opens.nth(2);
+    await expect(third).toBeFocused();
+    const title = await titleOf(third);
 
-  // Tab leaves the rows, and Tab back into them lands on that row.
-  await page.keyboard.press("Tab");
-  await expect(attention.locator(":focus")).toHaveCount(0);
-  await page.keyboard.press("Shift+Tab");
-  await expect(third).toBeFocused();
+    await page.keyboard.press("Enter");
+    const taskPage = page.getByRole("dialog", { name: title });
+    await expect(taskPage).toBeVisible();
+    // The read the page's closing asks for is held until Tab has left the rows, so it is drawn with
+    // the focus gone from them on every run: it does not take the person back to the row.
+    const reads = await holdAnswers(page, "view_attention");
+    await page.keyboard.press("Escape");
+    await expect(taskPage).toBeHidden();
+    await expect(third).toBeFocused();
+    await reads.sent({});
+
+    // Tab leaves the rows, and Tab back into them lands on that row.
+    await page.keyboard.press("Tab");
+    await expect(attention.locator(":focus")).toHaveCount(0);
+    await reads.stop();
+    await twoFrames(page);
+    await expect(attention.locator(":focus")).toHaveCount(0);
+    await page.keyboard.press("Shift+Tab");
+    await expect(third).toBeFocused();
+  });
 });
 
 test("a row finished elsewhere while it is the rows' Tab stop hands the focus and the stop to the row now in its place", async ({

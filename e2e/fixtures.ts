@@ -779,6 +779,17 @@ export function onPhone(testInfo: TestInfo): boolean {
   return testInfo.project.name === "phone";
 }
 
+/** The focus is on nothing, as after a press on what takes none. */
+export async function onNothing(page: Page) {
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+}
+
+/** Two frames drawn, so what a key, a press or a read did meanwhile has been drawn too. */
+export const twoFrames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
 /**
  * A column brought into view by its tab: on a phone, which shows one column at a time, by the
  * phone's; from 720px to 1799px by the side panel's, which shows Attention or the Agent's beside

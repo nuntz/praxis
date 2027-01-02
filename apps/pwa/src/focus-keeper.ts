@@ -169,8 +169,28 @@ export function createFocusKeeper(options: {
     );
   }
 
+  /**
+   * The focus given to nothing by the person, from wherever it was, told once it has landed: what
+   * it was on, taken away, hidden, disabled or made inert, lost it instead, and the window losing
+   * the focus leaves it there. A row taken out to be put back elsewhere looks the same as one left,
+   * but only its own view's read moves it, which is told before this and so has ended a wait on it.
+   */
+  function followLeft() {
+    const onFocusOut = ({ target: from, relatedTarget }: FocusEvent) => {
+      if (relatedTarget !== null || !(from instanceof Element)) return;
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && canHaveFocus(from)) {
+          void happen({ kind: "left" });
+        }
+      });
+    };
+    document.addEventListener("focusout", onFocusOut);
+    onCleanup(() => document.removeEventListener("focusout", onFocusOut));
+  }
+
   follow(options.read, "attention");
   followFailed(options.failures, "attention");
+  followLeft();
 
   return {
     opened: (key, record) => void happen({ kind: "opened", from: { key, record } }),
@@ -211,6 +231,11 @@ export function createFocusKeeper(options: {
   }
 }
 
+/** Whether an element that had the focus could have it still: drawn, neither disabled nor inert. */
+function canHaveFocus(element: Element): boolean {
+  return element.checkVisibility() && !element.matches(":disabled") && !element.closest("[inert]");
+}
+
 /**
  * The heading of the column the list is shown in; from 720px to 1799px, where the side panel keeps
  * that heading for a screen reader with nothing drawn, its tab at the column's head, which a focus
@@ -246,9 +271,10 @@ export type Awaiting =
   /**
    * A page shut, from its row where it was opened from one, and the views whose read since is still
    * owed: either view's may draw its record's row, under any key, so the wait ends at the read that
-   * draws it, or once each view shown has read without.
+   * draws it, or once each view shown has read without. `left` once the person has left the focus on
+   * nothing: while it is there still, no read moves it.
    */
-  | { kind: "shut"; from: KeyedRow | null; owed: Reader[] }
+  | { kind: "shut"; from: KeyedRow | null; owed: Reader[]; left: boolean }
   /**
    * An undo's change made, and the views that have read since: a read of its change can land
    * before its own read is done, and counts toward the row it brings back.
@@ -257,7 +283,8 @@ export type Awaiting =
   /**
    * The row an undo brought back that its own read did not draw, by its key, and the views whose
    * read is still owed: either view's may draw it, so the wait ends once each view shown has read
-   * without drawing it, as a Task in a Project or Deferred is not listed.
+   * without drawing it, as a Task in a Project or Deferred is not listed, or as the person leaves
+   * the focus on nothing.
    */
   | { kind: "coming back"; key: string; owed: Reader[] };
 
@@ -304,6 +331,11 @@ export type Happened =
   | { kind: "finished"; onControl: boolean }
   /** The said line replaced, as the line had the focus or not. */
   | { kind: "replaced"; lineHadFocus: boolean }
+  /**
+   * The person took the focus off what had it, still there to have it, and gave it to nothing: Tab
+   * past the last of the page, or a press on nothing that takes it. What it was on gone is not that.
+   */
+  | { kind: "left" }
   /** A read of this view failed: what it showed draws nothing to wait for. */
   | { kind: "failed"; by: Reader };
 
@@ -380,6 +412,16 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
       return { move: happened.onControl || lost(now.focus) ? toLine : null, awaiting };
     case "replaced":
       return { move: happened.lineHadFocus ? toLine : null, awaiting };
+    case "left":
+      // A read since would find the focus on nothing, as one lost, and take the person back. A page
+      // shut remembers it, as its row is still scrolled to for a person back on it by then. A page
+      // still open keeps its row, and an undo whose own read is out its count of the reads since,
+      // which its row may still be waited for by.
+      if (awaiting.kind === "shut") return { move: null, awaiting: { ...awaiting, left: true } };
+      return {
+        move: null,
+        awaiting: awaiting.kind === "coming back" ? AWAITING_NOTHING : awaiting,
+      };
     case "failed":
       return awaiting.kind === "shut"
         ? shutFailed(awaiting, happened.by, now)
@@ -397,7 +439,7 @@ function shutOn(from: KeyedRow | null, now: Now): Decided {
   const row = from && rowOf(now.rows, from.key, from.record);
   return {
     move: row ? { to: { row: row.key }, scroll: "keep" } : inPlace(now),
-    awaiting: { kind: "shut", from, owed: shownViews(now) },
+    awaiting: { kind: "shut", from, owed: shownViews(now), left: false },
   };
 }
 
@@ -438,8 +480,10 @@ function settle(awaiting: Awaiting, read: Read, now: Now): Decided {
       const row = from && rowOf(now.rows, from.key, from.record);
       // A row drawn by a view that has not read since stands as it did before the change.
       const waits = row ? owed.includes(listedBy(row, now)) : owed.length > 0;
-      if (waits) return { move: null, awaiting: { ...awaiting, owed } };
-      return { move: afterShut(from, read, now), awaiting: AWAITING_NOTHING };
+      // Back on something since, as on its row, the person has left nothing.
+      const left = awaiting.left && read.was.on === "nothing";
+      if (waits) return { move: null, awaiting: { ...awaiting, owed, left } };
+      return { move: left ? null : afterShut(from, read, now), awaiting: AWAITING_NOTHING };
     }
     case "coming back": {
       const row = rowOf(now.rows, awaiting.key, awaiting.key);
@@ -473,7 +517,8 @@ function shutFailed(awaiting: ShutWait, by: Reader, now: Now): Decided {
   if (by !== listedBy(awaiting.from, now) && owed.length > 0) {
     return { move: null, awaiting: { ...awaiting, owed } };
   }
-  return { move: now.focus.on === "nothing" ? inPlace(now) : null, awaiting: AWAITING_NOTHING };
+  const gone = now.focus.on === "nothing" && !awaiting.left;
+  return { move: gone ? inPlace(now) : null, awaiting: AWAITING_NOTHING };
 }
 
 /** The view whose read draws this row: the weeks ahead's if they list it and are shown. */

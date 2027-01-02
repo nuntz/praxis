@@ -225,6 +225,8 @@ const shut: Happened = { kind: "shut", handsOn: true };
 /** Closed as its record went elsewhere, or a change made from it came in, the focus not its own. */
 const shutUnder: Happened = { kind: "shut", handsOn: false };
 const onPage: Focus = { on: "elsewhere" };
+/** The person leaves what has the focus for nothing, as Tab past the last of the page does. */
+const left: Happened = { kind: "left" };
 
 describe("a page shut, its row still there", () => {
   test("gives the row the focus with the list kept still, until the change made on it is read", () => {
@@ -558,6 +560,65 @@ describe("a page shut stops waiting for its read", () => {
     });
   });
 
+  test("once the person has left its row for nothing: the read takes them back to no row", () => {
+    const happen = attention();
+    happen(opened(second), { rows: errands, focus: onRow(second) });
+    expect(happen(shut, { rows: errands, focus: onPage })).toEqual(kept(second, false));
+    expect(happen(left, { rows: errands, focus: lost })).toBe(null);
+    expect(happen(read(errands, lost), { rows: errands, focus: lost })).toBe(null);
+  });
+
+  test("once the person has left the line or the list, which had the place of its row gone", () => {
+    for (const wayBack of [true, false]) {
+      const happen = attention();
+      const now = { rows: [first, third], wayBack };
+      happen(opened(second), { rows: errands, focus: onRow(second) });
+      expect(happen(shut, { ...now, focus: onPage })?.to).toBe(wayBack ? "line" : "list");
+      expect(happen(left, { ...now, focus: lost })).toBe(null);
+      expect(happen(read([first, third], lost), { ...now, focus: lost })).toBe(null);
+    }
+  });
+
+  test("once the person has left its row for nothing: a read that failed moves nothing either", () => {
+    const happen = attention();
+    happen(opened(second), { rows: errands, focus: onRow(second) });
+    happen(shut, { rows: errands, focus: onPage });
+    happen(left, { rows: errands, focus: lost });
+    expect(happen({ kind: "failed", by: "attention" }, { rows: errands, focus: lost })).toBe(null);
+  });
+
+  test("not once the person is back on its row before the read: it is scrolled to where that has it", () => {
+    const happen = attention();
+    happen(opened(third), { rows: errands, focus: onRow(third) });
+    happen(shut, { rows: errands, focus: onPage });
+    happen(left, { rows: errands, focus: lost });
+    // Drawn afresh in another place, the row's own element went with the focus.
+    const moved = [third, first, second];
+    expect(happen(read(errands, onRow(third)), { rows: moved, focus: lost })).toEqual({
+      to: { row: third.key },
+      scroll: "nearest",
+    });
+  });
+
+  test("not once the person is back on its row and a read takes it away: the last read owed gives the line's way back the focus", () => {
+    const garden = project("garden", "ahead");
+    const happen = attention({ aheadShown: true });
+    const before = { rows: [first, garden], wayBack: true };
+    happen(opened(garden), { ...before, focus: onRow(garden) });
+    happen(shut, { ...before, focus: onPage });
+    happen(left, { ...before, focus: lost });
+    const after = { rows: [first], wayBack: true, focus: lost };
+    expect(happen(aheadRead([first, garden], onRow(garden)), after)).toBe(null);
+    expect(happen(read([first], lost), after)).toEqual(toLine);
+  });
+
+  test("not as a page still open is left for nothing: shut, the focus goes back to its row", () => {
+    const happen = attention();
+    happen(opened(second), { rows: errands, focus: onRow(second) });
+    expect(happen(left, { rows: errands, focus: lost })).toBe(null);
+    expect(happen(shut, { rows: errands, focus: lost })).toEqual(kept(second, false));
+  });
+
   test("as one an undo's change was made after, which gives the focus where its own read says", () => {
     const happen = attention();
     happen(opened(second), { rows: errands, focus: onRow(second) });
@@ -624,6 +685,26 @@ describe("an undo", () => {
     expect(happen(read([first, third], onRow(first)), { rows: errands, focus: onRow(first) })).toBe(
       null,
     );
+  });
+
+  test("waits on no row once the person has left the list for nothing", () => {
+    const happen = attention();
+    expect(happen(undone(second), { rows: [first, third], focus: lost })).toEqual(toList);
+    expect(happen(left, { rows: [first, third], focus: lost })).toBe(null);
+    expect(happen(read([first, third], lost), { rows: errands, focus: lost })).toBe(null);
+  });
+
+  test("keeps its count of the reads since where the person leaves the focus on nothing meanwhile", () => {
+    const happen = attention(AHEAD_SHOWN);
+    const without = [first, third];
+    const onList: Focus = { on: "list" };
+    happen({ kind: "undoing" }, { rows: without, focus: { on: "line" } });
+    happen(aheadRead(without, { on: "line" }), { rows: without, focus: { on: "line" } });
+    expect(happen(left, { rows: without, focus: lost })).toBe(null);
+    expect(happen(undone(second), { rows: without, focus: lost })).toEqual(toList);
+    // The weeks ahead have read since the undo, so Attention's read is the last one waited for.
+    expect(happen(read(without, onList), { rows: without, focus: onList })).toBe(null);
+    expect(happen(read(without, onList), { rows: errands, focus: onList })).toBe(null);
   });
 
   test("waits for Attention's own read: the weeks ahead's, not drawing its row, ends nothing", () => {

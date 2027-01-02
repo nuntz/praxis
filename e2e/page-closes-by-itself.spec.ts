@@ -9,6 +9,7 @@ import {
   holdAnswers,
   holdCall,
   makeContext,
+  onNothing,
   openJournal,
   opensPage,
   routeOnce,
@@ -149,11 +150,6 @@ async function besideTheJournal(page: Page, testInfo: TestInfo) {
       ).toHaveText(words);
     },
   };
-}
-
-/** The focus is on nothing, as after a press on what takes none. */
-async function onNothing(page: Page) {
-  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
 }
 
 test("a Task's page whose Task is deleted elsewhere closes and leaves the caret in the Journal's composer", async ({

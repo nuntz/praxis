@@ -18,6 +18,7 @@ import {
   holdLiveChanges,
   MONTHS,
   markDay,
+  onNothing,
   onPhone,
   openJournal,
   opensPage,
@@ -26,6 +27,7 @@ import {
   showTab,
   test,
   todayOf,
+  twoFrames,
 } from "./fixtures.ts";
 
 // Attention is what in the current Context is open for the person to act on, derived by rule
@@ -1278,6 +1280,71 @@ test("a Task set waiting from its page with Attention scrolled leaves the list w
   // The line is what is drawn at the list's top edge, which it covers.
   const top = await boxOf(scroller);
   expect(await drawnAt(page, top.x + top.width / 2, top.y + 1)).toBe(words);
+});
+
+/** A press on the top bar's mark, which takes no focus, so what had it has it no more. */
+async function pressOnNothing(page: Page) {
+  await page.locator(".top-bar .mark").click();
+  await onNothing(page);
+}
+
+test.describe("with Attention's reads held", () => {
+  // A request from a page the service worker has claimed goes past the hold, as it may by then
+  // under load.
+  test.use({ serviceWorkers: "block" });
+
+  test("a page shut with its row gone leaves the focus on nothing where the person has pressed on nothing since, as the read after it is drawn", async ({
+    page,
+  }, testInfo) => {
+    const { attention, loose } = await errandsInAttention(page, testInfo, 2);
+    const errand = loose.getByRole("button", { name: opensPage("Errand 02") });
+    await errand.click();
+    const opened = attention.getByRole("dialog", { name: "Errand 02" });
+    await opened.getByRole("button", { name: /^Waits on Nothing/ }).click();
+    await opened
+      .getByRole("combobox", { name: "Find a Task or Project to wait on" })
+      .fill("Errand 01");
+    await accepted(page, "wait_on", () =>
+      opened.getByRole("option", { name: /^Errand 01/ }).click(),
+    );
+    await expect(errand).toHaveCount(0);
+
+    // The read the page's closing asks for is held until the press, so it is drawn after on every run.
+    const reads = await holdAnswers(page, "view_attention");
+    await page.keyboard.press("Escape");
+    await expect(opened).toHaveCount(0);
+    await expect(attention.locator(".attention-list")).toBeFocused();
+    await reads.sent({});
+    await pressOnNothing(page);
+    await reads.stop();
+    await twoFrames(page);
+    await onNothing(page);
+  });
+
+  test("a row an undo brings back by a later read takes no focus where the person has pressed on nothing since", async ({
+    page,
+  }, testInfo) => {
+    const { attention, loose, changes } = await errandsInAttention(page, testInfo, 2);
+    const errand = loose.getByRole("checkbox", { name: "Errand 02", exact: true });
+    const said = attention.getByRole("status").first();
+    changes.hold();
+    await accepted(page, "finish_task", () => errand.click());
+    await expect(said.getByRole("button", { name: "Reopen" })).toBeFocused();
+    await expect(errand).toHaveCount(0);
+
+    // Reopen's own read fails, so the list has the focus until the live channel's change is read,
+    // held until the press.
+    await routeOnce(page, /\/tools\/view_attention$/, (route) =>
+      route.fulfill({ status: 500, body: "" }),
+    );
+    await accepted(page, "reopen_task", () => page.keyboard.press("Enter"));
+    await expect(attention.locator(".attention-list")).toBeFocused();
+    await pressOnNothing(page);
+    changes.release();
+    await expect(errand).toBeVisible();
+    await twoFrames(page);
+    await onNothing(page);
+  });
 });
 
 /**
