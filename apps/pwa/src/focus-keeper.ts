@@ -169,8 +169,28 @@ export function createFocusKeeper(options: {
     );
   }
 
+  /**
+   * The focus given to nothing by the person, from wherever it was, told once it has landed: what
+   * it was on, taken away, hidden, disabled or made inert, lost it instead, and the window losing
+   * the focus leaves it there. A row the browser takes out to put back elsewhere looks the same as
+   * one left, but only a read moves a row, and it is told before this, so has ended its own wait.
+   */
+  function followLeft() {
+    const onFocusOut = ({ target: from, relatedTarget }: FocusEvent) => {
+      if (relatedTarget !== null || !(from instanceof Element)) return;
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && canHaveFocus(from)) {
+          void happen({ kind: "left" });
+        }
+      });
+    };
+    document.addEventListener("focusout", onFocusOut);
+    onCleanup(() => document.removeEventListener("focusout", onFocusOut));
+  }
+
   follow(options.read, "attention");
   followFailed(options.failures, "attention");
+  followLeft();
 
   return {
     opened: (key, record) => void happen({ kind: "opened", from: { key, record } }),
@@ -209,6 +229,11 @@ export function createFocusKeeper(options: {
   function later(move: Move | null) {
     if (move !== null) queueMicrotask(() => carryOut(move));
   }
+}
+
+/** Whether an element that had the focus could have it still: drawn, neither disabled nor inert. */
+function canHaveFocus(element: Element): boolean {
+  return element.checkVisibility() && !element.matches(":disabled") && !element.closest("[inert]");
 }
 
 /**
@@ -304,6 +329,11 @@ export type Happened =
   | { kind: "finished"; onControl: boolean }
   /** The said line replaced, as the line had the focus or not. */
   | { kind: "replaced"; lineHadFocus: boolean }
+  /**
+   * The person took the focus off what had it, still there to have it, and gave it to nothing: Tab
+   * past the last of the page, or a press on nothing that takes it. What it was on gone is not that.
+   */
+  | { kind: "left" }
   /** A read of this view failed: what it showed draws nothing to wait for. */
   | { kind: "failed"; by: Reader };
 
@@ -380,6 +410,15 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
       return { move: happened.onControl || lost(now.focus) ? toLine : null, awaiting };
     case "replaced":
       return { move: happened.lineHadFocus ? toLine : null, awaiting };
+    case "left":
+      // A read since would find the focus on nothing, as one lost, and take the person back. A page
+      // still open keeps its row, and an undo on its way its count: Safari gives a button pressed
+      // no focus, so the press that undoes can itself leave the focus on nothing.
+      return {
+        move: null,
+        awaiting:
+          awaiting.kind === "shut" || awaiting.kind === "coming back" ? AWAITING_NOTHING : awaiting,
+      };
     case "failed":
       return awaiting.kind === "shut"
         ? shutFailed(awaiting, happened.by, now)

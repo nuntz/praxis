@@ -9,6 +9,7 @@ import {
   drawnOn,
   enterSearch,
   expect,
+  holdAnswers,
   lastShown,
   makeContext,
   onPhone,
@@ -17,6 +18,7 @@ import {
   opensPage,
   switcherOf,
   test,
+  twoFrames,
 } from "./fixtures.ts";
 
 // The main screen's ways past what stands before the composers: skip links as its first Tab stops,
@@ -74,12 +76,6 @@ function callsTo<Tool extends string>(page: Page, tools: Tool[]): Record<Tool, n
   });
   return counts;
 }
-
-/** Two frames drawn, so what a key did meanwhile has been drawn too. */
-const twoFrames = (page: Page) =>
-  page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
 
 test("on a desktop the first Tab reaches the skip link to the Journal's composer, which gives it the caret", async ({
   page,
@@ -970,12 +966,19 @@ test("a Task's page opened from a row and closed gives the focus back to that ro
   await page.keyboard.press("Enter");
   const taskPage = page.getByRole("dialog", { name: title });
   await expect(taskPage).toBeVisible();
+  // The read the page's closing asks for is held until Tab has left the rows, so it is drawn with
+  // the focus gone from them on every run: it does not take the person back to the row.
+  const reads = await holdAnswers(page, "view_attention");
   await page.keyboard.press("Escape");
   await expect(taskPage).toBeHidden();
   await expect(third).toBeFocused();
+  await reads.sent({});
 
   // Tab leaves the rows, and Tab back into them lands on that row.
   await page.keyboard.press("Tab");
+  await expect(attention.locator(":focus")).toHaveCount(0);
+  await reads.stop();
+  await twoFrames(page);
   await expect(attention.locator(":focus")).toHaveCount(0);
   await page.keyboard.press("Shift+Tab");
   await expect(third).toBeFocused();
