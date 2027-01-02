@@ -18,6 +18,7 @@ import {
   holdLiveChanges,
   MONTHS,
   markDay,
+  onNothing,
   onPhone,
   openJournal,
   opensPage,
@@ -1284,7 +1285,7 @@ test("a Task set waiting from its page with Attention scrolled leaves the list w
 /** A press on the top bar's mark, which takes no focus, so what had it has it no more. */
 async function pressOnNothing(page: Page) {
   await page.locator(".top-bar .mark").click();
-  await expect(page.locator(":focus")).toHaveCount(0);
+  await onNothing(page);
 }
 
 test.describe("with Attention's reads held", () => {
@@ -1317,7 +1318,7 @@ test.describe("with Attention's reads held", () => {
     await pressOnNothing(page);
     await reads.stop();
     await twoFrames(page);
-    await expect(page.locator(":focus")).toHaveCount(0);
+    await onNothing(page);
   });
 
   test("a row an undo brings back by a later read takes no focus where the person has pressed on nothing since", async ({
@@ -1342,7 +1343,7 @@ test.describe("with Attention's reads held", () => {
     changes.release();
     await expect(errand).toBeVisible();
     await twoFrames(page);
-    await expect(page.locator(":focus")).toHaveCount(0);
+    await onNothing(page);
   });
 });
 

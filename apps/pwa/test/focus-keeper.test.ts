@@ -669,14 +669,17 @@ describe("an undo", () => {
     expect(happen(read([first, third], lost), { rows: errands, focus: lost })).toBe(null);
   });
 
-  test("pressed where a press gives a button no focus, as in Safari, still gives its row the focus", () => {
-    const happen = attention();
-    happen({ kind: "undoing" }, { rows: [first, third], focus: { on: "line" } });
-    happen(left, { rows: [first, third], focus: lost });
-    expect(happen(undone(second), { rows: errands, focus: lost })).toEqual({
-      to: { row: second.key },
-      scroll: "to it",
-    });
+  test("keeps its count of the reads since where the person leaves the focus on nothing meanwhile", () => {
+    const happen = attention(AHEAD_SHOWN);
+    const without = [first, third];
+    const onList: Focus = { on: "list" };
+    happen({ kind: "undoing" }, { rows: without, focus: { on: "line" } });
+    happen(aheadRead(without, { on: "line" }), { rows: without, focus: { on: "line" } });
+    expect(happen(left, { rows: without, focus: lost })).toBe(null);
+    expect(happen(undone(second), { rows: without, focus: lost })).toEqual(toList);
+    // The weeks ahead have read since the undo, so Attention's read is the last one waited for.
+    expect(happen(read(without, onList), { rows: without, focus: onList })).toBe(null);
+    expect(happen(read(without, onList), { rows: errands, focus: onList })).toBe(null);
   });
 
   test("waits for Attention's own read: the weeks ahead's, not drawing its row, ends nothing", () => {

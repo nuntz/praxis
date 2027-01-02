@@ -172,8 +172,8 @@ export function createFocusKeeper(options: {
   /**
    * The focus given to nothing by the person, from wherever it was, told once it has landed: what
    * it was on, taken away, hidden, disabled or made inert, lost it instead, and the window losing
-   * the focus leaves it there. A row the browser takes out to put back elsewhere looks the same as
-   * one left, but only a read moves a row, and it is told before this, so has ended its own wait.
+   * the focus leaves it there. A row taken out to be put back elsewhere looks the same as one left,
+   * but only its own view's read moves it, which is told before this and so has ended a wait on it.
    */
   function followLeft() {
     const onFocusOut = ({ target: from, relatedTarget }: FocusEvent) => {
@@ -271,7 +271,7 @@ export type Awaiting =
   /**
    * A page shut, from its row where it was opened from one, and the views whose read since is still
    * owed: either view's may draw its record's row, under any key, so the wait ends at the read that
-   * draws it, or once each view shown has read without.
+   * draws it, or once each view shown has read without, or as the person leaves the focus on nothing.
    */
   | { kind: "shut"; from: KeyedRow | null; owed: Reader[] }
   /**
@@ -282,7 +282,8 @@ export type Awaiting =
   /**
    * The row an undo brought back that its own read did not draw, by its key, and the views whose
    * read is still owed: either view's may draw it, so the wait ends once each view shown has read
-   * without drawing it, as a Task in a Project or Deferred is not listed.
+   * without drawing it, as a Task in a Project or Deferred is not listed, or as the person leaves
+   * the focus on nothing.
    */
   | { kind: "coming back"; key: string; owed: Reader[] };
 
@@ -412,8 +413,8 @@ export function whereFocusGoes(awaiting: Awaiting, happened: Happened, now: Now)
       return { move: happened.lineHadFocus ? toLine : null, awaiting };
     case "left":
       // A read since would find the focus on nothing, as one lost, and take the person back. A page
-      // still open keeps its row, and an undo on its way its count: Safari gives a button pressed
-      // no focus, so the press that undoes can itself leave the focus on nothing.
+      // still open keeps its row, and an undo whose own read is out its count of the reads since,
+      // which its row may still be waited for by.
       return {
         move: null,
         awaiting:
