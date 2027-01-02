@@ -587,6 +587,31 @@ describe("a page shut stops waiting for its read", () => {
     expect(happen({ kind: "failed", by: "attention" }, { rows: errands, focus: lost })).toBe(null);
   });
 
+  test("not once the person is back on its row before the read: it is scrolled to where that has it", () => {
+    const happen = attention();
+    happen(opened(third), { rows: errands, focus: onRow(third) });
+    happen(shut, { rows: errands, focus: onPage });
+    happen(left, { rows: errands, focus: lost });
+    // Drawn afresh in another place, the row's own element went with the focus.
+    const moved = [third, first, second];
+    expect(happen(read(errands, onRow(third)), { rows: moved, focus: lost })).toEqual({
+      to: { row: third.key },
+      scroll: "nearest",
+    });
+  });
+
+  test("not once the person is back on its row and a read takes it away: the last read owed gives the line's way back the focus", () => {
+    const garden = project("garden", "ahead");
+    const happen = attention({ aheadShown: true });
+    const before = { rows: [first, garden], wayBack: true };
+    happen(opened(garden), { ...before, focus: onRow(garden) });
+    happen(shut, { ...before, focus: onPage });
+    happen(left, { ...before, focus: lost });
+    const after = { rows: [first], wayBack: true, focus: lost };
+    expect(happen(aheadRead([first, garden], onRow(garden)), after)).toBe(null);
+    expect(happen(read([first], lost), after)).toEqual(toLine);
+  });
+
   test("not as a page still open is left for nothing: shut, the focus goes back to its row", () => {
     const happen = attention();
     happen(opened(second), { rows: errands, focus: onRow(second) });
